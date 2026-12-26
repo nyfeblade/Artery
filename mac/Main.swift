@@ -30,11 +30,22 @@ final class Application: NSObject, NSApplicationDelegate {
   func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
+        if let size = ProcessInfo.processInfo.environment["ARTERY_SCALE"], let count = Int(size) {
+          try! Scale.run(url, count)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_COMMANDS"] == "1" {
           try! CommandTests.run(url)
           return
         }
-        if ProcessInfo.processInfo.environment["ARTERY_EXTENSIONS"] == "1" {
+        if ProcessInfo.processInfo.environment["ARTERY_WAKE"] == "1" {
+          Task {
+            do { try await Wake.run(url) } catch {
+              print("Idle wake test failed", error)
+              exit(1)
+            }
+          }
+        } else if ProcessInfo.processInfo.environment["ARTERY_EXTENSIONS"] == "1" {
           guard #available(macOS 15.4, *) else {
             print("SKIP WebExtensions require macOS 15.4")
             return
@@ -89,8 +100,12 @@ final class Application: NSObject, NSApplicationDelegate {
           openLinks()
         }
         let windows = [browser].compactMap { $0 } + privateWindows
+        // Blood polls the shared AppKit queue once. Pending commands in any
+        // window skip waiting. Native events, WebKit state and active frames
+        // wake the queue as needed, even during the idle fallback interval.
+        let immediate = windows.contains { $0.dirty || $0.focusPending || $0.pendingPalette != nil }
         for w in windows {
-          let wait: UInt64 = w === windows.first ? (w.dirty || w.focusPending ? 0 : 32) : 0
+          let wait: UInt64 = w === windows.first && !immediate ? 500 : 0
           if !w.pump(wait: wait) {
             w.shutdown()
             if w === browser { browser = nil }
@@ -109,16 +124,24 @@ final class Application: NSObject, NSApplicationDelegate {
     }
     browser?.window?.makeKeyAndOrderFront(nil)
   }
-  @objc func newPrivate() { pendingPrivate = true }
+  private func wakeForRequest() {
+    (browser ?? privateWindows.first)?.dirty = true
+  }
+  @objc func newPrivate() {
+    pendingPrivate = true
+    wakeForRequest()
+  }
   @objc func receive(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
     if let value = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
       let url = Bridge.safe(URL(string: value))
     {
       links.append(url)
+      wakeForRequest()
     }
   }
   func application(_ application: NSApplication, open urls: [URL]) {
     links += urls.compactMap(Bridge.safe)
+    wakeForRequest()
   }
   func openLinks() {
     for link in links {

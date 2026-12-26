@@ -1,0 +1,45 @@
+namespace artery
+
+// All tabs stay in the session and search index. Only visible rows and
+// neighboring rows need layout, text shaping and pointer handlers.
+@derive(Copy)
+pub struct TabRange {
+    start: u64
+    end: u64
+}
+
+pub fn tab_range(n: u64, first: u64, height: f32) -> TabRange {
+    // Height uses the whole viewport as a conservative bound, including
+    // during live resizing. Keep three extra rows above and below.
+    let capacity = (std.num.max(0.0,height)/37.0).to_u64() + 7
+    let start = if first > 3 { first-3 } else { 0 }
+    if capacity >= n { return TabRange { start:0, end:n } }
+    start = std.num.min(start,n-capacity)
+    TabRange { start, end:start+capacity }
+}
+
+pub fn tab_strip(mut v: ui.View<Intent>, s: Chrome) {
+    let n = s.session.tabs.len()
+    let rows = tab_range(n,s.tab_first,v.height())
+    // A spacer replaces a block of 35 pt rows and their internal 2 pt gaps.
+    // The scroll container supplies the gap next to a realized row.
+    if rows.start > 0 { v.spacer("before",.Fill,.Fixed(rows.start.to_f32()*37.0-2.0)) }
+    for i in rows.start..rows.end {
+        tab_row(mut v,s.session.tabs[i],s.session.tabs[i].id == s.session.active)
+    }
+    if rows.end < n { v.spacer("after",.Fill,.Fixed((n-rows.end).to_f32()*37.0-2.0)) }
+}
+
+pub fn tab_scroll_id() -> ui.Id {
+    ui.key("window").child("root").child("sidebar").child("tabs")
+}
+
+pub fn update_tab_window(mut d: Desktop) {
+    let y = std.num.max(0.0,d.scene.scroll_of(tab_scroll_id()))
+    let first = (y/37.0).to_u64()
+    if first != d.state.tab_first {
+        d.state.tab_first = first
+        d.state.revision += 1
+        d.scene.invalidate()
+    }
+}

@@ -15,22 +15,34 @@ pub fn save(handle: u64, mut out: [u8]) -> u64 {
 
 @export("artery_open")
 pub fn open_tab(handle: u64, background: bool) -> u64 {
-    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.session.open(background) }
+    std.hot.with_box_mut<Window, u64>(handle) { mut w =>
+        w.tabs_revision += 1
+        w.session.open(background)
+    }
 }
 
 @export("artery_close")
 pub fn close_tab(handle: u64, id: u64) -> u64 {
-    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.close(id) }
+    std.hot.with_box_mut<Window, u64>(handle) { mut w =>
+        w.tabs_revision += 1
+        w.close(id)
+    }
 }
 
 @export("artery_reopen")
 pub fn reopen_tab(handle: u64) -> u64 {
-    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.reopen() }
+    std.hot.with_box_mut<Window, u64>(handle) { mut w =>
+        w.tabs_revision += 1
+        w.reopen()
+    }
 }
 
 @export("artery_pin")
 pub fn pin_tab(handle: u64, id: u64) {
-    std.hot.with_box_mut<Window, ()>(handle) { mut w => w.session.pin(id) }
+    std.hot.with_box_mut<Window, ()>(handle) { mut w =>
+        w.tabs_revision += 1
+        w.session.pin(id)
+    }
 }
 
 @export("artery_select")
@@ -47,5 +59,9 @@ pub fn step_tab(handle: u64, forward: bool) -> u64 {
 pub fn update_page(handle: u64, id: u64, url: [u8], title: [u8]) -> bool {
     let link = std.text.from_utf8_slice(url) ?? ""
     let caption = std.text.from_utf8_slice(title) ?? ""
-    std.hot.with_box_mut<Window, bool>(handle) { mut w => w.session.update(id, link, caption) }
+    std.hot.with_box_mut<Window, bool>(handle) { mut w =>
+        let changed = w.session.update(id, link, caption)
+        if changed { w.tabs_revision += 1 }
+        changed
+    }
 }

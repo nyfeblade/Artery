@@ -5,6 +5,7 @@ import WebKit
 // detect refreshes. The second frame callback follows the edit in the page.
 @MainActor
 enum Live {
+  static let retainHidden = ProcessInfo.processInfo.environment["ARTERY_RETAIN"] == "1"
   static func memoryPressure() -> Int32 {
     var level: Int32 = 0
     var size = MemoryLayout<Int32>.size
@@ -33,6 +34,7 @@ enum Live {
       window.setFrameOrigin(NSPoint(x: area.minX - window.frame.width + 60, y: area.minY))
       window.orderFrontRegardless()
     }
+    let family = ProcessInfo.processInfo.environment["ARTERY_FAMILY"] == "1"
     let start = Bench.now()
     var load: [Double] = []
     var memory: [Double] = []
@@ -68,6 +70,33 @@ enum Live {
         fflush(stdout)
       }
     }
+    let throttle =
+      (browser.page as! WebPage).web.configuration.preferences.inactiveSchedulingPolicy == .throttle
+    print("Detached policy", throttle ? "throttle" : "suspend")
+    func sample(_ phase: String) {
+      print("FAMILY", phase)
+      fflush(stdout)
+    }
+    if family {
+      sample("loaded")
+      for _ in 0..<10 {
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        if memoryPressure() != 1 {
+          print("Stopped for memory pressure")
+          exit(3)
+        }
+      }
+      sample("settled")
+      for _ in 0..<5 {
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        if memoryPressure() != 1 {
+          print("Stopped for memory pressure")
+          exit(3)
+        }
+      }
+      sample("idle")
+      try await Task.sleep(nanoseconds: 300_000_000)
+    }
     let js = """
       const entered = performance.now();
       const draft = document.querySelector('textarea');
@@ -82,7 +111,7 @@ enum Live {
       const first = performance.now();
       await new Promise(resolve => requestAnimationFrame(resolve));
       const second = performance.now();
-      return ok && document.visibilityState === 'visible' && document.activeElement === draft ? [id, first - entered, second - first, edited - entered] : [-2];
+      return ok && document.visibilityState === 'visible' && document.activeElement === draft ? [id, first - entered, second - first, edited - entered, window.backgroundPulses || 0] : [-2];
       """
     var samples = [Double]()
     var firstFrame = [Double]()
@@ -92,6 +121,7 @@ enum Live {
     var host = [Double]()
     var order = [Int]()
     var chrome = [Double]()
+    var pulses = [Int]()
     for i in 0..<100 {
       guard memoryPressure() == 1 else {
         print("Stopped for memory pressure")
@@ -127,10 +157,11 @@ enum Live {
       while chrome.count == i { try await Task.sleep(nanoseconds: 1_000_000) }
       watchdog.cancel()
       browser.onChromeTick = nil
-      guard let times = ack as? [NSNumber], times.count == 4, times[0].intValue == id else {
+      guard let times = ack as? [NSNumber], times.count == 5, times[0].intValue == id else {
         print("Invalid draft or visibility", id, ack ?? "nil")
         exit(1)
       }
+      pulses.append(times[4].intValue)
       firstFrame.append(times[1].doubleValue)
       secondFrame.append(times[2].doubleValue)
       edit.append(times[3].doubleValue)
@@ -152,6 +183,10 @@ enum Live {
       "betweenCallbacksMs": secondFrame, "selectionMs": host,
       "selectionToEditedFrameCallbacksMs": samples,
       "selectionToChromeTickMs": chrome,
+      "policy": throttle ? "throttle" : "suspend", "idlePause": family,
+      "fixtureTimers": ProcessInfo.processInfo.environment["ARTERY_PULSE"] == "1",
+      "hiddenTimerCalls": pulses,
+      "retainedInWindow": retainHidden,
     ]
     let path = URL(fileURLWithPath: ".build/live-\(count).json")
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])

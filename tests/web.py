@@ -48,6 +48,11 @@ class Fixture(BaseHTTPRequestHandler):
                 list.appendChild(card);
             }}
             </script>""".encode()
+            if os.environ.get('ARTERY_PULSE') == '1':
+                body += b"""<script>
+                window.backgroundPulses=0
+                setInterval(()=>{ if(document.hidden) window.backgroundPulses++ },100)
+                </script>"""
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(body)))
@@ -62,6 +67,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/'
     app = Path('.build/ArteryTests.app')
+    if os.environ.get('ARTERY_SCALE') and os.environ.get('ARTERY_REFERENCE') == '1':
+        app = Path('.build/ReferenceTests.app')
     if os.environ.get('ARTERY_EXTENSIONS') == '1':
         app = Path('.build/ExtensionTests.app')
         subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
@@ -77,6 +84,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
             copyfile(os.environ['ARTERY_INSPECT_ZIP'], inspect)
         subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
                         'mac/Artery.entitlements', app], check=True)
-    subprocess.run([app / 'Contents/MacOS/Artery'],
-                   env=dict(os.environ, ARTERY_TEST=url), check=True, timeout=120)
+    exe = app / 'Contents/MacOS/Artery'
+    env = dict(os.environ, ARTERY_TEST=url)
+    if env.get('ARTERY_FAMILY') == '1':
+        from family import measure
+        measure(exe, env)
+    else:
+        subprocess.run([exe], env=env, check=True, timeout=120)
     server.shutdown()

@@ -27,6 +27,7 @@ final class Browser: NSWindowController {
   let isPrivate: Bool
   #if TESTING
     var onChromeTick: ((UInt64) -> Void)?
+    var onPumpFinished: (() -> Void)?
   #endif
   weak var originalResponder: NSResponder?
   var paletteTab: UInt64 = 0
@@ -190,6 +191,9 @@ final class Browser: NSWindowController {
         performCommand(item.name, id: item.id, value: item.value)
       }
     }
+    #if TESTING
+      onPumpFinished?()
+    #endif
     return true
   }
 
@@ -211,8 +215,19 @@ final class Browser: NSWindowController {
     surface.isHidden = page == nil
     if let page {
       if displayed !== page.view {
-        displayed?.removeFromSuperview()
-        surface.embed(page.view)
+        #if TESTING
+          if Live.retainHidden {
+            displayed?.isHidden = true
+            if page.view.superview == nil { surface.embed(page.view) }
+            page.view.isHidden = false
+          } else {
+            displayed?.removeFromSuperview()
+            surface.embed(page.view)
+          }
+        #else
+          displayed?.removeFromSuperview()
+          surface.embed(page.view)
+        #endif
         displayed = page.view
       }
       window?.makeFirstResponder(page.view)

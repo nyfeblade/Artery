@@ -24,6 +24,7 @@ pub struct Chrome {
     session: Session = Session {}
     recent: Vec<u64> = []
     revision: u64 = 0
+    tab_first: u64 = 0
     palette: Palette = Palette {}
     url: str = ""
     site: str = ""
@@ -147,6 +148,7 @@ pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool) {
         if selected { icon_button(mut v, "close", "xmark", true, id) }
     }
     v.on_click(.Action { name: "select", id })
+    v.describe_click_label(if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab" })
 }
 
 pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
@@ -193,10 +195,8 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         v.on_click(.Action { name: "new" })
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
             if s.session.tabs.len() > 1 || s.page {
-                // The tab payloads change only on a host projection. A palette
-                // edit can reuse the declarations for the whole sidebar list.
                 if v.begin_memo("tabRows",s.revision) is .Some(cache) {
-                    for tab in s.session.tabs { tab_row(mut v,tab,tab.id == s.session.active) }
+                    tab_strip(mut v,s)
                     v.end_memo(move cache)
                 }
             }

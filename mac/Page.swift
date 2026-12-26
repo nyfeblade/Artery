@@ -74,6 +74,11 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     self.addon = addon
     addon?.configure(config)
     config.websiteDataStore = store
+    #if TESTING
+      if ProcessInfo.processInfo.environment["ARTERY_SCHEDULING"] == "throttle" {
+        config.preferences.inactiveSchedulingPolicy = .throttle
+      }
+    #endif
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
     web = WKWebView(frame: .zero, configuration: config)
     super.init()

@@ -2,6 +2,62 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.5.0
+
+The sidebar now lays out a window of rows instead of the entire list. Selection alone no longer copies all the tab records into the Blood desktop. A quiet browser waits for events for up to 500 ms, with a shorter wait during active frames. WebKit signals and input wake the event loop.
+
+### A full library and large restored session
+
+[Scale.swift](../tests/Scale.swift) loads 1,000 bookmarks, 512 history entries and a restored session. Three WebKit views are live during timing. It jumps between the first, middle and last tab 60 times, then opens ⌘K 13 times, types a query each time and selects the expected page. The test also checks click targets after scrolling and pinning on the current build. Use **scripts/scale.sh** for the current results. In a Git checkout containing commit 2f00770, **scripts/scale.sh --compare** also rebuilds the 0.4.0 core for the same optimized Swift test host. The original comparison below used the retained 0.4.0 test library.
+
+The table reports medians in milliseconds on the M1 Pro. The CPU clock is for the main thread alone. The elapsed clock covers a host selection and one Blood input and presentation pass. A loop of back-to-back changes can wait for the display cadence. A reduction in CPU time does not guarantee a visibly faster frame.
+
+| Tab records and Blood library | Switch CPU | Switch elapsed | ⌘K open CPU | Key CPU |
+| --- | ---: | ---: | ---: | ---: |
+| [100, 0.4](results/alpha-050/before-100.json) | 3.19 | 16.66 | 3.96 | 1.38 |
+| [100, 0.5](results/alpha-050/after-100.json) | 2.68 | 16.66 | 3.87 | 1.29 |
+| [1,000, 0.4](results/alpha-050/before-1000.json) | 6.09 | 16.65 | 7.95 | 2.48 |
+| [1,000, 0.5](results/alpha-050/after-1000.json) | 2.86 | 16.64 | 4.79 | 1.47 |
+
+A second [comparison](results/alpha-050/comparison.txt) rebuilt the 0.4.0 library from its commit. With 1,000 tab records, main-thread switch CPU medians were 6.09 ms on the earlier library and 2.80 ms on the new one. Both elapsed medians were 16.66 ms. At 100 records the CPU difference was smaller, 2.75 ms versus 2.54 ms.
+
+The [release repeat](results/alpha-050/packaged-1000.json) recorded 2.76 ms median switch CPU with 1,000 records. The 13 ⌘K opens took 17.55 ms at the median and 31.73 ms at worst. The [101-record run](results/alpha-050/commands.json) recorded a 26.20 ms first open, 20.61 ms warm p95 and 18.01 ms key update p95. A separate [wake test](../tests/Wake.swift) let the window settle before each event. Opening ⌘K, dismissing it and receiving a WebKit title update took 34.13, 2.57 and 10.08 ms respectively in that run. [Release checks](results/alpha-050/checks.txt) include the test counts and package digest.
+
+### 100 loaded WebKit views
+
+Each row below covers 100 selections on local pages with unique unsaved drafts. All drafts survived in these runs. Values are **p95 milliseconds** for three overlapping intervals starting at selection. The right column includes editing a textarea and waiting for two page animation callbacks. A callback is an imperfect proxy for actual presentation. No visible-speed claim follows from these samples.
+
+| Configuration | Host returns | Chrome tick | Edit and two callbacks |
+| --- | ---: | ---: | ---: |
+| [0.4 reference](results/alpha-050/baseline-040-100.json) | 1.12 | 6.03 | 76.90 |
+| [Throttle detached pages](results/alpha-050/throttle-040-100.json) | 1.08 | 4.83 | 108.10 |
+| [Keep hidden views attached](results/alpha-050/retain-040.json) | 1.51 | 12.12 | 134.58 |
+| [New sidebar and idle loop](results/alpha-050/virtual-100.json) | 1.11 | 5.91 | 191.53 |
+| [Reference after idle](results/alpha-050/idle-040-suspend.json) | 1.15 | 5.74 | 190.25 |
+| [Throttled after idle](results/alpha-050/idle-040-throttle.json) | 1.22 | 5.36 | 151.56 |
+| [Attached after idle](results/alpha-050/idle-040-retain.json) | 1.51 | 10.71 | 158.05 |
+| [New sidebar after idle](results/alpha-050/idle-virtual-100.json) | 1.30 | 4.98 | 192.79 |
+
+The 50 ms p95 target is still open. In the new immediate run, the combined median was 17.14 ms, but the longest switch took 216.96 ms. The page measured 198 ms from script entry to the first callback in that case. The immediate result was substantially worse than the first reference run. The idle results for the reference and new build were close. These sequential single runs on a partially visible test window cannot distinguish changes in WebKit scheduling, power conditions or the app. Repeat interleaved foreground trials with actual presentation timing before attributing the difference.
+
+The shipping build retains [WebKit’s default inactive scheduling](https://developer.apple.com/documentation/webkit/wkpreferences/inactiveschedulingpolicy-swift.property). Throttling and keeping every hidden view attached are separate test-only experiments. Neither consistently improved both workloads. No test discards web views or reloads pages to save memory.
+
+### Idle cost
+
+The idle test adds a 100 ms timer to each local page, waits ten seconds, and collects counters over the next five seconds. [family.py](../tests/family.py) matches the host directly. WebKit helpers run under launchd, so their attribution is an estimate. It excludes processes present before launch and those still present two seconds after exit. It keeps only aggregate figures. Other apps starting and stopping helpers during that interval could affect the results. Each measured group included 100 web content processes, one GPU process and one networking process.
+
+The reference host recorded 155 interrupt wakeups in 5.13 seconds and the new host recorded 15 in 5.01 seconds. Across the estimated group, the corresponding rates were about **539 and 514 wakeups per second**. The pages account for most of that activity. No battery-life improvement has been established. The new run measured 113.53 MiB of host physical footprint, 1,253.94 MiB for web content, 24.63 MiB for the GPU helper and 5.45 MiB for networking. These per-process counters can include shared allocations. CPU time from ps is rounded to hundredths of a second for each process.
+
+After building the test app with scripts/test.sh, run these commands separately on a machine with ample memory. The workload stops on a macOS memory pressure warning. Every run overwrites .build/live-100.json. Save it before comparing the next configuration.
+
+~~~sh
+ARTERY_LIVE=100 python3 tests/web.py
+python3 tests/analyze.py .build/live-100.json
+ARTERY_LIVE=100 ARTERY_FAMILY=1 ARTERY_PULSE=1 python3 tests/web.py
+~~~
+
+To repeat the alternative scheduling experiments, add either ARTERY_SCHEDULING=throttle or ARTERY_RETAIN=1 to a live test command.
+
 ## Alpha 0.4.0 and ⌘K
 
 [An optimized repeat](results/alpha-040/commands.json) on the same Mac with 101 tab records measured **28.52 ms** for the first open, **21.90 ms p95** across 25 warm opens and **18.29 ms p95** across 175 typing updates. This includes the browser shortcut routing change described below. No extension was active. As in 0.3.0, only a few pages were loaded. These samples measure software work and exclude display latency. Both warm p95 figures were higher than the prior published run. More repeated, interleaved runs would be necessary to attribute the change.

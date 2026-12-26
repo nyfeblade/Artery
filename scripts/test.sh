@@ -10,6 +10,8 @@ diff -u tests/api.txt .build/api.txt
 python3 tests/web.py
 ARTERY_COMMANDS=1 python3 tests/web.py
 ARTERY_EXTENSIONS=1 python3 tests/web.py
+ARTERY_WAKE=1 python3 tests/web.py
+ARTERY_SCALE=1000 python3 tests/web.py
 if [[ "$*" == *--bench* ]]; then
     for n in 1 10 100; do ARTERY_BENCH=$n python3 tests/web.py; done
 fi
