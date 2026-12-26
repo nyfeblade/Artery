@@ -1,0 +1,63 @@
+namespace artery
+
+// An explicit scheme never falls through to a search. This also keeps
+// accidental pastes of unsupported URLs out of the search provider.
+pub fn destination(input: str, provider: u64) -> str {
+    let s = input.trim()
+    if s.is_empty() || s.len() > 32768 { return "" }
+    for c in s.chars() {
+        if c < 32 || c == 127 { return "" }
+    }
+    let lower = std.text.ascii_lower_str(s)
+    if lower.starts_with("https://") || lower.starts_with("http://") {
+        return s
+    }
+    let host = lower.split("/")[0].split("?")[0].split("#")[0].clone()
+    let local = host == "localhost" || host.starts_with("localhost:") ||
+        host.starts_with("127.0.0.1:") || host == "127.0.0.1" ||
+        host == "[::1]" || host.starts_with("[::1]:")
+    if !host.contains(" ") {
+        if host.contains("@") || host.contains("\\") { return "" }
+        if local { return "http://$s" }
+        if host.contains(":") {
+            let parts = host.split(":")
+            if parts.len() != 2 || !parts[0].contains(".") { return "" }
+            let port = std.num.parse_u64(parts[1]) ?? 65536
+            if port > 65535 { return "" }
+        }
+        if host.contains(".") && !host.starts_with(".") { return "https://$s" }
+    }
+    let url = match provider {
+        1 => "https://www.google.com/search?q=",
+        2 => "https://www.startpage.com/sp/search?query=",
+        _ => "https://duckduckgo.com/?q="
+    }
+    let escaped = std.bytes.Bytes.new()
+    let hex = "0123456789ABCDEF"
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+            (b >= 48 && b <= 57) || b == 45 || b == 46 || b == 95 || b == 126 {
+            escaped.push_byte(b)
+        } else {
+            escaped.push_byte(37)
+            escaped.push_byte(hex.byte(b.to_u64() / 16))
+            escaped.push_byte(hex.byte(b.to_u64() % 16))
+        }
+    }
+    url.push(escaped.to_str() ?? "")
+    url
+}
+
+pub fn write_text(text: str, mut out: [u8]) -> u64 {
+    if text.len() <= out.len() {
+        for i in 0..text.len() { out[i] = text.byte(i) }
+    }
+    text.len()
+}
+
+@export("artery_destination")
+pub fn navigate(input: [u8], provider: u64, mut out: [u8]) -> u64 {
+    let text = std.text.from_utf8_slice(input) ?? ""
+    write_text(destination(text, provider), mut out)
+}

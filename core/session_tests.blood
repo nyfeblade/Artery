@@ -1,0 +1,47 @@
+namespace artery
+
+test "closing a background tab keeps the foreground and late events are ignored" {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://example.com","test")
+    assert w.close(id) == 1
+    let new_id = w.reopen()
+    assert new_id > id
+    assert !w.session.update(id,"https://stale.invalid","stale")
+    assert w.session.tabs[1].title == "test"
+    assert w.close(new_id) == 1
+    assert w.close(1) > new_id
+    assert w.session.valid()
+}
+
+test "one hundred tabs wrap and persist selection and pins" {
+    let w = restore([])
+    for i in 1..100 {
+        let id = w.session.open(false)
+        assert w.session.update(id, "https://example.com/$i", "Tab $i")
+    }
+    assert w.session.step(true) == 1
+    assert w.session.step(false) == 100
+    w.session.pin(50)
+    assert w.session.tabs[0].id == 50
+    assert w.session.active == 100
+    let copy = restore(std.bytes.of_str(std.json.encode(w.session)))
+    assert copy.session.tabs.len() == 100
+    assert copy.session.tabs[0].pinned
+    assert copy.session.active == 100
+    assert copy.session.select(999999) == 100
+}
+
+test "bad archive cannot supply duplicate IDs or an executable URL" {
+    let w = restore(std.bytes.of_str("{broken"))
+    assert w.session.valid()
+    w.session.tabs.push(Tab {id:1})
+    assert !w.session.valid()
+    w.session.tabs[1].id = 2
+    w.session.next = 3
+    w.session.tabs[1].url = "file:///tmp/a"
+    assert !w.session.valid()
+    let safe = restore(std.bytes.of_str(std.json.encode(w.session)))
+    assert safe.session.tabs.len() == 1
+    assert safe.session.tabs[0].url.is_empty()
+}

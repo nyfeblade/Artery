@@ -1,0 +1,25 @@
+namespace artery
+
+// The platform validates and parses the URL before calling this policy.
+// Frame-local data documents must not become the browser's top-level origin.
+@export("artery_page_allowed")
+pub fn page_allowed(scheme: [u8], valid_web: bool, embedded: bool, blank: bool, download: bool) -> bool {
+    let kind = std.text.from_utf8_slice(scheme) ?? ""
+    if kind == "http" || kind == "https" { return valid_web }
+    if kind == "about" { return !download && (blank || embedded) }
+    if kind == "blob" { return download || embedded }
+    kind == "data" && embedded && !download
+}
+
+// Represent zoom as integer percentages so repeated zoom in/out is reversible.
+@export("artery_zoom")
+pub fn zoom(current: u64, increase: bool) -> u64 {
+    let levels: Vec<u64> = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300]
+    let lower: u64 = 50
+    for level in levels {
+        if increase && level > current { return level }
+        if !increase && level >= current { return lower }
+        lower = level
+    }
+    300
+}

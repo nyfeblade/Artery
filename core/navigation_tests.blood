@@ -1,0 +1,20 @@
+namespace artery
+
+test "navigate without searching" {
+    assert destination("  example.com/a?b  ",0) == "https://example.com/a?b"
+    assert destination("EXAMPLE.com:8443",1) == "https://EXAMPLE.com:8443"
+    assert destination("http://localhost:3000",0) == "http://localhost:3000"
+    assert destination("localhost:8080/a",0) == "http://localhost:8080/a"
+    assert destination("[::1]:8787",0) == "http://[::1]:8787"
+}
+
+test "search encodes unicode and reserved delimiters" {
+    assert destination("café #1&+",0) == "https://duckduckgo.com/?q=caf%C3%A9%20%231%26%2B"
+    assert destination("a b",1) == "https://www.google.com/search?q=a%20b"
+}
+
+test "reject unsafe or ambiguous pastes" {
+    for v in ["", "javascript:alert(1)", "file:///tmp", "data:text/html,b", "user:secret@host", "a\nb", "test.com:65536"] {
+        assert destination(v,0) == ""
+    }
+}

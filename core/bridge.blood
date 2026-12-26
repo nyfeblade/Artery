@@ -1,0 +1,51 @@
+namespace artery
+
+// Each handle is owned by one native window and only used on the main thread.
+@export("artery_create")
+pub fn create(saved: [u8]) -> u64 { std.hot.box_new(restore(saved)) }
+
+@export("artery_destroy")
+pub fn destroy(handle: u64) { std.hot.box_drop<Window>(handle) }
+
+@export("artery_save")
+pub fn save(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window, str>(handle) { w => std.json.encode(w.session) }
+    write_text(json, mut out)
+}
+
+@export("artery_open")
+pub fn open_tab(handle: u64, background: bool) -> u64 {
+    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.session.open(background) }
+}
+
+@export("artery_close")
+pub fn close_tab(handle: u64, id: u64) -> u64 {
+    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.close(id) }
+}
+
+@export("artery_reopen")
+pub fn reopen_tab(handle: u64) -> u64 {
+    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.reopen() }
+}
+
+@export("artery_pin")
+pub fn pin_tab(handle: u64, id: u64) {
+    std.hot.with_box_mut<Window, ()>(handle) { mut w => w.session.pin(id) }
+}
+
+@export("artery_select")
+pub fn select_tab(handle: u64, id: u64) -> u64 {
+    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.session.select(id) }
+}
+
+@export("artery_step")
+pub fn step_tab(handle: u64, forward: bool) -> u64 {
+    std.hot.with_box_mut<Window, u64>(handle) { mut w => w.session.step(forward) }
+}
+
+@export("artery_update")
+pub fn update_page(handle: u64, id: u64, url: [u8], title: [u8]) -> bool {
+    let link = std.text.from_utf8_slice(url) ?? ""
+    let caption = std.text.from_utf8_slice(title) ?? ""
+    std.hot.with_box_mut<Window, bool>(handle) { mut w => w.session.update(id, link, caption) }
+}

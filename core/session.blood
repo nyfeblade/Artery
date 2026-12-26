@@ -1,0 +1,123 @@
+namespace artery
+
+@derive(std.Json)
+pub struct Tab {
+    id: u64
+    url: str = ""
+    title: str = ""
+    pinned: bool = false
+}
+
+@derive(std.Json)
+pub struct Session {
+    version: u64 = 1
+    tabs: Vec<Tab> = []
+    active: u64 = 0
+    next: u64 = 1
+}
+
+pub struct Window {
+    session: Session = Session {}
+    closed: Vec<Tab> = []
+}
+
+pub fn Session.index(s: Session, id: u64) -> Option<u64> {
+    for i in 0..s.tabs.len() {
+        if s.tabs[i].id == id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Session.select(mut s: Session, id: u64) -> u64 {
+    if s.index(id).is_some() { s.active = id }
+    s.active
+}
+
+pub fn Session.step(mut s: Session, forward: bool) -> u64 {
+    let n = s.tabs.len()
+    let .Some(i) = s.index(s.active) else { return 0 }
+    let delta = if forward { 1 } else { n - 1 }
+    s.active = s.tabs[(i + delta) % n].id
+    s.active
+}
+
+pub fn Session.open(mut s: Session, background: bool) -> u64 {
+    let id = s.next
+    s.next += 1
+    s.tabs.push(Tab { id })
+    if s.active == 0 || !background { s.active = id }
+    id
+}
+
+pub fn Session.update(mut s: Session, id: u64, url: str, title: str) -> bool {
+    let .Some(i) = s.index(id) else { return false }
+    if s.tabs[i].url == url && s.tabs[i].title == title { return false }
+    if url.len() > 65536 || title.len() > 2048 { return false }
+    s.tabs[i].url = url.clone()
+    s.tabs[i].title = title.clone()
+    true
+}
+
+pub fn Session.pin(mut s: Session, id: u64) {
+    let .Some(i) = s.index(id) else { return }
+    let .Some(tab) = s.tabs.try_remove(i) else { return }
+    tab.pinned = !tab.pinned
+    let pos: u64 = 0
+    while pos < s.tabs.len() && s.tabs[pos].pinned { pos += 1 }
+    s.tabs.push(move tab)
+    let last = s.tabs.len() - 1
+    while last > pos {
+        s.tabs.swap(last,last-1)
+        last -= 1
+    }
+}
+
+pub fn Window.close(mut w: Window, id: u64) -> u64 {
+    let .Some(i) = w.session.index(id) else { return w.session.active }
+    let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
+    if !tab.url.is_empty() {
+        if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+        w.closed.push(move tab)
+    }
+    if w.session.active == id {
+        let n = w.session.tabs.len()
+        if n == 0 { return w.session.open(false) }
+        w.session.active = w.session.tabs[std.num.min(i, n-1)].id
+    }
+    w.session.active
+}
+
+pub fn Window.reopen(mut w: Window) -> u64 {
+    let tab = w.closed.pop() catch { std.NotFound { .. } => { return 0 } }
+    // A new ID prevents callbacks from a retired renderer touching this tab.
+    let id = w.session.open(false)
+    let _ = w.session.update(id, tab.url, tab.title)
+    if tab.pinned { w.session.pin(id) }
+    id
+}
+
+pub fn Session.valid(s: Session) -> bool {
+    if s.version != 1 || s.tabs.is_empty() || s.tabs.len() > 20000 ||
+        s.next > std.u64.MAX / 2 || s.index(s.active).is_none() { return false }
+    let ids = Set.new<u64>()
+    let unpinned = false
+    for tab in s.tabs {
+        if tab.id == 0 || tab.id >= s.next || !ids.insert(tab.id) { return false }
+        if tab.pinned && unpinned { return false }
+        if !tab.pinned { unpinned = true }
+        if tab.url.len() > 65536 || tab.title.len() > 2048 { return false }
+        if !tab.url.is_empty() && !tab.url.starts_with("https://") &&
+            !tab.url.starts_with("http://") { return false }
+    }
+    true
+}
+
+pub fn restore(bytes: [u8]) -> Window {
+    if !bytes.is_empty() && bytes.len() <= 16777216 {
+        let session = std.json.decode_bytes<Session>(bytes) ?? Session {}
+        if session.valid() { return Window { session } }
+    }
+    let w = Window {}
+    let _ = w.session.open(false)
+    w
+}

@@ -1,0 +1,26 @@
+namespace artery
+
+test "frame policy only admits validated destinations" {
+    assert page_allowed(std.bytes.of_str("https"),true,false,false,false)
+    assert !page_allowed(std.bytes.of_str("https"),false,false,false,false)
+    assert page_allowed(std.bytes.of_str("data"),false,true,false,false)
+    assert page_allowed(std.bytes.of_str("about"),false,false,true,false)
+    assert page_allowed(std.bytes.of_str("blob"),false,false,false,true)
+    for kind in ["file","javascript","data","blob","about","custom"] {
+        assert !page_allowed(std.bytes.of_str(kind),false,false,false,false)
+    }
+}
+
+test "zoom is reversible with hard limits" {
+    assert zoom(100,true) == 110
+    assert zoom(110,false) == 100
+    assert zoom(50,false) == 50
+    assert zoom(300,true) == 300
+    let n: u64 = 50
+    while n < 300 {
+        let next = zoom(n,true)
+        assert next > n
+        assert zoom(next,false) == n
+        n = next
+    }
+}
