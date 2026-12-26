@@ -1,0 +1,44 @@
+namespace artery
+
+test "top tabs always include the selection within a bounded group" {
+    assert top_tabs(0,0,720.0).end == 0
+    for n in [1u64,3u64,100u64,1000u64,20000u64] {
+        for w in [720.0f32,1180.0f32,2200.0f32] {
+            for selected in [0u64,n/2,n-1] {
+                let tabs = top_tabs(n,selected,w)
+                assert tabs.start <= selected && selected < tabs.end
+                assert tabs.end <= n
+                assert (tabs.end-tabs.start).to_f32()*148.0 <= w-122.0
+            }
+        }
+    }
+}
+
+test "the Mac surface insets match the actual Blood scene in each layout" {
+    let state = Chrome { page:true, editing:true, private_mode:true }
+    for _ in 0..15 { let _ = state.session.open(false) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    for layout in [0u64,1u64,2u64] {
+        state.look = Look { layout, dark:true, contrast:true }
+        for message in [false,true] {
+            state.status = if message { "Page saved" } else { "" }
+            state.revision += 1
+            scene.invalidate()
+            let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+            let web = ui.key("window").child("root").child("web")
+            let .Some(box) = scene.rect_of(web) else { assert false; return }
+            assert box.x == page_left(layout).to_f32()
+            assert box.y == page_top(layout,message).to_f32()
+            assert box.x+box.w == 712.0 && box.y+box.h == 432.0
+            assert scene.rect_of(address_id(state)).is_some()
+            if layout == 1 {
+                let tabs = ui.key("window").child("root").child("sidebar").child("horizontal")
+                assert scene.rect_of(tabs.index(15)).is_some()
+                assert scene.rect_of(tabs.index(1)).is_none()
+            }
+            if layout == 2 { assert scene.rect_of(tab_scroll_id()).is_none() }
+        }
+    }
+    scene.close()
+}

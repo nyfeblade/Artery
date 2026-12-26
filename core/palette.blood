@@ -13,6 +13,9 @@ pub enum PickerEvent {
 
 pub struct Palette {
     open: bool = false
+    design: bool = false
+    control: u64 = 7
+    key_focus: bool = false
     query: ui.TextField = ui.TextField {}
     search: Search = Search {}
     actions: Vec<Choice> = []
@@ -73,7 +76,7 @@ pub fn palette_id() -> ui.Id {
 pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     s.palette = Palette {}
     if s.editing {
-        cmds.focus(ui.key("window").child("root").child("sidebar").child("address"))
+        cmds.focus(address_id(s))
     } else if !s.page {
         cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
     } else {
@@ -147,7 +150,9 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if d.state.palette.open && scope == 0 {
+    if scope == 5 {
+        d.state.palette = Palette { open:true,design:true,control:7 }
+    } else if d.state.palette.open && !d.state.palette.design && scope == 0 {
         d.state.palette.more()
     } else {
         let lib = std.hot.with_box<Window,Library>(handle) { w => w.library.clone() }
@@ -155,7 +160,8 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
         let search = build_search(d.state,lib,can_reopen,scope)
         d.state.palette = Palette { open:true, search:move search }
     }
-    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    let focus = if scope == 5 { Intent.FocusDesign } else { Intent.FocusPalette }
+    ui.dispatch_with(mut d.scene,mut d.state,move focus,draw_chrome,on_intent)
     d.scene.invalidate()
     std.hot.box_put(slot,move d)
 }

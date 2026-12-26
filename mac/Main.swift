@@ -10,6 +10,7 @@ final class Application: NSObject, NSApplicationDelegate {
   private var pendingPrivate = false
   private var quitting = false
   var pageShortcuts: Any?
+  var titlebarClicks: Any?
 
   static func main() {
     blood_thread_enter()
@@ -30,6 +31,10 @@ final class Application: NSObject, NSApplicationDelegate {
   func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
+        if ProcessInfo.processInfo.environment["ARTERY_APPEARANCE"] == "1" {
+          try! AppearanceTests.run(url)
+          return
+        }
         if let size = ProcessInfo.processInfo.environment["ARTERY_SCALE"], let count = Int(size) {
           try! Scale.run(url, count)
           return

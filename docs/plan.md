@@ -12,6 +12,17 @@
 
 ## Local alpha checkpoint
 
-Stages 1 and 2 have working evidence. Alpha 0.2.0 moves the window, location editor, sidebar and new-tab screen to Blood UI. WebKit remains the first page engine. Alpha 0.3.0 adds bounded history, bookmarks and the first working ⌘K. Its Blood UI overlay can switch tabs, find pages and run actions without reloading the current view. Alpha 0.4.0 tests a [per-tab WebExtension host](sign-in.md) with a synthetic two-account form. Provider compatibility, the trusted account picker and passkeys remain open. Alpha 0.5.0 brings the first changes from stage 6 into the product. It limits offscreen sidebar work and lets idle windows wait for events. The [new workload results](performance.md) show that page callbacks still exceed the target on some switches. Stage 3 has real tabs, pins, close recovery, session restoration, a nonpersistent private store, find, zoom, WebKit file handling and local workload tests. The alpha is ad-hoc signed for local use. Validate memory pressure, failed navigation, interactive downloads and recovery before broad distribution. Keep the credential and passkey investigation high priority. The first release command is `scripts/alpha.sh`. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
+The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
+
+| Version | What works | What still needs proof |
+| --- | --- | --- |
+| 0.1 | Tabs, pins, close recovery, session restore, private windows, find, zoom and local file tests | Memory pressure, failed navigation, interactive downloads and recovery from damaged files |
+| 0.2 | Window, address editor, sidebar and new-tab page in Blood UI | Complete accessibility audit |
+| 0.3 | Local history, bookmarks and ⌘K with tab switching, search and actions | Large collections, discovery and end-to-end response time |
+| 0.4 | [Per-tab extension host](sign-in.md) and synthetic two-account form | Trusted account selection, real providers and passkeys |
+| 0.5 | Bounded sidebar rendering and idle waits | [Page response times](performance.md) still exceed the target on some switches |
+| 0.6 | Three layouts and live appearance choices with keyboard, pointer, draft and page color tests | VoiceOver, increased contrast on hardware, reduced motion and sustained use |
+
+Protect session recovery and keep credential integration high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 
 Start measurement and regression tests with the first window. Continue them throughout. Stages overlap when platform approvals or third-party tests are pending. A fast demo alone cannot clear the product bar.

@@ -48,6 +48,10 @@ pub struct PageState {
     editor: bool
     addon_available: bool
     addon_active: bool
+    appearance: u64
+    layout: u64
+    dark: bool
+    contrast: bool
 }
 
 @export("artery_sync")
@@ -55,6 +59,15 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
     let d = std.hot.box_take<Desktop>(slot)
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
+    let look = Look { mode:flags.appearance, layout:flags.layout, dark:flags.dark, contrast:flags.contrast }
+    let relayout = d.state.look.layout != look.layout
+    if d.state.look.dark != look.dark {
+        provide { ui.WindowHost } {
+            let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
+        }
+    }
+    if d.state.look != look { d.state.revision += 1 }
+    d.state.look = look
     let selected = d.state.session.active != active
     let changed = selected || d.state.page != flags.page
     let refresh = d.source_revision != revision
@@ -88,7 +101,7 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
     d.state.loading = flags.busy
     d.state.back = flags.back
     d.state.forward = flags.forward
-    if changed || moved { reveal_tab(mut d) }
+    if look.layout == 0 && (changed || moved || relayout) { reveal_tab(mut d) }
     update_tab_window(mut d)
     if changed || (flags.page && !flags.editor && d.state.editing) {
         d.state.editing = false
@@ -96,6 +109,9 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
         if !flags.page {
             ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusHome,draw_chrome,on_intent)
         }
+    }
+    if relayout && d.state.editing && !d.state.palette.open {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainLocation,draw_chrome,on_intent)
     }
     d.scene.invalidate()
     std.hot.box_put(slot,move d)
@@ -117,7 +133,7 @@ pub fn tick(slot: u64, wait_ms: u64) -> bool {
         let ok = d.shell.poll_inputs_with(delay,mut d.events,mut d.scene,mut d.state,ui.OutlineText {},draw_chrome,on_intent)
         if ok {
             update_tab_window(mut d)
-            if d.state.palette.open { scroll_palette(mut d) }
+            if d.state.palette.open && !d.state.palette.design { scroll_palette(mut d) }
             let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
             let active = d.scene.wants_frame_now()
             if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {

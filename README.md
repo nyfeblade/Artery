@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.5.0**
+**Local alpha 0.6.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -9,6 +9,8 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 | Task | Shortcut |
 | --- | --- |
 | Open the command palette | ⌘K |
+| Open Appearance | ⌘, |
+| Enter or leave Compact mode | ⌃⌘S |
 | Search open tabs | ⇧⌘A |
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
@@ -24,6 +26,12 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 | New private window | ⇧⌘N |
 | Show the extension in its authorized tab | ⇧⌘E |
 | Pin or duplicate the current tab | Tabs menu or the sidebar’s ••• button |
+
+## Make the window yours
+
+Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
+
+In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
 
 ## Find your work
 

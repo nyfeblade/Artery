@@ -24,6 +24,8 @@ extension Application {
     let app = bar.section("Artery")
     app.command("About Artery", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
     app.addItem(.separator())
+    app.command("Appearance…", #selector(Browser.customize), ",")
+    app.addItem(.separator())
     app.command("Hide Artery", #selector(NSApplication.hide(_:)), "h")
     app.command(
       "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
@@ -52,6 +54,8 @@ extension Application {
     edit.command("Find Next", #selector(Browser.findNext), "g")
     edit.command("Find Previous", #selector(Browser.findPrevious), "g", [.command, .shift])
     let view = bar.section("View")
+    AppearancePreferences.shared.install(in: view)
+    view.addItem(.separator())
     view.command("Zoom In", #selector(Browser.zoomIn), "=")
     view.command("Zoom Out", #selector(Browser.zoomOut), "-")
     view.command("Actual Size", #selector(Browser.resetZoom), "0")
@@ -99,6 +103,7 @@ extension Application {
     window.command("Zoom", #selector(NSWindow.performZoom(_:)))
     NSApp.windowsMenu = window
     NSApp.mainMenu = bar
+    installTitlebarHandling()
     // A focused web view can consume key equivalents before the responder
     // chain reaches our browser commands. Give just these menus priority
     // inside Artery page views. Leave editing, sheets and popups to AppKit.
@@ -117,13 +122,42 @@ extension Application {
       return event
     }
   }
+  // Full-size titlebars can interpret a click as the start of a drag.
+  // Forward the Metal toolbar presses to the Blood view consistently
+  // across the titlebar boundary. Blood tracks releases and drags. Leave
+  // native title buttons, the drag margin and hosted views to AppKit.
+  private func installTitlebarHandling() {
+    guard titlebarClicks == nil else { return }
+    titlebarClicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+      guard let window = event.window, let browser = window.windowController as? Browser,
+        window.attachedSheet == nil, !browser.paletteVisible
+      else { return event }
+      let root = browser.root
+      let point = root.convert(event.locationInWindow, from: nil)
+      let y = root.isFlipped ? point.y : root.bounds.height - point.y
+      let side = browser.renderedLayout == .sidebar
+      guard y >= 8 && y < (side ? 50 : 48),
+        point.x >= (side ? 138 : 86) && point.x < (side ? 230 : root.bounds.width - 8),
+        let frame = root.superview,
+        root.hitTest(frame.convert(event.locationInWindow, from: nil)) === browser.editorView
+      else { return event }
+      if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+      // The view forwards the event to its superview after recording it.
+      let movable = window.isMovable
+      window.isMovable = false
+      browser.editorView.mouseDown(with: event)
+      window.isMovable = movable
+      return nil
+    }
+  }
+
   @objc func toggleHistory(_ sender: NSMenuItem) {
     sender.state = sender.state == .on ? .off : .on
     UserDefaults.standard.set(sender.state == .on, forKey: "PauseHistory")
   }
   @objc func changeProvider(_ sender: NSMenuItem) {
     UserDefaults.standard.set(sender.tag, forKey: "SearchProvider")
-    sender.menu?.items.forEach { $0.state = $0 == sender ? .on : .off }
+    for item in sender.menu?.items ?? [] { item.state = item == sender ? .on : .off }
   }
 }
 extension Browser {
@@ -141,8 +175,14 @@ extension Browser {
     m.addItem(.separator())
     m.command(session.current.pinned ? "Unpin Tab" : "Pin Tab", #selector(pinTab), target: self)
     m.command("Duplicate Tab", #selector(duplicateTab), target: self)
+    m.addItem(.separator())
+    m.command("Appearance…", #selector(customize), ",", target: self)
+    let side = AppearancePreferences.shared.layout == .sidebar
+    let y = side ? root.bounds.height - 40 : 45
     m.popUp(
-      positioning: nil, at: .init(x: 186, y: root.isFlipped ? root.bounds.height - 40 : 40),
+      positioning: nil,
+      at: .init(
+        x: side ? 186 : root.bounds.width - 32, y: root.isFlipped ? y : root.bounds.height - y),
       in: root)
   }
 }

@@ -1,27 +1,24 @@
 #!/bin/bash
 # Run the restored-tabs workload. A local Git checkout can additionally
-# rebuild the 0.4.0 Blood library and run it against this same Swift host.
+# rebuild the 0.5.0 app with its matching header and the same workload.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/toolchain.sh
 scripts/build.sh --release --test
 unset ARTERY_REFERENCE
 if [[ "${1:-}" == --compare ]]; then
-    revision=2f00770442e5c4f269187b6f0c8fb114e3a9db05
+    revision=81fc58a0a799da4ec756e8245be1fd17d09b8227
     ref=.build/ReferenceTests.app
     dir=$(mktemp -d "$PWD/.build/reference.XXXXXX")
-    git archive "$revision" core package.blood package.lock | tar -x -C "$dir"
+    git archive "$revision" core mac scripts tests package.blood package.lock | tar -x -C "$dir"
+    diff -u "$dir/tests/Scale.swift" tests/Scale.swift
     (
         cd "$dir"
-        blood build artery --release --emit cdylib --emit-header reference.h -o libArtery.dylib
-        sed -n '/^typedef struct artery_/,/^} artery_/p; /^extern .* artery_/p' reference.h > api.txt
+        scripts/build.sh --release --test
+        sed -n '/^typedef struct artery_/,/^} artery_/p; /^extern .* artery_/p' .build/ArteryCore.h > api.txt
+        diff -u tests/api.txt api.txt
     )
-    sed -n '/^typedef struct artery_/,/^} artery_/p; /^extern .* artery_/p' .build/ArteryCore.h > .build/current-api.txt
-    diff -u .build/current-api.txt "$dir/api.txt"
-    ditto .build/ArteryTests.app "$ref"
-    cp "$dir/libArtery.dylib" "$ref/Contents/Frameworks/"
-    codesign --force --sign - "$ref/Contents/Frameworks/libArtery.dylib"
-    codesign --force --sign - "$ref"
+    ditto "$dir/.build/ArteryTests.app" "$ref"
     codesign --verify --deep --strict "$ref"
 fi
 measure_tabs() {

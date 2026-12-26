@@ -1,0 +1,160 @@
+namespace artery
+
+// The appearance panel and command palette share one input overlay and
+// return focus to the same element. Only a menu command changes defaults.
+@derive(Copy)
+pub enum DesignEvent {
+    Move { delta: u64 }
+    Select { index: u64 }
+    Apply
+    Close
+}
+
+priv fn design(move event: DesignEvent) -> Intent { .Design { event:move event } }
+
+pub fn configure(mut s: Chrome, move event: DesignEvent, mut cmds: ui.Cmds<Intent>) {
+    if !s.palette.design { return }
+    match move event {
+        .Close => { palette_dismiss(mut s,mut cmds); return }
+        .Move { delta } => {
+            s.palette.control = (s.palette.control+delta)%8
+            s.palette.key_focus = true
+            return
+        }
+        .Select { index } => {
+            s.palette.control = index
+            s.palette.key_focus = false
+        }
+        .Apply => {}
+    }
+    let at = s.palette.control
+    if at == 7 { palette_dismiss(mut s,mut cmds); return }
+    if at == 6 { s.outbox.push(Request { name:"resetLook" }); return }
+    let mode = at%3
+    s.outbox.push(Request { name:if at < 3 { "appearance" } else { "layout" }, value:"$mode" })
+}
+
+priv fn preview(mut v: ui.View<Intent>, t: Look, at: u64) {
+    let outer = v.style(ui.Style { bg:.Some(t.tone(0.10)),radius:6.0 })
+    let web = v.style(ui.Style { bg:.Some(t.paper()),radius:3.0 })
+    let dim = v.style(ui.Style { bg:.Some(t.tone(0.24)),radius:2.0 })
+    let dot = v.style(ui.Style { bg:.Some(blood_red(1.0)),radius:2.0 })
+    v.col("preview",ui.Box { w:.Fixed(102.0),h:.Fixed(58.0),gap:3.0,pad:ui.Insets.all(4.0),style:outer }) { mut v =>
+        if at != 0 {
+            v.row("bar",ui.Box { h:.Fixed(5.0),align:.Center,gap:3.0 }) { mut v =>
+                v.rect("mark",ui.Box { w:.Fixed(5.0),h:.Fixed(4.0),style:dot })
+                v.rect("location",ui.Box { w:.Fill,h:.Fixed(4.0),style:web })
+            }
+            if at == 1 {
+                v.row("tabs",ui.Box { h:.Fixed(5.0),gap:3.0 }) { mut v =>
+                    v.rect("first",ui.Box { w:.Fill,h:.Fill,style:web })
+                    v.rect("second",ui.Box { w:.Fill,h:.Fill,style:dim })
+                    v.rect("third",ui.Box { w:.Fill,h:.Fill,style:dim })
+                }
+            }
+        }
+        v.row("body",ui.Box { h:.Fill,gap:4.0 }) { mut v =>
+            if at == 0 {
+                v.col("rail",ui.Box { w:.Fixed(21.0),gap:4.0 }) { mut v =>
+                    v.rect("mark",ui.Box { w:.Fixed(5.0),h:.Fixed(4.0),style:dot })
+                    v.rect("first",ui.Box { w:.Fill,h:.Fixed(5.0),style:web })
+                    v.rect("second",ui.Box { w:.Fill,h:.Fixed(4.0),style:dim })
+                    v.rect("third",ui.Box { w:.Fill,h:.Fixed(4.0),style:dim })
+                }
+            }
+            v.rect("site",ui.Box { w:.Fill,h:.Fill,style:web })
+        }
+    }
+    v.decorative()
+}
+
+priv fn design_option(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, label: str, glyph: str) {
+    let selected = if i < 3 { t.mode == i } else { t.layout == i-3 }
+    let focus = p.key_focus && p.control == i
+    let border = if focus { t.ink() } else if selected { blood_red(1.0) } else { t.tone(0.14) }
+    let style = v.style(ui.Style {
+        bg:if selected { .Some(blood_red(if t.dark { 0.12 } else { 0.04 })) } else { .None }
+        hover_bg:.Some(t.tone(0.06)), radius:12.0
+        border:.Some(border),border_w:if selected || focus { 1.6 } else { 0.8 }
+    })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,if selected { 2 } else { 1 }) })
+    v.col_ix(i+1, ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center,gap:10.0,style }) { mut v =>
+        if i >= 3 { preview(mut v,t,i-3) }
+        v.row("name",ui.Box { w:.Hug,h:.Fixed(19.0),align:.Center,gap:6.0 }) { mut v =>
+            if i < 3 {
+                v.system_symbol("glyph",glyph,18.0,13.0,1,.Color(if selected { blood_red(1.0) } else { t.ink() }))
+            }
+            v.text("label",label,text)
+            if selected { v.system_symbol("check","checkmark",14.0,11.0,2,.Color(blood_red(1.0))) }
+        }
+    }
+    v.on_click(design(.Select { index:i }))
+    v.describe_click_label(label)
+    v.describe_radio(selected)
+}
+
+priv fn design_button(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, label: str) {
+    let primary = i == 7
+    let focus = p.key_focus && p.control == i
+    let style = v.style(ui.Style {
+        bg: .Some(t.tone(if primary { 1.0 } else { 0.0 }))
+        border:if focus { .Some(blood_red(1.0)) } else { .None }
+        border_w:if focus { 2.0 } else { 0.0 }, radius:9.0
+        hover_bg:.Some(t.tone(if primary { 0.84 } else { 0.06 }))
+    })
+    let text = v.style(ui.Style {
+        color:.Some(if primary { t.frame() } else { t.ink() })
+        font:ui.Font.sized(13.0,if primary { 2 } else { 1 })
+    })
+    v.row_ix(i,ui.Box { w:.Hug,h:.Fixed(34.0),align:.Center,pad:ui.Insets.xy(if primary { 22.0 } else { 9.0 },0.0),style }) { mut v =>
+        v.text("label",label,text)
+    }
+    v.on_click(design(.Select { index:i }))
+    v.describe_click_label(label)
+}
+
+pub fn draw_design(mut v: ui.View<Intent>, p: Palette, t: Look) {
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.16)),border_w:1.0,radius:20.0,
+        shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(20.0,2) })
+    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let line = v.style(ui.Style { bg:.Some(t.tone(0.11)) })
+    v.stack("appearance",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(design(.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},design(.Close))
+        v.key(.Tab,ui.Mods {},design(.Move { delta:1 }))
+        v.key(.Tab,ui.Mods { shift:true },design(.Move { delta:7 }))
+        v.key(.Left,ui.Mods {},design(.Move { delta:7 }))
+        v.key(.Right,ui.Mods {},design(.Move { delta:1 }))
+        v.key(.Up,ui.Mods {},design(.Move { delta:5 }))
+        v.key(.Down,ui.Mods {},design(.Move { delta:3 }))
+        v.key(.Space,ui.Mods {},design(.Apply))
+        v.key(.Enter,ui.Mods {},design(.Apply))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(512.0),h:.Fixed(352.0),pad:ui.Insets.all(24.0),gap:15.0,style:card }) { mut v =>
+                v.describe_pane_title("Appearance")
+                v.text("title","Appearance",title)
+                v.row("colors",ui.Box { h:.Fixed(46.0),gap:10.0 }) { mut v =>
+                    design_option(mut v,t,p,0,"System","circle.lefthalf.filled")
+                    design_option(mut v,t,p,1,"Light","sun.max")
+                    design_option(mut v,t,p,2,"Dark","moon")
+                }
+                v.text("tabs","Tab layout",label)
+                v.row("layouts",ui.Box { h:.Fixed(110.0),gap:10.0 }) { mut v =>
+                    design_option(mut v,t,p,3,"Sidebar","")
+                    design_option(mut v,t,p,4,"Top tabs","")
+                    design_option(mut v,t,p,5,"Compact","")
+                }
+                v.rect("divider",ui.Box { w:.Fill,h:.Fixed(1.0),style:line })
+                v.row("actions",ui.Box { h:.Fixed(34.0),align:.Center }) { mut v =>
+                    design_button(mut v,t,p,6,"Reset to Defaults")
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    design_button(mut v,t,p,7,"Done")
+                }
+            }
+        }
+    }
+}

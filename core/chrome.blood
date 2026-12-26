@@ -7,7 +7,10 @@ pub enum Intent {
     Edit { change: ui.FieldChange }
     FocusPalette
     Pick { event: PickerEvent }
+    Design { event: DesignEvent }
+    FocusDesign
     FocusAddress
+    RetainLocation
     FocusHome
     Cancel
     Submit
@@ -23,6 +26,7 @@ pub struct Request {
 pub struct Chrome {
     session: Session = Session {}
     recent: Vec<u64> = []
+    look: Look = Look {}
     revision: u64 = 0
     tab_first: u64 = 0
     palette: Palette = Palette {}
@@ -45,12 +49,15 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
         .Pick { event } => picker(mut s,move event,mut cmds)
+        .Design { event } => configure(mut s,move event,mut cmds)
+        .FocusDesign => cmds.focus(ui.Id.none())
+        .RetainLocation => cmds.focus(address_id(s))
         .FocusAddress => {
             s.palette = Palette {}
             s.editing = true
             s.field.set(s.url)
             s.field.select_all()
-            cmds.focus(ui.key("window").child("root").child("sidebar").child("address"))
+            cmds.focus(address_id(s))
         }
         .FocusHome => {
             s.editing = false
@@ -84,29 +91,35 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
     move cmds
 }
 
-pub fn ink() -> ui.Color { ui.Color.srgb(0,0,0,1.0) }
-pub fn paper() -> ui.Color { ui.Color.srgb(245,245,245,1.0) }
-pub fn shade(alpha: f32) -> ui.Color { ui.Color.srgb(0,0,0,alpha) }
-pub fn blood_red(alpha: f32) -> ui.Color { ui.Color.srgb(220,31,58,alpha) }
-
-pub fn icon_button(mut v: ui.View<Intent>, name: str, symbol: str, enabled: bool, id: u64) {
-    let base = if enabled { ink() } else { shade(0.26) }
+pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enabled: bool, id: u64) {
+    let base = if enabled { t.ink() } else { t.tone(0.26) }
     let style = v.style(ui.Style {
         radius: 8.0
-        hover_bg: .Some(ui.Color.srgb(245,245,245,0.7))
-        pressed_bg: .Some(shade(0.07))
+        hover_bg: .Some(t.fill(0.7))
+        pressed_bg: .Some(t.tone(0.07))
     })
     v.row(name,ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
         v.system_symbol("glyph", symbol, 18.0, 13.0, 1, .Color(base))
     }
-    if enabled { v.on_click(.Action { name: name.clone(), id }) }
+    if enabled {
+        v.on_click(.Action { name: name.clone(), id })
+        let label = match name {
+            "back" => "Back", "forward" => "Forward", "close" => "Close tab",
+            "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
+            "options" => "More options", "commands" => "Command palette",
+            "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
+            "showExtension" => "Show extension", _ => name.clone()
+        }
+        v.describe_click_label(label)
+    }
 }
 
 pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
+    let t = s.look
     let style = v.style(ui.Style {
-        bg: .Some(paper())
-        color: .Some(ink())
-        border: .Some(shade(0.13))
+        bg: .Some(t.paper())
+        color: .Some(t.ink())
+        border: .Some(t.tone(0.13))
         pressed_border: .Some(blood_red(if large { 0.55 } else { 0.86 }))
         caret_ink: .Some(blood_red(1.0))
         shadow_blur: if large { 15.0 } else { 0.0 }
@@ -128,67 +141,78 @@ pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
     v.on_key(.Escape, ui.Mods {}, .Cancel)
 }
 
-pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool) {
+pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, t: Look, width: ui.Sizing) {
     let row = v.style(ui.Style {
-        bg: if selected { .Some(paper()) } else { .None }
-        hover_bg: .Some(ui.Color.srgb(245,245,245,0.71))
+        bg: if selected { .Some(t.paper()) } else { .None }
+        hover_bg: .Some(t.fill(0.71))
         radius: 10.0
         clip_children: true
     })
     let text = v.style(ui.Style {
-        color: .Some(ink())
+        color: .Some(t.ink())
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
-    v.row_ix(id,ui.Box { h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0,0.0), style: row }) { mut v =>
+    v.row_ix(id,ui.Box { w:width, h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0,0.0), style: row }) { mut v =>
         let glyph = if tab.pinned { "pin.fill" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
-        v.system_symbol("glyph",glyph,17.0,13.0,0,.Color(if selected { blood_red(1.0) } else { ink() }))
+        v.system_symbol("glyph",glyph,17.0,13.0,0,.Color(if selected { blood_red(1.0) } else { t.ink() }))
         let label = if !tab.title.is_empty() { tab.title.clone() } else if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
-        v.text_box("title",label,.Fill,.Hug,text)
-        if selected { icon_button(mut v, "close", "xmark", true, id) }
+        v.text_box("title",label,.Fill,.Fixed(19.0),text)
+        if selected { icon_button(mut v,t, "close", "xmark", true, id) }
     }
     v.on_click(.Action { name: "select", id })
     v.describe_click_label(if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab" })
 }
 
-pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
-    let text = v.style(ui.Style { color: .Some(ink()), font: ui.Font.sized(13.0,1) })
+pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    icon_button(mut v,t,"back","chevron.left",s.back,0)
+    icon_button(mut v,t,"forward","chevron.right",s.forward,0)
+    icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },s.page,0)
+}
+
+pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
     let button = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(245,245,245,0.76))
-        hover_bg: .Some(paper())
-        border_w: 0.75, border: .Some(shade(0.10))
-        radius: 10.0, clip_children: true, color: .Some(ink())
+        bg: .Some(t.fill(0.76))
+        hover_bg: .Some(t.paper())
+        border_w: 0.75, border: .Some(t.tone(0.10))
+        radius: 10.0, clip_children: true, color: .Some(t.ink())
     })
-    v.col("sidebar",ui.Box { w: .Fixed(238.0), h: .Fill, gap: 9.0, pad: ui.Insets.all(12.0) }) { mut v =>
-        v.row("tools",ui.Box { h: .Fixed(30.0), align: .Center, gap: 2.0 }) { mut v =>
-            v.spacer("lights",.Fill,.Fixed(1.0))
-            icon_button(mut v,"back","chevron.left",s.back,0)
-            icon_button(mut v,"forward","chevron.right",s.forward,0)
-            icon_button(mut v,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },s.page,0)
-        }
-        if s.editing {
-            address_field(mut v,s,false)
-        } else {
-            v.row("locationStrip",ui.Box { h: .Fixed(38.0), align: .Center, gap: 5.0 }) { mut v =>
-                v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
-                    let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
-                    v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(ink()))
-                    let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
-                    v.text_box("addressLabel",label,.Fill,.Hug,text)
-                    if !s.page { v.text("hint","⌘L",text) }
-                }
-                v.on_click(.FocusAddress)
-                if s.addon_active && !s.private_mode {
-                    icon_button(mut v,"showExtension","puzzlepiece.extension.fill",true,0)
-                    v.describe_click_label("Show Extension")
-                }
+    if s.editing {
+        address_field(mut v,s,false)
+    } else {
+        v.row("locationStrip",ui.Box { w: .Fill, h: .Fixed(38.0), align: .Center, gap: 5.0 }) { mut v =>
+            v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
+                let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
+                v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
+                let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
+                v.text_box("addressLabel",label,.Fill,.Fixed(19.0),text)
+                if !s.page { v.text("hint","⌘L",text) }
+            }
+            v.on_click(.Action { name:"location" })
+            if s.addon_active && !s.private_mode {
+                icon_button(mut v,t,"showExtension","puzzlepiece.extension.fill",true,0)
             }
         }
-        let divider = v.style(ui.Style { bg: .Some(shade(0.12)) })
-        v.spacer_styled("line",.Fill,.Fixed(1.0),divider)
-        let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(paper()) })
+    }
+}
+
+pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
+    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.all(12.0) }) { mut v =>
+        v.row("tools",ui.Box { h: .Fixed(30.0), align: .Center, gap: 2.0 }) { mut v =>
+            v.spacer("lights",.Fill,.Fixed(1.0))
+            navigation_tools(mut v,s)
+        }
+        location_strip(mut v,s)
+        let divider = v.style(ui.Style { bg: .Some(t.tone(0.12)) })
+        v.rect("line",ui.Box { w:.Fill,h:.Fixed(1.0),style:divider })
+        let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.paper()) })
         v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
-            v.system_symbol("plus","plus",16.0,13.0,1,.Color(ink()))
+            v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
             v.text_box("label","New tab",.Fill,.Hug,text)
             v.text("shortcut","⌘T",text)
         }
@@ -206,12 +230,12 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
             let label = if s.private_mode { "Private" } else { "Artery" }
             v.text_box("name",label,.Fill,.Hug,text)
             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
-                v.system_symbol("cmd","command",14.0,11.0,1,.Color(ink()))
+                v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
                 v.text("letter","K",text)
             }
             v.on_click(.Action { name:"commands" })
             v.describe_click_label("Open Command Palette")
-            icon_button(mut v,"options","ellipsis.circle",true,0)
+            icon_button(mut v,t,"options","ellipsis.circle",true,0)
         }
     }
 }

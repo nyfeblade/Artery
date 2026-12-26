@@ -33,6 +33,9 @@ final class Browser: NSWindowController {
   var paletteTab: UInt64 = 0
   var pendingPalette: UInt64?
   var paletteVisible = false
+  var renderedLayout: AppearancePreferences.Layout?
+  var renderedDark: Bool?
+  var renderedContrast: Bool?
   var dirty = true {
     didSet { if dirty && !oldValue { wake() } }
   }
@@ -83,14 +86,13 @@ final class Browser: NSWindowController {
     #endif
     super.init(window: w)
     w.windowController = self
-    surface.frame = NSRect(
-      x: 238, y: 8, width: root.bounds.width - 246, height: root.bounds.height - 16)
+    let style = AppearancePreferences.shared
+    style.register(self)
+    surface.appearance = NSApp.effectiveAppearance
+    applyAppearance(style, message: false)
     surface.autoresizingMask = [.width, .height]
-    surface.round(15, fill: NSColor(0xf5f5f5), line: NSColor(0x000000, 0.12))
     surface.layer?.masksToBounds = true
     root.addSubview(surface)
-    findBar.frame.origin = CGPoint(
-      x: root.bounds.width - 382, y: root.isFlipped ? 18 : root.bounds.height - 62)
     findBar.autoresizingMask =
       root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(findBar)
@@ -119,6 +121,7 @@ final class Browser: NSWindowController {
   func shutdown() {
     guard !ended else { return }
     ended = true
+    AppearancePreferences.shared.unregister(self)
     session.flush()
     library.flush()
     for p in pages.values {
@@ -137,13 +140,21 @@ final class Browser: NSWindowController {
     dirty = false
     let p = page
     let url = p?.url
+    let style = AppearancePreferences.shared
+    let message = p?.failure ?? notice
+    if renderedLayout != style.layout {
+      displayedAddon?.dismiss()
+      renderedLayout = style.layout
+    }
+    applyAppearance(style, message: !message.isEmpty)
     var flags = artery_PageState(
       page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
       forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
-      addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil)
+      addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil,
+      appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
+      dark: style.dark, contrast: style.contrast)
     let site = (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
     let address = url?.absoluteString ?? session.current.url
-    let message = p?.failure ?? notice
     Array(address.utf8).withUnsafeBufferPointer { link in
       Array(site.utf8).withUnsafeBufferPointer { domain in
         Array(message.utf8).withUnsafeBufferPointer { status in
@@ -243,6 +254,7 @@ final class Browser: NSWindowController {
     -> WebPage
   {
     let p = WebPage(store: store, config: config, addon: isPrivate ? nil : addon)
+    p.view.appearance = NSApp.effectiveAppearance
     p.transfers = transfers
     pages[id] = p
     if library.available {

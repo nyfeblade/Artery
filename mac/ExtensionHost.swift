@@ -239,9 +239,12 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
     popupDeadline = 0
     popup = popover
     popover.behavior = .transient
+    let layout = AppearancePreferences.shared.layout
+    let x = layout == .sidebar ? 198 : anchor.bounds.width - (layout == .top ? 164 : 197)
+    let y: CGFloat = layout == .sidebar ? 64 : 14
     popover.show(
       relativeTo: NSRect(
-        x: 198, y: anchor.isFlipped ? 56 : anchor.bounds.height - 84, width: 30, height: 28),
-      of: anchor, preferredEdge: .maxX)
+        x: x, y: anchor.isFlipped ? y : anchor.bounds.height - y - 28, width: 30, height: 28),
+      of: anchor, preferredEdge: layout == .sidebar ? .maxX : .minY)
   }
 }

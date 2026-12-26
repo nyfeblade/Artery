@@ -45,7 +45,7 @@ func icon(_ name: String, _ label: String, _ target: AnyObject, _ action: Select
   b.bezelStyle = .regularSquare
   b.toolTip = label
   b.setAccessibilityLabel(label)
-  b.contentTintColor = NSColor(0x000000)
+  b.contentTintColor = .labelColor
   return b
 }
 
@@ -53,7 +53,7 @@ final class Field: NSTextField {
   init(_ placeholder: String) {
     super.init(frame: .zero)
     font = .systemFont(ofSize: 13)
-    textColor = NSColor(0x000000)
+    textColor = .labelColor
     placeholderString = placeholder
     setAccessibilityLabel(placeholder)
     isBezeled = false

@@ -1,0 +1,48 @@
+namespace artery
+
+// Appearance mode: system, light, dark. Layout: sidebar, top tabs, compact.
+// The platform resolves system colors. Blood owns the chrome's palette and dimensions.
+@derive(Copy, Eq)
+pub struct Look {
+    mode: u64 = 0
+    layout: u64 = 0
+    dark: bool = false
+    contrast: bool = false
+}
+
+pub fn Look.ink(t: Look) -> ui.Color { t.tone(1.0) }
+pub fn Look.tone(t: Look, alpha: f32) -> ui.Color {
+    let a = if t.contrast && alpha > 0.0 && alpha < 1.0 { std.num.min(1.0,alpha*1.45+0.06) } else { alpha }
+    if t.dark { ui.Color.srgb(245,245,245,a) } else { ui.Color.srgb(0,0,0,a) }
+}
+pub fn Look.fill(t: Look, alpha: f32) -> ui.Color {
+    if t.dark { ui.Color.srgb(34,34,34,alpha) } else { ui.Color.srgb(245,245,245,alpha) }
+}
+pub fn Look.paper(t: Look) -> ui.Color { t.fill(1.0) }
+pub fn Look.frame(t: Look) -> ui.Color {
+    if t.dark { ui.Color.srgb(0,0,0,1.0) } else { ui.Color.srgb(231,231,231,1.0) }
+}
+pub fn Look.scrim(t: Look) -> ui.Color {
+    ui.Color.srgb(0,0,0,if t.dark { 0.48 } else { 0.17 })
+}
+pub fn blood_red(alpha: f32) -> ui.Color { ui.Color.srgb(220,31,58,alpha) }
+
+// The Mac sibling view uses these same insets. Site pixels are never tinted.
+pub fn page_left(layout: u64) -> u64 { if layout == 0 { 238 } else { 8 } }
+
+pub fn page_top(layout: u64, message: bool) -> u64 {
+    if layout == 0 { return 8 }
+    let toolbar = if layout == 1 { 96u64 } else { 56u64 }
+    toolbar + if message { 24 } else { 0 }
+}
+
+@export("artery_left")
+pub fn left_inset(layout: u64) -> u64 { page_left(layout) }
+
+@export("artery_top")
+pub fn top_inset(layout: u64, message: bool) -> u64 { page_top(layout,message) }
+
+pub fn address_id(s: Chrome) -> ui.Id {
+    let bar = ui.key("window").child("root").child("sidebar")
+    if s.look.layout == 0 { bar.child("address") } else { bar.child("tools").child("address") }
+}

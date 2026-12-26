@@ -13,6 +13,10 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 5. [Session.swift](../mac/Session.swift) relays page changes by tab ID through [bridge.blood](../core/bridge.blood). [session.blood](../core/session.blood) ignores updates to retired tabs. When the projection changes, the next UI pass updates the Blood widgets.
 6. Blood serializes the session. Foundation coalesces writes and atomically replaces the normal session file in the app container. Private windows have no session file.
 
+## Change the layout
+
+[customize.blood](../core/customize.blood) draws the Appearance panel. [top_bar.blood](../core/top_bar.blood) shares navigation and tab controls with the sidebar. [appearance.blood](../core/appearance.blood) defines colors and page dimensions for all three layouts. The host calls those same functions to place WebKit and Find. [Appearance.swift](../mac/Appearance.swift) reads macOS display preferences and stores three numbers for the chosen mode, layout and last expanded layout. It applies settings across windows without transferring a page or tab between them.
+
 ## Follow a tab
 
 Blood selects a neighbor on close and keeps a bounded undo list in memory. Reopening assigns a fresh ID so late page events cannot overwrite the new tab. Restoration checks schema, unique IDs, selection, sizes, pin order and schemes. The Mac adapter creates the selected view first. Other restored views load on demand.

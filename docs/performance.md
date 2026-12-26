@@ -2,13 +2,32 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.6.0
+
+Adding three layouts left the median time for one sidebar switch and one UI update within 0.01 ms of the previous build in this run. The first ⌘K open exceeded the 30 ms target in both session sizes. The next twelve openings stayed under 21 ms.
+
+These are milliseconds on the M1 Pro in the default sidebar layout. Each run has 60 switches between three loaded WebKit views, 1,000 saved pages, 512 history items and 13 command searches. Restored records represent the full tab list. Only the three active test pages were loaded during timing. The test measures a selection through one Blood UI update and excludes the wait for web content to repaint.
+
+| Restored records and build | Switch median | Switch p95 | First ⌘K | Slowest later ⌘K | Key update p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [100, 0.5](results/alpha-060/before-100.json) | 16.65 | 16.91 | 33.56 | 18.85 | 17.02 |
+| [100, 0.6](results/alpha-060/after-100.json) | 16.64 | 16.88 | 30.55 | 20.37 | 17.31 |
+| [1,000, 0.5](results/alpha-060/before-1000.json) | 16.65 | 16.93 | 42.15 | 18.83 | 17.33 |
+| [1,000, 0.6](results/alpha-060/after-1000.json) | 16.66 | 16.84 | 31.22 | 18.41 | 16.87 |
+
+[Run order and CPU measurements](results/alpha-060/comparison.txt) show a mixed picture. At 100 records, median key processing used 1.47 ms of main-thread CPU, up from 0.97 ms. At 1,000 it fell to 0.93 ms from 1.12 ms. These are single sequential runs with an uncontrolled display cadence. They cannot establish a speedup or compare Artery with another browser.
+
+The [release repeat](results/alpha-060/packaged-1000.json) with 1,000 records had a 16.91 ms switch p95 and a 23.16 ms key update p95. Its first open took 37.64 ms, and the slowest subsequent open took 19.27 ms. In the [separate command test](results/alpha-060/commands.json), the first open took 33.99 ms and the 25 warm opens had a 21.85 ms p95. First-use work merits separate profiling. [Release checks](results/alpha-060/checks.txt) include native layout and sandbox tests.
+
+Use `scripts/scale.sh` for the current build. In a Git checkout containing commit 81fc58a, `scripts/scale.sh --compare` builds 0.5.0 with its matching host because the appearance work changed the generated interface. Both builds run the same [workload](../tests/Scale.swift).
+
 ## Alpha 0.5.0
 
 The sidebar now lays out a window of rows instead of the entire list. Selection alone no longer copies all the tab records into the Blood desktop. A quiet browser waits for events for up to 500 ms, with a shorter wait during active frames. WebKit signals and input wake the event loop.
 
 ### A full library and large restored session
 
-[Scale.swift](../tests/Scale.swift) loads 1,000 bookmarks, 512 history entries and a restored session. Three WebKit views are live during timing. It jumps between the first, middle and last tab 60 times, then opens ⌘K 13 times, types a query each time and selects the expected page. The test also checks click targets after scrolling and pinning on the current build. Use **scripts/scale.sh** for the current results. In a Git checkout containing commit 2f00770, **scripts/scale.sh --compare** also rebuilds the 0.4.0 core for the same optimized Swift test host. The original comparison below used the retained 0.4.0 test library.
+[Scale.swift](../tests/Scale.swift) loads 1,000 bookmarks, 512 history entries and a restored session. Three WebKit views are live during timing. It jumps between the first, middle and last tab 60 times, then opens ⌘K 13 times, types a query each time and selects the expected page. The test also checks click targets after scrolling and pinning on the current build. Use **scripts/scale.sh** for the current results. The 0.5.0 comparison script rebuilt the 0.4.0 core against the same optimized Swift test host. The original comparison below used the retained 0.4.0 test library.
 
 The table reports medians in milliseconds on the M1 Pro. The CPU clock is for the main thread alone. The elapsed clock covers a host selection and one Blood input and presentation pass. A loop of back-to-back changes can wait for the display cadence. A reduction in CPU time does not guarantee a visibly faster frame.
 

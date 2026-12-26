@@ -6,7 +6,7 @@ extension Browser {
   @objc func savedPages() { requestPalette(2) }
   @objc func searchTabs() { requestPalette(1) }
 
-  private func requestPalette(_ scope: UInt64) {
+  func requestPalette(_ scope: UInt64) {
     if (scope == 2 || scope == 3) && !library.available {
       notify(
         isPrivate ? "History and bookmarks are off in private windows." : "Library unavailable.")
@@ -86,11 +86,19 @@ extension Browser {
   func performCommand(_ command: String, id: UInt64, value: String) {
     if id != 0 && !session.tabs.contains(where: { $0.id == id }) { return }
     switch command {
+    case "customize": customize()
+    case "compact": AppearancePreferences.shared.toggleCompact()
+    case "resetLook": AppearancePreferences.shared.reset()
+    case "appearance": if let tag = Int(value) { AppearancePreferences.shared.chooseMode(tag) }
+    case "layout": if let tag = Int(value) { AppearancePreferences.shared.chooseLayout(tag) }
+    case "previous": previousTab()
+    case "next": nextTab()
     case "addExtension": chooseExtension()
     case "showExtension": showExtension()
     case "endExtension": closeExtension()
     case "restoreFocus": restoreFocus()
     case "commands": palette()
+    case "tabs": searchTabs()
     case "new": newTab()
     case "private": Application.shared.newPrivate()
     case "go": navigate(value)

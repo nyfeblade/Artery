@@ -16,20 +16,23 @@ pub fn mark(mut c: ui.canvas.Ctx, _time: ui.Time) {
 }
 
 pub fn home(mut v: ui.View<Intent>, s: Chrome) {
-    let tint = ui.Color.srgb(235,235,235,1.0)
+    let t = s.look
+    let base = if t.dark { ui.Color.srgb(16,16,16,1.0) } else { t.paper() }
+    let tint = if t.dark { ui.Color.srgb(7,7,7,1.0) } else { ui.Color.srgb(235,235,235,1.0) }
     let style = v.style(ui.Style {
         radius: 15.0
         clip_children: true
-        bg: .Some(paper())
-        gradient: .Some(ui.Gradient { from: paper(), to: tint, vertical: true })
+        bg: .Some(base)
+        gradient: .Some(ui.Gradient { from: base, to: tint, vertical: true })
     })
     let title = v.style(ui.Style {
         font: ui.Font.sized(37.0,2)
-        color: .Some(ink())
+        color: .Some(t.ink())
     })
-    let size = ui.Size { w: std.num.max(1.0,v.width()-246.0), h: std.num.max(1.0,v.height()-16.0) }
+    let size = ui.Size { w: std.num.max(1.0,v.width()-page_left(t.layout).to_f32()-8.0), h: std.num.max(1.0,v.height()-page_top(t.layout,!s.status.is_empty()).to_f32()-8.0) }
     v.stack("home",ui.Box { h: .Fill, style }) { mut v =>
-      v.canvas("horizon",size,horizons)
+      if t.dark { v.canvas("horizon",size,dark_horizons) }
+      else { v.canvas("horizon",size,horizons) }
       v.col("center",ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 26.0 }) { mut v =>
         v.row("brand",ui.Box { w: .Hug, h: .Fixed(50.0), align: .Center, gap: 12.0 }) { mut v =>
             v.canvas("mark",ui.Size { w: 42.0, h: 44.0 },mark)
@@ -46,16 +49,25 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
 }
 
 pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
-    let style = v.style(ui.Style { bg: .Some(ui.Color.srgb(231,231,231,1.0)) })
+    let t = s.look
+    let style = v.style(ui.Style { bg: .Some(t.frame()) })
     v.stack("window",ui.Box { h:.Fill }) { mut v =>
-        v.row("root",ui.Box {
-            h: .Fill, style
-            pad: ui.Insets { top: 8.0, right: 8.0, bottom: 8.0, left: 0.0 }
-        }) { mut v =>
-            sidebar(mut v,s)
-            if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
+        if t.layout == 0 {
+            v.row("root",ui.Box {
+                h: .Fill, style
+                pad: ui.Insets { top: 8.0, right: 8.0, bottom: 8.0, left: 0.0 }
+            }) { mut v =>
+                sidebar(mut v,s)
+                if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
+            }
+        } else {
+            v.col("root",ui.Box { h:.Fill,style,pad:ui.Insets.all(8.0) }) { mut v =>
+                top_bar(mut v,s)
+                if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
+            }
         }
-        if s.palette.open { draw_palette(mut v,s.palette) }
+        if s.palette.design { draw_design(mut v,s.palette,t) }
+        else if s.palette.open { draw_palette(mut v,s.palette,t) }
     }
 }
 
@@ -66,12 +78,15 @@ priv fn horizon_y(x: f32, i: u64) -> f32 {
 }
 
 // Draw quiet curves at the actual viewport scale, without a bitmap.
-pub fn horizons(mut c: ui.canvas.Ctx, _time: ui.Time) {
+pub fn horizons(mut c: ui.canvas.Ctx, _time: ui.Time) { waves(mut c,false) }
+pub fn dark_horizons(mut c: ui.canvas.Ctx, _time: ui.Time) { waves(mut c,true) }
+
+priv fn waves(mut c: ui.canvas.Ctx, dark: bool) {
     let w = c.bounds.w
     let h = c.bounds.h
     for i in 0..3 {
-        let base = shade(if i == 0 { 0.045 } else { 0.068 })
-        let edge = ui.Color.srgb(245,245,245,0.95)
+        let base = ui.Color.srgb(0,0,0,if dark { 0.62 } else if i == 0 { 0.045 } else { 0.068 })
+        let edge = if dark { ui.Color.srgb(27,27,27,0.90) } else { ui.Color.srgb(245,245,245,0.95) }
         let start: f32 = if i == 0 { 0.0 } else if i == 1 { 0.2272 } else { 0.4432 }
         for j in 0..21 {
             let x = start + (1.0-start) * j.to_f32() / 21.0

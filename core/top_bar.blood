@@ -1,0 +1,57 @@
+namespace artery
+
+pub fn top_tabs(n: u64, selected: u64, width: f32) -> TabRange {
+    let capacity = std.num.max(1u64,(std.num.max(0.0,width-122.0)/148.0).to_u64())
+    if n <= capacity { return TabRange { start:0,end:n } }
+    let start = std.num.min(n-capacity,(selected/capacity)*capacity)
+    TabRange { start, end:start+capacity }
+}
+
+priv fn horizontal_tabs(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let n = s.session.tabs.len()
+    let width = v.width()
+    let at = s.session.index(s.session.active) ?? 0
+    let tabs = top_tabs(n,at,width)
+    let overflow = tabs.end-tabs.start < n
+    let slot = std.num.min(224.0,(width - (if overflow { 118.0 } else { 56.0 }))/std.num.max(1u64,tabs.end-tabs.start).to_f32()-4.0)
+    v.row("horizontal",ui.Box { h:.Fixed(35.0),align:.Center,gap:4.0 }) { mut v =>
+        if overflow { icon_button(mut v,t,"previous","chevron.left",true,0) }
+        for i in tabs.start..tabs.end {
+            tab_row(mut v,s.session.tabs[i],i == at,t,.Fixed(slot))
+        }
+        if overflow { icon_button(mut v,t,"next","chevron.right",true,0) }
+        icon_button(mut v,t,"new","plus",true,0)
+        v.spacer("rest",.Fill,.Fixed(1.0))
+    }
+}
+
+pub fn top_bar(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let n = s.session.tabs.len()
+    let text = v.style(ui.Style { color:.Some(t.ink()), font:ui.Font.sized(12.5,1) })
+    let control = v.style(ui.Style { hover_bg:.Some(t.paper()),radius:8.0 })
+    let h = page_top(t.layout,!s.status.is_empty()).to_f32()-8.0
+    v.col("sidebar",ui.Box { h:.Fixed(h), gap:5.0 }) { mut v =>
+        v.row("tools",ui.Box { h:.Fixed(40.0),gap:5.0,align:.Center }) { mut v =>
+            v.spacer("lights",.Fixed(78.0),.Fixed(1.0))
+            navigation_tools(mut v,s)
+            location_strip(mut v,s)
+            if s.private_mode {
+                v.system_symbol("private","eyeglasses",23.0,16.0,1,.Color(t.ink()))
+                v.describe_image("Private window")
+            }
+            if t.layout == 2 { icon_button(mut v,t,"new","plus",true,0) }
+            v.row("count",ui.Box { w:.Hug,h:.Fixed(30.0),align:.Center,gap:5.0,pad:ui.Insets.xy(6.0,0.0),style:control }) { mut v =>
+                v.system_symbol("tabs","square.on.square",18.0,13.0,1,.Color(t.ink()))
+                v.text("total","$n",text)
+            }
+            v.on_click(.Action { name:"tabs" })
+            v.describe_click_label("Search $n tabs")
+            icon_button(mut v,t,"commands","command",true,0)
+            icon_button(mut v,t,"options","ellipsis.circle",true,0)
+        }
+        if t.layout == 1 { horizontal_tabs(mut v,s) }
+        if !s.status.is_empty() { v.text_box("status",s.status,.Fill,.Fixed(19.0),text) }
+    }
+}
