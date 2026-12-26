@@ -23,6 +23,7 @@ final class Browser: NSWindowController {
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
   weak var displayed: NSView?
+  private weak var displayedAddon: TabExtension?
   let isPrivate: Bool
   #if TESTING
     var onChromeTick: ((UInt64) -> Void)?
@@ -34,6 +35,7 @@ final class Browser: NSWindowController {
   var dirty = true {
     didSet { if dirty && !oldValue { wake() } }
   }
+  private(set) var selectionRevision: UInt64 = 0
   var focusPending = false {
     didSet { if focusPending && !oldValue { wake() } }
   }
@@ -71,7 +73,10 @@ final class Browser: NSWindowController {
     root = w.contentView!
     editorView = root.subviews.last!
     #if TESTING
-      store = .nonPersistent()
+      // Use a disposable sandboxed app identity with a regular store for
+      // WebExtension testing. Never grant an extension private data access.
+      let fixture = Bundle.main.bundleIdentifier == "dev.artery.browser.extensiontests"
+      store = fixture && !ephemeral ? .default() : .nonPersistent()
     #else
       store = ephemeral ? .nonPersistent() : .default()
     #endif
@@ -117,6 +122,7 @@ final class Browser: NSWindowController {
     library.flush()
     for p in pages.values {
       p.update = nil
+      (p as? WebPage)?.stopExtension()
       p.stop()
     }
     pages.removeAll()
@@ -132,7 +138,8 @@ final class Browser: NSWindowController {
     let url = p?.url
     var flags = artery_PageState(
       page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
-      forward: p?.canGoForward == true, editor: window?.firstResponder === editorView)
+      forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
+      addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil)
     let site = (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
     let address = url?.absoluteString ?? session.current.url
     let message = p?.failure ?? notice
@@ -187,6 +194,9 @@ final class Browser: NSWindowController {
   }
 
   func showSelected() {
+    selectionRevision &+= 1
+    displayedAddon?.dismiss()
+    displayedAddon = (page as? WebPage)?.addon
     findBar.reset()
     let tab = session.current
     if page == nil, !tab.url.isEmpty, let url = Bridge.safe(URL(string: tab.url)) {
@@ -214,8 +224,10 @@ final class Browser: NSWindowController {
   }
 
   @discardableResult
-  func attach(_ id: UInt64, config: WKWebViewConfiguration? = nil) -> WebPage {
-    let p = WebPage(store: store, config: config)
+  func attach(_ id: UInt64, config: WKWebViewConfiguration? = nil, addon: TabExtension? = nil)
+    -> WebPage
+  {
+    let p = WebPage(store: store, config: config, addon: isPrivate ? nil : addon)
     p.transfers = transfers
     pages[id] = p
     if library.available {

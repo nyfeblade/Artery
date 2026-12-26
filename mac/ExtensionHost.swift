@@ -1,0 +1,247 @@
+import AppKit
+import WebKit
+
+/// One controller on one explicitly authorized web view. Never put one on
+/// the regular browser configuration or share its user content controller.
+@MainActor protocol TabExtension: AnyObject {
+  var name: String { get }
+  func configure(_ config: WKWebViewConfiguration)
+  func bind(_ view: WKWebView)
+  func permits(_ url: URL?) -> Bool
+  func show()
+  func dismiss()
+  func stop()
+}
+
+@available(macOS 15.4, *)
+@MainActor
+final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExtensionWindow,
+  WKWebExtensionControllerDelegate
+{
+  enum Failure: Error, LocalizedError {
+    case unsuitable, invalidManifest, unrelated, inactive, unsupported
+    var errorDescription: String? {
+      switch self {
+      case .unsuitable: return "Choose a ZIP up to 100 MB and a loaded HTTPS page."
+      case .invalidManifest: return "WebKit found errors in this extension’s manifest."
+      case .unrelated: return "This extension doesn’t request access to the selected site."
+      case .inactive: return "The page changed. Choose the extension again."
+      case .unsupported: return "This version of WebKit cannot grant the selected site."
+      }
+    }
+  }
+
+  let name: String
+  let original: URL
+  let controller: WKWebExtensionController
+  let context: WKWebExtensionContext
+  private let pattern: WKWebExtension.MatchPattern
+  private weak var view: WKWebView?
+  private weak var owner: Browser?
+  private var active = false
+  private(set) var popup: NSPopover?
+  private var popupDeadline: TimeInterval = 0
+  private var temporaryFolder: URL?
+  let omitted: [String]
+  let unrecognized: [String]
+
+  static func eligible(_ url: URL?) -> Bool {
+    guard let url = Bridge.safe(url), let host = url.host(), !host.isEmpty,
+      host.utf8.allSatisfy({ byte in
+        (97...122).contains(byte) || (65...90).contains(byte) || (48...57).contains(byte)
+          || byte == 45 || byte == 46
+      }), !host.hasPrefix("."), !host.hasSuffix("."), !host.contains("..")
+    else { return false }
+    #if TESTING
+      if url.scheme == "http" && host == "127.0.0.1" { return true }
+    #endif
+    return url.scheme == "https"
+  }
+
+  static func prepare(archive: URL, for url: URL, owner: Browser) async throws -> SiteExtension {
+    guard !owner.isPrivate, eligible(url), archive.isFileURL,
+      archive.pathExtension.lowercased() == "zip"
+    else { throw Failure.unsuitable }
+    // Snapshot the exact package which produced the consent sheet. Use an
+    // absolute URL with no base, including when the caller supplied a relative URL.
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(
+      at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    do {
+      let file = URL(fileURLWithPath: dir.appending(path: "extension.zip").path)
+      try await snapshot(archive, to: file)
+      let ext = try await WKWebExtension(resourceBaseURL: file)
+      guard ext.errors.isEmpty, ext.manifestVersion == 2 || ext.manifestVersion == 3 else {
+        throw Failure.invalidManifest
+      }
+      guard ext.allRequestedMatchPatterns.contains(where: { $0.matches(url) }) else {
+        throw Failure.unrelated
+      }
+      let host = try SiteExtension(ext, for: url, owner: owner)
+      host.temporaryFolder = dir
+      return host
+    } catch {
+      try? FileManager.default.removeItem(at: dir)
+      throw error
+    }
+  }
+
+  // Keep an external or cloud-backed file read off the UI thread. Bound the
+  // compressed input and check the copy before giving it to WebKit.
+  nonisolated private static func snapshot(_ archive: URL, to file: URL) async throws {
+    let fd = open(archive.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+    guard fd >= 0 else { throw Failure.unsuitable }
+    let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    defer { try? input.close() }
+    var attrs = stat()
+    guard fstat(fd, &attrs) == 0, attrs.st_mode & S_IFMT == S_IFREG,
+      attrs.st_size > 0, attrs.st_size <= 100_000_000,
+      FileManager.default.createFile(
+        atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600])
+    else { throw Failure.unsuitable }
+    let output = try FileHandle(forWritingTo: file)
+    defer { try? output.close() }
+    var remaining = Int(attrs.st_size)
+    while let data = try input.read(upToCount: 1_048_576), !data.isEmpty {
+      guard data.count <= remaining else { throw Failure.unsuitable }
+      try output.write(contentsOf: data)
+      remaining -= data.count
+    }
+    guard remaining == 0 else { throw Failure.unsuitable }
+  }
+
+  private init(_ ext: WKWebExtension, for url: URL, owner: Browser) throws {
+    original = url
+    self.owner = owner
+    // Extension-provided text is untrusted. Do not let it add fake lines or
+    // bidirectional overrides to the native site approval.
+    let label = (ext.displayName ?? "").unicodeScalars.filter {
+      !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0)
+    }
+    name = String(label.prefix(55)).nonempty ?? "Unnamed extension"
+    let config = WKWebExtensionController.Configuration.nonPersistent()
+    config.defaultWebsiteDataStore = .nonPersistent()
+    controller = WKWebExtensionController(configuration: config)
+    context = WKWebExtensionContext(for: ext)
+    pattern = try WKWebExtension.MatchPattern(scheme: url.scheme!, host: url.host()!, path: "/*")
+    let permissions = (ext.manifest["permissions"] as? [String]) ?? []
+    omitted = permissions.filter { !$0.contains("://") && $0 != "storage" && $0 != "<all_urls>" }
+      .sorted()
+    let recognized = Set(ext.requestedPermissions.map(\.rawValue))
+    unrecognized = permissions.filter {
+      !$0.contains("://") && $0 != "<all_urls>" && !recognized.contains($0)
+    }.sorted()
+    super.init()
+    controller.delegate = self
+    context.setPermissionStatus(.grantedExplicitly, for: pattern)
+    if ext.requestedPermissions.contains(.storage) {
+      context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission.storage)
+    }
+  }
+
+  func start() throws {
+    guard !active, owner?.isPrivate == false else { throw Failure.inactive }
+    guard context.hasAccess(to: original), !context.hasAccessToAllURLs else {
+      throw Failure.unsupported
+    }
+    try controller.load(context)
+    active = true
+  }
+
+  func permits(_ url: URL?) -> Bool {
+    guard active, let url = Bridge.safe(url), url.scheme == original.scheme,
+      url.host()?.lowercased() == original.host()?.lowercased(),
+      url.port ?? 443 == original.port ?? 443
+    else { return false }
+    return pattern.matches(url)
+  }
+
+  func configure(_ config: WKWebViewConfiguration) {
+    config.webExtensionController = controller
+  }
+  func bind(_ view: WKWebView) {
+    self.view = view
+    controller.didOpenWindow(self)
+    controller.didOpenTab(self)
+    controller.didActivateTab(self)
+    controller.didFocusWindow(self)
+  }
+  func dismiss() {
+    popupDeadline = 0
+    popup?.close()
+    popup = nil
+  }
+  func stop() {
+    dismiss()
+    if active {
+      active = false
+      if view != nil {
+        controller.didCloseTab(self, windowIsClosing: true)
+        controller.didCloseWindow(self)
+      }
+      try? controller.unload(context)
+      view = nil
+    }
+    if let folder = temporaryFolder {
+      try? FileManager.default.removeItem(at: folder)
+      temporaryFolder = nil
+    }
+  }
+
+  func show() {
+    guard active, let view, owner?.page?.view === view, permits(view.url), !view.isLoading else {
+      return
+    }
+    if popup?.isShown == true {
+      dismiss()
+      return
+    }
+    guard let action = context.action(for: self), action.isEnabled else {
+      owner?.notify("This extension has no toolbar action.")
+      return
+    }
+    popupDeadline = action.presentsPopup ? ProcessInfo.processInfo.systemUptime + 2 : 0
+    context.performAction(for: self)
+  }
+  func webExtensionController(
+    _ controller: WKWebExtensionController, openWindowsFor context: WKWebExtensionContext
+  ) -> [any WKWebExtensionWindow] {
+    active && view != nil ? [self] : []
+  }
+  func webExtensionController(
+    _ controller: WKWebExtensionController, focusedWindowFor context: WKWebExtensionContext
+  ) -> (any WKWebExtensionWindow)? {
+    guard active, let view, owner?.page?.view === view else { return nil }
+    return self
+  }
+  func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
+    active && view != nil ? [self] : []
+  }
+  func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
+    active && view != nil ? self : nil
+  }
+  func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? { self }
+  func webView(for context: WKWebExtensionContext) -> WKWebView? { view }
+  func indexInWindow(for context: WKWebExtensionContext) -> Int { 0 }
+  func url(for context: WKWebExtensionContext) -> URL? { permits(view?.url) ? view?.url : nil }
+  func isSelected(for context: WKWebExtensionContext) -> Bool {
+    active && owner?.page?.view === view
+  }
+
+  func webExtensionController(
+    _ controller: WKWebExtensionController, presentActionPopup action: WKWebExtension.Action,
+    for context: WKWebExtensionContext
+  ) async throws {
+    guard popupDeadline > ProcessInfo.processInfo.systemUptime, self.context === context, active,
+      let view, owner?.page?.view === view,
+      permits(view.url), let anchor = owner?.root, let popover = action.popupPopover
+    else { throw Failure.inactive }
+    popupDeadline = 0
+    popup = popover
+    popover.behavior = .transient
+    popover.show(
+      relativeTo: NSRect(
+        x: 198, y: anchor.isFlipped ? 56 : anchor.bounds.height - 84, width: 30, height: 28),
+      of: anchor, preferredEdge: .maxX)
+  }
+}

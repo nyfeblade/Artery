@@ -25,6 +25,7 @@ extension Browser {
     let active = id == session.active
     if let old = pages.removeValue(forKey: id) {
       old.update = nil
+      (old as? WebPage)?.stopExtension()
       old.stop()
       old.view.removeFromSuperview()
     }

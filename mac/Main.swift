@@ -9,6 +9,7 @@ final class Application: NSObject, NSApplicationDelegate {
   private var links = [URL]()
   private var pendingPrivate = false
   private var quitting = false
+  var pageShortcuts: Any?
 
   static func main() {
     blood_thread_enter()
@@ -33,7 +34,20 @@ final class Application: NSObject, NSApplicationDelegate {
           try! CommandTests.run(url)
           return
         }
-        if let size = ProcessInfo.processInfo.environment["ARTERY_LIVE"], let count = Int(size) {
+        if ProcessInfo.processInfo.environment["ARTERY_EXTENSIONS"] == "1" {
+          guard #available(macOS 15.4, *) else {
+            print("SKIP WebExtensions require macOS 15.4")
+            return
+          }
+          Task {
+            do { try await ExtensionTests.run(url) } catch {
+              print("Extension test failed", error)
+              exit(1)
+            }
+          }
+        } else if let size = ProcessInfo.processInfo.environment["ARTERY_LIVE"],
+          let count = Int(size)
+        {
           Task {
             do { try await Live.run(base: url, count: count) } catch {
               print("Live workload failed", error)

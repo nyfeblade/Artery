@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.3.0**
+**Local alpha 0.4.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -22,11 +22,18 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 | Find, next, previous | ⌘F, ⌘G, ⇧⌘G |
 | Zoom in, zoom out, reset | ⌘=, ⌘−, ⌘0 |
 | New private window | ⇧⌘N |
+| Show the extension in its authorized tab | ⇧⌘E |
 | Pin or duplicate the current tab | Tabs menu or the sidebar’s ••• button |
 
 ## Find your work
 
 Press **⌘K** and type part of a page title, address or command. Move with ↑ and ↓, then press Return. Use Tab or Shift-Tab to cycle categories. On a tab, bookmark or visit, press ⌘K again for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. A click outside dismisses the palette. To search the web, use ⌘L. Palette input stays local.
+
+## Test a site extension
+
+On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Extensions → Open Site With Extension…** or search for it in ⌘K. Pick a trusted WebExtension ZIP, review the site, then choose **Allow in New Tab**. Click the puzzle piece or press ⇧⌘E for its toolbar action. **Close Extension Tab** ends the session.
+
+**Use synthetic accounts on test sites only.** A local package can read and change matching pages in the new tab and transmit data. It uses the regular website session. The alpha makes no guarantee of compatibility with a real password manager. See [sign-in tests and limits](docs/sign-in.md).
 
 ## What stays on this Mac
 
@@ -44,11 +51,11 @@ scripts/alpha.sh
 
 The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
 
-The test app has a distinct bundle ID, ephemeral store and loopback fixtures. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages. It consumes significant resources and stops on memory pressure. Results go to `.build`. Do not interpret host memory as total browser memory.
+The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages. It consumes significant resources and stops on memory pressure. Results go to `.build`. Do not interpret host memory as total browser memory.
 
 ## Development limits
 
-The Mac app has a single regular window plus private windows. There is no password vault, verified third-party sign-in integration, extensions, cloud sync or second rendering engine. Authentication and protected content are unverified. The test server verifies attachment bytes in a temporary folder. The interactive file panel still needs manual validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
+The Mac app has a single regular window plus private windows. There is no password vault, verified third-party sign-in integration, permanent extension installation, cloud sync or second rendering engine. Authentication and protected content are unverified. The test server verifies attachment bytes in a temporary folder. The interactive file panel still needs manual validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
 
 ## Read the project
 

@@ -54,3 +54,19 @@ test "score prefers a phrase over a subsequence and handles long pasted text" {
     assert fuzzy("see $long",long) == 300
     assert fuzzy(long,long) == 500
 }
+
+test "extension actions follow the current tab and never leak into private search" {
+    let s = Chrome { page:true,addon_available:true }
+    let lib = Library {}
+    let add = build_search(s,lib,false,0)
+    add.filter("password manager")
+    assert add.rows[add.index(0)].command == "addExtension"
+    s.addon_active = true
+    let shown = build_search(s,lib,false,0)
+    shown.filter("password manager")
+    assert shown.rows[shown.index(0)].command == "showExtension"
+    s.private_mode = true
+    let hidden = build_search(s,lib,false,0)
+    hidden.filter("extension")
+    assert hidden.order.is_empty()
+}

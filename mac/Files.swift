@@ -80,6 +80,7 @@ extension WebPage {
     _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
   ) {
+    if response.isForMainFrame { checkExtensionScope(response.response.url) }
     let disposition = (response.response as? HTTPURLResponse)?.value(
       forHTTPHeaderField: "Content-Disposition")
     let attached =

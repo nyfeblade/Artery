@@ -86,6 +86,9 @@ extension Browser {
   func performCommand(_ command: String, id: UInt64, value: String) {
     if id != 0 && !session.tabs.contains(where: { $0.id == id }) { return }
     switch command {
+    case "addExtension": chooseExtension()
+    case "showExtension": showExtension()
+    case "endExtension": closeExtension()
     case "restoreFocus": restoreFocus()
     case "commands": palette()
     case "new": newTab()

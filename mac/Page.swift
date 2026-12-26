@@ -34,6 +34,8 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     options.wraps = true
     web.find(text, configuration: options) { completion($0.matchFound) }
   }
+  private(set) var revision: UInt64 = 0
+  private(set) var addon: TabExtension?
   let web: WKWebView
   var view: NSView { web }
   var url: URL? { web.url }
@@ -51,7 +53,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
     for action: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    guard action.targetFrame == nil else { return nil }
+    guard action.targetFrame == nil, addon == nil else { return nil }
     return newWindow?(configuration)
   }
   func webViewDidClose(_ webView: WKWebView) { closeWindow?() }
@@ -59,8 +61,18 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
   private var requested: URL?
   private var queued = false
 
-  init(store: WKWebsiteDataStore, config supplied: WKWebViewConfiguration? = nil) {
+  init(
+    store: WKWebsiteDataStore, config supplied: WKWebViewConfiguration? = nil,
+    addon: TabExtension? = nil
+  ) {
     let config = supplied ?? WKWebViewConfiguration()
+    if #available(macOS 15.4, *), config.webExtensionController != nil {
+      // A popup is always a separate ordinary tab.
+      config.webExtensionController = nil
+      config.userContentController = WKUserContentController()
+    }
+    self.addon = addon
+    addon?.configure(config)
     config.websiteDataStore = store
     config.preferences.javaScriptCanOpenWindowsAutomatically = false
     web = WKWebView(frame: .zero, configuration: config)
@@ -68,6 +80,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     web.allowsBackForwardNavigationGestures = true
     web.navigationDelegate = self
     web.uiDelegate = self
+    addon?.bind(web)
     watch(\.url)
     watch(\.title)
     watch(\.estimatedProgress)
@@ -90,8 +103,19 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     }
   }
 
+  func stopExtension() {
+    guard let host = addon else { return }
+    addon = nil
+    host.stop()
+    changed()
+  }
+  func checkExtensionScope(_ url: URL?) {
+    if let addon, !addon.permits(url) { stopExtension() }
+  }
   func load(_ url: URL) {
     guard let url = Bridge.safe(url) else { return }
+    revision &+= 1
+    checkExtensionScope(url)
     requested = url
     failure = nil
     web.load(URLRequest(url: url))
@@ -122,6 +146,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
       decisionHandler(.cancel)
       return
     }
+    if action.targetFrame?.isMainFrame == true && !download { checkExtensionScope(url) }
     if download {
       decisionHandler(webView.window == nil ? .cancel : .download)
     } else {
@@ -129,6 +154,8 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     }
   }
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    revision &+= 1
+    addon?.dismiss()
     failure = nil
     changed()
   }
@@ -156,6 +183,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     failed(error)
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    stopExtension()
     failure = "The page stopped responding. Reload to try again."
     changed()
   }

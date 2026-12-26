@@ -14,6 +14,8 @@ subprocess.run(['codesign', '--force', '--sign', '-',
 ready = threading.Event()
 layout = threading.Event()
 hidden = threading.Event()
+examined = threading.Event()
+results = {}
 
 
 class Site(BaseHTTPRequestHandler):
@@ -22,6 +24,12 @@ class Site(BaseHTTPRequestHandler):
             if self.path == '/layout/hidden':
                 hidden.set()
             layout.set()
+        if self.path.startswith('/capabilities/'):
+            bits = self.path.split('/')[-1]
+            if len(bits) == 6 and set(bits) <= set("01ne"):
+                results.update(zip(('secure', 'create', 'get', 'publicKey', 'platform', 'conditional'),
+                                   ({'0': False, '1': True, 'n': 'missing', 'e': 'rejected'}[x] for x in bits)))
+                examined.set()
         if self.path == '/ready':
             ready.set()
         body = b'''<!doctype html><title>Isolated browser test</title>
@@ -30,6 +38,21 @@ class Site(BaseHTTPRequestHandler):
           fetch('/layout/'+document.visibilityState)
           requestAnimationFrame(()=>requestAnimationFrame(()=>fetch('/ready')))
         }
+        (async()=>{
+          // Feature discovery only. Never call create/get, enumerate a vault or
+          // trigger a user prompt when running against a real OS account.
+          const P = globalThis.PublicKeyCredential
+          const status = async method => {
+            if (typeof P?.[method] !== 'function') return 'n'
+            try { return +(await P[method]()) } catch { return 'e' }
+          }
+          const values = [isSecureContext,typeof navigator.credentials?.create === 'function',
+            typeof navigator.credentials?.get === 'function',typeof P === 'function',
+          ].map(x=>+x)
+          values.push(await status('isUserVerifyingPlatformAuthenticatorAvailable'),
+                      await status('isConditionalMediationAvailable'))
+          fetch('/capabilities/'+values.join(''))
+        })()
         </script>'''
         self.send_response(200)
         self.send_header('Content-Type', 'text/html')
@@ -55,6 +78,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Site) as server:
         if not ready.wait(8):
             reason = 'hidden' if hidden.is_set() else 'visible'
             raise RuntimeError(f'No window frame acknowledgement. Initial document was {reason}.')
+        if not examined.wait(8):
+            raise RuntimeError('No response to WebAuthn capability check')
+        print('Sandboxed WebAuthn capability report', results)
+        if not results['secure']:
+            raise RuntimeError('The local test origin was not a secure context')
         print("PASS macOS Open URL, sandboxed network, layout, script and two frame callbacks")
     finally:
         # Only stop the unique QA copy started by this test.

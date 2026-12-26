@@ -2,6 +2,14 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.4.0 and ⌘K
+
+[An optimized repeat](results/alpha-040/commands.json) on the same Mac with 101 tab records measured **28.52 ms** for the first open, **21.90 ms p95** across 25 warm opens and **18.29 ms p95** across 175 typing updates. This includes the browser shortcut routing change described below. No extension was active. As in 0.3.0, only a few pages were loaded. These samples measure software work and exclude display latency. Both warm p95 figures were higher than the prior published run. More repeated, interleaved runs would be necessary to attribute the change.
+
+The first release check caught a missed ⌘K event after the active WebKit view received focus. Blood's fields had invoked menu actions directly, while the web view received AppKit events first. [Menu routing](../mac/Menus.swift) now gives browser menus priority when a page has focus. The test exercises the actual shortcut and verifies that dismissing the palette returns focus to the same page.
+
+The 0.4.0 release repeat used the same [comparison method](#is-blood-slower-than-swift) as 0.3.0. The same byte loop on 1,000 labels took **11.16 µs** per query in Blood and **16.34 µs** in Swift on the median batch. All 18,700 individual scores matched per variant across the two list sizes. See the [loop](results/alpha-040/loop.json), [specialized scan](results/alpha-040/short.json) and [system routine](results/alpha-040/general.json) data. These runs time only the scorer.
+
 ## Alpha 0.3.0 and ⌘K
 
 On this M1 Pro with macOS 27.2.1, [the optimized test app](../tests/CommandTests.swift) created 100 tab records, selected a page by abbreviation, saved and reopened it, then closed and recovered it. The timed repeat had 101 records and only a few loaded WebKit views. The first open took **33.96 ms**. The 25 subsequent opens had **19.44 ms p95**. Typing seven characters on each run produced 175 updates with **17.09 ms p95**. [Raw samples](results/alpha-030/commands.json) cover a synthetic AppKit event pair and two calls through the real input and presentation loop. They exclude hardware input and pixel presentation.

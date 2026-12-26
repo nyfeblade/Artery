@@ -3,10 +3,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import subprocess
 from threading import Thread
+from pathlib import Path
+from zipfile import ZipFile
+from shutil import copyfile
 
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/away':
+            self.send_response(302)
+            self.send_header('Location', f'http://localhost:{self.server.server_port}/signin')
+            self.end_headers()
+            return
         if self.path == '/download':
             body = b'Artery test file'
             self.send_response(200)
@@ -22,6 +30,8 @@ class Fixture(BaseHTTPRequestHandler):
         body = f'''<!doctype html><meta charset="utf-8"><title>{title}</title>
         <style>body{{font:24px system-ui;padding:8%;color:#323940}}</style>
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()
+        if self.path == '/signin':
+            body = Path('tests/extensions/signin.html').read_bytes()
         if self.path.startswith('/live/'):
             number = int(self.path.split('/')[-1])
             body = f"""<!doctype html><meta charset="utf-8"><title>Workspace {number}</title>
@@ -51,6 +61,22 @@ class Fixture(BaseHTTPRequestHandler):
 with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/'
-    subprocess.run(['.build/ArteryTests.app/Contents/MacOS/Artery'],
+    app = Path('.build/ArteryTests.app')
+    if os.environ.get('ARTERY_EXTENSIONS') == '1':
+        app = Path('.build/ExtensionTests.app')
+        subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
+        subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string',
+                        'dev.artery.browser.extensiontests', app / 'Contents/Info.plist'], check=True)
+        with ZipFile(app / 'Contents/Resources/fixture.zip', 'w') as archive:
+            for p in Path('tests/extensions/fixture').iterdir():
+                if p.is_file() and not p.name.startswith('.'):
+                    archive.write(p, p.name)
+        inspect = app / 'Contents/Resources/inspect.zip'
+        inspect.unlink(missing_ok=True)
+        if os.environ.get('ARTERY_INSPECT_ZIP'):
+            copyfile(os.environ['ARTERY_INSPECT_ZIP'], inspect)
+        subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
+                        'mac/Artery.entitlements', app], check=True)
+    subprocess.run([app / 'Contents/MacOS/Artery'],
                    env=dict(os.environ, ARTERY_TEST=url), check=True, timeout=120)
     server.shutdown()

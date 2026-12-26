@@ -31,6 +31,8 @@ pub struct Chrome {
     field: ui.TextField = ui.TextField {}
     editing: bool = false
     private_mode: bool = false
+    addon_active: bool = false
+    addon_available: bool = false
     page: bool = false
     loading: bool = false
     back: bool = false
@@ -165,14 +167,20 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         if s.editing {
             address_field(mut v,s,false)
         } else {
-            v.row("url",ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
-                let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
-                v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(ink()))
-                let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
-                v.text_box("addressLabel",label,.Fill,.Hug,text)
-                if !s.page { v.text("hint","⌘L",text) }
+            v.row("locationStrip",ui.Box { h: .Fixed(38.0), align: .Center, gap: 5.0 }) { mut v =>
+                v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
+                    let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
+                    v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(ink()))
+                    let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
+                    v.text_box("addressLabel",label,.Fill,.Hug,text)
+                    if !s.page { v.text("hint","⌘L",text) }
+                }
+                v.on_click(.FocusAddress)
+                if s.addon_active && !s.private_mode {
+                    icon_button(mut v,"showExtension","puzzlepiece.extension.fill",true,0)
+                    v.describe_click_label("Show Extension")
+                }
             }
-            v.on_click(.FocusAddress)
         }
         let divider = v.style(ui.Style { bg: .Some(shade(0.12)) })
         v.spacer_styled("line",.Fill,.Fixed(1.0),divider)

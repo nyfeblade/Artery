@@ -90,11 +90,32 @@ extension Application {
       tabs.command(n == 9 ? "Last Tab" : "Tab \(n)", #selector(Browser.selectNumber(_:)), "\(n)")
         .tag = n
     }
+    let extensions = bar.section("Extensions")
+    extensions.command("Open Site With Extension…", #selector(Browser.chooseExtension))
+    extensions.command("Show Extension", #selector(Browser.showExtension), "e", [.command, .shift])
+    extensions.command("Close Extension Tab", #selector(Browser.closeExtension))
     let window = bar.section("Window")
     window.command("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
     window.command("Zoom", #selector(NSWindow.performZoom(_:)))
     NSApp.windowsMenu = window
     NSApp.mainMenu = bar
+    // A focused web view can consume key equivalents before the responder
+    // chain reaches our browser commands. Give just these menus priority
+    // inside Artery page views. Leave editing, sheets and popups to AppKit.
+    if let pageShortcuts { NSEvent.removeMonitor(pageShortcuts) }
+    let browserMenus = [go, library, tabs, file, extensions, view]
+    pageShortcuts = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+      guard
+        event.modifierFlags.contains(.command)
+          || (event.keyCode == 48 && event.modifierFlags.contains(.control)),
+        let window = event.window, window === NSApp.keyWindow, window.attachedSheet == nil,
+        let browser = window.windowController as? Browser,
+        let page = browser.page?.view, let responder = window.firstResponder as? NSView,
+        responder === page || responder.isDescendant(of: page)
+      else { return event }
+      for menu in browserMenus where menu.performKeyEquivalent(with: event) { return nil }
+      return event
+    }
   }
   @objc func toggleHistory(_ sender: NSMenuItem) {
     sender.state = sender.state == .on ? .off : .on
