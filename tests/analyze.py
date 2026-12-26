@@ -5,7 +5,7 @@ for file in sys.argv[1:]:
     data = json.loads(Path(file).read_text())
     total = data["selectionToEditedFrameCallbacksMs"]
     print(file)
-    for name in ("selectionMs", "selectionAndEditEstimateMs", "toFirstCallbackMs", "betweenCallbacksMs", "selectionToEditedFrameCallbacksMs"):
+    for name in ("selectionMs", "selectionToChromeTickMs", "selectionAndEditEstimateMs", "toFirstCallbackMs", "betweenCallbacksMs", "selectionToEditedFrameCallbacksMs"):
         if name not in data: continue
         values = sorted(data[name])
         print(name, "p50/p95/max", *(round(values[i], 2) for i in (49,94,99)))

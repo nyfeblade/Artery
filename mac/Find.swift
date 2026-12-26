@@ -10,7 +10,7 @@ final class FindBar: NSView, NSTextFieldDelegate {
   init(owner: Browser) {
     browser = owner
     super.init(frame: NSRect(x: 0, y: 0, width: 354, height: 42))
-    round(13, fill: NSColor(0xf5f5f5), line: NSColor(0x323940, 0.14))
+    round(13, fill: NSColor(0xf5f5f5), line: NSColor(0x000000, 0.14))
     layer?.shadowOpacity = 0.12
     layer?.shadowOffset = .init(width: 0, height: -3)
     layer?.shadowRadius = 10

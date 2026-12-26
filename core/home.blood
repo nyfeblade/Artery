@@ -1,0 +1,87 @@
+namespace artery
+
+pub fn mark(mut c: ui.canvas.Ctx, _time: ui.Time) {
+    let red = blood_red(1.0)
+    let a = ui.canvas.Pt.new(0.0,40.0)
+    let b = ui.canvas.Pt.new(16.2,4.0)
+    let d = ui.canvas.Pt.new(24.5,4.0)
+    c.tri_solid(a,b,d,red,0)
+    c.tri_solid(a,d,ui.canvas.Pt.new(8.1,40.0),red,0)
+    let top = ui.canvas.Pt.new(27.0,10.0)
+    let mid = ui.canvas.Pt.new(27.0,27.4)
+    c.tri_solid(top,ui.canvas.Pt.new(13.0,40.0),ui.canvas.Pt.new(21.5,40.0),red,0)
+    c.tri_solid(top,ui.canvas.Pt.new(21.5,40.0),mid,red,0)
+    c.tri_solid(top,mid,ui.canvas.Pt.new(32.4,40.0),red,0)
+    c.tri_solid(top,ui.canvas.Pt.new(32.4,40.0),ui.canvas.Pt.new(41.0,40.0),red,0)
+}
+
+pub fn home(mut v: ui.View<Intent>, s: Chrome) {
+    let tint = ui.Color.srgb(235,235,235,1.0)
+    let style = v.style(ui.Style {
+        radius: 15.0
+        clip_children: true
+        bg: .Some(paper())
+        gradient: .Some(ui.Gradient { from: paper(), to: tint, vertical: true })
+    })
+    let title = v.style(ui.Style {
+        font: ui.Font.sized(37.0,2)
+        color: .Some(ink())
+    })
+    let size = ui.Size { w: std.num.max(1.0,v.width()-246.0), h: std.num.max(1.0,v.height()-16.0) }
+    v.stack("home",ui.Box { h: .Fill, style }) { mut v =>
+      v.canvas("horizon",size,horizons)
+      v.col("center",ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 26.0 }) { mut v =>
+        v.row("brand",ui.Box { w: .Hug, h: .Fixed(50.0), align: .Center, gap: 12.0 }) { mut v =>
+            v.canvas("mark",ui.Size { w: 42.0, h: 44.0 },mark)
+            v.text("word","Artery",title)
+        }
+        if !s.editing {
+            address_field(mut v,s,true)
+        } else {
+            v.spacer("space",.Fixed(450.0),.Fixed(54.0))
+        }
+        v.spacer("balance",.Fixed(1.0),.Fixed(54.0))
+      }
+    }
+}
+
+pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
+    let style = v.style(ui.Style { bg: .Some(ui.Color.srgb(231,231,231,1.0)) })
+    v.row("root",ui.Box {
+        h: .Fill, style
+        pad: ui.Insets { top: 8.0, right: 8.0, bottom: 8.0, left: 0.0 }
+    }) { mut v =>
+        sidebar(mut v,s)
+        if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
+    }
+}
+
+priv fn horizon_y(x: f32, i: u64) -> f32 {
+    if i == 0 { 0.55 + 0.5 * (x-0.08) * (x-0.08) }
+    else if i == 1 { 0.57 + 0.72 * (1.0-x) * (1.0-x) }
+    else { 0.69 + (1.0-x) * (1.0-x) }
+}
+
+// Draw quiet curves at the actual viewport scale, without a bitmap.
+pub fn horizons(mut c: ui.canvas.Ctx, _time: ui.Time) {
+    let w = c.bounds.w
+    let h = c.bounds.h
+    for i in 0..3 {
+        let base = shade(if i == 0 { 0.045 } else { 0.068 })
+        let edge = ui.Color.srgb(245,245,245,0.95)
+        let start: f32 = if i == 0 { 0.0 } else if i == 1 { 0.2272 } else { 0.4432 }
+        for j in 0..21 {
+            let x = start + (1.0-start) * j.to_f32() / 21.0
+            let nx = start + (1.0-start) * (j+1).to_f32() / 21.0
+            let y = std.num.min(horizon_y(x,i),1.0)
+            let ny = std.num.min(horizon_y(nx,i),1.0)
+            if y >= 1.0 && ny >= 1.0 { continue }
+            let a = ui.canvas.Pt.new(x*w,y*h)
+            let b = ui.canvas.Pt.new(nx*w,ny*h)
+            let bottom = ui.canvas.Pt.new(x*w,h)
+            let next = ui.canvas.Pt.new(nx*w,h)
+            c.tri(a,b,bottom,edge,edge,base,0)
+            c.tri(bottom,b,next,base,edge,base,0)
+        }
+    }
+}

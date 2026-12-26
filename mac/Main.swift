@@ -3,73 +3,104 @@ import AppKit
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate {
-
+  static let shared = Application()
   var browser: Browser?
-  private var privateWindows: [Browser] = []
-  private var links: [URL] = []
-  private var launched = false
+  private(set) var privateWindows = [Browser]()
+  private var links = [URL]()
+  private var pendingPrivate = false
+  private var quitting = false
+
   static func main() {
     blood_thread_enter()
-    let app = NSApplication.shared
-    let delegate = Application()
-    app.delegate = delegate
+    #if TESTING
+      let app = FixtureApplication.shared
+    #else
+      let app = NSApplication.shared
+    #endif
     app.setActivationPolicy(.regular)
     NSWindow.allowsAutomaticWindowTabbing = false
-    withExtendedLifetime(delegate) { app.run() }
+    NSAppleEventManager.shared().setEventHandler(
+      shared, andSelector: #selector(receive(_:reply:)),
+      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
+    shared.run()
     blood_thread_leave()
   }
-  func applicationDidFinishLaunching(_ notification: Notification) {
 
-    menus()
-    launched = true
+  func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
         if let size = ProcessInfo.processInfo.environment["ARTERY_LIVE"], let count = Int(size) {
-          NSApp.activate()
           Task {
             do { try await Live.run(base: url, count: count) } catch {
               print("Live workload failed", error)
               exit(1)
             }
           }
-          return
-        }
-        if let size = ProcessInfo.processInfo.environment["ARTERY_BENCH"], let count = Int(size) {
+        } else if let size = ProcessInfo.processInfo.environment["ARTERY_BENCH"],
+          let count = Int(size)
+        {
           Task { await Bench.run(base: url, count: count) }
-          return
+        } else {
+          try! Archive.run()
+          let window = Browser(ephemeral: true)
+          browser = window
+          test(url, browser: window)
         }
-        try! Archive.run()
-        NSApp.activate()
-        let window = Browser(ephemeral: true)
-        browser = window
-        test(url, browser: window)
-        return
+        while browser == nil { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005)) }
+      } else {
+        openBrowser()
       }
+    #else
+      openBrowser()
     #endif
-    openBrowser()
-    openLinks()
-    NSApplication.shared.activate()
+    NSApp.delegate = self
+    menus()
+    NSApp.activate()
+    // ui.Window polls AppKit and routes input to Blood widgets or the hosted
+    // page. Never run a second NSApplication.run loop on top of it.
+    while !quitting
+      && (browser != nil || !privateWindows.isEmpty || pendingPrivate || !links.isEmpty)
+    {
+      autoreleasepool {
+        if pendingPrivate {
+          pendingPrivate = false
+          privateWindows.append(Browser(ephemeral: true))
+        }
+        if !links.isEmpty {
+          openBrowser()
+          openLinks()
+        }
+        let windows = [browser].compactMap { $0 } + privateWindows
+        for w in windows {
+          let wait: UInt64 = w === windows.first ? (w.dirty || w.focusPending ? 0 : 32) : 0
+          if !w.pump(wait: wait) {
+            w.shutdown()
+            if w === browser { browser = nil }
+            privateWindows.removeAll { $0 === w }
+          }
+        }
+      }
+    }
+    browser?.shutdown()
+    for w in privateWindows { w.shutdown() }
   }
   func openBrowser() {
     if browser == nil {
       let file = URL.applicationSupportDirectory.appending(path: "Artery/window-v1.json")
       browser = Browser(ephemeral: false, file: file)
-      browser?.onClose = { [weak self] in self?.browser = nil }
     }
     browser?.window?.makeKeyAndOrderFront(nil)
   }
-  @objc func newPrivate() {
-    let window = Browser(ephemeral: true)
-    privateWindows.append(window)
-    window.onClose = { [weak self, weak window] in self?.privateWindows.removeAll { $0 === window }
+  @objc func newPrivate() { pendingPrivate = true }
+  @objc func receive(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+    if let value = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+      let url = Bridge.safe(URL(string: value))
+    {
+      links.append(url)
     }
   }
   func application(_ application: NSApplication, open urls: [URL]) {
     links += urls.compactMap(Bridge.safe)
-    if launched {
-      openBrowser()
-      openLinks()
-    }
   }
   func openLinks() {
     for link in links {
@@ -78,6 +109,9 @@ final class Application: NSObject, NSApplicationDelegate {
     }
     links.removeAll()
   }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    quitting = true
+    return .terminateCancel
+  }
   func applicationWillTerminate(_ notification: Notification) { browser?.session.flush() }
-  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }

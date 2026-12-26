@@ -25,6 +25,14 @@ enum Live {
   static func run(base: String, count: Int) async throws {
     verify(base.hasPrefix("http://127.0.0.1:") && count >= 2 && count <= 100)
     let browser = Browser(ephemeral: true)
+    Application.shared.browser = browser
+    // WebKit suspends frame callbacks if every pixel is behind another window.
+    // Leave a narrow strip visible without activating the app or taking input.
+    if let window = browser.window, let screen = window.screen {
+      let area = screen.visibleFrame
+      window.setFrameOrigin(NSPoint(x: area.minX - window.frame.width + 60, y: area.minY))
+      window.orderFrontRegardless()
+    }
     let start = Bench.now()
     var load: [Double] = []
     var memory: [Double] = []
@@ -83,6 +91,7 @@ enum Live {
     var secondFrame = [Double]()
     var host = [Double]()
     var order = [Int]()
+    var chrome = [Double]()
     for i in 0..<100 {
       guard memoryPressure() == 1 else {
         print("Stopped for memory pressure")
@@ -90,6 +99,9 @@ enum Live {
       }
       let id = (i * 37 % count) + 1
       let before = Bench.now()
+      browser.onChromeTick = { current in
+        if current == UInt64(id), chrome.count == i { chrome.append(Bench.now() - before) }
+      }
       browser.switchTo(UInt64(id))
       let elapsed = Bench.now() - before
       guard let page = browser.page as? WebPage, page.view.superview === browser.surface,
@@ -111,8 +123,10 @@ enum Live {
           continuation.resume(with: result)
         }
       }
-      watchdog.cancel()
       let total = Bench.now() - before
+      while chrome.count == i { try await Task.sleep(nanoseconds: 1_000_000) }
+      watchdog.cancel()
+      browser.onChromeTick = nil
       guard let times = ack as? [NSNumber], times.count == 4, times[0].intValue == id else {
         print("Invalid draft or visibility", id, ack ?? "nil")
         exit(1)
@@ -137,6 +151,7 @@ enum Live {
       "editMs": edit, "selectionAndEditEstimateMs": callback, "toFirstCallbackMs": firstFrame,
       "betweenCallbacksMs": secondFrame, "selectionMs": host,
       "selectionToEditedFrameCallbacksMs": samples,
+      "selectionToChromeTickMs": chrome,
     ]
     let path = URL(fileURLWithPath: ".build/live-\(count).json")
     try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])

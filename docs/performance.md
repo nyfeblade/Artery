@@ -2,7 +2,17 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
-## Blood 0.0.24 alpha
+## Alpha 0.2.0 with Blood UI
+
+An Apple M1 Pro with 32 GiB ran the optimized test app on macOS 27.2.1 using Blood 0.0.24 and system WebKit. One [100-page run](results/blood-ui/live-100.json) switched to every loaded page, preserved each draft and verified that an edit took effect. For 95 of 100 switches, the native page swap returned within **1.16 ms**. The first Blood tick for the new tab returned within **6.81 ms** at p95. WebKit responded after the edit and two animation callbacks in **24.34 ms** at the median, **26.00 ms** at p95 and **52.44 ms** at the maximum. The three timings start at the same instant and overlap. None measures physical display latency.
+
+A [repeat with the black, off-white and red interface](results/alpha-020/live-100.json) again verified all 100 drafts. The native swap p95 was **1.06 ms** and the Blood update p95 was **5.53 ms**. The page response median was **16.81 ms**, p95 **41.34 ms**, maximum **109.06 ms**. The two longest waits each spent more than 90 ms before the first page callback. Investigate those delays before drawing conclusions from the median.
+
+Both runs used a narrow exposed edge of the test window to allow page callbacks without taking keyboard focus. The whole page retained its usual dimensions. An earlier attempt loaded all 100 pages but timed out on the first switch. macOS reported the window was fully occluded and memory pressure was normal. The [2-page](results/blood-ui/live-2.json) and [10-page](results/blood-ui/live-10.json) runs before changing window positioning and event wakeups had combined p95 values of 98.74 and 49.94 ms. We cannot attribute the difference to a single change.
+
+The initial Blood UI restore runs with [one](results/blood-ui/tabs-1.json), [ten](results/blood-ui/tabs-10.json) and [one hundred](results/blood-ui/tabs-100.json) tab records created one web view each. The 100-record window took **420 ms** to create from in-memory data. Its first title arrived after **870 ms**. This is slower than the previous local snapshot and warrants profiling. That experiment exercised only three live views. Its synchronous host display calls exclude the next Blood presentation.
+
+## Alpha 0.1.0 on Blood 0.0.24
 
 A [100-page run](results/blood-024/live-100.json) preserved every draft. Native selection p95 was **3.23 ms**. Including the scripted edit and two frame callbacks, median was **33.20 ms**, p95 **41.16 ms** and maximum **67.31 ms**. An earlier run loaded 100 pages but stalled during switching. The machine reported a memory warning and the run was stopped. The cause is unresolved. The test now times out and reports visibility if a switch receives no callback within four seconds. That guard is in the test harness only.
 
@@ -38,6 +48,6 @@ The host footprint in the raw files **excludes WebKit content, network and GPU p
 
 ## Reproduce
 
-Run `scripts/test.sh --bench` and then `scripts/live.sh` on a Mac with available memory. The second command opens a foreground test window and stops if macOS reports pressure. Keep the test window visible. Raw samples are under `.build`. Analyze existing evidence with `python3 tests/analyze.py docs/results/repeat/live-100.json`.
+Run `scripts/test.sh --bench` and then `scripts/live.sh` on a Mac with available memory. The second command leaves an edge of the test window visible and stops if macOS reports pressure. Keep the window partially exposed. Raw samples are under `.build`. Analyze existing evidence with `python3 tests/analyze.py docs/results/repeat/live-100.json`.
 
 Next comparisons need a consistent power source, fixed display settings, mixed origins and realistic documents, aggregate process accounting, a physical presentation metric, and matched clean profiles in competing browsers. Publish cold and warm results independently.

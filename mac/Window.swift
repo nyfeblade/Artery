@@ -1,166 +1,195 @@
 import AppKit
 import WebKit
 
+/// Blood owns the window, event queue, state and chrome. A WKWebView is a
+/// sibling of the Metal view, so native selection, focus and IME work in pages.
 @MainActor
-final class Browser: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
-  let root = NSView()
+final class Browser: NSWindowController {
+  private struct Request: Decodable {
+    let name: String
+    let id: UInt64
+    let value: String
+  }
+
+  let slot: UInt64
+  let root: NSView
   let surface = NSView()
-  let address = AddressBar(frame: .zero)
-  let home = Home(frame: .zero)
-  let status = NSTextField(wrappingLabelWithString: "")
-  let meter = NSView()
+  let editorView: NSView
   lazy var findBar = FindBar(owner: self)
   let transfers = Transfers()
-  var fileNotice = ""
-  let line = NSBox()
-  let table = NSTableView()
-  let scroller = NSScrollView()
-  let footer = NSTextField(labelWithString: "Artery")
-  lazy var previous = icon("chevron.left", "Back", self, #selector(back))
-  lazy var next = icon("chevron.right", "Forward", self, #selector(forward))
-  lazy var refresh = icon("arrow.clockwise", "Reload", self, #selector(reload))
-  lazy var add = icon("plus", "New tab", self, #selector(newTab))
-  lazy var options = icon("ellipsis.circle", "Browser menu", self, #selector(optionsMenu))
   let store: WKWebsiteDataStore
   let session: Session
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
   weak var displayed: NSView?
-  let sidebar: CGFloat = 238
-  var editingAddress = false
-  var onClose: (() -> Void)?
   let isPrivate: Bool
+  #if TESTING
+    var onChromeTick: ((UInt64) -> Void)?
+  #endif
+  var dirty = true {
+    didSet { if dirty && !oldValue { wake() } }
+  }
+  var focusPending = false {
+    didSet { if focusPending && !oldValue { wake() } }
+  }
+
+  // WebKit can change state while the Blood host is waiting in nextEvent.
+  // Let that poll finish promptly instead of waiting for the idle timeout.
+  private func wake() {
+    if let event = NSEvent.otherEvent(
+      with: .applicationDefined, location: .zero,
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+      context: nil, subtype: 0, data1: 0, data2: 0)
+    {
+      NSApp.postEvent(event, atStart: false)
+    }
+  }
+
+  private var notice = ""
+  private var ended = false
   var searchProvider: UInt64 {
     UInt64(max(0, UserDefaults.standard.integer(forKey: "SearchProvider")))
   }
 
   init(ephemeral: Bool, file: URL? = nil, initial: Data? = nil) {
     isPrivate = ephemeral
-    store = ephemeral ? .nonPersistent() : .default()
     session = Session(file: ephemeral ? nil : file, initial: initial)
-    let w = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 1180, height: 760),
-      styleMask: [.titled, .fullSizeContentView, .closable, .miniaturizable, .resizable],
-      backing: .buffered, defer: false)
+    slot = artery_desktop(ephemeral)
+    guard slot != 0, let address = UnsafeRawPointer(bitPattern: UInt(artery_nswindow(slot))) else {
+      fatalError("Blood could not open a Metal window")
+    }
+    let w = Unmanaged<NSWindow>.fromOpaque(address).takeUnretainedValue()
+    #if TESTING
+      w.ignoresMouseEvents = true
+    #endif
+    root = w.contentView!
+    editorView = root.subviews.last!
+    store = ephemeral ? .nonPersistent() : .default()
     super.init(window: w)
-    w.title = "Artery"
-    w.titlebarAppearsTransparent = true
-    w.titleVisibility = .hidden
-    w.isMovableByWindowBackground = true
-    w.minSize = NSSize(width: 720, height: 440)
-    w.isReleasedWhenClosed = false
-    w.backgroundColor = NSColor(ephemeral ? 0xd3dce6 : 0xdfe4e9)
-    w.appearance = NSAppearance(named: .aqua)
-    w.contentView = root
-    root.wantsLayer = true
-    root.layer?.backgroundColor = w.backgroundColor.cgColor
-    w.delegate = self
-    w.center()
-    surface.round(15, fill: NSColor(0xf5f5f5), line: NSColor(0x323940, 0.15))
+    w.windowController = self
+    surface.frame = NSRect(
+      x: 238, y: 8, width: root.bounds.width - 246, height: root.bounds.height - 16)
+    surface.autoresizingMask = [.width, .height]
+    surface.round(15, fill: NSColor(0xf5f5f5), line: NSColor(0x000000, 0.12))
     surface.layer?.masksToBounds = true
     root.addSubview(surface)
-    surface.embed(home)
-    setupTabs()
+    findBar.frame.origin = CGPoint(
+      x: root.bounds.width - 382, y: root.isFlipped ? 18 : root.bounds.height - 62)
+    findBar.autoresizingMask =
+      root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(findBar)
     transfers.window = w
-    transfers.notice = { [weak self] message in
-      self?.fileNotice = message
-      self?.render()
-      DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
-        if self?.fileNotice == message {
-          self?.fileNotice = ""
-          self?.render()
-        }
+    transfers.notice = { [weak self] in self?.notify($0) }
+    session.onFailure = { [weak self] in self?.notify($0) }
+    showSelected()
+    sendState()
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func notify(_ text: String) {
+    notice = text
+    dirty = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+      if self?.notice == text {
+        self?.notice = ""
+        self?.dirty = true
       }
     }
-    for control in [previous, next, refresh, add, line, footer, options, status, address, meter]
-      as [NSView]
-    {
-      root.addSubview(control)
-    }
-    add.title = "  New tab"
-    add.imagePosition = .imageLeading
-    add.alignment = .left
-    add.font = .systemFont(ofSize: 13.5, weight: .medium)
-    add.toolTip = "New tab  ⌘T"
-    line.boxType = .separator
-    footer.stringValue = ephemeral ? "Private" : "Artery"
-    footer.font = .systemFont(ofSize: 13, weight: .semibold)
-    footer.textColor = NSColor(0x323940)
-    for field in [address.field, home.entry.field] {
-      field.target = self
-      field.action = #selector(submit)
-      field.delegate = self
-    }
-    address.field.onFocus = { [weak self] in self?.beginAddress() }
-    status.textColor = .secondaryLabelColor
-    status.font = .systemFont(ofSize: 12)
-    session.onFailure = { [weak self] in self?.status.stringValue = $0 }
-    meter.round(1, fill: NSColor(0x466b91))
-    layoutWindow()
-    showWindow(nil)
-    showSelected()
   }
-  required init?(coder: NSCoder) { fatalError() }
-  func windowWillClose(_ notification: Notification) {
+
+  func shutdown() {
+    guard !ended else { return }
+    ended = true
     session.flush()
     for p in pages.values {
       p.update = nil
       p.stop()
     }
     pages.removeAll()
-    onClose?()
-  }
-  func windowDidResize(_ notification: Notification) { layoutWindow() }
-  func layoutWindow() {
-    let h = root.bounds.height
-    for (i, button) in [previous, next, refresh].enumerated() {
-      button.frame = NSRect(x: sidebar - 100 + CGFloat(i * 30), y: h - 40, width: 28, height: 28)
-    }
-    for (i, kind) in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].enumerated()
-    {
-      if let button = window?.standardWindowButton(kind), let holder = button.superview {
-        button.setFrameOrigin(
-          .init(x: 16 + CGFloat(i * 20), y: holder.bounds.height - 26 - button.frame.height / 2))
-      }
-    }
-    address.frame = NSRect(
-      x: 12, y: h - 90, width: editingAddress ? min(680, root.bounds.width - 32) : sidebar - 24,
-      height: 36)
-    add.frame = NSRect(x: 21, y: h - 140, width: sidebar - 46, height: 32)
-    line.frame = NSRect(x: 16, y: h - 102, width: sidebar - 32, height: 1)
-    scroller.frame = NSRect(x: 12, y: 54, width: sidebar - 24, height: h - 198)
-    table.frame.size.width = sidebar - 24
-    footer.frame = NSRect(x: 20, y: 19, width: 150, height: 20)
-    options.frame = NSRect(x: sidebar - 44, y: 13, width: 32, height: 32)
-    status.frame = NSRect(x: 20, y: 52, width: sidebar - 40, height: 62)
-    surface.frame = NSRect(x: sidebar, y: 8, width: root.bounds.width - sidebar - 8, height: h - 16)
-    findBar.setFrameOrigin(.init(x: root.bounds.width - 382, y: h - 80))
-    meter.frame = NSRect(x: 20, y: h - 90, width: (sidebar - 40) * (page?.progress ?? 0), height: 2)
+    surface.removeFromSuperview()
+    window?.windowController = nil
+    artery_end(slot)
   }
 
-  func showSelected(from old: UInt64? = nil) {
+  func sendState() {
+    guard !ended else { return }
+    dirty = false
+    let p = page
+    let url = p?.url
+    var flags = artery_PageState(
+      page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
+      forward: p?.canGoForward == true, editor: window?.firstResponder === editorView)
+    let site = (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
+    let address = url?.absoluteString ?? session.current.url
+    let message = p?.failure ?? notice
+    Array(address.utf8).withUnsafeBufferPointer { link in
+      Array(site.utf8).withUnsafeBufferPointer { domain in
+        Array(message.utf8).withUnsafeBufferPointer { status in
+          artery_sync(
+            slot, session.handle, &flags, link.baseAddress, link.count, domain.baseAddress,
+            domain.count, status.baseAddress, status.count)
+        }
+      }
+    }
+    window?.title = session.current.caption + (isPrivate ? " — Private" : "") + " — Artery"
+  }
+
+  func pump(wait: UInt64) -> Bool {
+    guard !ended else { return false }
+    #if TESTING
+      let projected = dirty ? session.active : nil
+    #endif
+    if dirty { sendState() }
+    if focusPending {
+      focusPending = false
+      window?.makeFirstResponder(editorView)
+      artery_location(slot)
+    }
+    let wasEditing = window?.firstResponder === editorView
+    guard artery_tick(slot, wait) else {
+      if blood_last_trap_code() != 0 { print("Blood UI halted", blood_last_trap_code()) }
+      return false
+    }
+    #if TESTING
+      if let projected { onChromeTick?(projected) }
+    #endif
+    if wasEditing && window?.firstResponder !== editorView { dirty = true }
+    let result = Bridge.string { artery_actions(slot, $0, $1) }
+    if !result.isEmpty,
+      let items = try? JSONDecoder().decode([Request].self, from: Data(result.utf8))
+    {
+      for item in items {
+        switch item.name {
+        case "go": navigate(item.value)
+        case "new": newTab()
+        case "select": switchTo(item.id)
+        case "close": close(item.id)
+        case "back": back()
+        case "forward": forward()
+        case "reload": reload()
+        case "options": optionsMenu()
+        case "page": window?.makeFirstResponder(page?.view ?? editorView)
+        default: break
+        }
+      }
+    }
+    return true
+  }
+
+  func showSelected() {
     findBar.reset()
-    window?.makeFirstResponder(nil)
-    endAddress()
     let tab = session.current
     if page == nil, !tab.url.isEmpty, let url = Bridge.safe(URL(string: tab.url)) {
       let p = attach(tab.id)
       p.load(url)
     }
-    home.entry.field.stringValue = ""
     showPage()
-    if let old {
-      redraw(old)
-      redraw(tab.id)
-    } else {
-      table.reloadData()
-    }
-    selectRow()
-    render()
+    dirty = true
   }
+
   private func showPage() {
-    home.isHidden = page != nil
+    surface.isHidden = page == nil
     if let page {
       if displayed !== page.view {
         displayed?.removeFromSuperview()
@@ -171,9 +200,10 @@ final class Browser: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     } else {
       displayed?.removeFromSuperview()
       displayed = nil
-      window?.makeFirstResponder(home.entry.field)
+      window?.makeFirstResponder(editorView)
     }
   }
+
   @discardableResult
   func attach(_ id: UInt64, config: WKWebViewConfiguration? = nil) -> WebPage {
     let p = WebPage(store: store, config: config)
@@ -184,9 +214,9 @@ final class Browser: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
       if let url = p.url, p.failure == nil, !p.busy,
         self.session.update(id, url: url, title: p.title)
       {
-        self.redraw(id)
+        self.dirty = true
       }
-      if self.session.active == id { self.render() }
+      if self.session.active == id { self.dirty = true }
     }
     p.newWindow = { [weak self] config in
       guard let self else { return nil }
@@ -198,81 +228,21 @@ final class Browser: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     p.closeWindow = { [weak self] in self?.close(id) }
     return p
   }
-  @objc func focus() {
-    beginAddress()
-    window?.makeFirstResponder(address.field)
-    if let editor = address.field.currentEditor() { editor.selectAll(nil) }
-  }
-  func beginAddress() {
-    guard !editingAddress else { return }
-    editingAddress = true
-    address.field.stringValue = page?.url?.absoluteString ?? session.current.url
-    address.round(11, fill: NSColor(0xf5f5f5), line: NSColor(0x739bc3))
-    layoutWindow()
-    address.layoutSubtreeIfNeeded()
-  }
-  func endAddress() {
-    guard editingAddress else { return }
-    editingAddress = false
-    address.round(11, fill: NSColor(0xf5f5f5, 0.82), line: NSColor(0x323940, 0.10))
-    layoutWindow()
-    render()
-  }
-  @objc func submit(_ field: NSTextField) { navigate(field.stringValue) }
+  @objc func focus() { focusPending = true }
   func navigate(_ input: String) {
     guard let url = Bridge.destination(input, provider: searchProvider) else {
-      status.stringValue = "Check the address. Use HTTP or HTTPS."
-      status.isHidden = false
+      notify("Check the address. Use HTTP or HTTPS.")
       return
     }
-    let id = session.active
-    if page == nil { attach(id) }
+    if page == nil { attach(session.active) }
     showPage()
-    endAddress()
-    home.entry.field.stringValue = ""
     page?.load(url)
-    render()
+    dirty = true
   }
   @objc func back() { page?.back() }
   @objc func forward() { page?.forward() }
   @objc func reload() {
     if page?.busy == true { page?.stop() } else { page?.reload() }
-  }
-  func render() {
-    previous.isEnabled = page?.canGoBack == true
-    next.isEnabled = page?.canGoForward == true
-    refresh.isEnabled = page != nil
-    let loading = page?.busy == true
-    refresh.image = symbol(loading ? "xmark" : "arrow.clockwise")
-    refresh.toolTip = loading ? "Stop" : "Reload"
-    if !editingAddress {
-      let url = page?.url
-      address.field.stringValue = (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
-      address.field.toolTip = url?.absoluteString
-    }
-    address.glyph.image = symbol(
-      page == nil
-        ? "magnifyingglass" : page?.url?.scheme == "https" ? "globe" : "exclamationmark.triangle")
-    window?.title = session.current.caption + (isPrivate ? " — Private" : "") + " — Artery"
-    status.stringValue = page?.failure ?? fileNotice
-    status.isHidden = status.stringValue.isEmpty
-    meter.isHidden = !loading
-    meter.setFrameSize(.init(width: (sidebar - 40) * (page?.progress ?? 0), height: 2))
-  }
-  func controlTextDidEndEditing(_ obj: Notification) {
-    guard obj.object as? NSTextField === address.field else { return }
-    DispatchQueue.main.async { [weak self] in
-      if self?.address.field.currentEditor() == nil { self?.endAddress() }
-    }
-  }
-  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-    if selector == #selector(NSResponder.cancelOperation(_:)) {
-      control.stringValue = ""
-      window?.makeFirstResponder(page?.view)
-      endAddress()
-      return true
-    }
-    return false
   }
 }
 extension String { var nonempty: String? { isEmpty ? nil : self } }

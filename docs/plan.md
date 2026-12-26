@@ -12,6 +12,6 @@
 
 ## Local alpha checkpoint
 
-Stages 1 and 2 have working evidence. Stage 3 has real tabs, pins, close recovery, session restoration, a nonpersistent private store, find, zoom, WebKit file handling and local workload tests. The alpha is ad-hoc signed for local use. Validate memory pressure, failed navigation, interactive downloads and recovery before broad distribution. Keep the credential and passkey investigation high priority. The first release command is `scripts/alpha.sh`. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
+Stages 1 and 2 have working evidence. Alpha 0.2.0 moves the window, location editor, sidebar and new-tab screen to Blood UI. WebKit remains the first page engine. Stage 3 has real tabs, pins, close recovery, session restoration, a nonpersistent private store, find, zoom, WebKit file handling and local workload tests. The alpha is ad-hoc signed for local use. Validate memory pressure, failed navigation, interactive downloads and recovery before broad distribution. Keep the credential and passkey investigation high priority. The first release command is `scripts/alpha.sh`. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 
 Start measurement and regression tests with the first window. Continue them throughout. Stages overlap when platform approvals or third-party tests are pending. A fast demo alone cannot clear the product bar.

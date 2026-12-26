@@ -1,25 +1,24 @@
 # Where Blood runs
 
-The app is a single arm64 executable. The Blood compiler emits a static library and generates a C header for Swift. The linker includes the Blood code in the executable. Calls stay inside the browser process. There is no local server, interpreter or JavaScript bridge to the core.
+Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules and session model. WebKit renders sites. Swift starts the macOS process and connects those two parts to the operating system.
 
-```sh
-blood build artery --release --emit staticlib \
-    --emit-header .build/ArteryCore.h -o .build/libartery.a
-```
+[The build](../scripts/build.sh) compiles the Blood package into a native arm64 library inside the app at `Contents/Frameworks/libArtery.dylib`. A generated C header describes the calls from Swift. The local build signs the library and the bundle separately. There is no interpreter or server to start.
 
-## Follow a URL through the code
+## Follow a keystroke
 
-1. Press Return in the address field. AppKit calls `Browser.submit` in [Window.swift](../mac/Window.swift).
-2. [Bridge.swift](../mac/Bridge.swift) borrows UTF-8 bytes for one call to `artery_destination`. Blood receives a read-only byte slice and a separate writable output buffer. It reports the size needed if the buffer is too small.
-3. [navigation.blood](../core/navigation.blood) trims input, recognizes local sites and explicit schemes, picks HTTPS for ordinary hosts, rejects unsafe pastes and encodes a search when appropriate.
-4. Foundation validates the URL. [Page.swift](../mac/Page.swift) passes the request to a WKWebView. WebKit owns HTML, CSS, JavaScript, TLS, network and its content processes.
-5. The view reports changes. [Session.swift](../mac/Session.swift) projects those changes onto native controls and calls `artery_update` with the current tab ID. [bridge.blood](../core/bridge.blood) looks up the owning window. [session.blood](../core/session.blood) accepts the change only for an existing ID.
-6. For an ordinary window, Swift coalesces writes. Blood serializes the session. Foundation atomically replaces the file in the app container. Private windows have no session file.
+1. [desktop.blood](../core/desktop.blood) opens a standard macOS window with Blood’s `ui.Window`. It polls input, updates a typed scene and presents the Metal drawing. [home.blood](../core/home.blood) draws the new-tab artwork and search field. [chrome.blood](../core/chrome.blood) lays out the sidebar, tabs, toolbar buttons and location editor.
+2. Typing changes a Blood `ui.TextField`. Return queues a navigation request. [Window.swift](../mac/Window.swift) drains requests once Blood has finished handling the input. The location field sends no network traffic as you type.
+3. [Bridge.swift](../mac/Bridge.swift) passes the submitted text to `artery_destination` as UTF-8. [navigation.blood](../core/navigation.blood) recognizes local sites and schemes, supplies HTTPS for ordinary hosts, rejects unsafe pastes and encodes searches. Foundation checks the final URL.
+4. [Page.swift](../mac/Page.swift) loads the site in a WKWebView next to the Metal view. WebKit handles HTML, CSS, JavaScript and network requests. [page.blood](../core/page.blood) decides which navigation actions the host may allow. AppKit handles menus, the find bar and system file dialogs.
+5. [Session.swift](../mac/Session.swift) relays page changes by tab ID through [bridge.blood](../core/bridge.blood). [session.blood](../core/session.blood) ignores updates to retired tabs. When the projection changes, the next UI pass updates the Blood widgets.
+6. Blood serializes the session. Foundation coalesces writes and atomically replaces the normal session file in the app container. Private windows have no session file.
 
 ## Follow a tab
 
-Closing calls `artery_close`. Blood removes the tab, chooses its neighbor and retains a bounded undo list in memory. Reopening issues a fresh ID so late events from the old page cannot overwrite the new one. When restoring a window, Blood checks the schema, unique IDs, selection, sizes, pin order and schemes. The Mac host creates the active view first. Selecting another tab creates its view on demand.
+Blood selects a neighbor on close and keeps a bounded undo list in memory. Reopening assigns a fresh ID so late page events cannot overwrite the new tab. Restoration checks schema, unique IDs, selection, sizes, pin order and schemes. The Mac adapter creates the selected view first. Other restored views load on demand.
 
-## Limits of this split
+## What the boundary buys us
 
-This build has a substantial Swift layer. It handles the application entry point, views, menu wiring, event forwarding, Apple framework calls, file I/O and a cached projection of Blood state. The core is real compiled Blood. The renderer is Apple's. This design makes it possible to test browser behavior without a desktop and to investigate a second rendering adapter later. It gives no inherent win on JavaScript performance. Measure whole interactions before drawing performance conclusions.
+The session model has its own handle, separate from the live desktop. AppKit can deliver a WebKit callback during a Blood input poll without borrowing the same desktop twice. The desktop holds the window services. The navigation and session rules can run in both test engines without opening a window.
+
+This is a browser built with Blood and Blood UI, with a Swift platform layer and Apple’s WebKit engine. JavaScript performance depends on WebKit. Only [browser measurements](performance.md) can tell us how quickly a user can resume work.

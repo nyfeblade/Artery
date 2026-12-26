@@ -1,0 +1,132 @@
+namespace artery
+
+extern service Mac {
+    fn window(handle: u64) -> u64 = "blood_mac_nswindow"
+}
+
+pub struct Desktop {
+    shell: ui.Window
+    scene: ui.Scene<Intent>
+    state: Chrome
+    events: Vec<ui.engine.HostEvent> = []
+}
+
+// One independent UI handle for each window. No model borrow crosses the
+// AppKit pump. WebKit and native menus can call back into the session.
+@export("artery_desktop")
+pub fn desktop(private_mode: bool) -> u64 {
+    provide { ui.WindowHost } {
+        let mode = ui.SurfaceMode.Standard { tabbed: true, min_w_pt: 720.0, min_h_pt: 440.0 }
+        let shell = ui.Window.open(1180.0,760.0,"Artery",.Light,mode)
+        if !shell.is_open() { return 0 }
+        let d = Desktop {
+            shell
+            state: Chrome { private_mode }
+            scene: ui.Scene.open<Intent>(512,1180.0,760.0)
+        }
+        for _ in 0..512 {
+            d.events.push(ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+        }
+        std.hot.box_new(move d)
+    }
+}
+
+@export("artery_nswindow")
+pub fn nswindow(slot: u64) -> u64 needs { Mac } {
+    Mac.window(std.hot.with_box<Desktop,u64>(slot) { d => d.shell.host_handle() })
+}
+
+@repr(C)
+@derive(Copy)
+pub struct PageState {
+    page: bool
+    busy: bool
+    back: bool
+    forward: bool
+    editor: bool
+}
+
+@export("artery_sync")
+pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], status: [u8]) {
+    let d = std.hot.box_take<Desktop>(slot)
+    let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
+    let changed = d.state.session.active != session.active || d.state.page != flags.page
+    d.state.session = move session
+    d.state.url = std.text.from_utf8_slice(url) ?? ""
+    d.state.site = std.text.from_utf8_slice(host) ?? ""
+    d.state.status = std.text.from_utf8_slice(status) ?? ""
+    d.state.page = flags.page
+    d.state.loading = flags.busy
+    d.state.back = flags.back
+    d.state.forward = flags.forward
+    if changed || (flags.page && !flags.editor && d.state.editing) {
+        d.state.editing = false
+        d.state.field.set("")
+        if !flags.page {
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusHome,draw_chrome,on_intent)
+        }
+    }
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+}
+
+@export("artery_location")
+pub fn location(slot: u64) {
+    let d = std.hot.box_take<Desktop>(slot)
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusAddress,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+}
+
+@export("artery_tick")
+pub fn tick(slot: u64, wait_ms: u64) -> bool {
+    let d = std.hot.box_take<Desktop>(slot)
+    let alive = provide { ui.WindowHost } {
+        let ok = d.shell.poll_inputs_with(wait_ms,mut d.events,mut d.scene,mut d.state,ui.OutlineText {},draw_chrome,on_intent)
+        if ok {
+            let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
+            let _ = d.shell.present(mut d.scene,kind,false)
+        }
+        ok
+    }
+    std.hot.box_put(slot,move d)
+    alive
+}
+
+@export("artery_actions")
+pub fn actions(slot: u64, mut out: [u8]) -> u64 {
+    let d = std.hot.box_take<Desktop>(slot)
+    let size = 0u64
+    if !d.state.outbox.is_empty() {
+        let payload = std.json.encode(d.state.outbox)
+        size = write_text(payload,mut out)
+        if size <= out.len() { d.state.outbox.clear() }
+    }
+    std.hot.box_put(slot,move d)
+    size
+}
+
+@export("artery_end")
+pub fn end_desktop(slot: u64) {
+    let d = std.hot.box_into_inner<Desktop>(slot)
+    provide { ui.WindowHost } {
+        d.scene.close()
+        d.shell.close()
+    }
+}
+
+// The offscreen pass captures only our own chrome for UI regression tests.
+// Page pixels remain in WebKit's sibling surface.
+@export("artery_frame")
+pub fn frame(slot: u64, mut pixels: [u8]) -> u64 {
+    let d = std.hot.box_take<Desktop>(slot)
+    let count = provide { ui.WindowHost } {
+        d.scene.invalidate()
+        let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
+        let _ = d.shell.present_offscreen(mut d.scene,kind,false)
+        d.shell.read_pixels(mut pixels)
+    }
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    count
+}

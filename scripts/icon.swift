@@ -25,8 +25,8 @@ for size in [16, 32, 128, 256, 512] {
     NSColor.white.setFill()
     base.fill()
     NSGraphicsContext.restoreGraphicsState()
-    let blue = NSColor(srgbRed: 0.765, green: 0.826, blue: 0.894, alpha: 1)
-    NSGradient(starting: blue, ending: NSColor(white: 0.98, alpha: 1))!.draw(in: base, angle: 74)
+    let baseTone = NSColor(srgbRed: 0.89, green: 0.89, blue: 0.89, alpha: 1)
+    NSGradient(starting: baseTone, ending: NSColor(srgbRed: 245/255, green: 245/255, blue: 245/255, alpha: 1))!.draw(in: base, angle: 74)
     NSColor.white.withAlphaComponent(0.7).setStroke()
     base.lineWidth = 5
     base.stroke()

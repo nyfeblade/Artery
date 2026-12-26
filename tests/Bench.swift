@@ -13,6 +13,7 @@ enum Bench {
     let data = original.archive()
     let start = now()
     let browser = Browser(ephemeral: true, initial: data)
+    Application.shared.browser = browser
     let created = now() - start
     verify(browser.session.tabs.count == count && browser.pages.count == 1)
     func waitForTitle(_ title: String) async {

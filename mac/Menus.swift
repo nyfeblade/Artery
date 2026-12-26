@@ -71,6 +71,8 @@ extension Application {
       item.state = id == UserDefaults.standard.integer(forKey: "SearchProvider") ? .on : .off
     }
     let tabs = bar.section("Tabs")
+    tabs.command("Pin or Unpin Tab", #selector(Browser.pinTab))
+    tabs.command("Duplicate Tab", #selector(Browser.duplicateTab))
     tabs.command("Next Tab", #selector(Browser.nextTab), "\t", .control)
     tabs.command("Previous Tab", #selector(Browser.previousTab), "\t", [.control, .shift])
     tabs.addItem(.separator())
@@ -100,6 +102,11 @@ extension Browser {
     m.addItem(.separator())
     m.command("Open Location", #selector(focus), "l", target: self)
     m.command("Reload or Stop", #selector(reload), "r", target: self)
-    m.popUp(positioning: nil, at: .init(x: 0, y: options.bounds.height), in: options)
+    m.addItem(.separator())
+    m.command(session.current.pinned ? "Unpin Tab" : "Pin Tab", #selector(pinTab), target: self)
+    m.command("Duplicate Tab", #selector(duplicateTab), target: self)
+    m.popUp(
+      positioning: nil, at: .init(x: 186, y: root.isFlipped ? root.bounds.height - 40 : 40),
+      in: root)
   }
 }
