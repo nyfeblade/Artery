@@ -7,6 +7,15 @@ from threading import Thread
 
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/download':
+            body = b'Artery test file'
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', 'attachment; filename="artery-test.txt"')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         title = 'Page Two' if self.path.startswith('/second') else 'Page One'
         if self.path.startswith('/page/'):
             title = "Fixture " + str(int(self.path.split('/')[-1]))

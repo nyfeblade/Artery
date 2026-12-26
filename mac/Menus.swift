@@ -1,85 +1,105 @@
 import AppKit
 
 extension NSMenu {
-    @discardableResult
-    func command(_ title: String, _ action: Selector, _ key: String = "",
-                 _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
-        let item = addItem(withTitle:title,action:action,keyEquivalent:key)
-        item.keyEquivalentModifierMask = modifiers
-        item.target = target
-        return item
-    }
-    func section(_ title: String) -> NSMenu {
-        let menu = NSMenu(title:title)
-        addItem(withTitle:title,action:nil,keyEquivalent:"").submenu = menu
-        return menu
-    }
+  @discardableResult
+  func command(
+    _ title: String, _ action: Selector, _ key: String = "",
+    _ modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil
+  ) -> NSMenuItem {
+    let item = addItem(withTitle: title, action: action, keyEquivalent: key)
+    item.keyEquivalentModifierMask = modifiers
+    item.target = target
+    return item
+  }
+  func section(_ title: String) -> NSMenu {
+    let menu = NSMenu(title: title)
+    addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = menu
+    return menu
+  }
 }
 
 extension Application {
-    func menus() {
-        let bar = NSMenu()
-        let app = bar.section("Artery")
-        app.command("About Artery",#selector(NSApplication.orderFrontStandardAboutPanel(_:)))
-        app.addItem(.separator())
-        app.command("Hide Artery",#selector(NSApplication.hide(_:)),"h")
-        app.command("Hide Others",#selector(NSApplication.hideOtherApplications(_:)),"h",[.command,.option])
-        app.command("Show All",#selector(NSApplication.unhideAllApplications(_:)))
-        app.addItem(.separator())
-        app.command("Quit Artery",#selector(NSApplication.terminate(_:)),"q")
-        let file = bar.section("File")
-        file.command("New Tab",#selector(Browser.newTab),"t")
-        file.command("New Private Window",#selector(newPrivate),"n",[.command,.shift],target:self)
-        file.command("Reopen Closed Tab",#selector(Browser.reopenTab),"t",[.command,.shift])
-        file.addItem(.separator())
-        file.command("Close Tab",#selector(Browser.closeTab),"w")
-        file.command("Close Window",#selector(NSWindow.performClose(_:)),"w",[.command,.shift])
-        let edit = bar.section("Edit")
-        for (title,name,key) in [("Undo","undo:","z"),("Redo","redo:","Z"),("Cut","cut:","x"),
-                                 ("Copy","copy:","c"),("Paste","paste:","v"),("Select All","selectAll:","a")] {
-            edit.command(title,NSSelectorFromString(name),key.lowercased(),key == "Z" ? [.command,.shift] : .command)
-        }
-        let view = bar.section("View")
-        view.command("Enter Full Screen",#selector(NSWindow.toggleFullScreen(_:)),"f",[.command,.control])
-        let go = bar.section("Go")
-        go.command("Open Location",#selector(Browser.focus),"l")
-        go.command("Back",#selector(Browser.back),"[")
-        go.command("Forward",#selector(Browser.forward),"]")
-        go.command("Reload or Stop",#selector(Browser.reload),"r")
-        go.addItem(.separator())
-        let engines = go.section("Search Engine")
-        for (id,name) in ["DuckDuckGo","Google","Startpage"].enumerated() {
-            let item = engines.command(name,#selector(changeProvider),target:self)
-            item.tag = id
-            item.state = id == UserDefaults.standard.integer(forKey:"SearchProvider") ? .on : .off
-        }
-        let tabs = bar.section("Tabs")
-        tabs.command("Next Tab",#selector(Browser.nextTab),"\t",.control)
-        tabs.command("Previous Tab",#selector(Browser.previousTab),"\t",[.control,.shift])
-        tabs.addItem(.separator())
-        for n in 1...9 {
-            tabs.command(n == 9 ? "Last Tab" : "Tab \(n)",#selector(Browser.selectNumber(_:)),"\(n)").tag = n
-        }
-        let window = bar.section("Window")
-        window.command("Minimize",#selector(NSWindow.performMiniaturize(_:)),"m")
-        window.command("Zoom",#selector(NSWindow.performZoom(_:)))
-        NSApp.windowsMenu = window
-        NSApp.mainMenu = bar
+  func menus() {
+    let bar = NSMenu()
+    let app = bar.section("Artery")
+    app.command("About Artery", #selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+    app.addItem(.separator())
+    app.command("Hide Artery", #selector(NSApplication.hide(_:)), "h")
+    app.command(
+      "Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option])
+    app.command("Show All", #selector(NSApplication.unhideAllApplications(_:)))
+    app.addItem(.separator())
+    app.command("Quit Artery", #selector(NSApplication.terminate(_:)), "q")
+    let file = bar.section("File")
+    file.command("New Tab", #selector(Browser.newTab), "t")
+    file.command(
+      "New Private Window", #selector(newPrivate), "n", [.command, .shift], target: self)
+    file.command("Reopen Closed Tab", #selector(Browser.reopenTab), "t", [.command, .shift])
+    file.addItem(.separator())
+    file.command("Close Tab", #selector(Browser.closeTab), "w")
+    file.command("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift])
+    let edit = bar.section("Edit")
+    for (title, name, key) in [
+      ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
+      ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
+    ] {
+      edit.command(
+        title, NSSelectorFromString(name), key.lowercased(),
+        key == "Z" ? [.command, .shift] : .command)
     }
-    @objc func changeProvider(_ sender: NSMenuItem) {
-        UserDefaults.standard.set(sender.tag,forKey:"SearchProvider")
-        sender.menu?.items.forEach { $0.state = $0 == sender ? .on : .off }
+    edit.addItem(.separator())
+    edit.command("Find on Page", #selector(Browser.findInPage), "f")
+    edit.command("Find Next", #selector(Browser.findNext), "g")
+    edit.command("Find Previous", #selector(Browser.findPrevious), "g", [.command, .shift])
+    let view = bar.section("View")
+    view.command("Zoom In", #selector(Browser.zoomIn), "=")
+    view.command("Zoom Out", #selector(Browser.zoomOut), "-")
+    view.command("Actual Size", #selector(Browser.resetZoom), "0")
+    view.addItem(.separator())
+    view.command(
+      "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
+    let go = bar.section("Go")
+    go.command("Open Location", #selector(Browser.focus), "l")
+    go.command("Back", #selector(Browser.back), "[")
+    go.command("Forward", #selector(Browser.forward), "]")
+    go.command("Reload or Stop", #selector(Browser.reload), "r")
+    go.addItem(.separator())
+    let engines = go.section("Search Engine")
+    for (id, name) in ["DuckDuckGo", "Google", "Startpage"].enumerated() {
+      let item = engines.command(name, #selector(changeProvider), target: self)
+      item.tag = id
+      item.state = id == UserDefaults.standard.integer(forKey: "SearchProvider") ? .on : .off
     }
+    let tabs = bar.section("Tabs")
+    tabs.command("Next Tab", #selector(Browser.nextTab), "\t", .control)
+    tabs.command("Previous Tab", #selector(Browser.previousTab), "\t", [.control, .shift])
+    tabs.addItem(.separator())
+    for n in 1...9 {
+      tabs.command(n == 9 ? "Last Tab" : "Tab \(n)", #selector(Browser.selectNumber(_:)), "\(n)")
+        .tag = n
+    }
+    let window = bar.section("Window")
+    window.command("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")
+    window.command("Zoom", #selector(NSWindow.performZoom(_:)))
+    NSApp.windowsMenu = window
+    NSApp.mainMenu = bar
+  }
+  @objc func changeProvider(_ sender: NSMenuItem) {
+    UserDefaults.standard.set(sender.tag, forKey: "SearchProvider")
+    sender.menu?.items.forEach { $0.state = $0 == sender ? .on : .off }
+  }
 }
 extension Browser {
-    @objc func optionsMenu() {
-        let m = NSMenu()
-        m.command("New Tab",#selector(newTab),"t",target:self)
-        m.command("Reopen Closed Tab",#selector(reopenTab),"t",[.command,.shift],target:self)
-        m.command("New Private Window",#selector(Application.newPrivate),"n",[.command,.shift],target:NSApp.delegate)
-        m.addItem(.separator())
-        m.command("Open Location",#selector(focus),"l",target:self)
-        m.command("Reload or Stop",#selector(reload),"r",target:self)
-        m.popUp(positioning:nil,at:.init(x:0,y:options.bounds.height),in:options)
-    }
+  @objc func optionsMenu() {
+    let m = NSMenu()
+    m.command("New Tab", #selector(newTab), "t", target: self)
+    m.command("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift], target: self)
+    m.command(
+      "New Private Window", #selector(Application.newPrivate), "n", [.command, .shift],
+      target: NSApp.delegate)
+    m.addItem(.separator())
+    m.command("Open Location", #selector(focus), "l", target: self)
+    m.command("Reload or Stop", #selector(reload), "r", target: self)
+    m.popUp(positioning: nil, at: .init(x: 0, y: options.bounds.height), in: options)
+  }
 }

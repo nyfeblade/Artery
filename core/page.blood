@@ -2,8 +2,18 @@ namespace artery
 
 // The platform validates and parses the URL before calling this policy.
 // Frame-local data documents must not become the browser's top-level origin.
+@repr(C)
+@derive(Copy)
+pub struct PageContext {
+    valid_web: bool = false
+    embedded: bool = false
+    blank: bool = false
+    download: bool = false
+}
+
 @export("artery_page_allowed")
-pub fn page_allowed(scheme: [u8], valid_web: bool, embedded: bool, blank: bool, download: bool) -> bool {
+pub fn page_allowed(scheme: [u8], context: PageContext) -> bool {
+    let PageContext {valid_web, embedded, blank, download} = context
     let kind = std.text.from_utf8_slice(scheme) ?? ""
     if kind == "http" || kind == "https" { return valid_web }
     if kind == "about" { return !download && (blank || embedded) }

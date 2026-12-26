@@ -2,7 +2,13 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
-## Live pages
+## Blood 0.0.24 alpha
+
+A [100-page run](results/blood-024/live-100.json) preserved every draft. Native selection p95 was **3.23 ms**. Including the scripted edit and two frame callbacks, median was **33.20 ms**, p95 **41.16 ms** and maximum **67.31 ms**. An earlier run loaded 100 pages but stalled during switching. The machine reported a memory warning and the run was stopped. The cause is unresolved. The test now times out and reports visibility if a switch receives no callback within four seconds. That guard is in the test harness only.
+
+[One](results/blood-024/tabs-1.json), [ten](results/blood-024/tabs-10.json) and [one hundred](results/blood-024/tabs-100.json) restored tabs initially used one web view each. On 100 records, in-memory window creation was 150 ms and the first title arrived at 503 ms. With three of those pages loaded, native selection through host display calls was 2.77 ms p95. The live and restored workloads measure different things. These are snapshots during migration, before a final refactor that grouped navigation policy flags into a named structure.
+
+## Earlier live workloads on Blood 0.0.22
 
 Every row below is a separate run of 100 switches. Times are milliseconds. Host p95 ends when the synchronous tab selection returns. The other three columns include selection, a scripted edit, two page animation callbacks and the response to the host. p95 means 95 of the 100 samples finished in that time or less.
 

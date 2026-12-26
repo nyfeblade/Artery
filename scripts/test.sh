@@ -1,9 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.blood/bin:$PATH"
+source scripts/toolchain.sh
 blood test
+blood test --engine native
 scripts/build.sh --release --test
+sed -n '/^typedef struct artery_/,/^} artery_/p; /^extern .* artery_/p' .build/ArteryCore.h > .build/api.txt
+diff -u tests/api.txt .build/api.txt
 python3 tests/web.py
 if [[ "$*" == *--bench* ]]; then
     for n in 1 10 100; do ARTERY_BENCH=$n python3 tests/web.py; done

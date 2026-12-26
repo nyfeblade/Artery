@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.blood/bin:$PATH"
+source scripts/toolchain.sh
 mkdir -p .build
 app=.build/Artery.app
 if [[ "$*" == *--test* ]]; then app=.build/ArteryTests.app; fi
