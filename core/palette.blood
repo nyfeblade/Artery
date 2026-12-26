@@ -1,0 +1,161 @@
+namespace artery
+
+pub enum PickerEvent {
+    Type { edit: ui.FieldChange }
+    Step { next: bool, amount: u64 = 1 }
+    Source { reverse: bool = false }
+    Choose
+    Click { position: u64 }
+    More
+    Escape
+    Dismiss
+}
+
+pub struct Palette {
+    open: bool = false
+    query: ui.TextField = ui.TextField {}
+    search: Search = Search {}
+    actions: Vec<Choice> = []
+    action_cursor: u64 = 0
+    first: u64 = 0
+    reveal: bool = true
+}
+
+pub fn Palette.cursor(p: Palette) -> u64 {
+    if p.actions.is_empty() { p.search.cursor } else { p.action_cursor }
+}
+pub fn Palette.count(p: Palette) -> u64 {
+    if p.actions.is_empty() { p.search.order.len() } else { p.actions.len() }
+}
+pub fn Palette.row(p: Palette, i: u64) -> Choice {
+    if p.actions.is_empty() { p.search.rows[p.search.index(i)].clone() } else { p.actions[i].clone() }
+}
+
+pub fn Palette.select(mut p: Palette, position: u64) {
+    if position >= p.count() { return }
+    if p.actions.is_empty() { p.search.cursor = position } else { p.action_cursor = position }
+}
+
+pub fn Palette.more(mut p: Palette) {
+    p.reveal = true
+    if !p.actions.is_empty() {
+        p.actions.clear()
+        return
+    }
+    if p.count() == 0 { return }
+    let item = p.row(p.cursor())
+    if item.source == 4 { return }
+    p.action_cursor = 0
+    if item.source == 1 {
+        p.actions.push(Choice { title:"Switch to Tab", symbol:"square.on.square", command:"select", id:item.id })
+        p.actions.push(Choice { title:if item.pinned { "Unpin Tab" } else { "Pin Tab" }, symbol:"pin", command:"pin", id:item.id })
+        p.actions.push(Choice { title:"Duplicate Tab", symbol:"plus.square.on.square", command:"duplicate", id:item.id })
+    } else {
+        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
+        p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
+    }
+    if !item.url.is_empty() {
+        p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
+    }
+    if item.source == 1 {
+        p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
+    } else if item.source == 2 {
+        p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", url:item.url.clone() })
+    } else {
+        p.actions.push(Choice { title:"Remove from History", symbol:"trash", command:"forget", url:item.url.clone() })
+    }
+}
+
+pub fn palette_id() -> ui.Id {
+    ui.key("window").child("palette").child("position").child("panel").child("input").child("query")
+}
+
+pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    s.palette = Palette {}
+    if s.editing {
+        cmds.focus(ui.key("window").child("root").child("sidebar").child("address"))
+    } else if !s.page {
+        cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
+    } else {
+        cmds.focus(ui.Id.none())
+    }
+    s.outbox.push(Request { name:"restoreFocus" })
+}
+
+priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    if s.palette.count() == 0 { return }
+    let selected = s.palette.row(s.palette.cursor())
+    let name = selected.command.clone()
+    if name == "history" || name == "saved" || name == "tabs" {
+        s.palette.search.scope = if name == "history" { 3 } else if name == "saved" { 2 } else { 1 }
+        s.palette.query.set("")
+        s.palette.search.filter("")
+        cmds.focus(palette_id())
+        return
+    }
+    palette_dismiss(mut s,mut cmds)
+    s.outbox.push(Request { name, id:selected.id, value:selected.url.clone() })
+}
+
+pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
+    if !s.palette.open { return }
+    s.palette.reveal = true
+    match move msg {
+        .Dismiss => palette_dismiss(mut s,mut cmds)
+        .Escape => {
+            if s.palette.actions.is_empty() { palette_dismiss(mut s,mut cmds) }
+            else { s.palette.actions.clear() }
+        }
+        .More => s.palette.more()
+        .Type { edit } => {
+            s.palette.actions.clear()
+            let _ = s.palette.query.apply_change(edit)
+            s.palette.search.filter(s.palette.query.value)
+        }
+        .Step { next, amount } => {
+            let n = s.palette.count()
+            if n > 0 {
+                let delta = if next { amount % n } else { n - amount % n }
+                let index = (s.palette.cursor() + delta) % n
+                s.palette.select(index)
+            }
+        }
+        .Source { reverse } => {
+            s.palette.actions.clear()
+            let scope = s.palette.search.scope
+            if s.private_mode {
+                s.palette.search.scope = if scope == 0 { if reverse { 4 } else { 1 } }
+                    else if scope == 1 { if reverse { 0 } else { 4 } }
+                    else { if reverse { 1 } else { 0 } }
+            } else {
+                s.palette.search.scope = (scope + if reverse { 4 } else { 1 }) % 5
+            }
+            s.palette.search.filter(s.palette.query.value)
+        }
+        .Choose => choose(mut s,mut cmds)
+        .Click { position } => {
+            if position >= s.palette.count() { return }
+            s.palette.select(position)
+            choose(mut s,mut cmds)
+        }
+    }
+    if s.palette.open { cmds.focus(palette_id()) }
+}
+
+// Called at a host boundary. The read-only search snapshot lives only while
+// the palette is visible. It never borrows a tab model during AppKit's poll.
+@export("artery_palette")
+pub fn open_palette(slot: u64, handle: u64, scope: u64) {
+    let d = std.hot.box_take<Desktop>(slot)
+    if d.state.palette.open && scope == 0 {
+        d.state.palette.more()
+    } else {
+        let lib = std.hot.with_box<Window,Library>(handle) { w => w.library.clone() }
+        let can_reopen = std.hot.with_box<Window,bool>(handle) { w => !w.closed.is_empty() }
+        let search = build_search(d.state,lib,can_reopen,scope)
+        d.state.palette = Palette { open:true, search:move search }
+    }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+}

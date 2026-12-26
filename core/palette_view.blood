@@ -1,0 +1,135 @@
+namespace artery
+
+priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
+
+priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool) {
+    let style = v.style(ui.Style {
+        bg: if current { .Some(shade(0.073)) } else { .None }
+        hover_bg: .Some(shade(0.048)), radius: 10.0, clip_children:true
+    })
+    let primary = v.style(ui.Style { color:.Some(ink()),font:ui.Font.sized(14.0,if current { 2 } else { 1 }) })
+    let secondary = v.style(ui.Style { color:.Some(shade(0.61)),font:ui.Font.sized(12.0,0) })
+    v.row_ix(position+1,ui.Box { h:.Fixed(48.0),gap:12.0,align:.Center,pad:ui.Insets.xy(12.0,0.0),style }) { mut v =>
+        v.system_symbol("icon",item.symbol,21.0,15.0,1,.Color(if current { blood_red(1.0) } else { shade(0.78) }))
+        v.col("label",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
+            v.text_box("name",item.title,.Fill,.Hug,primary)
+            if !item.detail.is_empty() && item.detail != item.title {
+                v.text_box("domain",item.detail,.Fill,.Hug,secondary)
+            }
+        }
+        if !item.hint.is_empty() { v.text("hint",item.hint,secondary) }
+    }
+    v.on_click(pick(.Click { position }))
+    v.describe_click_label(item.title)
+    if current { v.describe_live_polite() }
+}
+
+priv fn palette_input(mut v: ui.View<Intent>, p: Palette) {
+    let field = v.style(ui.Style { bg:.Some(paper()),color:.Some(ink()),font:ui.Font.sized(18.0,0),caret_ink:.Some(blood_red(1.0)) })
+    let tint = v.style(ui.Style { bg:.Some(shade(0.052)),radius:7.0 })
+    let hint = v.style(ui.Style { color:.Some(shade(0.84)),font:ui.Font.sized(12.0,1) })
+    let actions = !p.actions.is_empty()
+    v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+        v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
+        let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
+        let placeholder = if actions { "Actions" } else if p.search.scope == 0 { "Search tabs, pages and commands" } else { "Filter results" }
+        v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
+        v.on_key(.Enter,ui.Mods {},pick(.Choose))
+        v.on_key(.Escape,ui.Mods {},pick(.Escape))
+        v.on_key(.Down,ui.Mods {},pick(.Step { next:true }))
+        v.on_key(.Up,ui.Mods {},pick(.Step { next:false }))
+        v.on_key(.PageDown,ui.Mods {},pick(.Step { next:true, amount:6 }))
+        v.on_key(.PageUp,ui.Mods {},pick(.Step { next:false, amount:6 }))
+        v.on_key(.Tab,ui.Mods {},pick(.Source {}))
+        v.on_key(.Tab,ui.Mods { shift:true },pick(.Source { reverse:true }))
+        v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
+        v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
+            v.text("label",if actions { "Actions" } else { scope_name(p.search.scope) },hint)
+            v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(shade(0.64)))
+        }
+        v.on_click(pick(.Source {}))
+        v.describe_click_label("Change search category")
+    }
+}
+
+priv fn palette_footer(mut v: ui.View<Intent>, p: Palette) {
+    let muted = v.style(ui.Style { color:.Some(shade(0.64)),font:ui.Font.sized(12.0,1) })
+    let strong = v.style(ui.Style { color:.Some(ink()),font:ui.Font.sized(12.0,2) })
+    let total = p.count()
+    let at = if total == 0 { 0 } else { p.cursor()+1 }
+    let nested = !p.actions.is_empty()
+    v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+        if nested {
+            let parent = p.search.rows[p.search.index(p.search.cursor)]
+            v.text_box("target",parent.title,.Fill,.Hug,muted)
+        } else {
+            v.text("count","$at / $total",muted)
+            if total > 6 {
+                v.system_symbol("previous","chevron.up",18.0,10.0,2,.Color(shade(0.68)))
+                v.on_click(pick(.Step { next:false }))
+                v.describe_click_label("Previous result")
+                v.system_symbol("next","chevron.down",18.0,10.0,2,.Color(shade(0.68)))
+                v.on_click(pick(.Step { next:true }))
+                v.describe_click_label("Next result")
+            }
+            v.spacer("space",.Fill,.Fixed(1.0))
+        }
+        if total > 0 {
+            let selected = p.row(at-1)
+            let verb = match selected.source {
+                1 => "Switch", 2 => "Open", 3 => "Open", _ => "Run"
+            }
+            v.text("choose","$verb  ↵",strong)
+            v.on_click(pick(.Choose))
+            if selected.source != 4 {
+                v.text("more","Actions  ⌘K",muted)
+                v.on_click(pick(.More))
+            }
+        }
+        if nested {
+            v.text("return","Back  esc",muted)
+            v.on_click(pick(.Escape))
+        }
+    }
+}
+
+pub fn draw_palette(mut v: ui.View<Intent>, p: Palette) {
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(shade(0.17)) })
+    let card = v.style(ui.Style {
+        bg:.Some(paper()),border:.Some(shade(0.16)),border_w:1.0,radius:20.0
+        shadow_blur:34.0,shadow_alpha:0.20,shadow_dy:12.0
+    })
+    let divider = v.style(ui.Style { bg:.Some(shade(0.10)) })
+    let muted = v.style(ui.Style { color:.Some(shade(0.61)),font:ui.Font.sized(14.0,1) })
+    v.stack("palette",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(pick(.Dismiss))
+        v.decorative()
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(612.0),h:.Fixed(410.0),style:card,pad:ui.Insets.xy(10.0,4.0) }) { mut v =>
+                v.describe_pane_title("Command Palette")
+                palette_input(mut v,p)
+                v.spacer_styled("topLine",.Fill,.Fixed(1.0),divider)
+                let n = p.count()
+                v.spacer("topPad",.Fixed(1.0),.Fixed(8.0))
+                if n == 0 {
+                    let message = if p.query.value.is_empty() { "Nothing here yet" } else { "No matching results" }
+                    v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(288.0) }) { mut v => v.text("none",message,muted) }
+                } else {
+                    // Fixed-height spacers preserve the full scroll range. Only
+                    // declare one screen of rows and two spare rows per side.
+                    let start = if p.first > 2 { std.num.min(n,p.first-2) } else { 0 }
+                    let end = std.num.min(start+11,n)
+                    v.scroll("results",ui.Box { h:.Fixed(288.0) }) { mut v =>
+                        if start > 0 { v.spacer("before",.Fill,.Fixed(start.to_f32()*48.0)) }
+                        for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor()) }
+                        if n > end { v.spacer("after",.Fill,.Fixed((n-end).to_f32()*48.0)) }
+                    }
+                }
+                v.spacer("below",.Fixed(1.0),.Fixed(8.0))
+                v.spacer_styled("bottomLine",.Fill,.Fixed(1.0),divider)
+                palette_footer(mut v,p)
+            }
+        }
+    }
+}

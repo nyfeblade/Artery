@@ -57,19 +57,21 @@ final class Session {
     pending = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
   }
+  static func persist(_ data: Data, to file: URL) throws {
+    let dir = file.deletingLastPathComponent()
+    try FileManager.default.createDirectory(
+      at: dir, withIntermediateDirectories: true,
+      attributes: [.posixPermissions: 0o700])
+    guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
+    try data.write(to: file, options: .atomic)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+  }
   func flush() {
     guard let file else { return }
     pending?.cancel()
     pending = nil
     do {
-      let dir = file.deletingLastPathComponent()
-      try FileManager.default.createDirectory(
-        at: dir, withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700])
-      let data = archive()
-      guard !data.isEmpty else { throw CocoaError(.fileWriteUnknown) }
-      try data.write(to: file, options: .atomic)
-      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+      try Session.persist(archive(), to: file)
     } catch {
       onFailure?("Couldn’t save the window. Check available disk space.")
     }

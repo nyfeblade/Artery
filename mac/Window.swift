@@ -19,6 +19,7 @@ final class Browser: NSWindowController {
   let transfers = Transfers()
   let store: WKWebsiteDataStore
   let session: Session
+  let library: BrowserLibrary
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
   weak var displayed: NSView?
@@ -26,6 +27,10 @@ final class Browser: NSWindowController {
   #if TESTING
     var onChromeTick: ((UInt64) -> Void)?
   #endif
+  weak var originalResponder: NSResponder?
+  var paletteTab: UInt64 = 0
+  var pendingPalette: UInt64?
+  var paletteVisible = false
   var dirty = true {
     didSet { if dirty && !oldValue { wake() } }
   }
@@ -54,6 +59,7 @@ final class Browser: NSWindowController {
   init(ephemeral: Bool, file: URL? = nil, initial: Data? = nil) {
     isPrivate = ephemeral
     session = Session(file: ephemeral ? nil : file, initial: initial)
+    library = BrowserLibrary(session: session, beside: ephemeral ? nil : file)
     slot = artery_desktop(ephemeral)
     guard slot != 0, let address = UnsafeRawPointer(bitPattern: UInt(artery_nswindow(slot))) else {
       fatalError("Blood could not open a Metal window")
@@ -64,7 +70,11 @@ final class Browser: NSWindowController {
     #endif
     root = w.contentView!
     editorView = root.subviews.last!
-    store = ephemeral ? .nonPersistent() : .default()
+    #if TESTING
+      store = .nonPersistent()
+    #else
+      store = ephemeral ? .nonPersistent() : .default()
+    #endif
     super.init(window: w)
     w.windowController = self
     surface.frame = NSRect(
@@ -81,6 +91,8 @@ final class Browser: NSWindowController {
     transfers.window = w
     transfers.notice = { [weak self] in self?.notify($0) }
     session.onFailure = { [weak self] in self?.notify($0) }
+    library.onFailure = session.onFailure
+    if library.damaged { notify("Couldn’t read the library. The original file has been kept.") }
     showSelected()
     sendState()
   }
@@ -102,6 +114,7 @@ final class Browser: NSWindowController {
     guard !ended else { return }
     ended = true
     session.flush()
+    library.flush()
     for p in pages.values {
       p.update = nil
       p.stop()
@@ -141,11 +154,18 @@ final class Browser: NSWindowController {
       let projected = dirty ? session.active : nil
     #endif
     if dirty { sendState() }
+    if paletteVisible && paletteTab != session.active {
+      originalResponder = nil
+      paletteVisible = false
+    }
     if focusPending {
+      paletteVisible = false
+      originalResponder = nil
       focusPending = false
       window?.makeFirstResponder(editorView)
       artery_location(slot)
     }
+    preparePalette()
     let wasEditing = window?.firstResponder === editorView
     guard artery_tick(slot, wait) else {
       if blood_last_trap_code() != 0 { print("Blood UI halted", blood_last_trap_code()) }
@@ -160,18 +180,7 @@ final class Browser: NSWindowController {
       let items = try? JSONDecoder().decode([Request].self, from: Data(result.utf8))
     {
       for item in items {
-        switch item.name {
-        case "go": navigate(item.value)
-        case "new": newTab()
-        case "select": switchTo(item.id)
-        case "close": close(item.id)
-        case "back": back()
-        case "forward": forward()
-        case "reload": reload()
-        case "options": optionsMenu()
-        case "page": window?.makeFirstResponder(page?.view ?? editorView)
-        default: break
-        }
+        performCommand(item.name, id: item.id, value: item.value)
       }
     }
     return true
@@ -209,6 +218,14 @@ final class Browser: NSWindowController {
     let p = WebPage(store: store, config: config)
     p.transfers = transfers
     pages[id] = p
+    if library.available {
+      p.didVisit = { [weak self, weak p] url, title in
+        guard let self, let p, self.pages[id] === p,
+          !UserDefaults.standard.bool(forKey: "PauseHistory")
+        else { return }
+        self.library.remember(url, title: title, save: false)
+      }
+    }
     p.update = { [weak self, weak p] in
       guard let self, let p, self.pages[id] === p else { return }
       if let url = p.url, p.failure == nil, !p.busy,

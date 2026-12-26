@@ -29,6 +29,10 @@ final class Application: NSObject, NSApplicationDelegate {
   func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
+        if ProcessInfo.processInfo.environment["ARTERY_COMMANDS"] == "1" {
+          try! CommandTests.run(url)
+          return
+        }
         if let size = ProcessInfo.processInfo.environment["ARTERY_LIVE"], let count = Int(size) {
           Task {
             do { try await Live.run(base: url, count: count) } catch {
@@ -113,5 +117,8 @@ final class Application: NSObject, NSApplicationDelegate {
     quitting = true
     return .terminateCancel
   }
-  func applicationWillTerminate(_ notification: Notification) { browser?.session.flush() }
+  func applicationWillTerminate(_ notification: Notification) {
+    browser?.session.flush()
+    browser?.library.flush()
+  }
 }

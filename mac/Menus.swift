@@ -59,6 +59,8 @@ extension Application {
     view.command(
       "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
     let go = bar.section("Go")
+    go.command("Command Palette", #selector(Browser.palette), "k")
+    go.command("Search Open Tabs", #selector(Browser.searchTabs), "a", [.command, .shift])
     go.command("Open Location", #selector(Browser.focus), "l")
     go.command("Back", #selector(Browser.back), "[")
     go.command("Forward", #selector(Browser.forward), "]")
@@ -70,6 +72,14 @@ extension Application {
       item.tag = id
       item.state = id == UserDefaults.standard.integer(forKey: "SearchProvider") ? .on : .off
     }
+    let library = bar.section("Library")
+    library.command("Save or Remove Bookmark", #selector(Browser.bookmark), "d")
+    library.command("Saved Pages", #selector(Browser.savedPages), "b", [.command, .option])
+    library.command("History", #selector(Browser.history), "y")
+    library.addItem(.separator())
+    let pause = library.command("Pause History", #selector(toggleHistory), target: self)
+    pause.state = UserDefaults.standard.bool(forKey: "PauseHistory") ? .on : .off
+    library.command("Clear History…", #selector(Browser.confirmClearHistory))
     let tabs = bar.section("Tabs")
     tabs.command("Pin or Unpin Tab", #selector(Browser.pinTab))
     tabs.command("Duplicate Tab", #selector(Browser.duplicateTab))
@@ -86,6 +96,10 @@ extension Application {
     NSApp.windowsMenu = window
     NSApp.mainMenu = bar
   }
+  @objc func toggleHistory(_ sender: NSMenuItem) {
+    sender.state = sender.state == .on ? .off : .on
+    UserDefaults.standard.set(sender.state == .on, forKey: "PauseHistory")
+  }
   @objc func changeProvider(_ sender: NSMenuItem) {
     UserDefaults.standard.set(sender.tag, forKey: "SearchProvider")
     sender.menu?.items.forEach { $0.state = $0 == sender ? .on : .off }
@@ -100,6 +114,7 @@ extension Browser {
       "New Private Window", #selector(Application.newPrivate), "n", [.command, .shift],
       target: NSApp.delegate)
     m.addItem(.separator())
+    m.command("Command Palette", #selector(palette), "k", target: self)
     m.command("Open Location", #selector(focus), "l", target: self)
     m.command("Reload or Stop", #selector(reload), "r", target: self)
     m.addItem(.separator())

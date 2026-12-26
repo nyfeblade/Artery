@@ -1,0 +1,201 @@
+namespace artery
+
+// Scope 0 searches all local sources. The other scopes follow the Tab cycle.
+pub fn scope_name(scope: u64) -> str {
+    match scope {
+        1 => "Tabs",
+        2 => "Saved",
+        3 => "History",
+        4 => "Commands",
+        _ => "All"
+    }
+}
+
+pub struct Choice {
+    title: str
+    symbol: str
+    command: str
+    source: u64 = 4
+    id: u64 = 0
+    url: str = ""
+    detail: str = ""
+    hint: str = ""
+    pinned: bool = false
+    boost: u64 = 0
+    label: str = ""
+    terms: str = ""
+}
+
+pub struct Search {
+    rows: Vec<Choice> = []
+    order: Vec<u64> = []
+    cursor: u64 = 0
+    scope: u64 = 0
+}
+
+pub fn Search.add(mut search: Search, move row: Choice, aliases: str) {
+    row.label = std.text.ascii_lower_str(row.title)
+    row.terms = std.text.ascii_lower_str(aliases)
+    search.rows.push(move row)
+}
+
+pub fn Search.command(mut search: Search, move item: Choice, aliases: str) {
+    item.boost = 14
+    search.add(move item,aliases)
+}
+
+// Prefer exact hits and prefixes. Score compact subsequences and word starts
+// so "rct" reaches Reopen Closed Tab and "gh" reaches GitHub.
+pub fn fuzzy(text: str, q: str) -> u64 {
+    if q.is_empty() { return 1 }
+    if q.len() > text.len() { return 0 }
+    if q.len() > 64 {
+        if text == q { return 500 }
+        if text.starts_with(q) { return 400 }
+        return if text.contains(q) { 300 } else { 0 }
+    }
+    // Skip the subsequence scan when even the first byte cannot occur
+    // early enough. Short labels are the common case for browser commands.
+    let seen = false
+    let limit = text.len()-q.len()+1
+    let lead = q.byte(0)
+    for i in 0..limit {
+        if text.byte(i) != lead { continue }
+        seen = true
+        let k = 1u64
+        while k < q.len() && text.byte(i+k) == q.byte(k) { k += 1 }
+        if k == q.len() {
+            if i == 0 { return if q.len() == text.len() { 500 } else { 400 } }
+            return 300
+        }
+    }
+    if !seen { return 0 }
+    let j = 0u64
+    let bonus = 0u64
+    let previous = 0u64
+    let gap = 0u64
+    let boundary = true
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == q.byte(j) {
+            if boundary { bonus += 12 }
+            if j > 0 {
+                gap += i-previous-1
+                if i == previous+1 { bonus += 8 }
+            }
+            previous = i
+            j += 1
+            if j == q.len() {
+                if gap > 36 { return 0 }
+                return 100 + std.num.min(90,bonus) - gap
+            }
+        }
+        boundary = b == 32 || b == 46 || b == 45 || b == 47 || b == 95
+    }
+    0
+}
+
+// Sorting integers preserves the source order on ties without moving or
+// re-encoding titles and URLs on every keystroke.
+pub fn Search.filter(mut search: Search, value: str) {
+    let q = std.text.ascii_lower_str(value.trim())
+    search.order.clear()
+    search.cursor = 0
+    let stride = search.rows.len()+1
+    for i in 0..search.rows.len() {
+        let row = search.rows[i]
+        if search.scope != 0 && row.source != search.scope { continue }
+        let primary = fuzzy(row.label,q)
+        let secondary = if q.is_empty() { 0 } else { fuzzy(row.terms,q)*9/10 }
+        let relevance = std.num.max(primary,secondary)
+        if relevance == 0 { continue }
+        let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
+        let penalty = 1000 - std.num.min(1000,relevance+bonus)
+        search.order.push(penalty*stride+i)
+    }
+    search.order.sort()
+}
+
+pub fn Search.index(search: Search, pos: u64) -> u64 {
+    search.order[pos] % (search.rows.len()+1)
+}
+
+pub fn search_detail(url: str) -> str {
+    if url.is_empty() { return "" }
+    let path = url.split("?")[0].split("#")[0].clone()
+    if path.starts_with("https://") { return path.split("https://")[1].clone() }
+    path
+}
+
+priv fn add_tab(mut search: Search, tab: Tab, boost: u64, active: bool) {
+    let clean = search_detail(tab.url)
+    let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
+    search.add(Choice { title: label, symbol: if tab.pinned { "pin.fill" } else { "square.on.square" },
+        source: 1, command: "select", hint: if active { "Current" } else { "Tab" },
+        id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },clean)
+}
+
+priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
+    let saved = source == 2
+    for i in 0..links.len() {
+        let item = links[links.len()-1-i]
+        let clean = search_detail(item.url)
+        search.add(Choice {
+            title: if item.title.is_empty() { clean.clone() } else { item.title.clone() }
+            symbol: if saved { "bookmark" } else { "clock" }
+            command: "visit", url: item.url.clone(), detail: clean.clone(), source
+            hint: if saved { "Saved" } else { "History" }
+            boost: if saved { 9 } else { 3 }
+        },clean)
+    }
+}
+
+pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
+    let search = Search { scope }
+    let seen = Set.new<u64>()
+    for age in 0..s.recent.len() {
+        let id = s.recent[s.recent.len()-age-1]
+        if id == s.session.active { continue }
+        if s.session.index(id) is .Some(i) {
+            let _ = seen.insert(id)
+            add_tab(mut search,s.session.tabs[i],if age <= 3 { 34-age } else { 12 },false)
+        }
+    }
+    for tab in s.session.tabs {
+        if tab.id != s.session.active && seen.insert(tab.id) { add_tab(mut search,tab,11,false) }
+    }
+    if s.session.index(s.session.active) is .Some(i) {
+        add_tab(mut search,s.session.tabs[i],10,true)
+    }
+    search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
+    if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
+    search.command(Choice { title:"Open Location",command:"location",symbol:"magnifyingglass",hint:"⌘L" },"url address search")
+    if s.page {
+        let stored = link_index(lib.saved,s.url).is_some()
+        if !s.private_mode {
+            search.command(Choice { title:if stored { "Remove Bookmark" } else { "Save Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite")
+        }
+        search.command(Choice { title:"Copy URL",command:"copyCurrent",symbol:"link",hint:"" },"copy link address")
+        search.command(Choice { title:"Find on Page",command:"find",symbol:"text.magnifyingglass",hint:"⌘F" },"search text")
+        search.command(Choice { title:if s.loading { "Stop Loading" } else { "Reload Page" },command:"reload",symbol:"arrow.clockwise",hint:"⌘R" },"refresh")
+        if s.back { search.command(Choice { title:"Go Back",command:"back",symbol:"chevron.left",hint:"⌘[" },"previous page") }
+        if s.forward { search.command(Choice { title:"Go Forward",command:"forward",symbol:"chevron.right",hint:"⌘]" },"next page") }
+        search.command(Choice { title:"Duplicate Tab",command:"duplicateCurrent",symbol:"plus.square.on.square",hint:"" },"clone copy tab")
+        search.command(Choice { title:"Zoom In",command:"zoomIn",symbol:"plus.magnifyingglass",hint:"⌘=" },"bigger enlarge")
+        search.command(Choice { title:"Zoom Out",command:"zoomOut",symbol:"minus.magnifyingglass",hint:"⌘−" },"smaller shrink")
+        search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",hint:"⌘0" },"reset zoom")
+    }
+    let pinned = if s.session.index(s.session.active) is .Some(i) { s.session.tabs[i].pinned } else { false }
+    search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
+    search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")
+    search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
+    if !s.private_mode {
+        search.command(Choice { title:"Show Saved Pages",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"bookmarks favorites")
+        search.command(Choice { title:"Show History",command:"history",symbol:"clock",hint:"⌘Y" },"recent visits")
+        add_links(mut search,lib.saved,2)
+        add_links(mut search,lib.history,3)
+    }
+    if s.page || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }
+    search.filter("")
+    move search
+}

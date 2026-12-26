@@ -1,0 +1,28 @@
+namespace artery
+
+test "history excludes secrets in authority and query, updates recency and bounds storage" {
+    let lib = Library {}
+    assert !lib.record(Link { url: "file:///etc", title: "bad" })
+    assert !lib.record(Link { url: "https://abc@site.test/", title: "bad" })
+    assert !lib.record(Link { url: "https://site.test/?q=hi", title: "bad" })
+    assert !lib.record(Link { url: "https://site.test/#token", title: "bad" })
+    for i in 0..513 { assert lib.record(Link { url: "https://site.test/$i", title: "Page" }) }
+    assert lib.history.len() == 512
+    assert lib.history[0].url == "https://site.test/1"
+    assert lib.record(Link { url: "https://site.test/1", title: "Updated" })
+    assert lib.history.len() == 512
+    assert lib.history[511].title == "Updated"
+    assert lib.valid()
+}
+
+test "saving a page preserves the chosen deep link and survives history removal" {
+    let lib = Library {}
+    assert lib.record(Link {url:"https://site.test/",title:"Site"})
+    assert lib.bookmark(Link {url:"https://site.test/?page=2#section",title:"Two"})
+    assert !lib.bookmark(Link {url:"https://site.test/?page=2#section",title:"Again"})
+    lib.history.clear()
+    let decoded = std.json.decode_bytes<Library>(std.bytes.of_str(std.json.encode(lib))) ?? Library {}
+    assert decoded.saved.len() == 1
+    assert decoded.saved[0].url == "https://site.test/?page=2#section"
+    assert decoded.valid()
+}

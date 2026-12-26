@@ -1,0 +1,56 @@
+namespace artery
+
+test "search reaches tab 97, command aliases and fine scopes in a 100-tab session" {
+    let s = Chrome { page: true }
+    for i in 1..101 {
+        let id = s.session.open(false)
+        let title = if i == 97 { "Pull Request Review" } else { "Notes $i" }
+        assert s.session.update(id,"https://site.test/page/$i?q=secret#hash",title)
+    }
+    s.recent = [97,2,100]
+    let lib = Library {}
+    assert lib.bookmark(Link { title: "Pull Request Review", url: "https://save.test/start" })
+    let search = build_search(s,lib,true,0)
+    assert search.rows[search.index(0)].id == 2
+    search.filter("prr")
+    assert search.rows[search.index(0)].id == 97
+    search.filter("secret")
+    assert search.order.is_empty()
+    search.filter("rct")
+    assert search.rows[search.index(0)].command == "reopen"
+    search.scope = 2
+    search.filter("REVIEW")
+    assert search.order.len() == 1
+    assert search.rows[search.index(0)].source == 2
+    search.scope = 1
+    search.filter("")
+    assert search.order.len() == 100
+}
+
+test "private and blank windows omit unavailable commands and normal library" {
+    let s = Chrome { private_mode:true }
+    let _ = s.session.open(false)
+    let lib = Library {}
+    assert lib.bookmark(Link { title:"Sensitive",url:"https://private.test/" })
+    assert lib.record(Link { title:"Sensitive",url:"https://private.test/" })
+    let search = build_search(s,lib,false,0)
+    for choice in search.rows {
+        assert choice.source != 2 && choice.source != 3
+        assert choice.command != "reopen" && choice.command != "find"
+        assert choice.command != "bookmark" && choice.command != "closeCurrent"
+    }
+    search.filter("sensitive")
+    assert search.order.is_empty()
+}
+
+test "score prefers a phrase over a subsequence and handles long pasted text" {
+    assert fuzzy("a","") == 1
+    assert fuzzy("a","aa") == 0
+    assert fuzzy("aaaabc","abc") == 300
+    assert fuzzy("abacus","aba") == 400
+    assert fuzzy("café","café") == 500
+    assert fuzzy("pull request review","prr") > 0
+    let long = "the quick brown fox jumps over the lazy dog and runs to the next field"
+    assert fuzzy("see $long",long) == 300
+    assert fuzzy(long,long) == 500
+}

@@ -1,0 +1,102 @@
+import Foundation
+
+/// A separate archive so saving a tab selection never rewrites the library.
+/// A private window gets no file and cannot read or append normal visits.
+@MainActor
+final class BrowserLibrary {
+  private let session: Session
+  private let file: URL?
+  private var pending: DispatchWorkItem?
+  private var changed = false
+  private(set) var damaged = false
+  var onFailure: ((String) -> Void)?
+  var available: Bool { file != nil && !damaged }
+
+  init(session: Session, beside location: URL?) {
+    self.session = session
+    file = location?.deletingLastPathComponent().appending(path: "library-v1.json")
+    guard let file, FileManager.default.fileExists(atPath: file.path) else { return }
+    guard let bytes = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
+      bytes <= 16_777_216, let data = try? Data(contentsOf: file)
+    else {
+      damaged = true
+      return
+    }
+    damaged = !data.withUnsafeBytes { p in
+      artery_read_library(session.handle, p.bindMemory(to: UInt8.self).baseAddress, p.count)
+    }
+  }
+
+  func contains(_ url: URL) -> Bool {
+    guard available else { return false }
+    return Array(url.absoluteString.utf8).withUnsafeBufferPointer {
+      artery_saved(session.handle, $0.baseAddress, $0.count)
+    }
+  }
+
+  @discardableResult
+  func remember(_ url: URL, title: String, save: Bool) -> Bool {
+    guard available, Bridge.safe(url) != nil,
+      var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return false }
+    if !save {
+      components.percentEncodedQuery = nil
+      components.percentEncodedFragment = nil
+    }
+    guard let clean = Bridge.safe(components.url) else { return false }
+    let caption = String(decoding: title.utf8.prefix(508), as: UTF8.self)
+      .components(separatedBy: .controlCharacters).joined(separator: " ")
+    let accepted = Array(clean.absoluteString.utf8).withUnsafeBufferPointer { link in
+      Array(caption.utf8).withUnsafeBufferPointer { text in
+        artery_remember(
+          session.handle, link.baseAddress, link.count, text.baseAddress, text.count, save)
+      }
+    }
+    if accepted { schedule() }
+    return accepted
+  }
+
+  @discardableResult
+  func remove(_ url: URL, saved: Bool) -> Bool {
+    guard available else { return false }
+    let removed = Array(url.absoluteString.utf8).withUnsafeBufferPointer {
+      artery_forget(session.handle, $0.baseAddress, $0.count, saved)
+    }
+    if removed {
+      changed = true
+      return flush()
+    }
+    return false
+  }
+  func clearHistory() -> Bool {
+    guard available else { return false }
+    artery_clear_history(session.handle)
+    changed = true
+    return flush()
+  }
+  private func schedule() {
+    changed = true
+    pending?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.flush() }
+    pending = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+  }
+  func archive() -> Data {
+    Data(Bridge.string { artery_save_library(session.handle, $0, $1) }.utf8)
+  }
+  @discardableResult
+  func flush() -> Bool {
+    guard available, let file else { return false }
+    guard changed else { return true }
+    pending?.cancel()
+    pending = nil
+    do {
+      try Session.persist(archive(), to: file)
+      changed = false
+      return true
+    } catch {
+      onFailure?("Couldn’t save history and bookmarks.")
+      return false
+    }
+  }
+}

@@ -17,6 +17,15 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 Blood selects a neighbor on close and keeps a bounded undo list in memory. Reopening assigns a fresh ID so late page events cannot overwrite the new tab. Restoration checks schema, unique IDs, selection, sizes, pin order and schemes. The Mac adapter creates the selected view first. Other restored views load on demand.
 
+## Follow a command
+
+1. macOS routes ⌘K to [Commands.swift](../mac/Commands.swift). The host saves the current responder and opens the palette at the next safe event boundary.
+2. [search.blood](../core/search.blood) builds a local list of tabs, actions and entries from [library.blood](../core/library.blood). It computes searchable labels once at opening. Query strings and fragments are absent from address matching. A private window includes only its own tabs and available commands.
+3. [palette.blood](../core/palette.blood) maintains the query, selection, scope and nested actions. [palette_view.blood](../core/palette_view.blood) draws the overlay and its visible rows. Input never needs to enter the underlying page.
+4. Return emits an action. Tab actions carry a stable ID that the host checks again before dispatch. Escape restores the previous focus. The scene reuses unchanged sidebar rows across query edits.
+
+[CommandTests.swift](../tests/CommandTests.swift) posts events into a test window with synthetic addresses and an isolated WebKit store. It exercises menus, keyboard, pointer, disk and page behavior.
+
 ## What the boundary buys us
 
 The session model has its own handle, separate from the live desktop. AppKit can deliver a WebKit callback during a Blood input poll without borrowing the same desktop twice. The desktop holds the window services. The navigation and session rules can run in both test engines without opening a window.

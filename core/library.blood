@@ -1,0 +1,117 @@
+namespace artery
+
+// Independent of the tab archive. Opening or closing a window must never
+// implicitly erase a saved page or make a private visit persistent.
+@derive(std.Json)
+pub struct Link {
+    url: str
+    title: str
+}
+
+@derive(std.Json)
+pub struct Library {
+    version: u64 = 1
+    history: Vec<Link> = []
+    saved: Vec<Link> = []
+}
+
+pub fn Link.valid(item: Link) -> bool {
+    if item.url.len() > 4096 || item.title.len() > 512 { return false }
+    if !item.url.starts_with("https://") && !item.url.starts_with("http://") { return false }
+    let parts = item.url.split("/")
+    if parts.len() < 3 || parts[2].is_empty() || parts[2].contains("@") { return false }
+    for c in item.url.chars() {
+        if c <= 32 || c == 127 || c == 92 { return false }
+    }
+    true
+}
+
+pub fn Library.valid(lib: Library) -> bool {
+    if lib.version != 1 || lib.history.len() > 512 || lib.saved.len() > 1000 { return false }
+    for row in lib.history {
+        if !row.valid() || row.url.contains("?") || row.url.contains("#") { return false }
+    }
+    for row in lib.saved {
+        if !row.valid() { return false }
+    }
+    true
+}
+
+pub fn link_index(rows: Vec<Link>, url: str) -> Option<u64> {
+    for i in 0..rows.len() {
+        if rows[i].url == url { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Library.record(mut lib: Library, move item: Link) -> bool {
+    if !item.valid() || item.url.contains("?") || item.url.contains("#") { return false }
+    if link_index(lib.history,item.url) is .Some(i) {
+        if i+1 == lib.history.len() && lib.history[i].title == item.title { return false }
+        let _ = lib.history.try_remove(i)
+    }
+    if lib.history.len() >= 512 { let _ = lib.history.try_remove(0) }
+    lib.history.push(move item)
+    true
+}
+
+pub fn Library.bookmark(mut lib: Library, move item: Link) -> bool {
+    if !item.valid() || lib.saved.len() >= 1000 || link_index(lib.saved,item.url).is_some() { return false }
+    lib.saved.push(move item)
+    true
+}
+
+@export("artery_read_library")
+pub fn read_library(handle: u64, data: [u8]) -> bool {
+    if data.len() > 16777216 { return false }
+    let lib = std.json.decode_bytes<Library>(data) ?? Library { version: 0 }
+    if !lib.valid() { return false }
+    let w = std.hot.box_take<Window>(handle)
+    w.library = move lib
+    std.hot.box_put(handle,move w)
+    true
+}
+
+@export("artery_save_library")
+pub fn save_library(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window,str>(handle) { w => std.json.encode(w.library) }
+    write_text(json,mut out)
+}
+
+@export("artery_remember")
+pub fn remember(handle: u64, url: [u8], title: [u8], save: bool) -> bool {
+    let item = Link { url: std.text.from_utf8_slice(url) ?? "", title: std.text.from_utf8_slice(title) ?? "" }
+    let w = std.hot.box_take<Window>(handle)
+    let ok = if save { w.library.bookmark(move item) } else { w.library.record(move item) }
+    std.hot.box_put(handle,move w)
+    ok
+}
+
+@export("artery_forget")
+pub fn forget(handle: u64, url: [u8], saved: bool) -> bool {
+    let link = std.text.from_utf8_slice(url) ?? ""
+    std.hot.with_box_mut<Window,bool>(handle) { mut w =>
+        if saved {
+            let .Some(i) = link_index(w.library.saved,link) else { return false }
+            let _ = w.library.saved.try_remove(i)
+        } else {
+            let .Some(i) = link_index(w.library.history,link) else { return false }
+            let _ = w.library.history.try_remove(i)
+        }
+        true
+    }
+}
+
+@export("artery_saved")
+pub fn saved(handle: u64, url: [u8]) -> bool {
+    let link = std.text.from_utf8_slice(url) ?? ""
+    std.hot.with_box<Window,bool>(handle) { w => link_index(w.library.saved,link).is_some() }
+}
+
+@export("artery_clear_history")
+pub fn clear_history(handle: u64) {
+    std.hot.with_box_mut<Window,()>(handle) { mut w =>
+        w.library.history.clear()
+        w.closed.clear()
+    }
+}

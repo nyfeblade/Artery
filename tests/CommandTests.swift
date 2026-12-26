@@ -1,0 +1,189 @@
+import AppKit
+
+/// Exercise the same AppKit menu, Blood input queue, Metal scene and WebKit
+/// callbacks as the app. No navigation outside the loopback server.
+@MainActor
+enum CommandTests {
+  static func run(_ base: String) throws {
+    verify(base.hasPrefix("http://127.0.0.1:"))
+    let folder = URL(fileURLWithPath: ".build").appending(path: UUID().uuidString)
+    let file = folder.appending(path: "window-v1.json")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let initial = Session(file: nil)
+    for i in 1...99 {
+      let id = i == 1 ? initial.active : initial.open()
+      let title = i == 97 ? "Pull Request Review" : "Workspace \(i)"
+      initial.update(id, url: URL(string: base + "page/\(i)")!, title: title)
+    }
+    initial.open()
+    let b = Browser(ephemeral: false, file: file, initial: initial.archive())
+    let app = Application.shared
+    app.browser = b
+    NSApp.delegate = app
+    app.menus()
+
+    func draw(_ count: Int = 1) {
+      for _ in 0..<count { autoreleasepool { verify(b.pump(wait: 0)) } }
+    }
+    func until(_ message: String, _ predicate: () -> Bool) {
+      let started = Bench.now()
+      while !predicate() {
+        if Bench.now() - started > 6000 {
+          print("FAIL", message)
+          exit(1)
+        }
+        verify(b.pump(wait: 4))
+      }
+    }
+    func key(_ text: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags = []) {
+      b.simulate(text, code: code, mods: mods)
+      draw(2)
+    }
+    func type(_ text: String) {
+      for ch in text { key(String(ch), 0) }
+    }
+    func open() {
+      key("k", 40, .command)
+      verify(b.paletteVisible && b.window?.firstResponder === b.editorView)
+    }
+    func escape() { key("\u{1b}", 53) }
+    func enter() { key("\r", 36) }
+    draw(4)
+    verify(b.pages.isEmpty && b.session.tabs.count == 100)
+    let first = Bench.now()
+    open()
+    let cold = Bench.now() - first
+    b.captureUI("PaletteHome")
+    key("\t", 48)
+    for _ in 0..<9 { key("\u{f701}", 125) }
+    b.captureUI("PaletteScroll")
+    key("\t", 48, .shift)
+    type("prr")
+    b.captureUI("PaletteFiltered")
+    verify(b.pages.isEmpty)
+    enter()
+    verify(!b.paletteVisible && b.session.active == 97)
+    until("Selected a restored tab") { b.page?.title == "Fixture 97" && b.page?.busy == false }
+    let original = b.page!
+    draw(3)
+    verify(b.window?.firstResponder !== b.editorView)
+    print("PASS ⌘K matched prr, restored tab 97 and loaded it in WebKit")
+    open()
+    b.captureUI("PalettePage")
+    verify(b.page === original && !b.surface.isHidden)
+    type("fixture 97")
+    key("k", 40, .command)
+    b.captureUI("PaletteActions")
+    escape()
+    verify(b.paletteVisible)
+    escape()
+    verify(!b.paletteVisible && b.window?.firstResponder !== b.editorView)
+    verify(b.page === original)
+    print("PASS actions, nested Escape, page retention and focus")
+    key("d", 2, .command)
+    verify(b.library.contains(URL(string: base + "page/97")!))
+    key("y", 16, .command)
+    verify(b.paletteVisible)
+    b.captureUI("PaletteHistory")
+    escape()
+    key("b", 11, [.command, .option])
+    verify(b.paletteVisible)
+    enter()
+    verify(b.session.active == 101)
+    until("Saved link reopened") { b.page?.title == "Fixture 97" && b.page?.busy == false }
+    verify(b.page !== original)
+    b.closeTab()
+    draw(2)
+    open()
+    type("rct")
+    enter()
+    verify(b.session.active == 102)
+    until("Reopened closed tab") { b.page?.title == "Fixture 97" && b.page?.busy == false }
+    print("PASS bookmark, history, saved page navigation and reopening by alias")
+    open()
+    type("workspace 33")
+    key("k", 40, .command)
+    key("\u{f701}", 125)
+    enter()
+    verify(b.session.tabs[0].id == 33 && b.session.tabs[0].pinned)
+    verify(b.session.active == 102)
+    print("PASS secondary action pins a background tab without losing current tab")
+    open()
+    b.click(x: 84, y: 378)
+    draw(3)
+    verify(!b.paletteVisible)
+    print("PASS click outside dismisses the overlay")
+    open()
+    type("workspace 49")
+    b.click(x: 466, y: 268)
+    draw(3)
+    verify(!b.paletteVisible && b.session.active == 49)
+    until("Clicked result") { b.page?.title == "Fixture 49" && b.page?.busy == false }
+    b.switchTo(102)
+    draw(2)
+    print("PASS category change, row scrolling and pointer selection")
+
+    let link = URL(string: base + "page/77?privateTerm=abc#fragment")!
+    verify(b.library.remember(link, title: "Sample", save: false))
+    verify(b.library.flush())
+    let copy = Session(file: nil)
+    let lib = BrowserLibrary(session: copy, beside: file)
+    let encoded = String(decoding: lib.archive(), as: UTF8.self)
+    verify(
+      encoded.contains("page/77") && !encoded.contains("privateTerm")
+        && !encoded.contains("fragment"))
+    let saved = URL(string: base + "page/97")!
+    verify(lib.contains(saved))
+    verify(lib.clearHistory())
+    verify(lib.contains(saved))
+    verify(!String(decoding: lib.archive(), as: UTF8.self).contains("page/77"))
+    verify(lib.remove(saved, saved: true))
+    verify(!lib.contains(saved))
+    let broken = folder.appending(path: "library-v1.json")
+    let invalid = Data("corrupt fixture".utf8)
+    try invalid.write(to: broken)
+    let damaged = BrowserLibrary(session: Session(file: nil), beside: file)
+    verify(damaged.damaged && !damaged.remember(saved, title: "Do not replace", save: true))
+    verify(!damaged.flush())
+    verify((try Data(contentsOf: broken)) == invalid)
+    let off = BrowserLibrary(session: Session(file: nil), beside: nil)
+    verify(!off.remember(saved, title: "Privacy", save: false) && !off.contains(saved))
+    print(
+      "PASS disk persistence, stripped history, clearing, bookmark removal and private isolation")
+
+    var opening = [Double]()
+    var filtering = [Double]()
+    var firstPumps = [Double]()
+    for _ in 0..<25 {
+      let t = Bench.now()
+      open()
+      opening.append(Bench.now() - t)
+      for ch in "work 42" {
+        let next = Bench.now()
+        b.simulate(String(ch), code: 0)
+        draw()
+        firstPumps.append(Bench.now() - next)
+        draw()
+        filtering.append(Bench.now() - next)
+      }
+      escape()
+      verify(!b.paletteVisible && b.page?.title == "Fixture 97")
+    }
+    func p95(_ values: [Double]) -> Double {
+      values.sorted()[Int(ceil(0.95 * Double(values.count))) - 1]
+    }
+    print(
+      String(
+        format: "100+ tabs, first ⌘K %.2f ms, 25 opens p95 %.2f ms, 175 key updates p95 %.2f ms",
+        cold, p95(opening), p95(filtering)))
+    let measurements: [String: Any] = [
+      "tabs": b.session.tabs.count, "firstOpenMs": cold, "openMs": opening, "keyMs": filtering,
+      "firstPumpMs": firstPumps,
+    ]
+    try JSONSerialization.data(
+      withJSONObject: measurements, options: [.prettyPrinted, .sortedKeys]
+    ).write(to: URL(fileURLWithPath: ".build/commands.json"))
+    b.shutdown()
+    app.browser = nil
+  }
+}

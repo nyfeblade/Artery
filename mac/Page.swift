@@ -44,6 +44,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
   var progress: Double { web.estimatedProgress }
   var failure: String?
   var update: (() -> Void)?
+  var didVisit: ((URL, String) -> Void)?
   var newWindow: ((WKWebViewConfiguration) -> WKWebView?)?
   var closeWindow: (() -> Void)?
   func webView(
@@ -133,6 +134,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     requested = web.url
+    if let url = web.url { didVisit?(url, title) }
     changed()
   }
   private func failed(_ error: Error) {

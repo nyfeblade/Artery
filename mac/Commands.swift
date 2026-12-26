@@ -1,0 +1,132 @@
+import AppKit
+
+extension Browser {
+  @objc func palette() { requestPalette(0) }
+  @objc func history() { requestPalette(3) }
+  @objc func savedPages() { requestPalette(2) }
+  @objc func searchTabs() { requestPalette(1) }
+
+  private func requestPalette(_ scope: UInt64) {
+    if (scope == 2 || scope == 3) && !library.available {
+      notify(
+        isPrivate ? "History and bookmarks are off in private windows." : "Library unavailable.")
+      return
+    }
+    pendingPalette = scope
+    dirty = true
+  }
+
+  func preparePalette() {
+    guard let scope = pendingPalette else { return }
+    pendingPalette = nil
+    if !paletteVisible {
+      originalResponder = window?.firstResponder
+      paletteTab = session.active
+    }
+    paletteVisible = true
+    window?.makeFirstResponder(editorView)
+    artery_palette(slot, session.handle, scope)
+  }
+
+  func restoreFocus() {
+    if paletteTab == session.active, let prior = originalResponder {
+      if !((window?.makeFirstResponder(prior)) ?? false) {
+        window?.makeFirstResponder(page?.view ?? editorView)
+      }
+    }
+    originalResponder = nil
+    paletteVisible = false
+  }
+
+  @objc func bookmark() {
+    guard library.available else {
+      notify("Bookmarks are unavailable in this window.")
+      return
+    }
+    guard let p = page, let url = Bridge.safe(p.url), !p.busy, p.failure == nil else {
+      notify("Wait for the page to load.")
+      return
+    }
+    if library.contains(url) {
+      if library.remove(url, saved: true) { notify("Bookmark removed") }
+    } else if library.remember(url, title: p.title, save: true) {
+      if library.flush() { notify("Page saved") }
+    } else {
+      notify("Couldn’t save this address. Check its length or your saved page limit.")
+    }
+  }
+
+  @objc func confirmClearHistory() {
+    guard let window, library.available else {
+      notify("No history in this window.")
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = "Clear Artery history?"
+    alert.informativeText =
+      "This removes recent visits and the list of closed tabs. Open tabs, bookmarks, WebKit page navigation and site data stay on this Mac."
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Clear History").hasDestructiveAction = true
+    alert.beginSheetModal(for: window) { [weak self] result in
+      guard let self, result == .alertSecondButtonReturn else { return }
+      if self.library.clearHistory() { self.notify("History cleared") }
+      if self.paletteVisible { self.requestPalette(3) }
+    }
+  }
+
+  private func copyAddress(_ url: URL?) {
+    guard let link = Bridge.safe(url) else { return }
+    let board = NSPasteboard.general
+    board.clearContents()
+    if board.setString(link.absoluteString, forType: .string) { notify("URL copied") }
+  }
+
+  /// Resolve a verb only after Blood has returned from its event poll.
+  /// Identifiers are stable across reordering. Ignore retired targets.
+  func performCommand(_ command: String, id: UInt64, value: String) {
+    if id != 0 && !session.tabs.contains(where: { $0.id == id }) { return }
+    switch command {
+    case "restoreFocus": restoreFocus()
+    case "commands": palette()
+    case "new": newTab()
+    case "private": Application.shared.newPrivate()
+    case "go": navigate(value)
+    case "visit":
+      guard let url = Bridge.safe(URL(string: value)) else { return }
+      newTab()
+      navigate(url.absoluteString)
+    case "select": switchTo(id)
+    case "close": if id == session.active { closeTab() } else { close(id) }
+    case "closeCurrent": closeTab()
+    case "reopen": reopenTab()
+    case "pin":
+      session.pin(id)
+      dirty = true
+    case "pinCurrent": pinTab()
+    case "duplicate":
+      guard let tab = session.tabs.first(where: { $0.id == id }) else { return }
+      newTab()
+      if !tab.url.isEmpty { navigate(tab.url) }
+    case "duplicateCurrent": duplicateTab()
+    case "copyCurrent": copyAddress(page?.url)
+    case "copy": copyAddress(URL(string: value))
+    case "bookmark": bookmark()
+    case "unsave", "forget":
+      if let url = Bridge.safe(URL(string: value)), library.remove(url, saved: command == "unsave")
+      {
+        notify(command == "unsave" ? "Bookmark removed" : "Visit removed")
+      }
+    case "location": focus()
+    case "find": findInPage()
+    case "back": back()
+    case "forward": forward()
+    case "reload": reload()
+    case "zoomIn": zoomIn()
+    case "zoomOut": zoomOut()
+    case "zoomReset": resetZoom()
+    case "options": optionsMenu()
+    case "page": window?.makeFirstResponder(page?.view ?? editorView)
+    default: break
+    }
+  }
+}

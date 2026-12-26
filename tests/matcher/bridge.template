@@ -1,0 +1,25 @@
+
+pub struct Index { rows: Vec<str> }
+
+@export("probe_create")
+pub fn create(bytes: [u8]) -> u64 {
+    let labels = std.text.from_utf8_slice(bytes) ?? ""
+    let rows: Vec<str> = []
+    for row in labels.split("\n") { rows.push(row.clone()) }
+    std.hot.box_new(Index { rows: move rows })
+}
+
+@export("probe_scores")
+pub fn scores(handle: u64, input: [u8], mut out: [u64]) -> u64 {
+    let q = std.text.from_utf8_slice(input) ?? ""
+    let index = std.hot.box_take<Index>(handle)
+    let n = index.rows.len()
+    if n == out.len() {
+        for i in 0..n { out[i] = fuzzy(index.rows[i],q) }
+    }
+    std.hot.box_put(handle,move index)
+    n
+}
+
+@export("probe_free")
+pub fn free(handle: u64) { std.hot.box_drop<Index>(handle) }

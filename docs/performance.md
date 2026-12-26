@@ -2,6 +2,28 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.3.0 and ⌘K
+
+On this M1 Pro with macOS 27.2.1, [the optimized test app](../tests/CommandTests.swift) created 100 tab records, selected a page by abbreviation, saved and reopened it, then closed and recovered it. The timed repeat had 101 records and only a few loaded WebKit views. The first open took **33.96 ms**. The 25 subsequent opens had **19.44 ms p95**. Typing seven characters on each run produced 175 updates with **17.09 ms p95**. [Raw samples](results/alpha-030/commands.json) cover a synthetic AppKit event pair and two calls through the real input and presentation loop. They exclude hardware input and pixel presentation.
+
+[The first implementation](results/alpha-030/initial.json) recorded 37.81 ms and 35.31 ms respectively. We then reused unchanged tab declarations, skipped idle presentation, added autorelease pools in the test and timed the first pass separately. See the [first repeat](results/alpha-030/optimized.json) and [scrolling repeat](results/alpha-030/scroll.json). No single change accounts for the entire difference on this evidence.
+
+A separate [100-loaded-page run](results/alpha-030/live-100.json) preserved every draft. The native selection p95 was **1.18 ms**, Blood’s scene update p95 was **4.31 ms**, and the combined selection, edit and two page callbacks took **16.78 ms** at the median, **42.43 ms** at p95 and **91.73 ms** at worst. The hardware and partially visible window setup match alpha 0.2.0. This uses a single local origin and the test host. Normal profile history writes, mixed sites and input-to-display latency still need measurement.
+
+### Is Blood slower than Swift?
+
+On this search task either implementation can lead. [The benchmark](../scripts/compare-search.sh) extracts the actual scoring function from [search.blood](../core/search.blood), compiles it with Blood 0.0.24 in release mode and calls it through a native boundary once per query. [The Swift test](../tests/matcher/Compare.swift) compiles with Swift 6.4.4, `-O` and whole-module optimization. Both score the same previously normalized UTF-8 labels. Each pair first agrees on every score across 17 synthetic queries. Then, after six warm-up pairs, 40 paired batches alternate which language goes first. Each batch executes 102 queries.
+
+The table shows the median of the batch averages, in **microseconds per query**. Each row represents a new run of the two implementations. These results exclude case folding, loading the list, ranking, WebKit and drawing.
+
+| Swift variant | Blood, 100 labels | Swift, 100 | Blood, 1,000 | Swift, 1,000 |
+| --- | ---: | ---: | ---: | ---: |
+| [System substring routine](results/alpha-030/final-general.json) | 1.28 | 4.33 | 11.11 | 40.51 |
+| [Short labels with memcmp](results/alpha-030/final-short.json) | 1.13 | 1.59 | 11.19 | 17.00 |
+| [Same byte loop](results/alpha-030/final-loop.json) | 1.13 | 1.51 | 11.55 | 16.39 |
+
+Before tuning Blood, its 100-label score averaged 2.05 µs on the median batch. Swift with the [system routine](results/alpha-030/general.json) used 3.98 µs and [the short-label scan](results/alpha-030/short.json) used 1.59 µs. An [earlier repeat](results/alpha-030/matcher-a.json) is also preserved. Avoiding a second scan when a match is impossible improved Blood on these inputs. The small difference between the tuned versions does little to explain the full UI timings. Rendering and event scheduling need their own measurements. These runs cannot establish a generally faster language or browser.
+
 ## Alpha 0.2.0 with Blood UI
 
 An Apple M1 Pro with 32 GiB ran the optimized test app on macOS 27.2.1 using Blood 0.0.24 and system WebKit. One [100-page run](results/blood-ui/live-100.json) switched to every loaded page, preserved each draft and verified that an edit took effect. For 95 of 100 switches, the native page swap returned within **1.16 ms**. The first Blood tick for the new tab returned within **6.81 ms** at p95. WebKit responded after the edit and two animation callbacks in **24.34 ms** at the median, **26.00 ms** at p95 and **52.44 ms** at the maximum. The three timings start at the same instant and overlap. None measures physical display latency.
