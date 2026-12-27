@@ -5,6 +5,7 @@ import WebKit
 /// the regular browser configuration or share its user content controller.
 @MainActor protocol TabExtension: AnyObject {
   var name: String { get }
+  var access: ExtensionAccess { get }
   func configure(_ config: WKWebViewConfiguration)
   func bind(_ view: WKWebView)
   func permits(_ url: URL?) -> Bool
@@ -41,6 +42,9 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
   private var active = false
   private(set) var popup: NSPopover?
   private var popupDeadline: TimeInterval = 0
+  private var popupTimedOut = false
+  private var requestNumber: UInt64 = 0
+  private var retired = false
   private var temporaryFolder: URL?
   let omitted: [String]
   let unrecognized: [String]
@@ -121,6 +125,9 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
     name = String(label.prefix(55)).nonempty ?? "Unnamed extension"
     let config = WKWebExtensionController.Configuration.nonPersistent()
     config.defaultWebsiteDataStore = .nonPersistent()
+    #if TESTING
+      ProviderProbe.isolate(config)
+    #endif
     controller = WKWebExtensionController(configuration: config)
     context = WKWebExtensionContext(for: ext)
     pattern = try WKWebExtension.MatchPattern(scheme: url.scheme!, host: url.host()!, path: "/*")
@@ -133,19 +140,61 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
     }.sorted()
     super.init()
     controller.delegate = self
-    context.setPermissionStatus(.grantedExplicitly, for: pattern)
-    if ext.requestedPermissions.contains(.storage) {
-      context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission.storage)
-    }
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(errorsUpdated),
+      name: WKWebExtensionContext.errorsDidUpdateNotification,
+      object: context)
   }
 
-  func start() throws {
-    guard !active, owner?.isPrivate == false else { throw Failure.inactive }
-    guard context.hasAccess(to: original), !context.hasAccessToAllURLs else {
-      throw Failure.unsupported
+  var access: ExtensionAccess {
+    let errors = context.errors
+    let backgroundFailed = errors.contains {
+      ($0 as? WKWebExtensionContext.Error)?.code == .backgroundContentFailedToLoad
     }
-    try controller.load(context)
-    active = true
+    let status =
+      popupTimedOut
+      ? "timeout"
+      : backgroundFailed
+        ? "background"
+        : !errors.isEmpty ? "reported" : "clear"
+    return ExtensionAccess(
+      label: name,
+      origin: origin.count > 60
+        ? String(origin.prefix(12)) + "…" + String(origin.suffix(44)) : origin,
+      storage: context.hasPermission(.storage),
+      withheld: omitted.count, unrecognized: unrecognized.count, status: status)
+  }
+
+  var origin: String {
+    let host = original.host() ?? ""
+    return "\(original.scheme ?? "")://\(host)" + (original.port.map { ":\($0)" } ?? "")
+  }
+
+  @objc private func errorsUpdated(_ notification: Notification) {
+    if active, view != nil, owner?.page?.view === view { owner?.dirty = true }
+  }
+
+  // The package can be inspected without any grants. Only the reviewed
+  // launch path calls start, after checking the window and document again.
+  func start() throws {
+    guard !active, !retired, owner?.isPrivate == false else { throw Failure.inactive }
+    context.setPermissionStatus(.grantedExplicitly, for: pattern)
+    if context.webExtension.requestedPermissions.contains(.storage) {
+      context.setPermissionStatus(.grantedExplicitly, for: WKWebExtension.Permission.storage)
+    }
+    #if TESTING
+      ProviderProbe.grantTestPermissions(context)
+    #endif
+    do {
+      guard context.hasAccess(to: original), !context.hasAccessToAllURLs,
+        !context.hasAccessToPrivateData
+      else { throw Failure.unsupported }
+      try controller.load(context)
+      active = true
+    } catch {
+      stop()
+      throw error
+    }
   }
 
   func permits(_ url: URL?) -> Bool {
@@ -167,11 +216,15 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
     controller.didFocusWindow(self)
   }
   func dismiss() {
+    requestNumber &+= 1
     popupDeadline = 0
     popup?.close()
     popup = nil
   }
   func stop() {
+    guard !retired else { return }
+    retired = true
+    NotificationCenter.default.removeObserver(self)
     dismiss()
     if active {
       active = false
@@ -182,6 +235,8 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
       try? controller.unload(context)
       view = nil
     }
+    context.grantedPermissions = [:]
+    context.grantedPermissionMatchPatterns = [:]
     if let folder = temporaryFolder {
       try? FileManager.default.removeItem(at: folder)
       temporaryFolder = nil
@@ -200,8 +255,28 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
       owner?.notify("This extension has no toolbar action.")
       return
     }
-    popupDeadline = action.presentsPopup ? ProcessInfo.processInfo.systemUptime + 2 : 0
+    guard popupDeadline == 0 else { return }
+    if popupTimedOut {
+      popupTimedOut = false
+      owner?.dirty = true
+    }
+    if action.presentsPopup {
+      requestNumber &+= 1
+      let request = requestNumber
+      popupDeadline = ProcessInfo.processInfo.systemUptime + 3
+      DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        guard let self, request == self.requestNumber, self.popupDeadline != 0 else { return }
+        self.reportTimeout()
+      }
+    }
     context.performAction(for: self)
+  }
+
+  private func reportTimeout() {
+    dismiss()
+    guard active, let view, owner?.page?.view === view, permits(view.url) else { return }
+    popupTimedOut = true
+    owner?.notify("Extension didn’t open. Review Extension Access in ⌘K.")
   }
   func webExtensionController(
     _ controller: WKWebExtensionController, openWindowsFor context: WKWebExtensionContext
@@ -234,7 +309,8 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
   ) async throws {
     guard popupDeadline > ProcessInfo.processInfo.systemUptime, self.context === context, active,
       let view, owner?.page?.view === view,
-      permits(view.url), let anchor = owner?.root, let popover = action.popupPopover
+      !view.isLoading, permits(view.url), let anchor = owner?.root,
+      let popover = action.popupPopover
     else { throw Failure.inactive }
     popupDeadline = 0
     popup = popover
@@ -246,5 +322,6 @@ final class SiteExtension: NSObject, TabExtension, WKWebExtensionTab, WKWebExten
       relativeTo: NSRect(
         x: x, y: anchor.isFlipped ? y : anchor.bounds.height - y - 28, width: 30, height: 28),
       of: anchor, preferredEdge: layout == .sidebar ? .maxX : .minY)
+    if !popover.isShown { reportTimeout() }
   }
 }

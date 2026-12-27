@@ -14,6 +14,7 @@ pub enum PickerEvent {
 pub struct Palette {
     open: bool = false
     design: bool = false
+    review: bool = false
     control: u64 = 7
     key_focus: bool = false
     query: ui.TextField = ui.TextField {}
@@ -153,9 +154,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if scope == 5 {
+    if scope == 6 && d.state.can_review() {
+        d.state.palette = Palette { open:true,review:true,control:2 }
+    } else if scope == 5 {
         d.state.palette = Palette { open:true,design:true,control:7 }
-    } else if d.state.palette.open && !d.state.palette.design && scope == 0 {
+    } else if d.state.palette.open && !d.state.palette.design && !d.state.palette.review && scope == 0 {
         d.state.palette.more()
     } else {
         let search = std.hot.with_box<Window,Search>(handle) { w =>
@@ -163,7 +166,7 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
         }
         d.state.palette = Palette { open:true, search:move search }
     }
-    let focus = if scope == 5 { Intent.FocusDesign } else { Intent.FocusPalette }
+    let focus = if d.state.palette.design || d.state.palette.review { Intent.FocusDesign } else { Intent.FocusPalette }
     ui.dispatch_with(mut d.scene,mut d.state,move focus,draw_chrome,on_intent)
     d.scene.invalidate()
     std.hot.box_put(slot,move d)

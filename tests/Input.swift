@@ -1,7 +1,10 @@
 import AppKit
 
 extension Browser {
-  func captureUI(_ name: String) {
+  func captureUI(
+    _ name: String, folder: URL = URL(fileURLWithPath: ".build", isDirectory: true),
+    plainAddress: Bool = false
+  ) {
     let scale = window!.backingScaleFactor
     let width = Int(root.bounds.width * scale)
     let height = Int(root.bounds.height * scale)
@@ -11,7 +14,26 @@ extension Browser {
     }
     guard n == data.count else {
       print("No offscreen Metal pixels", width, height, n)
+      verify(!plainAddress)
       return
+    }
+    if plainAddress {
+      // The former field perimeter and divider must exactly match the
+      // sidebar, including the filled area above and below the glyphs.
+      data.withUnsafeBytes { raw in
+        let pixels = raw.bindMemory(to: UInt32.self)
+        let base = pixels[Int(60 * scale) * width + Int(5 * scale)]
+        for y in Int(54 * scale)..<Int(112 * scale) {
+          for x in Int(10 * scale)..<Int(228 * scale) {
+            if y >= Int(65 * scale) && y < Int(91 * scale)
+              && x >= Int(21 * scale) && x < Int(220 * scale)
+            {
+              continue
+            }
+            verify(pixels[y * width + x] == base)
+          }
+        }
+      }
     }
     let image = CGImage(
       width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
@@ -23,7 +45,7 @@ extension Browser {
       intent: .defaultIntent)!
     let rep = NSBitmapImageRep(cgImage: image)
     try! rep.representation(using: .png, properties: [:])!.write(
-      to: URL(fileURLWithPath: ".build/" + name + ".png"))
+      to: folder.appending(path: name + ".png"))
   }
   func simulate(_ characters: String, code: UInt16, mods: NSEvent.ModifierFlags = []) {
     for type in [NSEvent.EventType.keyDown, .keyUp] {

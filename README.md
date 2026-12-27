@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.8.0**
+**Local alpha 0.9.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -31,6 +31,8 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 
 Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 
+The sidebar address sits directly on the window background. Click anywhere in its row or press **⌘L** to edit. The red caret and text selection indicate focus. The top toolbar and large new-tab field keep their existing shape.
+
 In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
 
 ## Find your work
@@ -56,6 +58,8 @@ A second local snapshot covers damage to the main file. Artery keeps unreadable 
 ## Test a site extension
 
 On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Extensions → Open Site With Extension…** or search for it in ⌘K. Pick a trusted WebExtension ZIP, review the site, then choose **Allow in New Tab**. Click the puzzle piece or press ⇧⌘E for its toolbar action. **Close Extension Tab** ends the session.
+
+Choose **Extensions → Extension Access…** or type **extension access** in ⌘K to inspect the current tab’s grant. A warning icon replaces the puzzle piece if WebKit reports errors or the popup misses its deadline. Click it to review the issue, retry or close the extension tab.
 
 **Use synthetic accounts on test sites only.** A local package can read and change matching pages in the new tab and transmit data. It uses the regular website session. The alpha makes no guarantee of compatibility with a real password manager. See [sign-in tests and limits](docs/sign-in.md).
 

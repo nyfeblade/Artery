@@ -99,6 +99,7 @@ extension Application {
     let extensions = bar.section("Extensions")
     extensions.command("Open Site With Extension…", #selector(Browser.chooseExtension))
     extensions.command("Show Extension", #selector(Browser.showExtension), "e", [.command, .shift])
+    extensions.command("Extension Access…", #selector(Browser.reviewExtension))
     extensions.command("Close Extension Tab", #selector(Browser.closeExtension))
     let window = bar.section("Window")
     window.command("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m")

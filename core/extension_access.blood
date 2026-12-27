@@ -1,0 +1,137 @@
+namespace artery
+
+// Only the selected tab's bounded extension label, origin and permission
+// summary enter this view. Never pass the extension's pages or raw errors.
+@derive(std.Json)
+pub struct Access {
+    label: str = ""
+    origin: str = ""
+    storage: bool = false
+    withheld: u64 = 0
+    unrecognized: u64 = 0
+    status: str = ""
+}
+
+pub fn Chrome.can_review(s: Chrome) -> bool {
+    s.page && !s.private_mode && s.addon_active
+}
+
+@export("artery_access")
+pub fn update_access(slot: u64, bytes: [u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > 4096 { return false }
+    let access = std.json.decode_bytes<Access>(bytes) ?? Access {}
+    if access.label.is_empty() || access.origin.is_empty() { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    let ok = d.state.can_review()
+    if ok {
+        d.state.access = move access
+        if d.state.palette.review { d.scene.invalidate() }
+    }
+    std.hot.box_put(slot,move d)
+    ok
+}
+
+// Controls run from left to right. Always focus Done when the panel opens.
+pub fn review_action(mut s: Chrome, index: u64, mut cmds: ui.Cmds<Intent>) {
+    if !s.palette.review { return }
+    if index == 3 || index == 4 {
+        s.palette.control = (s.palette.control + if index == 3 { 1 } else { 2 }) % 3
+        s.palette.key_focus = true
+        return
+    }
+    let target = if index == 5 { s.palette.control } else { index }
+    palette_dismiss(mut s,mut cmds)
+    if !s.can_review() || target > 1 { return }
+    s.outbox.push(Request { name:if target == 0 { "endExtension" } else { "showExtension" }, id:s.session.active })
+}
+
+pub fn Access.message(a: Access) -> str {
+    match a.status {
+        "background" => "Background failed to load",
+        "reported" => "WebKit reported errors",
+        "timeout" => "Popup didn’t open",
+        "clear" => "No errors reported",
+        _ => "Status unavailable"
+    }
+}
+
+priv fn access_row(mut v: ui.View<Intent>, t: Look, i: u64, icon: str, key: str, value: str) {
+    let k = v.style(ui.Style { color:.Some(t.tone(0.69)),font:ui.Font.sized(13.0,1) })
+    let val = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    v.row_ix(i,ui.Box { h:.Fixed(32.0),align:.Center,gap:11.0 }) { mut v =>
+        v.system_symbol("glyph",icon,18.0,13.0,1,.Color(t.tone(0.80)))
+        v.text_box("key",key,.Fixed(130.0),.Fixed(18.0),k)
+        v.text_box("value",value,.Fill,.Fixed(18.0),val)
+    }
+}
+
+priv fn access_button(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, label: str) {
+    let primary = i == 2
+    let focus = p.key_focus && p.control == i
+    let style = v.style(ui.Style {
+        bg:.Some(t.tone(if primary { 1.0 } else { 0.052 }))
+        border:if focus { .Some(blood_red(1.0)) } else { .None }
+        border_w:if focus { 2.0 } else { 0.0 }, radius:9.0
+        hover_bg:.Some(t.tone(if primary { 0.84 } else { 0.10 }))
+    })
+    let text = v.style(ui.Style { color:.Some(if primary { t.frame() } else { t.ink() }),font:ui.Font.sized(13.0,2) })
+    v.row_ix(i+1,ui.Box { w:.Hug,h:.Fixed(34.0),align:.Center,pad:ui.Insets.xy(if primary { 22.0 } else { 14.0 },0.0),style }) { mut v =>
+        v.text("label",label,text)
+    }
+    v.on_click(.Review { index:i })
+    v.describe_click_label(label)
+}
+
+pub fn draw_access(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let a = s.access
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.16)),border_w:1.0,radius:20.0,
+        shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
+    let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(20.0,2) })
+    let origin = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.70)),font:ui.Font.sized(13.0,0) })
+    let line = v.style(ui.Style { bg:.Some(t.tone(0.11)) })
+    v.stack("access",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(.Review { index:2 })
+        v.decorative()
+        v.key(.Escape,ui.Mods {},.Review { index:2 })
+        v.key(.Tab,ui.Mods {},.Review { index:3 })
+        v.key(.Tab,ui.Mods { shift:true },.Review { index:4 })
+        v.key(.Right,ui.Mods {},.Review { index:3 })
+        v.key(.Left,ui.Mods {},.Review { index:4 })
+        v.key(.Enter,ui.Mods {},.Review { index:5 })
+        v.key(.Space,ui.Mods {},.Review { index:5 })
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(548.0),h:.Fixed(336.0),pad:ui.Insets.all(24.0),gap:10.0,style:card }) { mut v =>
+                v.describe_pane_title("Extension Access")
+                v.row("head",ui.Box { h:.Fixed(28.0),align:.Center,gap:10.0 }) { mut v =>
+                    v.system_symbol("piece","puzzlepiece.extension.fill",23.0,18.0,1,.Color(blood_red(1.0)))
+                    v.text("title","Extension Access",heading)
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                    v.text("scope","This tab only",detail)
+                }
+                v.text_box("origin",a.origin,.Fill,.Fixed(20.0),origin)
+                v.text("scopeNote","Can read and change this host’s pages and matching frames on any port.",detail)
+                v.rect("top",ui.Box { h:.Fixed(1.0),style:line })
+                v.col("list",ui.Box { h:.Fixed(128.0) }) { mut v =>
+                    access_row(mut v,t,1,"shippingbox","Unverified package",a.label)
+                    access_row(mut v,t,2,"externaldrive","Extension storage",if a.storage { "Until this tab closes" } else { "Off" })
+                    let blocked = a.withheld
+                    let unknown = a.unrecognized
+                    let permissions = if unknown == 0 { "$blocked withheld" } else { "$blocked withheld ($unknown unrecognized)" }
+                    access_row(mut v,t,3,"hand.raised","Other permissions",permissions)
+                    access_row(mut v,t,4,"waveform.path.ecg","Status",a.message())
+                }
+                v.rect("bottom",ui.Box { h:.Fixed(1.0),style:line })
+                v.row("buttons",ui.Box { h:.Fixed(34.0),align:.Center,gap:8.0 }) { mut v =>
+                    access_button(mut v,t,s.palette,0,"Close Extension Tab")
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    access_button(mut v,t,s.palette,1,if a.status == "timeout" { "Try Again" } else { "Show Extension" })
+                    access_button(mut v,t,s.palette,2,"Done")
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-# Sign-in in Artery 0.4.0
+# Sign-in in Artery 0.9.0
 
 **Use test sites and synthetic accounts only.** A sandboxed Mac build ran a test extension on a local page. A single scripted button press completed the test form for either of two accounts. No production vault, password saving, MFA, trusted account picker or passkey ceremony has passed. Keep using your existing browser for sensitive sign-ins.
 
@@ -8,15 +8,16 @@
 2. Choose a ZIP from a source you trust. Artery copies up to 100 MB of compressed input into temporary storage and asks [WebKit to parse the package](https://developer.apple.com/documentation/webkit/wkwebextension/init%28resourcebaseurl%3A%29). This size limit does not bound expanded resource sizes. Artery does not authenticate the publisher. The extension’s displayed name comes from the package.
 3. Check the host in the native review sheet. Cancel is the default. **Allow in New Tab** opens the address again with the regular WebKit website store. It does not replay an existing form submission or copy unsaved edits. The user can cancel or switch away before approval to invalidate the request.
 4. The puzzle piece beside the address and ⇧⌘E invoke the extension’s toolbar action. The popup requires a recent action in the selected tab. Switching tabs dismisses it. The extension may still run in its own tab in the background.
-5. Close the extension tab with ⌘W or **Close Extension Tab** in ⌘K. Closing or quitting ends the grant. Duplicating, restoring or reopening a tab does not carry the extension over. Ending the grant cannot undo page changes, network requests, saved website data or changes to a remote account.
+5. Choose **Extensions → Extension Access…** or search for **Extension Access** in ⌘K. This [Blood panel](../core/extension_access.blood) identifies the site and port, package label, temporary storage, number of withheld permissions and last reported status. Long origins show an ellipsis and the host suffix. Use ⌘L to inspect the full URL. WebKit errors or a missing popup callback for three seconds change the puzzle piece to a warning. Click it to see the status. The panel lets you retry, close the tab or return to the page with Return or Escape. “No errors reported” describes WebKit’s diagnostics only. It does not authenticate the publisher or establish that the provider works.
+6. Close the extension tab with ⌘W or **Close Extension Tab** in ⌘K. Closing or quitting ends the grant. Duplicating, restoring or reopening a tab does not carry the extension over. Ending the grant cannot undo page changes, network requests, saved website data or changes to a remote account.
 
 ### Scope and trust
 
-The [Mac host](../mac/ExtensionHost.swift) loads a fresh [extension context](https://developer.apple.com/documentation/webkit/wkwebextensioncontext) in a nonpersistent controller for one web view. It grants an exact HTTPS host pattern for all paths and grants temporary extension storage if requested. The pattern includes matching frames and is not port-specific. A top-level change of scheme, host or effective port triggers unloading. Artery does not grant global site access, named tabs or clipboard permissions, private data access, native messaging or a persistent extension installation. New page popups are blocked while the extension is active. The test target alone allows HTTP on 127.0.0.1.
+The [Mac host](../mac/ExtensionHost.swift) loads a fresh [extension context](https://developer.apple.com/documentation/webkit/wkwebextensioncontext) in a nonpersistent controller for one web view. It waits for confirmation and rechecks the original document and tab before applying [permissions](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/grantedpermissions). It grants an exact HTTPS host pattern for all paths and grants temporary extension storage if requested. The pattern includes matching frames and is not port-specific. A top-level change of scheme, host or effective port triggers unloading. Closing or unloading clears the context’s site and named permissions and retires the instance. Artery does not grant global site access, named tabs or clipboard permissions, private data access, native messaging or a persistent extension installation. New page popups are blocked while the extension is active. The test target alone allows HTTP on 127.0.0.1.
 
 An extension can read and change the matching page, including sign-in fields, and send information over the network. Pages in a regular window share site sessions. The per-tab controller limits injection, but it cannot isolate changes to shared cookies, website storage or an account. An extension can also draw misleading content. Treat page buttons as untrusted. A malicious or compromised package is outside this experiment's trust assumptions.
 
-Blood owns the button, availability state and command choices. The Mac host passes two extension state bits into Blood. No password export, vault indexing, autofill JavaScript or generic page inspection bridge is included in the release app. The [fixture provider](../tests/extensions/fixture/fixture.js) and form use fixed test data and stay out of the app. Site names, titles, URLs and session data can still be sensitive. See [local storage](../README.md#what-stays-on-this-mac).
+Blood owns the button, availability state and command choices. The Mac host passes activation flags and a bounded summary of the active grant into Blood. It observes [WebKit’s error updates](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/errorsdidupdatenotification) and maps them to status values. Raw error strings stay out of the panel and command index. No password export, vault indexing, autofill JavaScript or generic page inspection bridge is included in the release app. The [fixture provider](../tests/extensions/fixture/fixture.js) and form use fixed test data and stay out of the app. Site names, titles, URLs and session data can still be sensitive. See [local storage](../README.md#what-stays-on-this-mac).
 
 ## Compatibility findings
 
@@ -28,14 +29,14 @@ Measured on an M1 Pro running macOS 27.2.1. A fresh test identity and local loop
 | WebAuthn | The sandboxed app reported a secure context, PublicKeyCredential and credentials.create/get. Platform authentication and conditional mediation reported false. | No registration or assertion was attempted. A capability result on the loopback origin does not establish the cause or represent every site. |
 | Apple Passwords | No passwords accessed. No managed browser entitlement on the local signature. | Test fill, save, change, multi-account and WebAuthn with approved signing on independent test domains. |
 | 1Password | Candidate paths are [system AutoFill](https://support.1password.com/macos-autofill/) and [Universal Autofill](https://support.1password.com/mac-universal-autofill/). | Artery recognition, host matching, unlock, save and passkeys are unverified. |
-| Bitwarden | Both official open-source ZIPs parsed without execution. See the permission results below. | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
+| Bitwarden | Both official ZIPs loaded in the isolated startup test. Neither showed sign-in controls. See the [runtime results](#isolated-startup-results). | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
 | Proton Pass | [Mac setup](https://proton.me/support/set-up-proton-pass-macos) reviewed. | No verified Artery path yet. |
 
 [Apple's WebKit guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) places website authentication challenges in WebKit. The [managed browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential) covers browser access for other relying parties. A developer organization’s account holder must handle the [request](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Artery does not add this entitlement to a local signature. Passkey approval and the design of storage for a password vault are separate matters. See [the platform decisions](architecture.md).
 
 ### Bitwarden package evidence
 
-The local checks matched the published SHA-256 digests of the [Bitwarden browser-v2026.11.2 release assets](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2). Neither package was started. The comparison below excludes host patterns. The last column includes unrecognized permissions.
+The local checks matched the published SHA-256 digests of the [Bitwarden browser-v2026.11.2 release assets](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2). The initial manifest-only comparison below excludes host patterns. The last column includes unrecognized permissions.
 
 | ZIP and manifest | Named requests | Absent from WebKit’s requested permissions | Withheld by Artery |
 | --- | ---: | --- | ---: |
@@ -47,6 +48,21 @@ cc2b928a0eb132266b60f495a672e3f3e46b5900b0033ce13546beb49004c28d  oss-dist-chrom
 fc4700f25796fbb08f93a64e2ed6a307453f60970e83d9de3d7a0f5242192d2b  oss-dist-firefox-2026.11.2.zip
 ```
 
+### Isolated startup results
+
+The [driver](../tests/providers.py) copies only the two pinned, digest-matched ZIPs into a dedicated test bundle. Its sandbox permits outgoing connections because the local WebKit process terminated without that entitlement. The [test target](../tests/ProviderProbe.swift) sets a WebKit content rule list and a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener closes connections without forwarding or logging payloads. A control popup rendered a button after its canary request was rejected. That verifies the tested request path. It is not an audit of every possible network transport.
+
+Each sample gets a new WebKit data store, an empty document on the reserved example.invalid origin and temporary extension storage. The probe requests [background startup](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/loadbackgroundcontent%28completionhandler%3A%29), invokes the toolbar action and checks the isolated popup for visible controls. It never types or reads account data. The filtered [results](results/providers/bitwarden-2026.11.2.json) record only categories, codes and structural flags. The test builds and temporary website stores may leave test data in the dedicated sandbox.
+
+| Configuration | Chrome package | Firefox package |
+| --- | --- | --- |
+| Release permissions | Background failed, empty popup | Background loaded with errors, empty popup |
+| Add timers | Device identification failed | Device identification failed |
+| Also add an Artery WebKit compatibility label to extension views | Missing navigation API | Missing navigation API |
+| Also grant navigation events | Background loaded, popup timed out | Background loaded, popup timed out |
+
+Only the first row represents release behavior. All three experiments stay in the test target. A separate experiment granting request observation in the same empty test environment removed one script error and still did not show a usable popup. The repeatable matrix omits that permission. Neither the packages nor any experimental grant ships with Artery. These findings apply to the named versions and the restricted test environment. They do not establish how the extensions would behave online. No provider account, actual password, passkey, or live vault was used.
+
 ### Reproduce the checks
 
 Run `scripts/alpha.sh` from the repository root. The [extension suite](../tests/ExtensionTests.swift) signs a separate test copy and uses a local form that intercepts submission and blocks network submission. The [sandbox probe](../tests/sandbox.py) uses the release executable with a distinct bundle ID and reports missing methods and rejected calls separately from false. It never calls credentials.create or credentials.get.
@@ -56,6 +72,12 @@ After building the test target, use the commands below for a repeat or an option
 ```sh
 ARTERY_EXTENSIONS=1 python3 tests/web.py
 ARTERY_EXTENSIONS=1 ARTERY_INSPECT_ZIP="/absolute/path/to/verified.zip" python3 tests/web.py
+```
+
+The alpha checks also run the generated positive control. To repeat the isolated startup comparison, supply a local folder containing the two exact packages listed above. Without the flag, the driver tests only the release permissions after the control.
+
+```sh
+python3 tests/providers.py "/absolute/path/to/verified-packages" --matrix
 ```
 
 ## Criteria for a provider recommendation

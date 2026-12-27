@@ -13,6 +13,7 @@ ARTERY_URLS=1 python3 tests/web.py
 ARTERY_APPEARANCE=1 python3 tests/web.py
 ARTERY_RECOVERY=1 python3 tests/web.py
 ARTERY_EXTENSIONS=1 python3 tests/web.py
+python3 tests/providers.py
 ARTERY_WAKE=1 python3 tests/web.py
 ARTERY_SCALE=1000 python3 tests/web.py
 if [[ "$*" == *--bench* ]]; then

@@ -2,12 +2,24 @@ import AppKit
 import UniformTypeIdentifiers
 import WebKit
 
+// Only bounded, displayable metadata crosses into the Blood access panel.
+// Raw WebKit errors can contain URLs and script text and stay out of the UI.
+struct ExtensionAccess: Encodable {
+  let label: String
+  let origin: String
+  let storage: Bool
+  let withheld: Int
+  let unrecognized: Int
+  let status: String
+}
+
 extension Browser: NSMenuItemValidation {
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
     case #selector(chooseExtension): return canAddExtension
     case #selector(showExtension): return (page as? WebPage)?.addon != nil && page?.busy == false
-    case #selector(closeExtension): return (page as? WebPage)?.addon != nil
+    case #selector(reviewExtension), #selector(closeExtension):
+      return (page as? WebPage)?.addon != nil
     default: return true
     }
   }
@@ -68,7 +80,7 @@ extension Browser: NSMenuItemValidation {
     guard let window, window.attachedSheet == nil else { throw SiteExtension.Failure.inactive }
     let sheet = NSAlert()
     sheet.alertStyle = .warning
-    sheet.messageText = "Allow access to \(url.host() ?? "") in a new tab?"
+    sheet.messageText = "Allow access to \(addon.origin) in a new tab?"
     let restrictions =
       addon.omitted.isEmpty
       ? ""
@@ -76,7 +88,7 @@ extension Browser: NSMenuItemValidation {
     let compatibility =
       addon.unrecognized.isEmpty ? "" : " WebKit did not recognize every request."
     sheet.informativeText = """
-      “\(addon.name)” is an unverified local extension. It can read and change pages on this HTTPS host in the new tab, including sign-in fields and matching frames. It can send information over the network. Only use extensions you trust.
+      “\(addon.name)” is an unverified local extension. It can read and change pages on this HTTPS host in the new tab, including sign-in fields and matching frames on any port. It can send information over the network. Only use extensions you trust.
 
       The new tab uses your regular site data and temporary extension storage. Close it to end access. Use test accounts only.\(restrictions)\(compatibility)
       """
@@ -108,6 +120,25 @@ extension Browser: NSMenuItemValidation {
     let child = attach(id, addon: addon)
     showSelected()
     child.load(addon.original)
+  }
+
+  @discardableResult
+  func sendAccess() -> Bool {
+    guard !isPrivate, let host = (page as? WebPage)?.addon,
+      let data = try? JSONEncoder().encode(host.access)
+    else { return false }
+    return data.withUnsafeBytes { bytes in
+      artery_access(slot, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+    }
+  }
+
+  @objc func reviewExtension() {
+    guard !isPrivate, let host = (page as? WebPage)?.addon else {
+      notify("No extension in this tab.")
+      return
+    }
+    host.dismiss()
+    requestPalette(6)
   }
 
   @objc func showExtension() {

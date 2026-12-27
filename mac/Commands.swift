@@ -32,6 +32,9 @@ extension Browser {
   func preparePalette() {
     guard let scope = pendingPalette else { return }
     pendingPalette = nil
+    if scope == 6 {
+      guard sendAccess() else { return }
+    }
     if !paletteVisible {
       originalResponder = window?.firstResponder
       paletteTab = session.active
@@ -98,6 +101,10 @@ extension Browser {
   /// Identifiers are stable across reordering. Ignore retired targets.
   func performCommand(_ command: String, id: UInt64, value: String) {
     if id != 0 && !session.tabs.contains(where: { $0.id == id }) { return }
+    if id != 0 && (command == "endExtension" || command == "showExtension") && id != session.active
+    {
+      return
+    }
     switch command {
     case "customize": customize()
     case "compact": AppearancePreferences.shared.toggleCompact()
@@ -107,6 +114,7 @@ extension Browser {
     case "previous": previousTab()
     case "next": nextTab()
     case "addExtension": chooseExtension()
+    case "reviewExtension": reviewExtension()
     case "showExtension": showExtension()
     case "endExtension": closeExtension()
     case "restoreFocus": restoreFocus()

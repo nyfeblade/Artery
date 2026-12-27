@@ -101,7 +101,19 @@ final class Application: NSObject, NSApplicationDelegate {
           try! CommandTests.run(url)
           return
         }
-        if ProcessInfo.processInfo.environment["ARTERY_WAKE"] == "1" {
+        if ProcessInfo.processInfo.environment["ARTERY_PROVIDER_TEST"] == "1" {
+          guard #available(macOS 15.4, *) else { exit(77) }
+          Task {
+            do {
+              try await ProviderProbe.run()
+              exit(0)
+            } catch {
+              print("Provider test failed", (error as NSError).domain, (error as NSError).code)
+              if ProcessInfo.processInfo.environment["ARTERY_CONTROL"] == "1" { print(error) }
+              exit(1)
+            }
+          }
+        } else if ProcessInfo.processInfo.environment["ARTERY_WAKE"] == "1" {
           Task {
             do { try await Wake.run(url) } catch {
               print("Idle wake test failed", error)

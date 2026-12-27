@@ -87,7 +87,12 @@ final class Browser: NSWindowController {
       // Use a disposable sandboxed app identity with a regular store for
       // WebExtension testing. Never grant an extension private data access.
       let fixture = Bundle.main.bundleIdentifier == "dev.artery.browser.extensiontests"
-      store = fixture && !ephemeral ? .default() : .nonPersistent()
+      let probe = Bundle.main.bundleIdentifier == "dev.artery.browser.providercheck"
+      if probe && !ephemeral {
+        store = WKWebsiteDataStore(forIdentifier: UUID())
+      } else {
+        store = fixture && !ephemeral ? .default() : .nonPersistent()
+      }
     #else
       store = ephemeral ? .nonPersistent() : .default()
     #endif
@@ -174,6 +179,7 @@ final class Browser: NSWindowController {
         }
       }
     }
+    if flags.addon_active { sendAccess() }
     window?.title = session.current.caption + (isPrivate ? " — Private" : "") + " — Artery"
   }
 

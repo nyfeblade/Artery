@@ -100,6 +100,13 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
     d.state.recovery = flags.recovery
     d.state.addon_available = flags.addon_available
     d.state.addon_active = flags.addon_active
+    if selected || !d.state.can_review() {
+        d.state.access = Access {}
+        if d.state.palette.review {
+            d.state.palette = Palette {}
+            d.state.outbox.push(Request { name:"restoreFocus" })
+        }
+    }
     d.state.loading = flags.busy
     d.state.back = flags.back
     d.state.forward = flags.forward
@@ -145,7 +152,7 @@ pub fn render(slot: u64) {
     let d = std.hot.box_take<Desktop>(slot)
     provide { ui.WindowHost } {
         update_tab_window(mut d)
-        if d.state.palette.open && !d.state.palette.design { scroll_palette(mut d) }
+        if d.state.palette.open && !d.state.palette.design && !d.state.palette.review { scroll_palette(mut d) }
         let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
         let active = d.scene.wants_frame_now()
         if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {

@@ -9,6 +9,7 @@ pub enum Intent {
     Pick { event: PickerEvent }
     Design { event: DesignEvent }
     FocusDesign
+    Review { index: u64 }
     FocusAddress
     RetainLocation
     FocusHome
@@ -37,6 +38,7 @@ pub struct Chrome {
     editing: bool = false
     private_mode: bool = false
     addon_active: bool = false
+    access: Access = Access {}
     addon_available: bool = false
     page: bool = false
     recovery: u64 = 0
@@ -51,6 +53,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .FocusPalette => cmds.focus(palette_id())
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
+        .Review { index } => review_action(mut s,index,mut cmds)
         .FocusDesign => cmds.focus(ui.Id.none())
         .RetainLocation => cmds.focus(address_id(s))
         .FocusAddress => {
@@ -111,7 +114,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
             "options" => "More options", "commands" => "Command palette",
             "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
-            "showExtension" => "Show extension", _ => name.clone()
+            "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
         }
         v.describe_click_label(label)
     }
@@ -119,17 +122,18 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
 
 pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
     let t = s.look
+    let plain = !large && t.layout == 0
     let style = v.style(ui.Style {
-        bg: .Some(t.paper())
+        bg: .Some(if plain { t.tone(0.0) } else { t.paper() })
         color: .Some(t.ink())
-        border: .Some(t.tone(0.13))
-        pressed_border: .Some(blood_red(if large { 0.55 } else { 0.86 }))
+        border: if plain { .None } else { .Some(t.tone(0.13)) }
+        pressed_border: if plain { .None } else { .Some(blood_red(if large { 0.55 } else { 0.86 })) }
         caret_ink: .Some(blood_red(1.0))
         shadow_blur: if large { 15.0 } else { 0.0 }
         shadow_dy: if large { 4.0 } else { 0.0 }
         shadow_alpha: if large { 0.06 } else { 0.0 }
-        border_w: 1.0
-        radius: if large { 16.0 } else { 10.0 }
+        border_w: if plain { 0.0 } else { 1.0 }
+        radius: if plain { 0.0 } else if large { 16.0 } else { 10.0 }
         pad: ui.Insets.xy(if large { 20.0 } else { 12.0 }, if large { 15.0 } else { 9.0 })
         font: ui.Font.sized(if large { 16.0 } else { 13.0 },0)
     })
@@ -177,12 +181,14 @@ pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
 pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
-    let button = v.style(ui.Style {
+    let button = if t.layout == 0 {
+        v.style(ui.Style { clip_children:true, color:.Some(t.ink()) })
+    } else { v.style(ui.Style {
         bg: .Some(t.fill(0.76))
         hover_bg: .Some(t.paper())
         border_w: 0.75, border: .Some(t.tone(0.10))
         radius: 10.0, clip_children: true, color: .Some(t.ink())
-    })
+    }) }
     if s.editing {
         address_field(mut v,s,false)
     } else {
@@ -196,7 +202,11 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
             }
             v.on_click(.Action { name:"location" })
             if s.addon_active && !s.private_mode {
-                icon_button(mut v,t,"showExtension","puzzlepiece.extension.fill",true,0)
+                if s.access.status != "" && s.access.status != "clear" {
+                    icon_button(mut v,t,"reviewExtension","exclamationmark.circle",true,0)
+                } else {
+                    icon_button(mut v,t,"showExtension","puzzlepiece.extension.fill",true,0)
+                }
             }
         }
     }
@@ -211,8 +221,8 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
             navigation_tools(mut v,s)
         }
         location_strip(mut v,s)
-        let divider = v.style(ui.Style { bg: .Some(t.tone(0.12)) })
-        v.rect("line",ui.Box { w:.Fill,h:.Fixed(1.0),style:divider })
+        // Leave the full hit area and tab positions intact without a rule.
+        v.spacer("beforeNewTab",.Fixed(1.0),.Fixed(1.0))
         let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.paper()) })
         v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
             v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
