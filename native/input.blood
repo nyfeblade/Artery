@@ -27,7 +27,7 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     }
     if kind != 10 { return .Some(event) }
     let mods = Apple.event_flags(event) & 0xfffe0000 // ignore device bits and Caps Lock
-    if mods != 1048576 && mods != 1179648 { return .Some(event) }
+    if mods != 1048576 && mods != 1179648 && mods != 262144 { return .Some(event) }
     if !Apple.key(window) || Apple.sheet(window).is_some() { return .Some(event) }
     if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() { return .Some(event) }
     let .Some(key) = Apple.key_base(event,0) else { return .Some(event) }
@@ -35,6 +35,7 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
         let item = Apple.at_index(navigation,i)
         if Apple.key_mask(item) == mods && Apple.equal(Apple.key_equivalent(item),key) &&
                 Apple.enabled(item) && !Apple.hidden(item) {
+            if mods == 262144 && Apple.repeating(event) { return .None }
             let events = Apple.make(Apple.array())
             set_associated_number(events,pending,Apple.tag(item))
             Apple.attach(window,pending,events,1)
@@ -48,16 +49,24 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
 
 // Bind the held batch to the actual selection before refresh processes
 // navigation, popup and close callbacks. Tab IDs are unique in a window.
-pub fn NativeWindow.bind_input(b:NativeWindow,code:u64) needs { Apple } {
+pub fn NativeWindow.bind_input(mut b:NativeWindow,code:u64) needs { Apple } {
     let key = Apple.selector(c"arteryPendingKeys")
     let .Some(events) = Apple.attached(b.window,key) else { return }
-    if Apple.count(events) == 0 || associated_number(events,key) != code { return }
+    if code == 0 || code > b.keys.len() || associated_number(events,key) != code { return }
     set_associated_number(events,Apple.selector(c"arteryInputTab"),b.active)
     if b.index(b.active) is .Some(i) {
         let page = b.pages[i]
         let doc = Apple.selector(c"arteryFileDocument")
         set_associated_number(events,doc,associated_number(page.observer,doc))
+        // AppKit's responder can change before WebKit reports focus on
+        // a revisited editor. Bind even an empty batch so the next poll
+        // can safely collect the key-up and the first arriving character.
+        if step_shortcut(b.keys[code-1].command) { b.defer_keys = true }
     }
+}
+
+pub fn step_shortcut(command:str) -> bool {
+    command == "next" || command == "previous" || command == "lastTab"
 }
 
 priv fn NativeWindow.accepts_key(b:NativeWindow,view:Cocoa) -> bool needs { Apple } {
@@ -79,7 +88,7 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
     // Code zero is reserved for a tab chosen in the palette.
     if code == 0 && Apple.attached(events,Apple.selector(c"arteryPaletteChoice")).is_none() { return }
     let command = if code == 0 { "select" } else { b.keys[code-1].command.clone() }
-    let step = command == "next" || command == "previous" || command == "select"
+    let step = step_shortcut(command) || command == "select"
     let app = Apple.app(Apple.application_class())
     if step {
         if b.index(b.active) is .Some(i) {

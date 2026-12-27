@@ -38,7 +38,10 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" rapid
     python3 tests/blood_host.py "$bin" handoff
+    python3 tests/blood_host.py "$bin" quick
     python3 tests/blood_host.py "$bin" typing:10
+    python3 tests/blood_host.py "$bin" last:10
+    python3 tests/blood_host.py "$bin" last-typing:10
     python3 tests/blood_host.py "$bin" keys:2
     python3 tests/blood_host.py "$bin" palette:2
     python3 tests/blood_host.py "$bin" split

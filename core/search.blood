@@ -195,12 +195,25 @@ pub fn search_detail(url: str) -> str {
     path
 }
 
-priv fn add_tab(mut search: Search, tab: Tab, boost: u64, active: bool) {
+// The last used tab is local to this window. A pin can change position,
+// and closed IDs can still be present in the bounded selection history.
+pub fn Chrome.last_used(s: Chrome) -> u64 {
+    let i = s.recent.len()
+    while i > 0 {
+        i -= 1
+        let id = s.recent[i]
+        if id != s.session.active && s.session.index(id).is_some() { return id }
+    }
+    0
+}
+
+priv fn add_tab(mut search: Search, tab: Tab, boost: u64, active: bool, quick: bool) {
     let clean = search_detail(tab.url)
     let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
     search.add(Choice { title: label, symbol: if tab.pinned { "pin.fill" } else { "square.on.square" },
-        source: 1, command: "select", hint: if active { "Current" } else { "Tab" },
-        id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },clean)
+        source: 1, command: "select", hint: if active { "Current" } else if quick { "⌃⇥" } else { "Tab" },
+        id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
+        if quick { "$clean last tab last used tab switch back" } else { clean })
 }
 
 priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
@@ -255,19 +268,21 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
     let search = Search { scope,beside:if s.page { s.session.active } else { 0 } }
     let seen = Set.new<u64>()
+    let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
     for age in 0..s.recent.len() {
         let id = s.recent[s.recent.len()-age-1]
         if id == s.session.active { continue }
         if s.session.index(id) is .Some(i) {
-            let _ = seen.insert(id)
-            add_tab(mut search,s.session.tabs[i],if age <= 3 { 34-age } else { 12 },false)
+            if !seen.insert(id) { continue }
+            let boost = if id == quick { 34u64 } else if age <= 3 { 34-age } else { 12 }
+            add_tab(mut search,s.session.tabs[i],boost,false,id == quick)
         }
     }
     for tab in s.session.tabs {
-        if tab.id != s.session.active && seen.insert(tab.id) { add_tab(mut search,tab,11,false) }
+        if tab.id != s.session.active && seen.insert(tab.id) { add_tab(mut search,tab,11,false,false) }
     }
     if s.session.index(s.session.active) is .Some(i) {
-        add_tab(mut search,s.session.tabs[i],10,true)
+        add_tab(mut search,s.session.tabs[i],10,true,false)
     }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
     if s.recovery != 0 {

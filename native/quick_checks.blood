@@ -1,0 +1,98 @@
+namespace artery
+
+priv fn quick_item(b:NativeWindow) -> Cocoa needs { Apple } {
+    Apple.menu_entry(b.menu,browse_index(b,"lastTab"))
+}
+
+// Two live editors plus a blank tab. Reorder the pin so the last used
+// tab and the adjacent tab have different IDs.
+pub fn Trial.quick_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    if t.ticks == 75 {
+        let stage = t.stage
+        let active = b.active
+        let last = b.quick_tab
+        std.sys.Stdio.eprintln("Quick switch waiting at $stage on $active, last $last")
+        for page in b.pages {
+            let title = page.title
+            std.sys.Stdio.eprintln("Fixture title '$title'")
+        }
+    }
+    assert t.ticks < 100
+    match t.stage {
+        0 => b.load("$base/amber")
+        1 => {
+            if !ready(b,"amber ready") { return false }
+            assert b.quick_tab == 0 && Apple.hidden(quick_item(b))
+            b.act(Request { name:"new" })
+            b.load("$base/basil")
+        }
+        2 => {
+            if !ready(b,"basil ready") { return false }
+            assert b.quick_tab == 1 && !Apple.hidden(quick_item(b))
+            b.act(Request { name:"pinCurrent" })
+            b.act(Request { name:"new" })
+        }
+        3 => {
+            assert b.quick_tab == 2 && b.active == 3
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.session.tabs[0].id == 2 && d.state.session.tabs[0].pinned
+            }
+            press(b.window,"\t",48,262144)
+            press(b.window,"b",11,0)
+        }
+        4 => {
+            if !ready(b,"basil b 0") { return false }
+            assert b.active == 2 && b.quick_tab == 3
+            std.sys.Stdio.eprintln("PASS Control-Tab from New Tab reached a reordered pin and accepted immediate typing")
+            press(b.window,"\t",48,262144)
+            press(b.window,"x",7,0)
+        }
+        5 => {
+            if b.active != 3 || !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.field.value == "x" }) { return false }
+            assert b.quick_tab == 2 && b.pages[1].title == "basil b 0"
+            std.sys.Stdio.eprintln("PASS second Control-Tab sent the next letter only to New Tab")
+            b.act(Request { name:"select",id:1 })
+        }
+        6 => {
+            assert b.quick_tab == 3
+            b.act(Request { name:"close",id:3 })
+        }
+        7 => {
+            assert b.quick_tab == 2 && b.active == 1
+            press(b.window,"k",40,1048576)
+        }
+        8 => {
+            if !b.covered { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let row = d.state.palette.row(0)
+                row.id == 2 && row.hint == "⌃⇥" && row.command == "select"
+            }
+            press(b.window,"\t",48,262144)
+            press(b.window,"c",8,0)
+        }
+        9 => {
+            if b.covered || !ready(b,"basil bc 1") { return false }
+            assert b.active == 2 && b.quick_tab == 1 && b.pages[0].title == "amber ready"
+            std.sys.Stdio.eprintln("PASS palette and Control-Tab agreed after closing the previous destination")
+            press(b.window,"\t",48,262144)
+            press(b.window,"a",0,0)
+        }
+        10 => {
+            if !ready(b,"amber a 0") { return false }
+            assert b.active == 1 && b.quick_tab == 2 && b.pages[1].title == "basil bc 1"
+            b.act(Request { name:"close",id:2 })
+        }
+        11 => {
+            assert b.quick_tab == 0 && Apple.hidden(quick_item(b))
+            assert b.active == 1 && b.pages.len() == 1 && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS Control-Tab kept web edits separate and retired the menu item with one tab")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

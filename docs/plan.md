@@ -34,6 +34,8 @@ Version 0.31.0 improves [⌘K from New Tab and large libraries](blood-host.md#03
 
 The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions and provider integration. Keep the two profiles separate during development.
 
+Version 0.32.0 adds [Control–Tab](blood-host.md#switch-and-type) and a focus check for typing on a return visit. The [switching tests](blood-host.md#032-verification) distinguish repeated work on two tabs, a complete sweep of 100 tabs and returning after idle time. A fast pair does not establish that every switch meets the 50 ms goal.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

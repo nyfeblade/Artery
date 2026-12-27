@@ -13,6 +13,18 @@ pub fn press(window:Cocoa,key:str,code:u16,mods:u64) needs { Apple } {
     }
 }
 
+// Native test actions follow the installed Browse items as the menu evolves.
+pub fn browse_index(b:NativeWindow,command:str) -> u64 {
+    let position = 0u64
+    for key in b.keys {
+        if key.library { continue }
+        if key.command == command { return position }
+        position += 1
+    }
+    assert false
+    0
+}
+
 // Blood UI suppresses Cmd-W sent to an inactive tabbed window. Exercise
 // the same key equivalent directly on the test menu in that case, without
 // stealing focus or asking AppKit to close another window.
@@ -49,6 +61,7 @@ pub struct Trial {
     chrome:u64 = 0
     key_at:u64 = 0
     start_wall:u64 = 0
+    quick:bool = false
     rapid:bool = false
     handoff:bool = false
     split_check:bool = false
@@ -57,6 +70,7 @@ pub struct Trial {
     art_check:bool = false
     icon_check:bool = false
     live_icons:bool = false
+    settle:bool = false
     loaded:u64 = 0
     checked:u64 = 0
     began:u64 = 0
@@ -103,6 +117,7 @@ pub fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
 pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     t.ticks += 1
+    if t.quick { return t.quick_keys(mut b) }
     if t.handoff { return t.handoff_keys(mut b) }
     if t.rapid { return t.exercise_typing(mut b) }
     if t.split_check { return t.exercise_panes(mut b) }
@@ -162,8 +177,8 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.Blo
             assert ready(b,"Field Notes 42") && b.pages[0].view.raw == t.first
             assert b.pages[0].finishes == 1 && !Apple.hidden(b.pages[0].view)
             std.sys.Stdio.eprintln("PASS two tabs, UTF-8, address submission and palette switch to the original view without reload")
-            Apple.activate(b.menu,5)
-            Apple.activate(b.menu,12)
+            Apple.activate(b.menu,browse_index(b,"pinCurrent"))
+            Apple.activate(b.menu,browse_index(b,"zoomIn"))
         }
         8 => {
             assert Apple.zoom(b.pages[0].view) > 1.0
@@ -178,12 +193,12 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.Blo
             assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].commits == 1
             std.sys.Stdio.eprintln("PASS title and URL updates from a detached tab without reloading")
             assert Apple.has_back(b.pages[0].view)
-            Apple.activate(b.menu,9)
+            Apple.activate(b.menu,browse_index(b,"back"))
         }
         10 => {
             if !ready(b,"Field Notes 42") { return false }
             assert Apple.has_forward(b.pages[0].view)
-            Apple.activate(b.menu,10)
+            Apple.activate(b.menu,browse_index(b,"forward"))
         }
         11 => {
             if !ready(b,"Paper") { return false }

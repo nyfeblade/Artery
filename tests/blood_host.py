@@ -189,7 +189,16 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 const field = document.querySelector("textarea")
                 field.dataset.marker = "Page " + id
                 field.value = "Draft " + id
-                const expected = field.value + "x" + id + "z"
+                const repeat = REPEATED_EDITS
+                const edit = "x" + id + "z"
+                let expected = field.value + edit, edits = 0
+                if (repeat) {
+                  let left = false
+                  document.addEventListener("visibilitychange", () => {
+                    if (document.hidden) left = true
+                    else if (left && !edits) document.title = "Return " + id + " ready"
+                  })
+                }
                 let first = 0, valid = true
                 field.addEventListener("focus", () => {
                   document.title = "Draft " + id + " ready"
@@ -202,18 +211,32 @@ class Pages(http.server.BaseHTTPRequestHandler):
                                                  document.hasFocus(), event.inputType].join(" ")
                     valid = false
                   } else if (field.value === expected) {
-                    document.title = ["Edited", id, first, Date.now()].join(" ")
+                    const result = ["Edited", id, first, Date.now()]
+                    if (repeat) {
+                      result.push(++edits)
+                      expected += edit
+                      first = 0
+                    }
+                    document.title = result.join(" ")
                   }
                 })
                 requestAnimationFrame(() => field.focus())
-                </script>"""
+                </script>""".replace("REPEATED_EDITS", "true" if alternating else "false")
         if self.path in ("/amber", "/basil"):
             snippets[self.path] = """
                 <textarea autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><script>
+                const quick = QUICK_CHECK
                 const name = location.pathname.slice(1)
                 const field = document.querySelector("textarea")
                 let returns = 0
-                function report() {
+                let valid = true, reason = ''
+                function report(event) {
+                  if (quick && event && event.type === "input" &&
+                      (!event.isTrusted || !document.hasFocus() || document.activeElement !== field)) {
+                    valid = false
+                    reason = [event.isTrusted,document.hasFocus(),document.activeElement === field].join(' ')
+                  }
+                  if (!valid) { document.title = 'Unexpected input ' + name + ' ' + reason; return }
                   document.title = name + " " + (field.value ? field.value + " " + returns : "ready")
                 }
                 window.addEventListener("focus", () => {
@@ -223,7 +246,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 field.addEventListener("focus", report)
                 field.addEventListener("input", report)
                 requestAnimationFrame(() => field.focus())
-                </script>"""
+                </script>""".replace("QUICK_CHECK", "true" if workload == "quick" else "false")
         if self.path not in snippets:
             self.send_error(404)
             return
@@ -249,23 +272,27 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("split", "find", "navigation", "art", "rapid", "handoff")
+    scripted = workload in ("split", "find", "navigation", "art", "rapid", "handoff", "quick")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
-    with_icons = via in ("palette-icons", "palette-typing")
-    typing = via in ("typing", "palette-typing")
+    alternating = via in ("last", "last-typing")
+    settled = "--settle" in sys.argv[3:]
+    with_icons = alternating or via in ("palette-icons", "palette-typing")
+    typing = via in ("typing", "palette-typing", "last-typing")
     if with_icons:
         art = Path("native/Art/Small/Bloom Light.png").read_bytes()
-        if not typing:
+        if via == "palette-icons":
             via = "palette"
-    if typing or via in ("palette", "keys"):
+    if typing or via in ("palette", "keys", "last"):
         count = int(size)
     else:
         via = ""
         count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
+        if workload == "quick":
+            assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "handoff":
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil", "/amber"]
         if workload == "rapid":
@@ -282,7 +309,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         assert count in (2, 10, 100)
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
-            process = subprocess.Popen(args + [str(count), via] + (["icons"] if with_icons else []), stderr=log)
+            flags = [str(count), via, "icons" if with_icons else "", "settle" if settled else ""]
+            process = subprocess.Popen(args + flags, stderr=log)
             try:
                 while process.poll() is None:
                     level = subprocess.check_output(
@@ -306,21 +334,29 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                         print(line.rstrip())
             assert process.returncode == 0
         records = [list(map(int, row.split()[1:])) for row in lines if row.startswith("TIMING ")]
-        assert sorted(r[0] for r in records) == list(range(1, count + 1))
+        idle = [int(row.split()[1]) for row in lines if row.startswith("SETTLED ")]
+        if settled:
+            assert len(idle) == 1 and idle[0] >= 20_000_000_000
+        else:
+            assert not idle
         result = {"order": [r[0] for r in records]}
-        if via in ("keys", "typing"):
+        if alternating:
+            assert result["order"] == [count, count // 2] * (count // 2)
+        elif via in ("keys", "typing"):
             assert result["order"] == list(range(1, count + 1))
         else:
             assert result["order"] == [1 + i * 37 % count for i in range(count)]
         assert sorted(p for p in Pages.routes if p.startswith("/live/")) == sorted(
-            f"/live/{i}" for i in result["order"]
+            f"/live/{i}" for i in range(1, count + 1)
         )
         if with_icons:
             assert sorted(p for p in Pages.routes if p.startswith("/icons/")) == sorted(
-                f"/icons/{i}.png" for i in result["order"]
+                f"/icons/{i}.png" for i in range(1, count + 1)
             )
             print(f"PASS each of {count} icon URLs loaded once, including after scrolling away and back")
-        if via:
+        if alternating:
+            print(f"PASS {count} Control-Tab switches between tabs {count} and {count // 2}, one GET per page")
+        elif via:
             print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
         measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]
         if typing:
@@ -365,6 +401,6 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                 continue
             pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
-        if len(sys.argv) > 3:
+        if len(sys.argv) > 3 and sys.argv[3] != "--settle":
             Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")
     server.shutdown()

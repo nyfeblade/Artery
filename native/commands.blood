@@ -242,7 +242,14 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
         if code == 0 { break }
         if code <= b.keys.len() {
             let command = b.keys[code-1].command.clone()
-            b.dispatch(Request { name:command })
+            if command == "lastTab" {
+                // Resolve against the last presented window. Never hand
+                // pending keystrokes to a fallback after a close.
+                let target = b.quick_tab
+                if target == 0 || target == b.active { continue }
+                b.dispatch(Request { name:"select",id:target })
+                if b.active != target { continue }
+            } else { b.dispatch(Request { name:command }) }
             b.bind_input(code)
         }
     }

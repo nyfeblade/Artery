@@ -185,3 +185,30 @@ test "reopening a large library refreshes visits and never reuses replaced bookm
     assert hidden.saved.rows.is_empty() && s.saved_cache.rows.is_empty()
     for row in hidden.rows { assert row.source != 2 && row.source != 3 }
 }
+
+test "last tab follows live IDs across pinning and closed entries without crossing windows" {
+    let s = Chrome { page:true, quick_switch:true }
+    for i in 1..101 {
+        let id = s.session.open(false)
+        assert s.session.update(id,"https://site.test/doc/$i","Document $i")
+    }
+    assert s.last_used() == 0
+    s.recent = [98,42,101,102,103,104,100]
+    s.session.pin(42)
+    assert s.session.tabs[0].id == 42 && s.last_used() == 42
+    let search = build_search(s,Library {},false,0)
+    assert search.result(0).id == 42 && search.result(0).hint == "⌃⇥"
+    search.filter("last used tab")
+    assert search.result(0).id == 42 && search.result(0).command == "select"
+    search.filter("https://site.test/doc/98")
+    assert search.result(0).command == "go"
+    let _ = s.session.tabs.try_remove(0)
+    assert s.last_used() == 98
+    let other = Chrome { private_mode:true,quick_switch:true,session:s.session.clone() }
+    assert other.last_used() == 0
+    let split = build_search(s,Library {},false,12)
+    assert split.result(0).hint != "⌃⇥"
+    s.quick_switch = false
+    let legacy = build_search(s,Library {},false,0)
+    for row in legacy.rows { assert row.hint != "⌃⇥" }
+}

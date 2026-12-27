@@ -2,6 +2,10 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Standalone Blood 0.32.0
+
+The [Control–Tab and full-window trials](blood-host.md#032-verification) measure different work. Switching between two live editors asks how quickly you can resume writing. Visiting all 100 pages once includes the cost of reactivating a wide range of background tabs. Compare the same route and the same idle interval. Include slow responses even if the new page accepted keys promptly.
+
 ## Standalone Blood 0.28.0
 
 The [edit and command trials](blood-host.md#028-verification) time two different workflows with 100 live local pages. The editing trial posts Next Tab and a unique text marker together. It estimates when the destination receives input and separately times confirmation back in the host. The command trial opens ⌘K, types part of each tab title and measures through two animation callbacks after Return. Keep both measurements. A page can accept an edit well before its title changes reach Artery.

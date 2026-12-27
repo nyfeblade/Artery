@@ -39,8 +39,7 @@ pub fn read_event(app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u
                     // A pointer press can change the destination within a page.
                     Apple.associate(window,Apple.selector(c"arteryPaletteBatch"),.None,1)
                     let key = Apple.selector(c"arteryPendingKeys")
-                    if Apple.attached(window,key) is .Some(held) &&
-                        Apple.attached(held,Apple.selector(c"arteryPaletteChoice")).is_some() {
+                    if Apple.attached(window,key).is_some() {
                         Apple.associate(window,key,.None,1)
                     }
                     return raw
@@ -59,7 +58,7 @@ pub fn read_event(app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u
 priv fn editor_shortcut(app:Cocoa,window:Cocoa,event:Cocoa,kind:u64) -> bool needs { Apple,PaletteInput } {
     let pending = Apple.selector(c"arteryPendingKeys")
     if Apple.attached(window,pending).is_none() &&
-            (kind != 10 || (Apple.event_flags(event) & 1048576) == 0) { return false }
+            (kind != 10 || (Apple.event_flags(event) & 0x140000) == 0) { return false }
     let .Some(editor) = Apple.attached(window,Apple.selector(c"makeFirstResponder:")) else { return false }
     let .Some(focus) = Apple.responder(window) else { return false }
     if focus.raw != editor.raw || Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() ||

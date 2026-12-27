@@ -1,4 +1,4 @@
-# Artery Blood 0.31.0 for macOS
+# Artery Blood 0.32.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -21,6 +21,10 @@ An approved page can keep using a device in the background. Select the toolbar i
 These previews show the Blood UI layer in a test window. WebKit content and macOS window controls render separately. The [test copy](../tests/blood_media.py) has no camera or microphone entitlements. It supplies simulated frame and site information to the installed delegate and simulates device state changes. Real hardware, macOS permission prompts, WebKit reuse of earlier decisions and calling sites still need testing.
 
 ## Switch and type
+
+Press **Control–Tab** to return to the last tab you used in this window. Press it again to switch back. For example, leave a document to check another page, then press Control–Tab and continue writing. The shortcut also works from New Tab and the command palette.
+
+Look for **⌃⇥** beside the tab in ⌘K, type **last used tab**, or choose **Browse → Switch to Last Used Tab**. Pinning or moving the tab keeps it available. Closing it makes the next most recent open tab eligible. This list holds the last 32 distinct selections in this window. It starts fresh after a relaunch. The shortcut disappears from Browse when there is no recent destination.
 
 Put the cursor in a text box and switch to another tab. Open **⌘K**, find the original tab, press **Return** and keep typing. The first letters should land at the cursor, even when macOS delivers them together with Return. Escape from the palette returns to the current page.
 
@@ -209,6 +213,11 @@ python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
 python3 tests/blood_host.py "$exe" handoff
+python3 tests/blood_host.py "$exe" quick
+python3 tests/blood_host.py "$exe" last:100 last.json
+python3 tests/blood_host.py "$exe" last-typing:100 last-edits.json
+python3 tests/blood_host.py "$exe" keys:100 next-after-idle.json --settle
+python3 tests/blood_host.py "$exe" palette-icons:100 palette-after-idle.json --settle
 python3 tests/blood_host.py "$exe" typing:100 edits.json
 python3 tests/blood_media.py ".build/Artery Blood.app"
 python3 tests/blood_sites.py ".build/Artery Blood.app"
@@ -217,6 +226,31 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.32 verification
+
+The [183 browser checks](results/blood-host/0.32/host.log) cover Control–Tab from a web page, New Tab and ⌘K. The [shortcut test](../native/quick_checks.blood) pins a tab, closes the most recent destination and checks both the selected tab and the text in each editor. During development one key reached the right field before its document reported focus. The switch now gives WebKit one nonblocking turn to process focus while Artery holds the original events. It rechecks the window, responder and document before delivery. The test page checks focus at input time. A pointer press cancels the pending batch.
+
+The [default and native Blood runs](results/blood-host/0.32/core.log) passed all 62 core tests with the verdict cache disabled. A separate VM-only attempt ran 43 and refused the 19 requiring native host effects. The exported desktop interface stayed unchanged. See the [Apple Silicon binary details](results/blood-host/0.32/linkage.txt). The download checks still reported ten empty-path WebKit sandbox diagnostics. File contents, quarantine and cleanup passed. Real provider sign-in, passkeys and device capture remain unverified.
+
+### Returning to work with 100 tabs
+
+The M1 Pro test Mac had 32 GB of memory and macOS 27.2.1. It ran on AC power with Low Power Mode off. Each row comes from a fresh launch with 100 live local pages. The test checks every requested page URL on the server and requires just one request per page. Control–Tab establishes a working pair by visiting tab 50 after loading tab 100. It then switches 100 times between 100 and 50. Next Tab visits every page in order. ⌘K visits every page in steps of 37, wrapping around the window. Only Next Tab omits site icons in these runs.
+
+All times are milliseconds from the shortcut or from Return in ⌘K. Selection ends when the app chooses the tab. The event column measures the page’s focus event in frame tests and the first input in typing tests. Confirmation includes two animation callbacks and a draft check for frames, or a complete trusted edit at the intended cursor for typing. Both wait for the updated page title to reach Artery.
+
+| Test | Selection p95 | Event p95 | Confirmation median | Confirmation p95 | Worst | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Control–Tab, frames](results/blood-host/0.32/last.json) | 1.13 | 1 | 15.84 | 17.51 | 32.83 | 0 |
+| [Control–Tab, typing](results/blood-host/0.32/last-typing.json) | 4.40 | 12 | 15.69 | 20.14 | 28.56 | 0 |
+| [Next Tab, frames](results/blood-host/0.32/keys.json) | 1.14 | 3 | 82.28 | 115.37 | 151.79 | 86 |
+| [Next Tab, typing](results/blood-host/0.32/typing.json) | 1.63 | 12 | 82.45 | 103.43 | 153.29 | 87 |
+| [⌘K, frames](results/blood-host/0.32/palette-icons.json) | 1.42 | 3 | 15.59 | 175.72 | 216.59 | 13 |
+| [⌘K, typing](results/blood-host/0.32/palette-typing.json) | 1.27 | 13 | 14.23 | 48.72 | 76.24 | 5 |
+
+One [⌘K opening](results/blood-host/0.32/palette-typing.json) took 507.65 ms on switch 84 while leaving tab 35. It is included in the raw data. The confirmation column starts at Return and excludes opening and filtering. The rare pause seen before 0.31 can still happen. This run did not include a Metal trace, so it cannot identify the cause.
+
+The first visit to every document and repeated visits to a working pair are separate workloads. The 50 ms goal applies to both. Add `--settle` after the output path to run the same route after at least 20 seconds of idle time. The optional wait uses the normal browser event loop and is excluded from the switch timing. Page event times use millisecond wall timestamps checked against the host’s monotonic intervals. The [driver](../tests/blood_host.py) posts synthetic AppKit keys. These measurements exclude physical keyboard latency, display scanout, long-running sites and public network requests.
 
 ## 0.31 verification
 

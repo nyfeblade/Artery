@@ -19,6 +19,7 @@ pub struct NativeWindow {
     icon_jobs:Cocoa
     icon_first:u64 = 0
     active:u64
+    quick_tab:u64 = 0
     look:Look = Look {}
     dirty:bool = true
     running:bool = true
@@ -70,7 +71,7 @@ pub fn appearance_names() -> Cocoa needs { Apple } {
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple } {
-    std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.art.available = true }
+    std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.art.available = true; d.state.quick_switch = true }
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
     Apple.auto_open(Apple.preferences(config),false)
@@ -308,6 +309,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
+    b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
     b.project_access()
     b.project_files()
     b.project_icons(true)

@@ -19,6 +19,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Duplicate Tab",command:"duplicateCurrent" },
         Shortcut { title:"Next Tab",command:"next",key:"]",mods:1179648 },
         Shortcut { title:"Previous Tab",command:"previous",key:"[",mods:1179648 },
+        Shortcut { title:"Switch to Last Used Tab",command:"lastTab",key:"\t",mods:262144 },
         Shortcut { title:"Back",command:"back",key:"[" },
         Shortcut { title:"Forward",command:"forward",key:"]" },
         Shortcut { title:"Reload or Stop",command:"reload",key:"r" },
@@ -89,7 +90,7 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
         if cmd == "back" || cmd == "closeCurrent" {
             set_associated_number(item,Apple.selector(c"arteryLoginCommand"),if cmd == "back" { 1 } else { 2 })
         }
-        if cmd == "commands" || cmd == "location" || cmd == "new" || cmd == "next" || cmd == "previous" {
+        if cmd == "commands" || cmd == "location" || cmd == "new" || step_shortcut(cmd) {
             Apple.push(navigation,item)
         }
     }
@@ -117,7 +118,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     continue
                 }
                 let needs_page = cmd == "toggleSplit" || is_find(cmd)
-                if cmd.ends_with("Extension") {
+                if cmd == "lastTab" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.quick_tab == 0
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd.ends_with("Extension") {
                     let visible = if cmd == "addExtension" {
                         std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.addon_available }
                     } else { granted }
