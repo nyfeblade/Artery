@@ -1,0 +1,77 @@
+namespace artery
+
+// Each origin is drawn over its own page. Editing uses the full-width
+// address field so the user can inspect a long address at any window size.
+priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
+    let id = if left { s.split.left } else { s.split.right }
+    let current = s.session.active == id
+    let tint = if current { s.tint } else { s.companion_tint }
+    let site = if current { s.site.clone() } else { s.companion_site.clone() }
+    let secure = if current { s.url.starts_with("https://") } else { s.companion_https }
+    let t = s.look.on_color(tint)
+    let side = t.layout == 0
+    let style = v.style(ui.Style { bg:.Some(t.background(tint)),clip_children:true })
+    let ink = t.tone(if current { 1.0 } else { 0.76 })
+    let title = v.style(ui.Style { color:.Some(ink),font:ui.Font.sized(13.0,if current { 2 } else { 1 }) })
+    let hit = v.style(ui.Style { clip_children:true,hover_bg:.Some(t.tone(0.055)),radius:8.0 })
+    let tools = (if left && !side { 80u64 } else { 0 }) +
+        (if !left && !side { 62u64 } else { 0 }) +
+        (if !left { 31u64 } else { 0 }) +
+        (if !side && left && s.private_mode { 24u64 } else { 0 }) +
+        (if current && !s.media.rows.is_empty() { 31u64 } else { 0 }) +
+        (if current && s.addon_active { 31u64 } else { 0 })
+    let room = width-std.num.min(tools,width)
+    let label = if site.is_empty() { "Loading…" } else { site.clone() }
+    v.row_ix(id,ui.Box { w:.Fixed(width.to_f32()),h:.Fill,align:.Center,gap:3.0,pad:ui.Insets.xy(8.0,0.0),style }) { mut v =>
+        if left && !side {
+            v.spacer("lights",.Fixed(77.0),.Fixed(1.0))
+            if s.private_mode {
+                v.system_symbol("private","eyeglasses",21.0,15.0,1,.Color(t.ink()))
+                v.describe_image("Private window")
+            }
+        }
+        if current && room >= 318 { navigation_tools(mut v,s) }
+        else if current && room >= 250 {
+            icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },true,0)
+        }
+        v.row("site",ui.Box { w:.Fill,h:.Fixed(32.0),align:.Center,gap:7.0,pad:ui.Insets.xy(7.0,0.0),style:hit }) { mut v =>
+            let icon = if !secure && !site.is_empty() { "exclamationmark.triangle" } else { "globe" }
+            v.system_symbol("origin",icon,15.0,12.0,if current { 2 } else { 0 },.Color(ink))
+            v.text_box("domain",label,.Fill,.Fixed(18.0),title)
+            if current && room > 252 && (s.copied || s.bookmarked) {
+                v.system_symbol("saved",if s.copied { "checkmark" } else { "bookmark.fill" },14.0,11.0,1,.Color(ink))
+            }
+        }
+        v.on_click(.Action { name:"paneLocation",id })
+        let position = if left { "Left" } else { "Right" }
+        v.describe_click_label("$position pane, edit address for $label")
+        if current {
+            if s.downloading && room >= 300 { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
+            if s.addon_active {
+                let issue = s.access.status != "" && s.access.status != "clear"
+                icon_button(mut v,t,if issue { "reviewExtension" } else { "showExtension" },
+                    if issue { "exclamationmark.circle" } else { "puzzlepiece.extension.fill" },true,id)
+            }
+            device_indicator(mut v,s)
+        }
+        if left && room >= 284 { icon_button(mut v,t,"swapPanes","arrow.left.arrow.right",true,0) }
+        if !left {
+            icon_button(mut v,t,"exitSplit","arrow.up.left.and.arrow.down.right",true,0)
+            if !side {
+                icon_button(mut v,t,"tabs","square.on.square",true,0)
+                icon_button(mut v,t,"options","ellipsis.circle",true,0)
+            }
+        }
+    }
+}
+
+pub fn split_bar(mut v: ui.View<Intent>, s: Chrome) {
+    let width = std.num.max(0.0,v.width()-page_left(s.look.layout).to_f32()).to_u64()
+    let left = split_width(width,s.split.share)
+    let right = width-std.num.min(width,left+split_gap())
+    let h = if s.look.layout == 0 { 44.0 } else { 56.0 }
+    v.row("pair",ui.Box { w:.Fill,h:.Fixed(h),gap:split_gap().to_f32() }) { mut v =>
+        pane_header(mut v,s,true,left)
+        pane_header(mut v,s,false,right)
+    }
+}

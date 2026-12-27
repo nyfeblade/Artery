@@ -22,6 +22,7 @@ pub struct Window {
     library: Library = Library {}
     session: Session = Session {}
     closed: Vec<Tab> = []
+    pairs: Vec<TabSplit> = []
 }
 
 pub fn Session.index(s: Session, id: u64) -> Option<u64> {
@@ -78,6 +79,7 @@ pub fn Session.pin(mut s: Session, id: u64) {
 pub fn Window.close(mut w: Window, id: u64) -> u64 {
     let .Some(i) = w.session.index(id) else { return w.session.active }
     let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
+    let partner = w.separate(id)
     if !tab.url.is_empty() {
         if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
         w.closed.push(move tab)
@@ -85,7 +87,7 @@ pub fn Window.close(mut w: Window, id: u64) -> u64 {
     if w.session.active == id {
         let n = w.session.tabs.len()
         if n == 0 { return w.session.open(false) }
-        w.session.active = w.session.tabs[std.num.min(i, n-1)].id
+        w.session.active = if partner != 0 { partner } else { w.session.tabs[std.num.min(i, n-1)].id }
     }
     w.session.active
 }

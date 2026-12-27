@@ -140,6 +140,19 @@ extension Browser {
       return
     }
     switch command {
+    case "chooseSplit": chooseSplit()
+    case "pairTab": pairTab(id)
+    case "pairURL": pairURL(value)
+    case "paneLocation":
+      guard surface.paired, id == session.active || id == companionID else { return }
+      if id != session.active { switchTo(id) }
+      focus()
+    case "exitSplit": exitSplit()
+    case "otherPane": focusOtherPane()
+    case "swapPanes": swapPanes()
+    case "equalPanes": equalPanes()
+    case "widenPane": widenPane()
+    case "narrowPane": narrowPane()
     case "customize": customize()
     case "compact": AppearancePreferences.shared.toggleCompact()
     case "resetLook": AppearancePreferences.shared.reset()

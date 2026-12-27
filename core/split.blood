@@ -1,0 +1,113 @@
+namespace artery
+
+// A pair belongs to a window, never to a renderer or a saved URL. Selecting
+// an unrelated tab parks the pair. Closing either member retires the link.
+@derive(Copy, Eq)
+pub struct TabSplit {
+    left: u64 = 0
+    right: u64 = 0
+    share: u64 = 500
+}
+
+pub fn TabSplit.other(p: TabSplit, id: u64) -> u64 {
+    if p.left == id { p.right } else if p.right == id { p.left } else { 0 }
+}
+
+pub fn Window.pair_index(w: Window, id: u64) -> Option<u64> {
+    for i in 0..w.pairs.len() {
+        if w.pairs[i].other(id) != 0 { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Window.visible_split(w: Window) -> TabSplit {
+    if w.pair_index(w.session.active) is .Some(i) { w.pairs[i] }
+    else { TabSplit {} }
+}
+
+pub fn Window.separate(mut w: Window, id: u64) -> u64 {
+    let .Some(i) = w.pair_index(id) else { return 0 }
+    let .Some(pair) = w.pairs.try_remove(i) else { return 0 }
+    pair.other(id)
+}
+
+pub fn Window.pair_with(mut w: Window, target: u64) -> bool {
+    let active = w.session.active
+    if active == 0 || target == active || w.session.index(target).is_none() { return false }
+    let current = w.visible_split()
+    if current.other(active) == target { return true }
+    let _ = w.separate(active)
+    let _ = w.separate(target)
+    // Replacing the other pane keeps the active page on its original side.
+    let next = if current.right == active {
+        TabSplit { left:target,right:active,share:current.share }
+    } else { TabSplit { left:active,right:target,share:current.share } }
+    w.pairs.push(next)
+    true
+}
+
+pub fn Window.swap_panes(mut w: Window) {
+    let .Some(i) = w.pair_index(w.session.active) else { return }
+    let p = w.pairs[i]
+    w.pairs[i] = TabSplit { left:p.right,right:p.left,share:1000-p.share }
+}
+
+pub fn Window.resize_panes(mut w: Window, share: u64) {
+    let .Some(i) = w.pair_index(w.session.active) else { return }
+    w.pairs[i].share = std.num.min(900u64,std.num.max(100u64,share))
+}
+
+// One point grid for both the actual web views and Blood's matching headers.
+// Preserve the requested proportion while a too-small window clamps it.
+@export("artery_split_gap")
+pub fn pane_gap() -> u64 { split_gap() }
+
+@export("artery_split_width")
+pub fn pane_width(width: u64, share: u64) -> u64 { split_width(width,share) }
+
+pub fn split_gap() -> u64 { 6 }
+
+pub fn split_width(width: u64, share: u64) -> u64 {
+    let available = width-std.num.min(width,split_gap())
+    let minimum = std.num.min(232u64,available/2)
+    let requested = (available*std.num.min(share,1000u64)+500)/1000
+    std.num.min(available-minimum,std.num.max(minimum,requested))
+}
+
+@export("artery_pair")
+pub fn pair_tabs(handle: u64, target: u64) -> bool {
+    std.hot.with_box_mut<Window,bool>(handle) { mut w => w.pair_with(target) }
+}
+
+@export("artery_separate")
+pub fn separate_tabs(handle: u64) {
+    std.hot.with_box_mut<Window,()>(handle) { mut w =>
+        let id = w.session.active
+        let _ = w.separate(id)
+    }
+}
+
+@export("artery_swap_panes")
+pub fn swap_split(handle: u64) {
+    std.hot.with_box_mut<Window,()>(handle) { mut w => w.swap_panes() }
+}
+
+@export("artery_resize_panes")
+pub fn resize_split(handle: u64, share: u64) {
+    std.hot.with_box_mut<Window,()>(handle) { mut w => w.resize_panes(share) }
+}
+
+@export("artery_split_other")
+pub fn split_other(handle: u64) -> u64 {
+    std.hot.with_box<Window,u64>(handle) { w => w.visible_split().other(w.session.active) }
+}
+
+@export("artery_split_left")
+pub fn split_left(handle: u64) -> u64 {
+    std.hot.with_box<Window,u64>(handle) { w => w.visible_split().left }
+}
+
+@export("artery_split_share")
+pub fn split_share(handle: u64) -> u64 {
+    std.hot.with_box<Window,u64>(handle) { w => w.visible_split().share }
+}

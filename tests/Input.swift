@@ -72,7 +72,8 @@ extension FixtureWindow {
   @discardableResult
   func captureLocalPage(
     _ name: String, frame: NSRect, snapshot: NSImage, plainAddress: Bool = false,
-    folder: URL = URL(fileURLWithPath: ".build", isDirectory: true)
+    folder: URL = URL(fileURLWithPath: ".build", isDirectory: true),
+    companion: (frame: NSRect, snapshot: NSImage)? = nil, divider: NSImage? = nil
   ) -> CGContext {
     let chrome = captureUI(name, folder: folder, plainAddress: plainAddress)!
     let url = folder.appending(path: name + ".png")
@@ -87,6 +88,18 @@ extension FixtureWindow {
     output.scaleBy(x: scale, y: scale)
     output.draw(chrome, in: root.bounds)
     output.draw(page, in: NSRect(x: frame.minX, y: 0, width: frame.width, height: frame.height))
+    if let companion {
+      let other = companion.snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+      let target = NSRect(
+        x: companion.frame.minX, y: 0, width: companion.frame.width, height: companion.frame.height)
+      output.draw(other, in: target)
+      if let divider {
+        let handle = divider.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        output.draw(
+          handle,
+          in: NSRect(x: frame.maxX, y: 0, width: target.minX - frame.maxX, height: frame.height))
+      }
+    }
     let rep = NSBitmapImageRep(cgImage: output.makeImage()!)
     try! rep.representation(using: .png, properties: [:])!.write(to: url)
     return output

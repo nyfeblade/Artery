@@ -55,21 +55,29 @@ pub fn toolbar_id(layout: u64) -> ui.Id {
 pub fn address_id(s: Chrome) -> ui.Id { toolbar_id(s.look.layout).child("address") }
 
 pub fn Chrome.tinted(s: Chrome) -> bool {
-    s.page && s.look.layout == 0 && !s.look.contrast && s.tint != 0
+    s.page && (s.look.layout == 0 || (s.split.left != 0 && !s.editing)) && !s.look.contrast && s.tint != 0
 }
 
-pub fn Chrome.bar_look(s: Chrome) -> Look {
-    let t = s.look
-    if s.tinted() {
-        t.dark = (s.tint >> 24) == 2
+pub fn Look.on_color(look: Look, tint: u64) -> Look {
+    let t = look
+    if tint != 0 && !look.contrast {
+        t.dark = (tint >> 24) == 2
         t.adaptive = true
     }
     t
 }
 
-pub fn Chrome.bar_color(s: Chrome) -> ui.Color {
-    if !s.tinted() {
-        return if s.look.dark { ui.Color.srgb(16,16,16,1.0) } else { s.look.paper() }
+pub fn Look.background(t: Look, tint: u64) -> ui.Color {
+    if tint == 0 || t.contrast {
+        return if t.dark { ui.Color.srgb(16,16,16,1.0) } else { t.paper() }
     }
-    ui.Color.srgb(((s.tint >> 16) & 255).to_u8(),((s.tint >> 8) & 255).to_u8(),(s.tint & 255).to_u8(),1.0)
+    ui.Color.srgb(((tint >> 16) & 255).to_u8(),((tint >> 8) & 255).to_u8(),(tint & 255).to_u8(),1.0)
+}
+
+pub fn Chrome.bar_look(s: Chrome) -> Look {
+    s.look.on_color(if s.tinted() { s.tint } else { 0 })
+}
+
+pub fn Chrome.bar_color(s: Chrome) -> ui.Color {
+    s.look.background(if s.tinted() { s.tint } else { 0 })
 }

@@ -26,6 +26,10 @@ pub struct Palette {
     action_cursor: u64 = 0
     first: u64 = 0
     reveal: bool = true
+    parent_query: str = ""
+    parent_scope: u64 = 0
+    parent_cursor: u64 = 0
+    nested_split: bool = false
 }
 
 pub fn Palette.visible(p: Palette) -> bool { !(p.panel is .Closed) }
@@ -53,7 +57,7 @@ pub fn Palette.more(mut p: Palette) {
     }
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
-    if item.source == 4 { return }
+    if item.source == 4 || p.search.scope == 12 { return }
     p.action_cursor = 0
     if item.source == 6 { p.site_actions(item); return }
     if item.source == 5 {
@@ -68,6 +72,10 @@ pub fn Palette.more(mut p: Palette) {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
     }
     if !item.url.is_empty() {
+        if p.search.beside != 0 && (item.source != 1 || item.id != p.search.beside) {
+            p.actions.push(Choice { title:"Open Beside Current Tab", symbol:"rectangle.split.2x1",
+                command:if item.source == 1 { "pairTab" } else { "pairURL" }, id:item.id, url:item.url.clone() })
+        }
         p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
     }
     if item.source == 1 {
@@ -104,6 +112,21 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         else { s.outbox.push(Request { name, id:selected.id }) }
         return
     }
+    if s.palette.search.scope == 12 {
+        name = if selected.source == 1 { "pairTab" } else { "pairURL" }
+    }
+    if name == "chooseSplit" {
+        s.palette.parent_query = s.palette.query.value.clone()
+        s.palette.parent_scope = s.palette.search.scope
+        s.palette.parent_cursor = s.palette.search.cursor
+        s.palette.nested_split = true
+        s.palette.search.scope = 12
+        s.palette.query.set("")
+        s.palette.search.filter("")
+        s.palette.reveal = true
+        cmds.focus(palette_id())
+        return
+    }
     if name == "history" || name == "saved" || name == "tabs" {
         s.palette.search.scope = if name == "history" { 3 } else if name == "saved" { 2 } else { 1 }
         s.palette.query.set("")
@@ -121,7 +144,13 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
         .Escape => {
-            if s.palette.actions.is_empty() { palette_dismiss(mut s,mut cmds) }
+            if s.palette.nested_split {
+                s.palette.nested_split = false
+                s.palette.search.scope = s.palette.parent_scope
+                s.palette.query.set(s.palette.parent_query)
+                s.palette.search.filter(s.palette.query.value)
+                s.palette.select(s.palette.parent_cursor)
+            } else if s.palette.actions.is_empty() { palette_dismiss(mut s,mut cmds) }
             else { s.palette.actions.clear() }
         }
         .More => s.palette.more()
@@ -141,7 +170,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Source { reverse } => {
             let scope = s.palette.search.scope
-            if scope == 6 {
+            if scope == 6 || scope == 12 {
                 let n = s.palette.count()
                 if n > 0 {
                     let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n

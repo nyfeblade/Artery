@@ -59,8 +59,15 @@ pub struct PageState {
     tint: u64
 }
 
+@repr(C)
+@derive(Copy)
+pub struct PaneState {
+    tint: u64
+    https: bool
+}
+
 @export("artery_sync")
-pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], status: [u8]) {
+pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], status: [u8], pane: PaneState, companion: [u8]) {
     let d = std.hot.box_take<Desktop>(slot)
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
@@ -74,6 +81,12 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
     if d.state.look != look { d.state.revision += 1 }
     d.state.look = look
     d.state.tint = flags.tint
+    let pair = std.hot.with_box<Window,TabSplit>(handle) { w => w.visible_split() }
+    if pair.left != d.state.split.left || pair.right != d.state.split.right { d.state.revision += 1 }
+    d.state.split = pair
+    d.state.companion_site = if companion.len() > 0 { std.text.from_utf8_slice(companion) ?? "" } else { "" }
+    d.state.companion_tint = pane.tint
+    d.state.companion_https = pane.https
     let selected = d.state.session.active != active
     let changed = selected || d.state.page != flags.page
     let refresh = d.source_revision != revision

@@ -32,7 +32,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
     v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
-        let placeholder = if actions { "Actions" } else if p.search.scope == 6 { "Filter sites" } else if p.search.scope == 0 { "Enter a URL or search tabs and commands" } else { "Filter results" }
+        let placeholder = if actions { "Actions" } else if p.search.scope == 6 { "Filter sites" } else if p.search.scope == 12 { "Choose a tab or enter a URL" } else if p.search.scope == 0 { "Enter a URL or search tabs and commands" } else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
         v.on_key(.Enter,ui.Mods {},pick(.Choose))
         v.on_key(.Escape,ui.Mods {},pick(.Escape))
@@ -45,9 +45,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
             v.text("label",if actions { "Actions" } else { scope_name(p.search.scope) },hint)
-            if p.search.scope != 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
+            if p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
-        if p.search.scope != 6 {
+        if p.search.scope < 6 {
             v.on_click(pick(.Source {}))
             v.describe_click_label("Change search category")
         }
@@ -81,17 +81,17 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 {
             let selected = p.row(at-1)
-            let verb = if nested && p.search.scope == 6 { "Review" } else { match selected.source {
+            let verb = if p.search.scope == 12 { "Pair" } else if nested && p.search.scope == 6 { "Review" } else { match selected.source {
                 1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions", _ => "Run"
             } }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
-            if selected.source != 4 && selected.source != 6 {
+            if p.search.scope != 12 && selected.source != 4 && selected.source != 6 {
                 v.text("more","Actions  ⌘K",muted)
                 v.on_click(pick(.More))
             }
         }
-        if nested {
+        if nested || p.nested_split {
             v.text("return","Back  esc",muted)
             v.on_click(pick(.Escape))
         }
@@ -123,6 +123,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 if n == 0 {
                     let message = if !p.site_message.is_empty() && p.search.scope == 6 { p.site_message }
                         else if !p.query.value.is_empty() { "No matching results" }
+                        else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }
                     v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(rows_h) }) { mut v => v.text("none",message,muted) }
                 } else {

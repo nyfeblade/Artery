@@ -93,6 +93,14 @@ extension Application {
     let tabs = bar.section("Tabs")
     tabs.command("Pin or Unpin Tab", #selector(Browser.pinTab))
     tabs.command("Duplicate Tab", #selector(Browser.duplicateTab))
+    tabs.addItem(.separator())
+    tabs.command("Split View…", #selector(Browser.toggleSplit), "\\")
+    tabs.command("Focus Other Pane", #selector(Browser.focusOtherPane), "\\", [.command, .option])
+    tabs.command("Swap Panes", #selector(Browser.swapPanes))
+    tabs.command("Equalize Panes", #selector(Browser.equalPanes))
+    tabs.command("Widen Current Pane", #selector(Browser.widenPane))
+    tabs.command("Narrow Current Pane", #selector(Browser.narrowPane))
+    tabs.addItem(.separator())
     tabs.command("Next Tab", #selector(Browser.nextTab), "\t", .control)
     tabs.command("Previous Tab", #selector(Browser.previousTab), "\t", [.control, .shift])
     tabs.addItem(.separator())
@@ -143,6 +151,9 @@ extension Application {
     guard titlebarClicks == nil else { return }
     titlebarClicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
       guard let window = event.window, window.attachedSheet == nil else { return event }
+      if let browser = window.windowController as? Browser, browser.surface.paired {
+        browser.selectPane(for: event)
+      }
       let root: NSView
       let editor: NSView
       let side: Bool
@@ -181,5 +192,23 @@ extension Application {
   @objc func changeProvider(_ sender: NSMenuItem) {
     UserDefaults.standard.set(sender.tag, forKey: "SearchProvider")
     for item in sender.menu?.items ?? [] { item.state = item == sender ? .on : .off }
+  }
+}
+
+extension Browser: NSMenuItemValidation {
+  func validateMenuItem(_ item: NSMenuItem) -> Bool {
+    switch item.action {
+    case #selector(toggleSplit):
+      item.title = surface.paired ? "Exit Split View" : "Split View…"
+      return page != nil
+    case #selector(focusOtherPane), #selector(swapPanes), #selector(equalPanes),
+      #selector(widenPane), #selector(narrowPane):
+      return surface.paired
+    case #selector(chooseExtension): return canAddExtension
+    case #selector(showExtension): return (page as? WebPage)?.addon != nil && page?.busy == false
+    case #selector(reviewExtension), #selector(closeExtension):
+      return (page as? WebPage)?.addon != nil
+    default: return true
+    }
   }
 }

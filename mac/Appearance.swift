@@ -133,6 +133,7 @@ extension Browser {
     if renderedDark != style.dark || renderedContrast != style.contrast {
       renderedDark = style.dark
       renderedContrast = style.contrast
+      if surface.paired { surface.divider.needsDisplay = true }
       let stroke = NSColor(style.dark ? 0xf5f5f5 : 0x000000, style.contrast ? 0.48 : 0.14)
       let paper = NSColor(style.dark ? 0x222222 : 0xf5f5f5)
       surface.layer?.backgroundColor = paper.cgColor

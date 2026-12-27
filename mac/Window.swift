@@ -13,7 +13,7 @@ final class Browser: NSWindowController {
 
   let slot: UInt64
   let root: NSView
-  let surface = NSView()
+  let surface = PageSurface()
   let editorView: NSView
   lazy var findBar = FindBar(owner: self)
   let transfers = Transfers()
@@ -26,7 +26,6 @@ final class Browser: NSWindowController {
   let library: BrowserLibrary
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
-  weak var displayed: NSView?
   private weak var displayedAddon: TabExtension?
   let isPrivate: Bool
   #if TESTING
@@ -216,6 +215,11 @@ final class Browser: NSWindowController {
       renderedLayout = style.layout
     }
     applyAppearance(style)
+    let companion = surface.paired ? pages[companionID] : nil
+    let adaptive = (style.layout == .sidebar || companion != nil) && !style.contrast
+    var pane = artery_PaneState(
+      tint: adaptive ? companion?.toolbarTint ?? 0 : 0,
+      https: companion?.url?.scheme?.lowercased() == "https")
     var flags = artery_PageState(
       page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
       forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
@@ -224,16 +228,22 @@ final class Browser: NSWindowController {
       copied: copyFeedback != nil, notice_kind: kind.rawValue,
       appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
       dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue,
-      tint: style.layout == .sidebar && !style.contrast ? p?.toolbarTint ?? 0 : 0)
+      tint: adaptive ? p?.toolbarTint ?? 0 : 0)
     let origin = session.resume == .none ? url : URL(string: session.current.url)
-    let site = (origin?.host() ?? "") + (origin?.port.map { ":\($0)" } ?? "")
+    func siteName(_ url: URL?) -> String {
+      (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
+    }
+    let site = siteName(origin)
+    let other = siteName(companion?.url)
     let address = url?.absoluteString ?? session.current.url
     Array(address.utf8).withUnsafeBufferPointer { link in
       Array(site.utf8).withUnsafeBufferPointer { domain in
         Array(message.utf8).withUnsafeBufferPointer { status in
-          artery_sync(
-            slot, session.handle, &flags, link.baseAddress, link.count, domain.baseAddress,
-            domain.count, status.baseAddress, status.count)
+          Array(other.utf8).withUnsafeBufferPointer { name in
+            artery_sync(
+              slot, session.handle, &flags, link.baseAddress, link.count, domain.baseAddress,
+              domain.count, status.baseAddress, status.count, &pane, name.baseAddress, name.count)
+          }
         }
       }
     }
@@ -336,30 +346,14 @@ final class Browser: NSWindowController {
     dirty = true
   }
 
-  private func showPage() {
-    surface.isHidden = page == nil
-    if let page {
-      if displayed !== page.view {
-        #if TESTING
-          if Live.retainHidden {
-            displayed?.isHidden = true
-            if page.view.superview == nil { surface.embed(page.view) }
-            page.view.isHidden = false
-          } else {
-            displayed?.removeFromSuperview()
-            surface.embed(page.view)
-          }
-        #else
-          displayed?.removeFromSuperview()
-          surface.embed(page.view)
-        #endif
-        displayed = page.view
-      }
-      window?.makeFirstResponder(page.view)
-    } else {
-      displayed?.removeFromSuperview()
-      displayed = nil
-      window?.makeFirstResponder(editorView)
+  func showPage() {
+    let partner = companionID
+    let other = partner == 0 ? nil : pages[partner]?.view
+    let activeLeft = other == nil || artery_split_left(session.handle) == session.active
+    let share = other == nil ? 500 : artery_split_share(session.handle)
+    surface.show(page?.view, with: other, activeOnLeft: activeLeft, share: share)
+    if !paletteVisible || paletteTab != session.active {
+      window?.makeFirstResponder(page?.view ?? editorView)
     }
   }
 
@@ -387,7 +381,9 @@ final class Browser: NSWindowController {
       {
         self.dirty = true
       }
-      if self.session.active == id { self.dirty = true }
+      if self.session.active == id || (self.surface.paired && self.companionID == id) {
+        self.dirty = true
+      }
     }
     p.newWindow = { [weak self] config in
       guard let self else { return nil }

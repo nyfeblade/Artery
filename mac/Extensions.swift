@@ -13,17 +13,7 @@ struct ExtensionAccess: Encodable {
   let status: String
 }
 
-extension Browser: NSMenuItemValidation {
-  func validateMenuItem(_ item: NSMenuItem) -> Bool {
-    switch item.action {
-    case #selector(chooseExtension): return canAddExtension
-    case #selector(showExtension): return (page as? WebPage)?.addon != nil && page?.busy == false
-    case #selector(reviewExtension), #selector(closeExtension):
-      return (page as? WebPage)?.addon != nil
-    default: return true
-    }
-  }
-
+extension Browser {
   var canAddExtension: Bool {
     guard #available(macOS 15.4, *), !isPrivate, let p = page as? WebPage,
       !p.busy, p.failure == nil, p.addon == nil

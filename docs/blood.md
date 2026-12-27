@@ -21,6 +21,12 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 [AdaptiveTests.swift](../tests/AdaptiveTests.swift) checks the WebKit theme and CSS fallback, switching, focus, resizing, navigation, overflow and the rendered seam. Its two previews use the actual offscreen Metal frame and a WebKit snapshot of [a local fixture](../tests/toolbar.html) placed at the page bounds. Native window buttons are outside those two layers.
 
+## Follow two pages
+
+[Split View](../core/split.blood) links stable tab IDs inside the Blood window. The selected tab still owns commands and keyboard focus. The second tab keeps its own live WebKit view. The [paired toolbar](../core/split_view.blood) uses the same width calculation as the [Mac surface](../mac/SplitView.swift) to keep each host aligned with its page. The split picker reuses the command index and excludes the current tab, empty tabs and browser commands.
+
+The [model and layout tests](../core/split_tests.blood) cover pairing, reassignment, closing, pinning, search and the minimum window size. The [native tests](../tests/SplitTests.swift) drive both pages, inspect their drafts, drag the divider, exercise the address field and find the last tab among 1,000 restored records. Run `ARTERY_SPLIT=1 python3 tests/web.py` after building the test app.
+
 ## Follow a sign-in
 
 [Sign-in policy and layout](../core/sign_in.blood) share a small set of inputs. The Mac host asks the system matcher about a destination, then passes flags to Blood for the frame, action, destination and current request. Blood chooses whether to block the navigation, load it or return a callback to the app. Only the displayed site origin and window state reach the toolbar. [Policy tests](../core/sign_in_tests.blood) cover the decisions and minimum window layout. The [WebKit checks](sign-in.md#mac-app-sign-in) exercise redirects and cancellation.

@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Alpha 0.14.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Alpha 0.15.0 · [MIT](LICENSE)**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -26,6 +26,8 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Open Appearance | ⌘, |
 | Enter or leave Compact mode | ⌃⌘S |
 | Search open tabs | ⇧⌘A |
+| Start or exit Split View | `⌘\` |
+| Focus the other pane | `⌥⌘\` |
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
 | Downloads | ⌥⌘L |
@@ -56,6 +58,18 @@ Pages reach the window edges beside or below the controls. Open **•••** fo
 **⌘D** toggles the bookmark next to the address. A checkmark briefly confirms copying a URL. Other notices appear near the bottom of the page without moving your tabs or resizing the site. Warnings have a close button. Only private windows show a label in the lower-left corner.
 
 In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
+
+## Work side by side
+
+1. Start on a webpage. Press `⌘\` or search for **Split View** with ⌘K.
+2. Choose another open tab or type a URL. Saved pages and history are also available in regular windows. Return opens the other page beside yours. Escape backs out.
+3. Click a page or press `⌥⌘\` to focus it. Its address is in heavier type. Click either address to edit it across the full toolbar. Back, Find, zoom and ⌘W apply to the focused tab.
+4. Drag the divider to resize. Double-click it for equal widths. The **Tabs** menu and ⌘K also offer **Swap Panes**, **Widen Current Pane** and **Narrow Current Pane**.
+5. Press `⌘\` again to leave both tabs open separately. Closing one side keeps the other in front.
+
+Switch to another tab and the pair waits for you. Select either member to bring them back together. A window can hold several pairs. Each tab can belong to one pair at a time. **Change Split View** replaces the other side and leaves the previous partner open. You can also select a result in ⌘K, press ⌘K again and choose **Open Beside Current Tab**.
+
+Pairing and divider positions last for the window’s lifetime. After relaunch, the normal session restores the individual tabs. Each private window has its own pairs.
 
 ## Sign in from a Mac app
 

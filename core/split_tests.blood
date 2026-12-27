@@ -1,0 +1,99 @@
+namespace artery
+
+test "tab pairs follow IDs through pinning, replacement, unrelated tabs and close" {
+    let w = Window {}
+    for _ in 0..6 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://sample.test/$id","Tab $id")
+    }
+    assert !w.pair_with(0) && !w.pair_with(1) && !w.pair_with(20)
+    assert w.pair_with(5)
+    assert w.session.select(3) == 3
+    assert w.visible_split().left == 0
+    assert w.pair_with(6)
+    w.resize_panes(720)
+    w.swap_panes()
+    assert w.visible_split() == TabSplit { left:6,right:3,share:280 }
+    w.session.pin(3)
+    assert w.session.select(5) == 5
+    assert w.visible_split() == TabSplit { left:1,right:5 }
+    assert w.pair_with(2)
+    assert w.visible_split() == TabSplit { left:2,right:5 }
+    assert w.pairs.len() == 2
+    assert w.close(5) == 2
+    assert w.pairs.len() == 1 && w.visible_split().left == 0
+    assert w.reopen() == 7
+    assert w.session.select(6) == 6
+    assert w.pair_with(7)
+    assert w.visible_split() == TabSplit { left:6,right:7,share:280 }
+    assert w.close(7) == 6 && w.pairs.is_empty()
+    assert w.pair_with(2)
+    assert w.session.select(3) == 3
+    assert w.pair_with(6) && w.pairs.len() == 1
+    assert w.separate(6) == 3 && w.pairs.is_empty()
+    assert w.session.valid()
+}
+
+test "split commands use other tabs, saved links and URLs without resurrecting private data" {
+    let s = Chrome { page:true }
+    let _ = s.session.open(false)
+    let _ = s.session.open(true)
+    let _ = s.session.open(true)
+    assert s.session.update(1,"https://a.test/","First")
+    assert s.session.update(2,"https://b.test/","Second")
+    let lib = Library {}
+    assert lib.bookmark(Link { title:"Article",url:"https://article.test/" })
+    let p = Palette { panel:.Search,search:build_search(s,lib,false,12) }
+    assert p.count() == 2
+    assert p.row(0).id == 2 && p.row(1).source == 2
+    p.search.filter("example.org/docs?q=secret")
+    assert p.row(0).source == 5 && p.row(0).title == "https://example.org/docs"
+    p.search.filter("first")
+    assert p.count() == 0
+    s.private_mode = true
+    let q = build_search(s,lib,false,12)
+    assert q.order.len() == 1 && q.rows[q.index(0)].id == 2
+    let normal = build_search(s,lib,false,0)
+    normal.filter("split view")
+    assert normal.rows[normal.index(0)].command == "chooseSplit"
+    normal.filter("second")
+    p.search = move normal
+    p.more()
+    assert p.row(3).command == "pairTab" && p.row(3).id == 2
+}
+
+test "each pane header matches the WebKit column at narrow and wide sizes" {
+    let s = Chrome { page:true,private_mode:true,split:TabSplit { left:1,right:2 },site:"a.test",companion_site:"b.test" }
+    let _ = s.session.open(false)
+    let _ = s.session.open(true)
+    for width in [720u64,1180u64,1701u64] {
+        let scene = ui.Scene.open<Intent>(512,width.to_f32(),440.0)
+        let shell = ui.FakeShell {}
+        for layout in [0u64,1u64,2u64] {
+            s.look = Look { layout,dark:true,contrast:true }
+            for share in [100u64,500u64,900u64] {
+                s.split.share = share
+                for selected in [1u64,2u64] {
+                    s.session.active = selected
+                    s.revision += 1
+                    scene.invalidate()
+                    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                    let root = page_root(layout)
+                    let bar = root.child("pair")
+                    let .Some(web) = scene.rect_of(root.child("web")) else { assert false; return }
+                    let .Some(a) = scene.rect_of(bar.index(1)) else { assert false; return }
+                    let .Some(b) = scene.rect_of(bar.index(2)) else { assert false; return }
+                    let .Some(exit) = scene.rect_of(bar.index(2).child("exitSplit")) else { assert false; return }
+                    let .Some(label) = scene.rect_of(bar.index(selected).child("site")) else { assert false; return }
+                    assert web.y == page_top(layout).to_f32() && web.y+web.h == 440.0
+                    assert web.x == a.x && a.x == page_left(layout).to_f32()
+                    assert a.w == split_width(width-page_left(layout),share).to_f32()
+                    assert a.x+a.w+6.0 == b.x && b.x+b.w == width.to_f32()
+                    assert a.w >= 232.0 && b.w >= 232.0 && label.w >= 74.0
+                    assert exit.x >= b.x && exit.x+exit.w <= b.x+b.w
+                }
+            }
+        }
+        scene.close()
+    }
+}

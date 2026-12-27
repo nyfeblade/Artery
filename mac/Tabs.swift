@@ -23,6 +23,7 @@ extension Browser {
   }
   func close(_ id: UInt64) {
     let active = id == session.active
+    let beside = surface.paired && companionID == id
     if let old = pages.removeValue(forKey: id) {
       old.update = nil
       (old as? WebPage)?.capture.detach()
@@ -31,7 +32,7 @@ extension Browser {
       old.view.removeFromSuperview()
     }
     session.close(id)
-    if active { showSelected() }
+    if active { showSelected() } else if beside { showPage() }
     dirty = true
   }
   @objc func reopenTab() {

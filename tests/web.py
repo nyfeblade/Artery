@@ -69,7 +69,7 @@ class Fixture(BaseHTTPRequestHandler):
             return
         title = 'Page Two' if self.path.startswith('/second') else 'Page One'
         if self.path.startswith('/page/'):
-            title = "Fixture " + str(int(self.path.split('/')[-1]))
+            title = "Fixture " + str(int(self.path.partition('?')[0].split('/')[-1]))
         body = f'''<!doctype html><meta charset="utf-8"><title>{title}</title>
         <style>body{{font:24px system-ui;padding:8%;color:#323940}}</style>
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()

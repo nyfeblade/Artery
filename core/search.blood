@@ -8,6 +8,7 @@ pub fn scope_name(scope: u64) -> str {
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
+        12 => "Split View",
         _ => "All"
     }
 }
@@ -30,6 +31,7 @@ pub struct Choice {
 
 pub struct Search {
     rows: Vec<Choice> = []
+    beside: u64 = 0
     order: Vec<u64> = []
     cursor: u64 = 0
     scope: u64 = 0
@@ -119,12 +121,12 @@ pub fn Search.filter(mut search: Search, value: str) {
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
     let candidates = search.rows.len()
-    if search.scope == 0 && !q.is_empty() {
+    if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
             let label = url.split("?")[0].split("#")[0].clone()
             search.rows.push(Choice {
                 source:5, title:label, url:url.clone(), symbol:"globe",
-                command:"go", hint:"Open here"
+                command:"go", hint:if search.scope == 12 { "New tab" } else { "Open here" }
             })
             // A zero penalty ranks the typed address above every local hit.
             search.order.push(candidates)
@@ -133,7 +135,9 @@ pub fn Search.filter(mut search: Search, value: str) {
     let stride = search.rows.len()+1
     for i in 0..candidates {
         let row = search.rows[i]
-        if search.scope != 0 && row.source != search.scope { continue }
+        if search.scope == 12 {
+            if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
+        } else if search.scope != 0 && row.source != search.scope { continue }
         let primary = fuzzy(row.label,q)
         let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
@@ -180,7 +184,7 @@ priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
-    let search = Search { scope }
+    let search = Search { scope,beside:if s.page { s.session.active } else { 0 } }
     let seen = Set.new<u64>()
     for age in 0..s.recent.len() {
         let id = s.recent[s.recent.len()-age-1]
@@ -203,6 +207,16 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
     if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
     search.command(Choice { title:"Open Location",command:"location",symbol:"magnifyingglass",hint:"⌘L" },"url address search")
     if s.page {
+        let paired = s.split.left != 0
+        search.command(Choice { title:if paired { "Change Split View…" } else { "Split View…" },command:"chooseSplit",symbol:"rectangle.split.2x1",hint:if paired { "" } else { "⌘\\" } },"beside side by side compare another tab open together")
+        if paired {
+            search.command(Choice { title:"Exit Split View",command:"exitSplit",symbol:"rectangle",hint:"⌘\\" },"unsplit separate tabs end split")
+            search.command(Choice { title:"Focus Other Pane",command:"otherPane",symbol:"arrow.left.arrow.right",hint:"⌥⌘\\" },"split switch sides")
+            search.command(Choice { title:"Swap Panes",command:"swapPanes",symbol:"arrow.triangle.2.circlepath" },"split flip sides")
+            search.command(Choice { title:"Equalize Panes",command:"equalPanes",symbol:"equal" },"split center divider reset")
+            search.command(Choice { title:"Widen Current Pane",command:"widenPane",symbol:"arrow.left.and.right" },"split expand resize")
+            search.command(Choice { title:"Narrow Current Pane",command:"narrowPane",symbol:"arrow.right.and.left" },"split shrink resize")
+        }
         let stored = link_index(lib.saved,s.url).is_some()
         if !s.private_mode {
             if s.addon_active {

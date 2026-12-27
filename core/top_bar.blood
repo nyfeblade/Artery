@@ -18,7 +18,7 @@ priv fn horizontal_tabs(mut v: ui.View<Intent>, s: Chrome) {
     v.row("horizontal",ui.Box { h:.Fixed(35.0),align:.Center,gap:4.0 }) { mut v =>
         if overflow { icon_button(mut v,t,"previous","chevron.left",true,0) }
         for i in tabs.start..tabs.end {
-            tab_row(mut v,s.session.tabs[i],i == at,t,.Fixed(slot))
+            tab_row(mut v,s.session.tabs[i],i == at,s.split.other(s.session.active),t,.Fixed(slot))
         }
         if overflow { icon_button(mut v,t,"next","chevron.right",true,0) }
         icon_button(mut v,t,"new","plus",true,0)
@@ -27,6 +27,7 @@ priv fn horizontal_tabs(mut v: ui.View<Intent>, s: Chrome) {
 }
 
 pub fn page_bar(mut v: ui.View<Intent>, s: Chrome) {
+    if s.split.left != 0 && !s.editing { split_bar(mut v,s); return }
     let style = v.style(ui.Style { bg:.Some(s.bar_color()) })
     let h = page_top(0).to_f32()
     v.row("bar",ui.Box { w:.Fill,h:.Fixed(h),gap:3.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style }) { mut v =>
@@ -38,6 +39,15 @@ pub fn page_bar(mut v: ui.View<Intent>, s: Chrome) {
 
 pub fn top_bar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
+    if s.split.left != 0 && !s.editing {
+        split_bar(mut v,s)
+        if t.layout == 1 {
+            v.col("sidebar",ui.Box { h:.Fixed(40.0),pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+                horizontal_tabs(mut v,s)
+            }
+        }
+        return
+    }
     let n = s.session.tabs.len()
     let text = v.style(ui.Style { color:.Some(t.ink()), font:ui.Font.sized(12.5,1) })
     let control = v.style(ui.Style { hover_bg:.Some(t.paper()),radius:8.0 })

@@ -34,6 +34,10 @@ pub struct Chrome {
     tint: u64 = 0
     pin_images: Vec<PinImage> = []
     page_title: str = ""
+    split: TabSplit = TabSplit {}
+    companion_site: str = ""
+    companion_tint: u64 = 0
+    companion_https: bool = false
     revision: u64 = 0
     tab_first: u64 = 0
     palette: Palette = Palette {}
@@ -127,6 +131,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
+            "exitSplit" => "Exit split view", "swapPanes" => "Swap panes", "tabs" => "Search tabs",
             "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
             "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
@@ -164,7 +169,7 @@ pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
     v.on_key(.Escape, ui.Mods {}, .Cancel)
 }
 
-pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, t: Look, width: ui.Sizing) {
+pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, companion: u64, t: Look, width: ui.Sizing) {
     let row = v.style(ui.Style {
         bg: if selected { .Some(t.paper()) } else { .None }
         hover_bg: .Some(t.fill(0.71))
@@ -177,7 +182,7 @@ pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, t: Look, width:
     })
     let id = tab.id
     v.row_ix(id,ui.Box { w:width, h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0,0.0), style: row }) { mut v =>
-        let glyph = if tab.pinned { "pin.fill" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
+        let glyph = if tab.id == companion { "rectangle.split.2x1" } else if tab.pinned { "pin.fill" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
         v.system_symbol("glyph",glyph,17.0,13.0,0,.Color(if selected { blood_red(1.0) } else { t.ink() }))
         let label = if !tab.title.is_empty() { tab.title.clone() } else if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)

@@ -2,6 +2,22 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.15.0
+
+Split View changes how the Mac host attaches pages. The [100-page run](results/alpha-0150/live-commands-100.json) exercised ordinary ⌘K switches with the new host. All 100 local pages kept their drafts and DOM markers. The run used one origin and no active pairs.
+
+| 100 loaded pages, milliseconds | First | Median | p95 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| Open ⌘K | 18.12 | 3.30 | 4.47 | 18.12 |
+| Search and Return through selection | 12.93 | 4.53 | 6.50 | 12.93 |
+| Search and Return through edit and two page callbacks | 45.73 | 20.91 | 37.78 | 120.91 |
+
+The last row includes selection. The p95 was under 50 ms but the slowest sample took over 120 ms. The callback timer ends before any display verification. Separate runs on different builds vary enough that this does not establish a speedup.
+
+The [restored-tab run](results/alpha-0150/commands.json) opened ⌘K in 16.80 ms on first use, with 12.67 ms p95 for 25 subsequent opens. At [1,000 restored records](results/alpha-0150/packaged-1000.json), selection and drawing reached 8.41 ms p95, palette opening 25.65 ms p95 and key updates 12.24 ms p95.
+
+A separate [Split View test](../tests/SplitTests.swift) opened the thousandth restored tab next to the first and verified that only two views were loaded. It checks behavior, including live drafts and divider movement, without measuring input latency. The [full checks](results/alpha-0150/checks.txt) retain the file sandbox warnings from successful transfer tests.
+
 ## Alpha 0.14.0
 
 The [100-page run](results/alpha-0140/live-commands-100.json) selected every loaded tab with ⌘K. All pages retained their unsaved drafts and DOM markers. The pages use the same local origin. This run included the updated window event loop with no sign-in request pending.
