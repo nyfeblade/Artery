@@ -1,10 +1,11 @@
 import AppKit
 
 extension Browser {
+  @discardableResult
   func captureUI(
     _ name: String, folder: URL = URL(fileURLWithPath: ".build", isDirectory: true),
     plainAddress: Bool = false
-  ) {
+  ) -> CGImage? {
     let scale = window!.backingScaleFactor
     let width = Int(root.bounds.width * scale)
     let height = Int(root.bounds.height * scale)
@@ -15,11 +16,11 @@ extension Browser {
     guard n == data.count else {
       print("No offscreen Metal pixels", width, height, n)
       verify(!plainAddress)
-      return
+      return nil
     }
     if plainAddress {
-      // The former field perimeter and divider must exactly match the
-      // sidebar, including the filled area above and below the glyphs.
+      // The address has no separate fill, box or hairline at the page edge.
+      // Also keep the lower left corner of the sidebar free of branding.
       data.withUnsafeBytes { raw in
         let pixels = raw.bindMemory(to: UInt32.self)
         let base = pixels[Int(60 * scale) * width + Int(5 * scale)]
@@ -30,14 +31,15 @@ extension Browser {
             }
           }
         }
-        for y in Int(54 * scale)..<Int(112 * scale) {
-          for x in Int(10 * scale)..<Int(228 * scale) {
-            if y >= Int(65 * scale) && y < Int(91 * scale)
-              && x >= Int(21 * scale) && x < Int(220 * scale)
+        let bar = pixels[Int(3 * scale) * width + Int(310 * scale)]
+        for y in 0..<Int(44 * scale) {
+          for x in Int(338 * scale)..<(width - Int(6 * scale)) {
+            if y >= Int(9 * scale) && y < Int(35 * scale)
+              && x >= Int(348 * scale) && x < width - Int(18 * scale)
             {
               continue
             }
-            verify(pixels[y * width + x] == base)
+            verify(pixels[y * width + x] == bar)
           }
         }
       }
@@ -53,6 +55,7 @@ extension Browser {
     let rep = NSBitmapImageRep(cgImage: image)
     try! rep.representation(using: .png, properties: [:])!.write(
       to: folder.appending(path: name + ".png"))
+    return image
   }
   func simulate(_ characters: String, code: UInt16, mods: NSEvent.ModifierFlags = []) {
     for type in [NSEvent.EventType.keyDown, .keyUp] {

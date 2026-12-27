@@ -10,6 +10,7 @@ protocol Page: AnyObject {
   var canGoForward: Bool { get }
   var busy: Bool { get }
   var progress: Double { get }
+  var toolbarTint: UInt64 { get }
   var failure: String? { get }
   var update: (() -> Void)? { get set }
   var zoom: CGFloat { get set }
@@ -23,6 +24,7 @@ protocol Page: AnyObject {
 
 @MainActor
 final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
+  let capture = PageCapture()
   weak var transfers: Transfers?
   #if TESTING
     var fixturePicker: ((String, Bool, Bool, @escaping ([URL]?) -> Void) -> Void)?
@@ -38,6 +40,11 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     web.find(text, configuration: options) { completion($0.matchFound) }
   }
   private(set) var revision: UInt64 = 0
+  private(set) var committed = false
+  var toolbarTint: UInt64 {
+    guard committed, failure == nil else { return 0 }
+    return PageTint.encode(theme: web.themeColor, background: web.underPageBackgroundColor)
+  }
   private(set) var addon: TabExtension?
   let web: WKWebView
   var view: NSView { web }
@@ -95,6 +102,8 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     watch(\.canGoBack)
     watch(\.canGoForward)
     watch(\.isLoading)
+    watch(\.themeColor)
+    watch(\.underPageBackgroundColor)
   }
   private func watch<T>(_ key: KeyPath<WKWebView, T>) {
     observed.append(
@@ -129,7 +138,9 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
         verify(url.absoluteString.hasPrefix(fixture))
       }
     #endif
+    capture.reset()
     revision &+= 1
+    committed = false
     checkExtensionScope(url)
     requested = url
     failure = nil
@@ -169,9 +180,16 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     }
   }
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    capture.reset()
     revision &+= 1
+    committed = false
     addon?.dismiss()
     failure = nil
+    changed()
+  }
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    committed = true
+    capture.commit(webView.url)
     changed()
   }
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -185,6 +203,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
       !(["WebKitErrorDomain", WKError.errorDomain].contains(info.domain) && info.code == 102)
     else { return }
     requested = (info.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? requested
+    capture.reset()
     failure = info.localizedDescription
     changed()
   }
@@ -198,6 +217,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     failed(error)
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    capture.reset()
     revision &+= 1
     stopExtension()
     failure = "The page stopped responding. Reload to try again."

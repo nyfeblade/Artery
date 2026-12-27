@@ -12,7 +12,7 @@ pub enum PickerEvent {
 }
 
 @derive(Copy)
-pub enum Panel { Closed, Search, Design, Review, Downloads, Options }
+pub enum Panel { Closed, Search, Design, Review, Downloads, Options, Permission, Devices }
 
 pub struct Palette {
     panel: Panel = .Closed
@@ -88,7 +88,7 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.editing {
         cmds.focus(address_id(s))
     } else if !s.page && s.recovery == 0 {
-        cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
+        cmds.focus(page_root(s.look.layout).child("home").child("center").child("query"))
     } else {
         cmds.focus(ui.Id.none())
     }
@@ -174,7 +174,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if scope == 9 {
+    if scope == 11 {
+        d.state.palette = Palette { panel:.Permission,control:0 }
+    } else if scope == 10 {
+        d.state.palette = Palette { panel:.Devices,control:0 }
+    } else if scope == 9 {
         let reopen = std.hot.with_box<Window,bool>(handle) { w => !w.closed.is_empty() }
         d.state.palette = Palette { panel:.Options,control:0,actions:option_rows(d.state,reopen) }
     } else if scope == 8 {

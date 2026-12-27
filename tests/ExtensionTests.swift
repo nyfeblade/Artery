@@ -182,7 +182,7 @@ enum ExtensionTests {
     verify(b.page === target && addon.context.isLoaded && b.window?.firstResponder !== b.editorView)
     print("PASS Extension Access via ⌘K, safe default and restoration of page focus")
     // Real Blood toolbar click. Exercise the host request emitted by the widget.
-    b.click(x: 212, y: 70)
+    b.click(x: b.root.bounds.width - 24, y: 22)
     try await wait("toolbar popup") { addon.popup?.isShown == true }
     let popup = addon.popup
     b.switchTo(sourceID)
@@ -207,7 +207,7 @@ enum ExtensionTests {
     }
     b.dirty = true
     try await wait("warning indicator rendered") { drewWarning }
-    b.click(x: 212, y: 70)
+    b.click(x: b.root.bounds.width - 24, y: 22)
     try await wait("access panel from timeout indicator") { b.paletteVisible }
     b.simulate("\u{1b}", code: 53)
     try await wait("Escape from access") { !b.paletteVisible }

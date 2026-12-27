@@ -1,0 +1,76 @@
+<!doctype html><html lang="en">
+<meta charset="utf-8">
+<meta name="theme-color" content="#13141b">
+<title>Meridian</title>
+<style>
+  * { box-sizing: border-box }
+  html { background:#13141b; color:#fff8ed; font:14px system-ui }
+  html.light { background:#f6f1e7; color:#231815 }
+  body { margin:0; height:100vh; padding:0 6%; display:flex; flex-direction:column }
+  header,footer { display:flex; align-items:center; gap:28px; height:12vh }
+  strong {font-size:22px; letter-spacing:-.04em; font-weight:620; margin-right:auto}
+  strong:before { content:'✳'; font-size:26px; color:#ff6749; vertical-align:-1px; margin-right:9px }
+  main { flex:1; position:relative; overflow:hidden; border-radius:4px; color:#fffaf0 }
+  canvas { position:absolute; width:100%; height:100% }
+  section { position:absolute; bottom:9%; left:6% }
+  h1 { font:normal clamp(56px,10vw,120px)/1 Georgia; margin:6px 0 0; letter-spacing:-.075em }
+  small { font:12px ui-monospace; letter-spacing:.08em; text-transform:uppercase }
+  footer span { margin-right:auto }
+  footer b { font-size:21px; font-weight:400 }
+</style>
+<header><strong>Meridian</strong>Index <span>Journal</span><span>About</span></header>
+<main><canvas width="1800" height="1200"></canvas>
+<section><small>Field notes &nbsp; / &nbsp; 0<span id="number"></span></small><h1></h1></section></main>
+<footer><span>Study in light and terrain</span><b>←</b><b>→</b></footer>
+<script>
+  const i = Number(location.pathname.split('/').pop())-1;
+  const title = ['Nightfall','Daybreak','Stillwater','Drift','Tides','Coastline'][i];
+  const light = i%2 === 1;
+  document.title = title + ' — Meridian';
+  document.querySelector('h1').textContent = title;
+  document.querySelector('#number').textContent = i+1;
+  if (light) {
+    document.documentElement.className = 'light';
+    document.querySelector('meta[name=theme-color]').remove();
+  }
+  // Six distinct embedded PNG favicons exercise real WebKit image decoding.
+  const square = document.createElement('canvas');
+  square.width = square.height = 64;
+  const mark = square.getContext('2d');
+  mark.fillStyle = ['#fe5538','#18181c','#2c6acb','#a352b7','#198269','#c04543'][i];
+  mark.beginPath(); mark.roundRect(0,0,64,64,16); mark.fill();
+  mark.fillStyle = 'white'; mark.font='bold 40px system-ui';
+  mark.textAlign='center'; mark.textBaseline='middle';
+  mark.fillText(['✳','◒','✦','◩','≋','◎'][i],32,32);
+  const link = document.createElement('link');
+  link.rel = 'icon'; link.href = square.toDataURL(); document.head.append(link);
+  const ctx = document.querySelector('canvas').getContext('2d');
+  const sky = ctx.createLinearGradient(0,0,0,970);
+  sky.addColorStop(0,light?'#96b8be':'#39283f');
+  sky.addColorStop(.58,light?'#f4c694':'#fa7452');
+  sky.addColorStop(1,'#ffe7ac');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,1800,1200);
+  ctx.beginPath();ctx.arc(1140,390,151,0,2*Math.PI);ctx.fillStyle='#fff0bc';ctx.fill();
+  let seed = 17;
+  function random(){seed=(seed*16807)%2147483647;return seed/2147483647}
+  const colors = light?['#b87860','#926452','#815044','#633938','#493133','#2b2225']:
+     ['#ca5148','#a34244','#833340','#52243b','#321e32','#19141f'];
+  colors.forEach((color,k)=>{
+    ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(0,1200);
+    const phase = k*1.6;
+    let ridge=0;
+    for(let x=0;x<=1800;x++){
+      ridge = ridge*.98+4*(random()-.5);
+      const h = 465 + k*110 + (100+13*k)*Math.sin(x/374+phase)
+        + 36*Math.sin(x/93+phase) + 15*Math.cos(x/42+phase) + ridge;
+      ctx.lineTo(x,h);
+    }
+    ctx.lineTo(1800,1200);ctx.fill();
+  });
+  const pixels=ctx.getImageData(0,0,1800,1200);
+  for(let n=0;n<pixels.data.length;n+=4) {
+    const noise=(random()-.5)*16;
+    for(let c=0;c<3;c++)pixels.data[n+c]+=noise;
+  }
+  ctx.putImageData(pixels,0,0);
+</script></html>

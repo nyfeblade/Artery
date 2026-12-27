@@ -17,6 +17,8 @@ final class Browser: NSWindowController {
   let editorView: NSView
   lazy var findBar = FindBar(owner: self)
   let transfers = Transfers()
+  let media = MediaAccess()
+  let pinIcons = PinIcons()
   let siteData = SiteData()
   let store: WKWebsiteDataStore
   let session: Session
@@ -136,6 +138,10 @@ final class Browser: NSWindowController {
     findBar.autoresizingMask =
       root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(findBar)
+    media.browser = self
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(cancelMediaRequest),
+      name: NSWindow.didResignKeyNotification, object: w)
     transfers.browser = self
     siteData.browser = self
     session.onFailure = { [weak self] in self?.notify($0) }
@@ -173,11 +179,16 @@ final class Browser: NSWindowController {
     dirty = true
   }
 
+  @objc private func cancelMediaRequest() { media.cancel() }
+
   func shutdown() {
     guard !ended else { return }
     ended = true
     copyFeedback?.cancel()
     expiration?.cancel()
+    NotificationCenter.default.removeObserver(
+      self, name: NSWindow.didResignKeyNotification, object: window)
+    media.shutdown()
     host.forget(self)
     siteData.dismiss()
     siteData.browser = nil
@@ -188,6 +199,7 @@ final class Browser: NSWindowController {
     window?.makeFirstResponder(nil)
     for p in pages.values {
       p.update = nil
+      (p as? WebPage)?.capture.detach()
       (p as? WebPage)?.stopExtension()
       p.stop()
       p.view.removeFromSuperview()
@@ -221,7 +233,8 @@ final class Browser: NSWindowController {
       addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil,
       copied: copyFeedback != nil, notice_kind: kind.rawValue,
       appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
-      dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue)
+      dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue,
+      tint: style.layout == .sidebar && !style.contrast ? p?.toolbarTint ?? 0 : 0)
     let origin = session.resume == .none ? url : URL(string: session.current.url)
     let site = (origin?.host() ?? "") + (origin?.port.map { ":\($0)" } ?? "")
     let address = url?.absoluteString ?? session.current.url
@@ -234,6 +247,7 @@ final class Browser: NSWindowController {
         }
       }
     }
+    pinIcons.project(self)
     if flags.addon_active { sendAccess() }
     transfers.project(slot)
     siteData.project(slot)
@@ -270,6 +284,7 @@ final class Browser: NSWindowController {
     #if TESTING
       onPhase?("input")
     #endif
+    media.validate()
     if focusPending || pendingPalette != nil {
       if host.requestedEditor === self { host.requestedEditor = nil }
       if dirty { sendState() }
@@ -282,6 +297,7 @@ final class Browser: NSWindowController {
       artery_location(slot)
     }
     preparePalette()
+    media.project(slot)
     #if TESTING
       onPhase?("focus")
     #endif
@@ -294,6 +310,7 @@ final class Browser: NSWindowController {
       onPhase?("render")
       if let projected { onChromeTick?(projected) }
     #endif
+    media.didRender()
     if wasEditing && window?.firstResponder !== editorView { dirty = true }
     let result = Bridge.string { artery_actions(slot, $0, $1) }
     if !result.isEmpty,
@@ -311,6 +328,7 @@ final class Browser: NSWindowController {
   }
 
   func showSelected() {
+    media.cancel()
     session.continueBrowsing()
     copyFeedback?.cancel()
     copyFeedback = nil
@@ -361,6 +379,7 @@ final class Browser: NSWindowController {
   {
     let p = WebPage(store: store, config: config, addon: isPrivate ? nil : addon)
     p.view.appearance = NSApp.effectiveAppearance
+    p.capture.attach(p, tab: id, to: media)
     p.transfers = transfers
     pages[id] = p
     if library.available {
@@ -391,6 +410,7 @@ final class Browser: NSWindowController {
     return p
   }
   @objc func focus() {
+    media.cancel()
     focusPending = true
     requestEditor()
   }

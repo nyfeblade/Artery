@@ -32,7 +32,7 @@ extension Application {
         if stage == .newTab {
           guard browser.session.tabs.count == 2 else { return }
           verify(browser.page == nil)
-          browser.click(x: 64, y: 173)
+          browser.click(x: 64, y: 103)
           stage = .reselected
           return
         }
@@ -76,7 +76,7 @@ extension Application {
             browser.captureUI("BloodTabs")
             browser.onChromeTick = nil
           }
-          browser.click(x: 64, y: 132)
+          browser.click(x: 64, y: 61)
           stage = .newTab
         } else if stage == .reselected {
           verify(browser.session.active == 1)

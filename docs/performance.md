@@ -2,6 +2,29 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.13.0
+
+A [100-live-page run](results/alpha-0130/live-commands-100.json) selected every page through ⌘K. Each page retained its own unsaved draft and DOM marker. These local fixtures share one origin. They lack the variety of a real browsing session. The timer ends on a host callback or a WebKit callback, before any verification of what reached the display.
+
+| 100 loaded pages, milliseconds | First | Median | p95 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| Open ⌘K | 36.27 | 5.35 | 7.99 | 36.27 |
+| Search and Return through selection | 17.92 | 4.79 | 8.21 | 17.92 |
+| Search and Return through edit and two page callbacks | 54.37 | 35.55 | 61.54 | 102.46 |
+
+The final row includes selection. The 61.54 ms p95 is higher than the earlier 40.38 ms run. The interval between the two WebKit frame callbacks alone reached 46 ms p95 in this run. First opening, page readiness and the slowest switches still need work. None of these runs establishes a speed advantage over another browser.
+
+The [packaged test run](results/alpha-0130/commands.json) uses a different workload with 100 restored records and a few active views. The first open took 20.19 ms. Warm opens took 18.93 ms at p95. At [1,000 restored tabs](results/alpha-0130/packaged-1000.json) with three live views, 1,000 saved pages and 512 history entries, the p95 time through selection and drawing was 16.95 ms. Opening ⌘K including first use reached 34.45 ms at p95, with 17.03 ms p95 per key. The [checks](results/alpha-0130/checks.txt) include sandbox file warnings during successful loopback tests.
+
+### Same-session command comparison
+
+The earlier 0.12 figures below came from a faster session. The [comparison runner](../tests/compare_commands.py) repeated the restored-record workload on this Mac using the two optimized binaries in the order previous, current, current, previous, previous, current. Each row pools 75 warm opens and 525 key updates. The two medians differ by 0.07 ms. This does not isolate the cost of any individual change. The workload does not include icon fetching or live theme changes.
+
+| Build and runs | First open median | Warm median | Warm p95 | Worst warm | Key p95 | Worst key |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.12 [1](results/alpha-0130/previous1.json) [2](results/alpha-0130/previous2.json) [3](results/alpha-0130/previous3.json) | 24.60 | 18.89 | 20.37 | 22.11 | 17.47 | 34.10 |
+| 0.13 [1](results/alpha-0130/current1.json) [2](results/alpha-0130/current2.json) [3](results/alpha-0130/current3.json) | 22.75 | 18.96 | 20.63 | 23.49 | 17.21 | 33.24 |
+
 ## Alpha 0.12.0
 
 ### Opening the command palette

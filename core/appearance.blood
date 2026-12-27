@@ -8,12 +8,14 @@ pub struct Look {
     layout: u64 = 0
     dark: bool = false
     contrast: bool = false
+    adaptive: bool = false
 }
 
 pub fn Look.ink(t: Look) -> ui.Color { t.tone(1.0) }
 pub fn Look.tone(t: Look, alpha: f32) -> ui.Color {
     let a = if t.contrast && alpha > 0.0 && alpha < 1.0 { std.num.min(1.0,alpha*1.45+0.06) } else { alpha }
-    if t.dark { ui.Color.srgb(245,245,245,a) } else { ui.Color.srgb(0,0,0,a) }
+    if t.dark && t.adaptive { ui.Color.srgb(255,255,255,a) }
+    else if t.dark { ui.Color.srgb(245,245,245,a) } else { ui.Color.srgb(0,0,0,a) }
 }
 pub fn Look.fill(t: Look, alpha: f32) -> ui.Color {
     if t.dark { ui.Color.srgb(34,34,34,alpha) } else { ui.Color.srgb(245,245,245,alpha) }
@@ -31,7 +33,7 @@ pub fn blood_red(alpha: f32) -> ui.Color { ui.Color.srgb(220,31,58,alpha) }
 pub fn page_left(layout: u64) -> u64 { if layout == 0 { 238 } else { 0 } }
 
 pub fn page_top(layout: u64) -> u64 {
-    if layout == 0 { 0 } else if layout == 1 { 96 } else { 56 }
+    if layout == 0 { 44 } else if layout == 1 { 96 } else { 56 }
 }
 
 @export("artery_left")
@@ -40,7 +42,34 @@ pub fn left_inset(layout: u64) -> u64 { page_left(layout) }
 @export("artery_top")
 pub fn top_inset(layout: u64) -> u64 { page_top(layout) }
 
-pub fn address_id(s: Chrome) -> ui.Id {
-    let bar = ui.key("window").child("root").child("sidebar")
-    if s.look.layout == 0 { bar.child("address") } else { bar.child("tools").child("address") }
+pub fn page_root(layout: u64) -> ui.Id {
+    let root = ui.key("window").child("root")
+    if layout == 0 { root.child("content") } else { root }
+}
+
+pub fn toolbar_id(layout: u64) -> ui.Id {
+    if layout == 0 { page_root(layout).child("bar") }
+    else { page_root(layout).child("sidebar").child("tools") }
+}
+
+pub fn address_id(s: Chrome) -> ui.Id { toolbar_id(s.look.layout).child("address") }
+
+pub fn Chrome.tinted(s: Chrome) -> bool {
+    s.page && s.look.layout == 0 && !s.look.contrast && s.tint != 0
+}
+
+pub fn Chrome.bar_look(s: Chrome) -> Look {
+    let t = s.look
+    if s.tinted() {
+        t.dark = (s.tint >> 24) == 2
+        t.adaptive = true
+    }
+    t
+}
+
+pub fn Chrome.bar_color(s: Chrome) -> ui.Color {
+    if !s.tinted() {
+        return if s.look.dark { ui.Color.srgb(16,16,16,1.0) } else { s.look.paper() }
+    }
+    ui.Color.srgb(((s.tint >> 16) & 255).to_u8(),((s.tint >> 8) & 255).to_u8(),(s.tint & 255).to_u8(),1.0)
 }

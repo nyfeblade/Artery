@@ -57,6 +57,8 @@ class Fixture(BaseHTTPRequestHandler):
         body = f'''<!doctype html><meta charset="utf-8"><title>{title}</title>
         <style>body{{font:24px system-ui;padding:8%;color:#323940}}</style>
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()
+        if self.path.startswith('/toolbar/'):
+            body = Path('tests/toolbar.html').read_bytes()
         if self.path == '/storage':
             body = b'''<!doctype html><meta charset="utf-8"><title>Storage</title>
             <script>

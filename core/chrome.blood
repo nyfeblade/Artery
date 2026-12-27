@@ -9,6 +9,7 @@ pub enum Intent {
     Pick { event: PickerEvent }
     Design { event: ControlEvent }
     Menu { event: ControlEvent }
+    Device { event: MediaEvent }
     FocusPanel
     File { event: DownloadEvent }
     Review { index: u64 }
@@ -30,6 +31,9 @@ pub struct Chrome {
     session: Session = Session {}
     recent: Vec<u64> = []
     look: Look = Look {}
+    tint: u64 = 0
+    pin_images: Vec<PinImage> = []
+    page_title: str = ""
     revision: u64 = 0
     tab_first: u64 = 0
     palette: Palette = Palette {}
@@ -44,6 +48,7 @@ pub struct Chrome {
     private_mode: bool = false
     addon_active: bool = false
     access: Access = Access {}
+    media: MediaState = MediaState {}
     downloading: bool = false
     addon_available: bool = false
     page: bool = false
@@ -60,6 +65,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
+        .Device { event } => media_action(mut s,move event,mut cmds)
         .Review { index } => review_action(mut s,index,mut cmds)
         .File { event } => download_action(mut s,move event,mut cmds)
         .FocusPanel => cmds.focus(ui.Id.none())
@@ -75,7 +81,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             s.editing = false
             s.field.set("")
             if s.recovery != 0 { cmds.focus(ui.Id.none()) }
-            else { cmds.focus(ui.key("window").child("root").child("home").child("center").child("query")) }
+            else { cmds.focus(page_root(s.look.layout).child("home").child("center").child("query")) }
         }
         .Edit { change } => {
             let _ = s.field.apply_change(change)
@@ -88,7 +94,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
                 s.outbox.push(Request { name: "page" })
             } else if s.recovery != 0 { cmds.focus(ui.Id.none()) }
             else {
-                cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
+                cmds.focus(page_root(s.look.layout).child("home").child("center").child("query"))
             }
         }
         .Submit => {
@@ -109,7 +115,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
     let base = if enabled { t.ink() } else { t.tone(0.26) }
     let style = v.style(ui.Style {
         radius: 8.0
-        hover_bg: .Some(t.fill(0.7))
+        hover_bg: .Some(t.tone(0.09))
         pressed_bg: .Some(t.tone(0.07))
     })
     v.row(name,ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
@@ -130,14 +136,14 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
 }
 
 pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
-    let t = s.look
+    let t = if large { s.look } else { s.bar_look() }
     let plain = !large && t.layout == 0
     let style = v.style(ui.Style {
         bg: .Some(if plain { t.tone(0.0) } else { t.paper() })
         color: .Some(t.ink())
         border: if plain { .None } else { .Some(t.tone(0.13)) }
         pressed_border: if plain { .None } else { .Some(blood_red(if large { 0.55 } else { 0.86 })) }
-        caret_ink: .Some(blood_red(1.0))
+        caret_ink: .Some(if plain && s.tinted() { t.ink() } else { blood_red(1.0) })
         shadow_blur: if large { 15.0 } else { 0.0 }
         shadow_dy: if large { 4.0 } else { 0.0 }
         shadow_alpha: if large { 0.06 } else { 0.0 }
@@ -181,14 +187,14 @@ pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, t: Look, width:
 }
 
 pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
-    let t = s.look
+    let t = s.bar_look()
     icon_button(mut v,t,"back","chevron.left",s.back,0)
     icon_button(mut v,t,"forward","chevron.right",s.forward,0)
     icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },s.page,0)
 }
 
 pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
-    let t = s.look
+    let t = s.bar_look()
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
     let button = if t.layout == 0 {
         v.style(ui.Style { clip_children:true, color:.Some(t.ink()) })
@@ -206,7 +212,17 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
                 v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
                 let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
-                v.text_box("addressLabel",label,.Fill,.Fixed(19.0),text)
+                // A separate, clipped title must never displace the actual host.
+                let caption = t.layout == 0 && s.page && !s.loading && !s.page_title.is_empty() &&
+                    s.page_title != label && label.len() < 48 && v.width() > 880.0
+                if caption {
+                    v.text("addressLabel",label,text)
+                    let subtle = v.style(ui.Style { color:.Some(t.tone(if t.dark { 0.62 } else { 0.84 })),font:ui.Font.sized(13.0,0) })
+                    v.text("dot","·",subtle)
+                    v.text_box("caption",s.page_title,.Fill,.Fixed(19.0),subtle)
+                } else {
+                    v.text_box("addressLabel",label,.Fill,.Fixed(19.0),text)
+                }
                 if s.copied {
                     v.system_symbol("copied","checkmark",15.0,11.5,1,.Color(t.ink()))
                     v.describe_image("Address copied")
@@ -232,13 +248,8 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
     v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.xy(12.0,20.0) }) { mut v =>
-        v.row("tools",ui.Box { h: .Fixed(30.0), align: .Center, gap: 2.0 }) { mut v =>
-            v.spacer("lights",.Fill,.Fixed(1.0))
-            navigation_tools(mut v,s)
-        }
-        location_strip(mut v,s)
-        // Leave the full hit area and tab positions intact without a rule.
-        v.spacer("beforeNewTab",.Fixed(1.0),.Fixed(1.0))
+        v.spacer("lights",.Fill,.Fixed(16.0))
+        pins(mut v,s)
         let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.paper()) })
         v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
             v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))

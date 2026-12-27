@@ -1,0 +1,106 @@
+namespace artery
+
+// Two rows of shortcuts leave room for regular tabs even at minimum height.
+// Further pins stay at the beginning of the scrolling list.
+pub fn Session.tile_count(s: Session) -> u64 {
+    let count = 0u64
+    while count < 6 && count < s.tabs.len() && s.tabs[count].pinned { count += 1 }
+    count
+}
+
+pub fn pin_letter(host: str) -> str {
+    let start = if host.starts_with("www.") { 4u64 } else { 0u64 }
+    if host.len() <= start { return "" }
+    let c = host.byte(start)
+    if !std.text.is_ascii_alnum(c) { return "" }
+    let result = ""
+    result.push_char(std.text.Char(if c >= 97 { c.to_u32()-32 } else { c.to_u32() }))
+    move result
+}
+
+@derive(Copy)
+pub struct PinImage {
+    id: u64
+    image: ui.ImageId
+}
+
+pub fn Chrome.pin_image(s: Chrome, id: u64) -> ui.ImageId {
+    for icon in s.pin_images { if icon.id == id { return icon.image } }
+    ui.ImageId.none()
+}
+
+// Only the six tiles hold textures. The host projects completed WebKit
+// requests after the input loop, and clears them on navigation or unpin.
+@export("artery_pin_icon")
+pub fn pin_icon(slot: u64, id: u64, rgba: [u8]) -> bool {
+    if id == 0 || (!rgba.is_empty() && rgba.len() != 40*40*4) { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    let accepted = false
+    provide { ui.WindowHost } {
+        for i in 0..d.state.pin_images.len() {
+            if d.state.pin_images[i].id == id {
+                if d.state.pin_images.try_remove(i) is .Some(old) { d.shell.release_image(old.image) }
+                break
+            }
+        }
+        if rgba.is_empty() { accepted = true }
+        else {
+            for i in 0..d.state.session.tile_count() {
+                if d.state.session.tabs[i].id == id && d.state.pin_images.len() < 6 {
+                    let image = d.shell.upload_image(rgba,40,40)
+                    if !image.is_none() {
+                        d.state.pin_images.push(PinImage { id,image })
+                        accepted = true
+                    }
+                    break
+                }
+            }
+        }
+    }
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    accepted
+}
+
+priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: ui.ImageId) {
+    let raised = if t.dark { ui.Color.srgb(64,64,64,1.0) } else { t.paper() }
+    let resting = if t.dark { ui.Color.srgb(28,28,28,1.0) } else { t.tone(0.075) }
+    let tile = v.style(ui.Style {
+        bg:.Some(if active { raised } else { resting })
+        hover_bg:.Some(if active { raised } else if t.dark { ui.Color.srgb(46,46,46,1.0) } else { t.tone(0.13) })
+        pressed_bg:.Some(t.tone(if t.dark { 0.05 } else { 0.17 })), radius:11.0
+        shadow_alpha:if active { 0.08 } else { 0.0 }
+        shadow_blur:if active { 3.0 } else { 0.0 }
+        shadow_dy:1.0
+    })
+    let host = if icon.is_none() { visit_host(tab.url) } else { "" }
+    let letter = pin_letter(host)
+    let id = tab.id
+    v.row_ix(id,ui.Box { w:.Fixed(66.0),h:.Fixed(42.0),align:.Center,justify:.Center,style:tile }) { mut v =>
+        if !icon.is_none() {
+            v.image("icon",ui.Size { w:19.0,h:19.0 },icon)
+        } else if letter.is_empty() {
+            v.system_symbol("pin","pin.fill",18.0,14.0,1,.Color(t.ink()))
+        } else {
+            let name = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(16.0,3) })
+            v.text("initial",letter,name)
+        }
+    }
+    v.on_click(.Action { name:"select",id })
+    let label = if tab.title.is_empty() { if host.is_empty() { "New tab" } else { host.clone() } } else { tab.title.clone() }
+    v.describe_click_label("Pinned tab, $label")
+}
+
+pub fn pins(mut v: ui.View<Intent>, s: Chrome) {
+    let n = s.session.tile_count()
+    if n == 0 { return }
+    v.col("pins",ui.Box { h:.Hug,gap:8.0 }) { mut v =>
+        for row in 0..((n+2)/3) {
+            v.row_ix(row,ui.Box { h:.Fixed(42.0),gap:8.0 }) { mut v =>
+                for i in (row*3)..std.num.min(n,row*3+3) {
+                    pin_tile(mut v,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.look,s.pin_image(s.session.tabs[i].id))
+                }
+            }
+        }
+    }
+}

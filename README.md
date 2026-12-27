@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Alpha 0.12.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Alpha 0.13.0 · [MIT](LICENSE)**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -47,13 +47,21 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 
 Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 
-The sidebar address sits directly on the window background. Click anywhere in its row or press **⌘L** to edit. The red caret and text selection indicate focus. The top toolbar and large new-tab field keep their existing shape.
+In **Sidebar**, the borderless address and navigation controls sit above the page. The bar uses the site’s theme color or its page background. Sites with a separate header or a gradient can still show a color change at the edge. Increase Contrast keeps the bar neutral. Click the address or press **⌘L** for the full URL.
+
+The first six pinned tabs stay above **New tab**. Additional pins appear first in the scrolling list. Choose **Pin Tab** or **Unpin Tab** from **•••**. Restored pins show a letter until the page opens. Artery uses icons embedded in the page or served from its own origin, with a letter or pin symbol as a fallback. It never opens a sleeping tab just to find an icon.
 
 Pages reach the window edges beside or below the controls. Open **•••** for the Blood UI menu. Use ↑ and ↓ to move, Return to choose and Escape or an outside click to close. The system menu bar remains native.
 
 **⌘D** toggles the bookmark next to the address. A checkmark briefly confirms copying a URL. Other notices appear near the bottom of the page without moving your tabs or resizing the site. Warnings have a close button. Only private windows show a label in the lower-left corner.
 
 In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
+
+## Camera and microphone
+
+When a focused page asks, check the site and devices. Return defaults to **Block**. **Allow** becomes available after a short delay. A grant lasts for the document. Changing tabs dismisses a pending request. An approved call can continue in the background. Use the toolbar indicator or **⌘K** → **Camera and Microphone** to review or stop capture in the current window. Reload to try again after blocking.
+
+This alpha limits requests to the main frame of a foreground HTTPS or local development page without an active extension. It declines requests whose site address would be too long to show in full. Simulated requests exercise these controls. Real hardware, macOS permission prompts and calling services still need testing.
 
 ## Find your work
 
@@ -111,7 +119,7 @@ Use Blood 0.0.24, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and 
 scripts/alpha.sh
 ```
 
-Run this in a dedicated checkout. The script writes `Artery.app` and `Artery-mac-arm64.zip` in the parent directory and may replace an earlier build of Artery there. The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
+Run this in a dedicated checkout. The script writes `Artery.app` and `Artery-mac-arm64.zip` in the parent directory and may replace an earlier build of Artery there. Set `ARTERY_OUTPUT_DIR` to an absolute path to package into a separate folder while an earlier app is open. The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
 
 The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages, or `scripts/live.sh --commands` to switch between them using ⌘K. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with a full local library. Do not interpret host memory as total browser memory.
 

@@ -286,7 +286,7 @@ enum RecoveryTests {
     for _ in 0..<4 { verify(interrupted.pump(wait: 0)) }
     verify(interrupted.session.resume == .interrupted && interrupted.pages.isEmpty)
     interrupted.captureUI("ArteryInterrupted")
-    interrupted.click(x: 842, y: 426)
+    interrupted.click(x: 842, y: 426 + CGFloat(artery_top(0)) / 2)
     for _ in 0..<4 { verify(interrupted.pump(wait: 0)) }
     verify(interrupted.page != nil && interrupted.session.active == 4)
     interrupted.shutdown()

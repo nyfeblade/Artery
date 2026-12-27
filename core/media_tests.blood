@@ -1,0 +1,49 @@
+namespace artery
+
+test "device choices are tied to an armed request and exact input devices" {
+    let m = MediaState {}
+    assert m.valid() && !m.can_allow(0)
+    m.ticket = 46
+    assert !m.valid()
+    m.origin = "https://example.test:8443"
+    m.devices = 3
+    assert m.valid() && !m.can_allow(46)
+    m.ready = true
+    assert m.can_allow(46) && !m.can_allow(45)
+    m.devices = 4
+    assert !m.valid() && !m.can_allow(46)
+    m.devices = 1
+    m.rows.push(DeviceUse { id:12,origin:"https://example.test",devices:3,muted:1 })
+    assert m.valid() && m.rows[0].detail() == "Camera muted · Microphone on"
+    m.rows[0].devices = 2
+    assert !m.valid()
+}
+
+test "a capture prompt fits under the address bar and a four-call review fits a short window" {
+    let s = Chrome { page:true,media:MediaState { ticket:9,origin:"https://example.test",devices:3 } }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    for layout in [0u64,1u64,2u64] {
+        s.look.layout = layout
+        s.palette = Palette { panel:.Permission,control:0 }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("permission").child("anchor").child("panel")
+        let .Some(r) = scene.rect_of(panel) else { assert false; return }
+        assert r.x+r.w <= 720.0 && r.y+r.h <= 440.0
+        assert scene.rect_of(panel.child("controls").child("allow")).is_some()
+        if layout == 0 { assert r.x >= 238.0 && r.y >= 44.0 }
+    }
+    for i in 1..7 {
+        s.media.rows.push(DeviceUse { id:i,origin:"https://chat.test",devices:2,muted:0 })
+    }
+    s.palette = Palette { panel:.Devices,control:0 }
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("devices").child("position").child("panel")
+    let .Some(r) = scene.rect_of(panel) else { assert false; return }
+    assert r.y >= 0.0 && r.y+r.h <= 440.0
+    assert scene.rect_of(panel.child("list").index(4)).is_some()
+    assert scene.rect_of(panel.child("list").index(5)).is_none()
+    scene.close()
+}

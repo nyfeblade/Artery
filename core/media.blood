@@ -1,0 +1,140 @@
+namespace artery
+
+// A device mask contains camera (1), microphone (2), or both (3).
+// The host owns the WebKit decision. The UI never holds device handles.
+@derive(std.Json)
+pub struct DeviceUse {
+    id: u64
+    origin: str
+    devices: u64
+    muted: u64
+}
+
+@derive(std.Json)
+pub struct MediaState {
+    ticket: u64 = 0
+    origin: str = ""
+    devices: u64 = 0
+    ready: bool = false
+    rows: Vec<DeviceUse> = []
+}
+
+pub fn MediaState.valid(m: MediaState) -> bool {
+    if m.ticket != 0 {
+        if m.origin.is_empty() || m.origin.len() > 300 || m.devices == 0 || m.devices > 3 { return false }
+    } else if !m.origin.is_empty() || m.ready || m.devices != 0 { return false }
+    for row in m.rows {
+        if row.id == 0 || row.origin.is_empty() || row.origin.len() > 300 || row.devices == 0 || row.devices > 3 { return false }
+        if (row.muted & row.devices) != row.muted { return false }
+    }
+    true
+}
+
+pub fn DeviceUse.detail(row: DeviceUse) -> str {
+    if row.devices == 1 { return if row.muted == 1 { "Camera muted" } else { "Camera on" } }
+    if row.devices == 2 { return if row.muted == 2 { "Microphone muted" } else { "Microphone on" } }
+    match row.muted {
+        1 => "Camera muted · Microphone on",
+        2 => "Camera on · Microphone muted",
+        3 => "Camera and microphone muted",
+        _ => "Camera and microphone on"
+    }
+}
+
+pub fn MediaState.position(m: MediaState, id: u64, fallback: u64) -> u64 {
+    if m.rows.is_empty() { return 0 }
+    for i in 0..m.rows.len() { if m.rows[i].id == id { return i } }
+    std.num.min(fallback,m.rows.len()-1)
+}
+
+@derive(Copy)
+pub enum MediaEvent {
+    Close
+    Move { next: bool }
+    Apply
+    Page { next: bool }
+    Decide { ticket: u64, allow: bool }
+    Stop { id: u64 }
+    StopAll
+}
+
+@export("artery_media")
+pub fn update_media(slot: u64, bytes: [u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > 1048576 { return false }
+    let m = std.json.decode_bytes<MediaState>(bytes) ?? MediaState { ticket:1 }
+    if !m.valid() { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    if d.state.palette.panel is .Devices {
+        let at = d.state.palette.control
+        let id = if at < d.state.media.rows.len() { d.state.media.rows[at].id } else { 0 }
+        d.state.palette.control = m.position(id,at)
+    }
+    let expired = (d.state.palette.panel is .Permission) && m.ticket == 0
+    d.state.media = move m
+    if expired {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Device {event:.Close},draw_chrome,on_intent)
+    }
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    true
+}
+
+pub fn MediaState.can_allow(m: MediaState, id: u64) -> bool {
+    id != 0 && m.ticket == id && m.ready && m.devices > 0 && m.devices <= 3 && !m.origin.is_empty()
+}
+
+pub fn media_action(mut s: Chrome, move event: MediaEvent, mut cmds: ui.Cmds<Intent>) {
+    if s.palette.panel is .Permission {
+        let allow = false
+        let id = s.media.ticket
+        match move event {
+            .Close => {}
+            .Move { next } => {
+                if s.media.can_allow(id) {
+                    s.palette.control = 1-s.palette.control
+                    s.palette.key_focus = true
+                }
+                return
+            }
+            .Decide { ticket, allow:yes } => {
+                if ticket != id { return }
+                allow = yes
+            }
+            .Apply => allow = s.palette.key_focus && s.palette.control == 1
+            _ => return
+        }
+        if allow && !s.media.can_allow(id) { return }
+        if id != 0 { s.outbox.push(Request { name:if allow { "allowDevices" } else { "denyDevices" },id }) }
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if !(s.palette.panel is .Devices) { return }
+    let n = s.media.rows.len()
+    match move event {
+        .Close => palette_dismiss(mut s,mut cmds)
+        .Move { next } => {
+            if n == 0 { return }
+            s.palette.control = (s.palette.control+if next { 1 } else { n-1 })%n
+            s.palette.key_focus = true
+        }
+        .Page { next } => {
+            if n > 4 {
+                let first = (s.palette.control/4)*4
+                if next && first+4 < n { s.palette.control = first+4 }
+                else if !next && first > 0 { s.palette.control = first-4 }
+            }
+        }
+        .Apply => {
+            if s.palette.control < n {
+                s.outbox.push(Request { name:"stopDevices",id:s.media.rows[s.palette.control].id })
+            }
+        }
+        .Stop { id } => {
+            if n > 0 && s.media.rows[s.media.position(id,0)].id == id {
+                s.outbox.push(Request { name:"stopDevices",id })
+            }
+        }
+        .StopAll => { if n > 0 { s.outbox.push(Request { name:"stopAllDevices" }) } }
+        _ => {}
+    }
+}

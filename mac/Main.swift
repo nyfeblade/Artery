@@ -140,6 +140,14 @@ final class Application: NSObject, NSApplicationDelegate {
           try! RecoveryTests.run(url)
           return
         }
+        if ProcessInfo.processInfo.environment["ARTERY_MEDIA"] == "1" {
+          MediaTests.run(url)
+          return
+        }
+        if ProcessInfo.processInfo.environment["ARTERY_TOOLBAR"] == "1" {
+          AdaptiveTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_APPEARANCE"] == "1" {
           try! AppearanceTests.run(url)
           return

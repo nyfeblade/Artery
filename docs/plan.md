@@ -28,6 +28,7 @@ The first two stages have working evidence. The local alpha uses WebKit and ad-h
 | 0.10 | [Downloads](files.md), per-window progress, cancellation, file selection checks, sandboxed loopback upload and interruption tests | Native dialogs, real-world file providers, external destinations and restartable downloads |
 | 0.11 | [Per-site data controls](site-data.md), cached resources, visits, closed tabs, private-window isolation and shutdown release checks | Real multi-domain providers, large and partitioned stores, offline apps and accessibility of confirmation sheets |
 | 0.12 | Edge-to-edge pages, Blood UI options and notices, in-place bookmark feedback and [⌘K routing and loaded-page tests](performance.md) | Hardware key-to-display timing, real macOS shortcut overrides, VoiceOver and varied sites |
+| 0.13 | Adaptive top address bar, sidebar pin grid, site icons and per-document camera and microphone controls | Complex site headers, third-party icons, real device permissions, calling apps and VoiceOver |
 
 Keep credential integration and first-use latency high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 

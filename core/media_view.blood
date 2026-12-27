@@ -1,0 +1,170 @@
+namespace artery
+
+priv fn device(move event: MediaEvent) -> Intent { .Device { event:move event } }
+
+pub fn device_indicator(mut v: ui.View<Intent>, s: Chrome) {
+    if s.media.rows.is_empty() { return }
+    let all = 0u64
+    let active = 0u64
+    for row in s.media.rows {
+        all = all | row.devices
+        active = active | (row.devices ^ row.muted)
+    }
+    let live = active != 0
+    let camera = ((if live { active } else { all }) & 1) != 0
+    let t = s.bar_look()
+    let st = v.style(ui.Style {
+        bg:.Some(if live { blood_red(1.0) } else { t.tone(0.08) })
+        hover_bg:.Some(t.tone(0.15)),radius:9.0
+    })
+    let symbol = if camera { if live { "video.fill" } else { "video.slash" } }
+        else { if live { "mic.fill" } else { "mic.slash" } }
+    v.row("capture",ui.Box { w:.Fixed(28.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:st }) { mut v =>
+        v.system_symbol("icon",symbol,18.0,13.0,1,.Color(if live { ui.Color.srgb(255,255,255,1.0) } else { t.ink() }))
+    }
+    v.on_click(.Action { name:"devices" })
+    v.describe_click_label(if live { "Review camera and microphone in use" } else { "Review muted camera and microphone" })
+}
+
+priv fn device_panel(t: Look) -> ui.Style {
+    ui.Style {
+        bg:.Some(t.paper()),border:.Some(t.tone(0.14)),border_w:1.0,radius:18.0
+        shadow_alpha:0.19,shadow_blur:28.0,shadow_dy:9.0
+    }
+}
+
+priv fn device_button(mut v: ui.View<Intent>, t: Look, name: str, title: str, move event: MediaEvent,
+                      enabled: bool, focus: bool, primary: bool) {
+    let inverse = enabled && primary
+    let st = v.style(ui.Style {
+        bg:.Some(t.tone(if inverse { 1.0 } else { 0.06 }))
+        hover_bg:if enabled { .Some(t.tone(if inverse { 0.82 } else { 0.12 })) } else { .None }
+        border:if focus { .Some(blood_red(1.0)) } else { .None }
+        border_w:if focus { 2.0 } else { 0.0 },radius:9.0
+    })
+    let ink = if inverse { t.paper() } else { t.tone(if enabled { 1.0 } else { 0.43 }) }
+    let text = v.style(ui.Style { color:.Some(ink),font:ui.Font.sized(13.0,2) })
+    v.row(name,ui.Box { w:.Hug,h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(15.0,0.0),style:st }) { mut v =>
+        v.text("name",title,text)
+    }
+    if enabled {
+        v.on_click(device(move event))
+        v.describe_click_label(if name == "previous" { "Previous devices" } else if name == "next" { "Next devices" } else { title.clone() })
+    }
+}
+
+pub fn draw_permission(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let m = s.media
+    let both = m.devices == 3
+    let camera = m.devices == 1
+    let heading = if both { "Use your camera and microphone?" }
+        else if camera { "Use your camera?" } else { "Use your microphone?" }
+    let symbol = if camera || both { "video.fill" } else { "mic.fill" }
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(device_panel(t))
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(18.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.70)),font:ui.Font.sized(13.0,0) })
+    let origin = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let pad = if t.layout == 0 { ui.Insets { left:page_left(0).to_f32()+16.0,top:page_top(0).to_f32()+6.0 } }
+        else { ui.Insets { left:108.0,top:36.0 } }
+    v.stack("permission",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(device(.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},device(.Close))
+        v.key(.Enter,ui.Mods {},device(.Apply))
+        v.key(.Space,ui.Mods {},device(.Apply))
+        v.key(.Tab,ui.Mods {},device(.Move { next:true }))
+        v.key(.Tab,ui.Mods { shift:true },device(.Move { next:false }))
+        v.key(.Left,ui.Mods {},device(.Move { next:false }))
+        v.key(.Right,ui.Mods {},device(.Move { next:true }))
+        v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(424.0),h:.Hug,gap:12.0,pad:ui.Insets.all(20.0),style:card }) { mut v =>
+                v.describe_pane_title(heading)
+                v.row("title",ui.Box { h:.Fixed(25.0),align:.Center,gap:10.0 }) { mut v =>
+                    v.system_symbol("icon",symbol,21.0,16.0,1,.Color(blood_red(1.0)))
+                    v.text("ask",heading,title)
+                }
+                v.col("source",ui.Box { w:.Fill,h:.Hug,gap:5.0 }) { mut v =>
+                    v.text_box("site",m.origin,.Fill,.Hug,origin)
+                    v.describe_live_polite()
+                    v.text("limit","Only on this page. Access can continue in the background.",detail)
+                }
+                v.row("controls",ui.Box { h:.Fixed(34.0),align:.Center,gap:8.0 }) { mut v =>
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    device_button(mut v,t,"deny","Block",.Decide {ticket:m.ticket,allow:false},true,s.palette.key_focus && s.palette.control == 0,false)
+                    device_button(mut v,t,"allow","Allow",.Decide {ticket:m.ticket,allow:true},m.can_allow(m.ticket),s.palette.key_focus && s.palette.control == 1,true)
+                }
+            }
+        }
+    }
+}
+
+priv fn using_device(mut v: ui.View<Intent>, t: Look, row: DeviceUse, selected: bool) {
+    let st = v.style(ui.Style { bg:if selected { .Some(t.tone(0.06)) } else { .None },radius:11.0 })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,2) })
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(12.5,0) })
+    let symbol = if row.muted == row.devices { if row.devices == 2 { "mic.slash" } else { "video.slash" } }
+        else if row.devices == 2 || row.muted == 1 { "mic.fill" } else { "video.fill" }
+    v.row_ix(row.id,ui.Box { h:.Fixed(60.0),pad:ui.Insets.xy(12.0,0.0),align:.Center,gap:12.0,style:st }) { mut v =>
+        v.system_symbol("icon",symbol,20.0,15.0,1,.Color(if row.muted == row.devices { t.tone(0.62) } else { blood_red(1.0) }))
+        v.col("site",ui.Box { w:.Fill,h:.Hug,gap:3.0 }) { mut v =>
+            v.text_box("name",row.origin,.Fill,.Fixed(19.0),text)
+            v.text_box("state",row.detail(),.Fill,.Fixed(18.0),muted)
+        }
+        device_button(mut v,t,"stop","Stop",.Stop {id:row.id},true,false,false)
+    }
+}
+
+pub fn draw_devices(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let m = s.media
+    let n = m.rows.len()
+    let first = (s.palette.control/4)*4
+    let end = std.num.min(n,first+4)
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let panel = v.style(device_panel(t))
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(13.0,0) })
+    v.stack("devices",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(device(.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},device(.Close))
+        v.key(.Enter,ui.Mods {},device(.Apply))
+        v.key(.Up,ui.Mods {},device(.Move {next:false}))
+        v.key(.Down,ui.Mods {},device(.Move {next:true}))
+        v.key(.Tab,ui.Mods {},device(.Move {next:true}))
+        v.key(.Tab,ui.Mods {shift:true},device(.Move {next:false}))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(504.0),h:.Hug,gap:14.0,pad:ui.Insets.all(20.0),style:panel }) { mut v =>
+                v.describe_pane_title("Camera and Microphone")
+                v.row("head",ui.Box { h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(4.0,0.0) }) { mut v =>
+                    v.text("title","Camera and Microphone",text)
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    if n > 4 {
+                        let start = first+1
+                        device_button(mut v,t,"previous","‹",.Page { next:false },first > 0,false,false)
+                        v.text("count","  $start–$end of $n  ",detail)
+                        device_button(mut v,t,"next","›",.Page { next:true },end < n,false,false)
+                    } else { v.text("where","This window",detail) }
+                }
+                if n == 0 {
+                    v.row("empty",ui.Box { h:.Fixed(66.0),align:.Center,justify:.Center }) { mut v =>
+                        v.text("none","No tabs in this window are using these devices.",detail)
+                    }
+                } else {
+                    v.col("list",ui.Box { h:.Hug }) { mut v =>
+                        for i in first..end { using_device(mut v,t,m.rows[i],i == s.palette.control) }
+                    }
+                }
+                v.row("actions",ui.Box { h:.Fixed(34.0),align:.Center }) { mut v =>
+                    if n > 0 { device_button(mut v,t,"all","Stop All in Window",.StopAll,true,false,false) }
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    device_button(mut v,t,"done","Done",.Close,true,false,true)
+                }
+            }
+        }
+    }
+}

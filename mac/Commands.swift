@@ -1,6 +1,7 @@
 import AppKit
 
 extension Browser {
+  @objc func reviewDevices() { requestPalette(MediaAccess.reviewScope) }
   @objc func manageSites() { requestPalette(8) }
   @objc func downloads() { requestPalette(7) }
   @objc func palette() {
@@ -32,6 +33,7 @@ extension Browser {
         isPrivate ? "History and bookmarks are off in private windows." : "Library unavailable.")
       return
     }
+    if scope != MediaAccess.permissionScope { media.cancel() }
     pendingPalette = scope
     requestEditor()
   }
@@ -39,6 +41,7 @@ extension Browser {
   func preparePalette() {
     guard let scope = pendingPalette else { return }
     pendingPalette = nil
+    if scope == MediaAccess.permissionScope && media.ticket == nil { return }
     if scope == 6 {
       guard sendAccess() else { return }
     }
@@ -114,6 +117,18 @@ extension Browser {
       return
     }
     switch command {
+    case "allowDevices", "denyDevices":
+      media.decide(id, allow: command == "allowDevices")
+      return
+    case "stopDevices":
+      media.stop(id)
+      return
+    case "stopAllDevices":
+      media.stopAll()
+      return
+    case "devices":
+      reviewDevices()
+      return
     case "cancelDownload", "forgetDownload", "clearDownloads", "revealDownload":
       transfers.perform(command, id: id)
       return

@@ -15,7 +15,15 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 ## Change the layout
 
-[customize.blood](../core/customize.blood) draws the Appearance panel. [top_bar.blood](../core/top_bar.blood) shares navigation and tab controls with the sidebar. [appearance.blood](../core/appearance.blood) defines colors and page dimensions for all three layouts. The host calls those same functions to place WebKit and Find. [Appearance.swift](../mac/Appearance.swift) reads macOS display preferences and stores three numbers for the chosen mode, layout and last expanded layout. It applies settings across windows without transferring a page or tab between them.
+[customize.blood](../core/customize.blood) draws the Appearance panel. [top_bar.blood](../core/top_bar.blood) draws the 44-point adaptive bar and the alternative horizontal layouts. [appearance.blood](../core/appearance.blood) defines colors and page dimensions for all three layouts. The host calls those same functions to place WebKit and Find. [Appearance.swift](../mac/Appearance.swift) reads macOS display preferences and stores three numbers for the chosen mode, layout and last expanded layout. It applies settings across windows without transferring a page or tab between them.
+
+[pins.blood](../core/pins.blood) lays out up to six pinned tabs by stable ID. [PinIcons.swift](../mac/PinIcons.swift) reads icons from live pinned pages in an isolated WebKit world. It limits responses to 128 KiB, omits credentials and referrers, rejects cross-origin URLs and redirects, and returns 40 × 40 RGBA pixels. The window releases old textures after navigation, unpin or close. Missing icons keep their local fallback. The list and keyboard reveal calculation both skip the visible tiles.
+
+[AdaptiveTests.swift](../tests/AdaptiveTests.swift) checks the WebKit theme and CSS fallback, switching, focus, resizing, navigation, overflow and the rendered seam. Its two previews use the actual offscreen Metal frame and a WebKit snapshot of [a local fixture](../tests/toolbar.html) placed at the page bounds. Native window buttons are outside those two layers.
+
+## Review device access
+
+[MediaAccess.swift](../mac/MediaAccess.swift) owns the pending reply. [PageCapture.swift](../mac/PageCapture.swift) observes the two capture states. Blood receives a ticket, display origin and device masks in [media.blood](../core/media.blood). [media_view.blood](../core/media_view.blood) draws the prompt, toolbar indicator and review list. A user action returns the ticket to the host, which checks the requesting page again. [MediaTests.swift](../tests/MediaTests.swift) injects decisions and state changes without asking for real devices.
 
 ## Follow a site choice
 

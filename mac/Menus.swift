@@ -87,6 +87,7 @@ extension Application {
     library.addItem(.separator())
     let pause = library.command("Pause History", #selector(toggleHistory), target: self)
     pause.state = UserDefaults.standard.bool(forKey: "PauseHistory") ? .on : .off
+    library.command("Camera and Microphone…", #selector(Browser.reviewDevices))
     library.command("Manage Site Data…", #selector(Browser.manageSites))
     library.command("Clear History…", #selector(Browser.confirmClearHistory))
     let tabs = bar.section("Tabs")
@@ -148,8 +149,8 @@ extension Application {
       let point = root.convert(event.locationInWindow, from: nil)
       let y = root.isFlipped ? point.y : root.bounds.height - point.y
       let side = browser.renderedLayout == .sidebar
-      guard y >= 8 && y < (side ? 50 : 48),
-        point.x >= (side ? 138 : 86) && point.x < (side ? 230 : root.bounds.width - 8),
+      guard y >= (side ? 3 : 8) && y < (side ? CGFloat(artery_top(0)) - 3 : 48),
+        point.x >= (side ? CGFloat(artery_left(0)) + 8 : 86) && point.x < root.bounds.width - 8,
         let frame = root.superview,
         root.hitTest(frame.convert(event.locationInWindow, from: nil)) === browser.editorView
       else { return event }

@@ -126,7 +126,7 @@ enum Scale {
       b.pinTab()
       tick(3)
       verify(b.session.tabs.first?.id == UInt64(count - 1))
-      b.click(x: 86, y: 211)
+      b.click(x: 86, y: 154)
       tick(3)
       verify(b.session.active == 1)
       print("PASS pointer targets after scrolling to the end and moving a pinned tab")

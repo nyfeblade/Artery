@@ -13,6 +13,8 @@ ARTERY_URLS=1 python3 tests/web.py
 ARTERY_TRANSFERS=1 python3 tests/web.py
 ARTERY_SITES=1 python3 tests/web.py
 ARTERY_APPEARANCE=1 python3 tests/web.py
+ARTERY_TOOLBAR=1 python3 tests/web.py
+ARTERY_MEDIA=1 python3 tests/web.py
 ARTERY_RECOVERY=1 python3 tests/web.py
 ARTERY_EXTENSIONS=1 python3 tests/web.py
 python3 tests/providers.py

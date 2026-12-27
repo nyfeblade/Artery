@@ -26,7 +26,7 @@ test "the Mac surface insets match the actual Blood scene in each layout" {
             state.revision += 1
             scene.invalidate()
             let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
-            let web = ui.key("window").child("root").child("web")
+            let web = page_root(layout).child("web")
             let .Some(box) = scene.rect_of(web) else { assert false; return }
             assert box.x == page_left(layout).to_f32()
             assert box.y == page_top(layout).to_f32()
@@ -48,7 +48,6 @@ test "options and notices stay inside the smallest window without changing the v
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     let shell = ui.FakeShell {}
     let window = ui.key("window")
-    let sidebar = window.child("root").child("sidebar")
     let menu = window.child("options").child("anchor").child("panel")
     let toast = window.child("notice").child("card")
     for layout in [0u64,1u64,2u64] {
@@ -72,9 +71,9 @@ test "options and notices stay inside the smallest window without changing the v
         let .Some(card) = scene.rect_of(toast) else { assert false; return }
         assert card.x >= page_left(layout).to_f32() && card.x+card.w <= 720.0
         assert card.y >= page_top(layout).to_f32() && card.y+card.h <= 440.0
-        let .Some(web) = scene.rect_of(window.child("root").child("web")) else { assert false; return }
+        let .Some(web) = scene.rect_of(page_root(layout).child("web")) else { assert false; return }
         assert web.x+web.w == 720.0 && web.y+web.h == 440.0
-        let tools = if layout == 0 { sidebar } else { sidebar.child("tools") }
+        let tools = toolbar_id(layout)
         let field = tools.child("locationStrip").child("url")
         assert scene.rect_of(field.child("saved")).is_some()
         s.copied = true

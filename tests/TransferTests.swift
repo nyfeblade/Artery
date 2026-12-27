@@ -195,7 +195,7 @@ enum TransferTests {
     verify(manager.activeCount == 1)
     b.closeTab()
     draw()
-    b.click(x: 212, y: 70)
+    b.click(x: b.root.bounds.width - 24, y: 22)
     draw()
     verify(manager.visible && b.paletteVisible)
     let progress = manager.rows()[0].percent
