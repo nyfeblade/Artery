@@ -37,9 +37,17 @@ pub fn next_event(target:Cocoa) -> u64 needs { Apple } {
     code
 }
 
+pub fn NativeWindow.has_commands(b:NativeWindow) -> bool needs { Apple } {
+    let .Some(queue) = Apple.attached(b.window,Apple.selector(c"arteryCommand:")) else { return false }
+    Apple.count(queue) != 0
+}
+
 pub fn enqueue(receiver:u64, code:u64) needs { Apple } {
     if Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) is .Some(queue) {
+        let pending = Apple.count(queue) != 0
         Apple.push(queue,Apple.number(Apple.number_class(),code))
+        // A delayed key equivalent can arrive inside a blocking AppKit wait.
+        if !pending { wake_app() }
     }
 }
 

@@ -5,8 +5,9 @@ pub fn press(window:Cocoa,key:str,code:u16,mods:u64) needs { Apple } {
     let app = Apple.app(Apple.application_class())
     let text = apple_string(key)
     defer Apple.release(text)
+    let now = Apple.clock(8).to_f64()/1000000000.0
     for kind in [10u64,11u64] {
-        let event = Apple.key_event(Apple.event_class(),kind,Point { x:0.0,y:0.0 },mods,0.0,
+        let event = Apple.key_event(Apple.event_class(),kind,Point { x:0.0,y:0.0 },mods,now,
             Apple.window_number(window),.None,text,text,false,code)
         Apple.post(app,event,false)
     }
@@ -43,6 +44,11 @@ pub struct Trial {
     first:u64 = 0
     passed:bool = false
     live:u64 = 0
+    via:str = ""
+    target_id:u64 = 0
+    chrome:u64 = 0
+    key_at:u64 = 0
+    rapid:bool = false
     split_check:bool = false
     find_check:bool = false
     navigation_check:bool = false
@@ -93,6 +99,7 @@ pub fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
 pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     t.ticks += 1
+    if t.rapid { return t.exercise_typing(mut b) }
     if t.split_check { return t.exercise_panes(mut b) }
     if t.find_check { return t.exercise_find(mut b) }
     if t.navigation_check { return t.exercise_navigation(mut b) }
@@ -211,69 +218,6 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.Blo
         _ => assert false
     }
     t.stage += 1
-    t.ticks = 0
-    false
-}
-
-// Check each page after WebKit has detached and reattached it. The local
-// document can report success only after checking its input and its DOM.
-priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
-    assert t.live == 2 || t.live == 10 || t.live == 100
-    if t.ticks == 100 || t.ticks == 300 {
-        let id = b.active
-        let stage = t.stage
-        let seen = t.checked
-        let title = if b.index(id) is .Some(i) { b.pages[i].title.clone() } else { "" }
-        let visible = (Apple.visibility(b.window) & 2) != 0
-        std.sys.Stdio.eprintln("Waiting at stage $stage, tab $id, title '$title', window visible $visible, $seen switches")
-    }
-    assert t.ticks < 500
-    if t.stage == 0 {
-        if t.loaded != 0 { b.act(Request { name:"new" }) }
-        let id = b.active
-        let base = t.base
-        b.load("$base/live/$id")
-        t.stage = 1
-    } else if t.stage == 1 {
-        let id = b.active
-        let title = b.pages[id-1].title
-        if !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
-        t.loaded += 1
-        if t.loaded%10 == 0 { std.sys.Stdio.eprintln("Loaded $id temporary pages") }
-        t.stage = if t.loaded < t.live { 0 } else { 2 }
-    } else if t.stage == 2 {
-        // This permutation reaches every ID and does not start on the last one.
-        let id = 1+(t.checked*37)%t.live
-        assert id != b.active
-        t.previous = b.pages[id-1].title.clone()
-        t.began = Apple.clock(8)
-        b.act(Request { name:"select",id })
-        t.selection = Apple.clock(8)-t.began
-        assert b.active == id
-        t.stage = 3
-    } else {
-        let id = b.active
-        let title = b.pages[id-1].title
-        if title == t.previous || !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
-        let total = Apple.clock(8)-t.began
-        let selection = t.selection
-        assert b.pages[id-1].commits == 1 && b.pages[id-1].finishes == 1
-        // WebKit reports the frame intervals independently. Do not mix
-        // its clock with the host's clock or subtract them from total.
-        let parts = title.split(" ")
-        assert parts.len() == 6
-        let first = (std.num.parse_u64(parts[4]) ?? 0)*1000
-        let second = (std.num.parse_u64(parts[5]) ?? 0)*1000
-        std.sys.Stdio.eprintln("TIMING $id $selection $total $first $second")
-        t.checked += 1
-        if t.checked == t.live {
-            assert b.pages.len() == t.live
-            t.passed = true
-            std.sys.Stdio.eprintln("PASS every live tab retained its own draft and DOM marker without a reload")
-            return true
-        }
-        t.stage = 2
-    }
     t.ticks = 0
     false
 }

@@ -1,10 +1,10 @@
-# Artery Blood 0.22.0 for macOS
+# Artery Blood 0.23.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
 ## Try it
 
-Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
+Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
 
@@ -94,6 +94,7 @@ The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read
 
 - [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. Switching tabs detaches the old view while keeping the live document. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
 - [cocoa.blood](../native/cocoa.blood) declares the Objective-C classes, messages and native functions. [events.blood](../native/events.blood) registers the menu target, navigation delegate and WebKit observers. Changes to the title, address, theme color or background wake the app, even when a page is detached. The callbacks queue one refresh per batch and preserve the order of navigation events. [pages.blood](../native/pages.blood) handles URLs, titles, view lifetimes and page colors.
+- [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and both tab-switching shortcuts from the focused web window to the installed Browse commands. If the first characters arrive with ⌘K or ⌘L, Artery holds those events until its field has focus. The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
 - [commands.blood](../native/commands.blood) consumes typed requests from the existing [Blood UI](../core/chrome.blood). The tab model, navigation parser, appearance, zoom rules and command search share code with the desktop alpha. The native target omits commands whose platform behavior still lives in Swift.
 - The compiler builds a single executable. Artery’s host and interface code in this target are Blood. The official Blood UI package has Objective-C platform sources. Apple provides AppKit, WebKit, Metal and other system frameworks. Artery does not implement its own web engine here.
 
@@ -121,7 +122,16 @@ python3 tests/blood_host.py "$exe" find
 python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
+python3 tests/blood_host.py "$exe" rapid
+python3 tests/blood_host.py "$exe" keys:100 next-tab.json
+python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.23 verification
+
+The [100-tab timings](results/blood-host/0.23/timings.md) compare the new shortcut path against 0.22 and show the remaining delay in web page responses. The [74 app checks](results/blood-host/0.23/host.log) include rapid typing into both fields and selecting live tabs with keyboard events. [Core tests](results/blood-host/0.23/core.log) passed in both Blood engines, 54 each. The [local executable](results/blood-host/0.23/linkage.txt) was built with Blood 0.0.24. The packaged rebuild has its own checksum in SHA256SUMS.
+
+An earlier run of the extension fixture ended with SIGKILL while waiting for the approval sheet. A separate rerun and a full suite passed. The cause remains unknown. Test the shortcuts with additional keyboard layouts, screen readers and input methods before relying on them for daily use.
 
 ## 0.22 verification
 

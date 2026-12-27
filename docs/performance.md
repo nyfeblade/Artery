@@ -2,6 +2,10 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Standalone Blood 0.23.0
+
+The [100-tab measurements](results/blood-host/0.23/timings.md) separate shortcut dispatch, the Blood render pass and confirmation from the web document. The same test harness exercised the 0.22 host. The desktop alpha results below use a different host and workload.
+
 ## Alpha 0.16.0
 
 ### Switching among live pages

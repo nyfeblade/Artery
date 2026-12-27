@@ -25,9 +25,13 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let supported = register_extension_target()
             let receiver = listener(target)
             defer Apple.release(receiver)
-            let menu = install_menu(receiver,shortcuts())
-            let handler = Apple.event_handler({ event => toolbar_click(event) })
-            let monitor = Apple.monitor(Apple.event_class(),2,handler)
+            let navigation = Apple.make(Apple.array())
+            defer Apple.release(navigation)
+            let menu = install_menu(receiver,shortcuts(),navigation)
+            let handler = Apple.event_handler({ event => window_input(event,navigation) })
+            // Local leftMouseDown, keyDown and keyUp only.
+            let mask = (1u64 << 1) | (1u64 << 10) | (1u64 << 11)
+            let monitor = Apple.monitor(Apple.event_class(),mask,handler)
             objc.block_release(move handler)
             defer { if monitor is .Some(token) { Apple.unmonitor(Apple.event_class(),token) } }
             let w = restore([])
@@ -47,7 +51,12 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
 
             let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
             let test_port = if fixture == 0 { port } else { fixture }
-            let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split",find_check:workload == "find",navigation_check:workload == "navigation",art_check:workload == "art" }
+            let via = if port != 0 { std.sys.Env.arg(3) ?? "" } else { "" }
+            let trial = Trial {
+                base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,via,
+                rapid:workload == "rapid",split_check:workload == "split",find_check:workload == "find",
+                navigation_check:workload == "navigation",art_check:workload == "art"
+            }
             let child = Trial { base:trial.base.clone() }
             if fixture != 0 {
                 let folder = profile.folder
@@ -71,6 +80,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let add_private:Option<Look> = .None
                     let wait = if test_port != 0 && trial.live == 0 { 6u64 } else { 150u64 }
                     for view in windows {
+                        // A later window's poll can also enqueue a command
+                        // for one we have already visited in this pass.
+                        if view.dirty || view.has_commands() { wait = 0 }
                         if view.busy || view.peer_busy { wait = std.num.min(16u64,wait) }
                     }
                     // A queued fixture command is ready input. While waiting for
@@ -83,6 +95,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if windows[i].running {
                             if poll(current,wait) {
                                 windows[i].commands()
+                                if trial.live != 0 { trial.measure_selection(windows[i].active) }
                             } else if quit_requested(current) { quit = true }
                             else { windows[i].running = false }
                             if !windows[i].running && windows[i].files.closing { windows[i].running = true }
@@ -102,6 +115,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].refresh()
                             }
                             render(current)
+                            windows[i].finish_input()
                             if windows[i].files.draining && !windows[i].files.downloading() { windows[i].running = false }
                             if windows[i].new_private && !windows[i].files.closing {
                                 windows[i].new_private = false

@@ -81,6 +81,21 @@ class Pages(http.server.BaseHTTPRequestHandler):
             "/attachment": "<title>Should not render</title>",
             "/send": """<title>Form</title><style>body{margin:0}button{width:240px;height:56px}</style>
                 <form method="POST" action="/submit"><button name="code" value="test">Submit</button></form>""",
+            "/typing": """<title>Waiting</title><textarea></textarea><script>
+                const field = document.querySelector('textarea')
+                field.addEventListener('focus', () => { document.title = 'Ready' }, {once: true})
+                requestAnimationFrame(() => field.focus())
+                field.addEventListener('input', () => {
+                  document.title = field.value === 'z' ? 'Typed' : 'Stray input'
+                })
+                document.addEventListener('keydown', event => {
+                  if (event.metaKey && event.key.toLowerCase() === 'k') {
+                    event.preventDefault()
+                    document.title = 'Page claimed shortcut'
+                  }
+                  if (!event.metaKey && event.key !== 'z') document.title = 'Stray input'
+                })
+                </script>""",
             "/one": "<script>document.title='Field Notes '+(6*7)</script>",
             "/two": """<title>Café — 東京</title><script>
                 fetch('/draft').then(response => {
@@ -175,12 +190,19 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("split", "find", "navigation", "art")
+    scripted = workload in ("split", "find", "navigation", "art", "rapid")
     if scripted:
         args.append(workload)
-    count = int(workload) if workload and not scripted else 0
+    via, _, size = workload.partition(":")
+    if via in ("palette", "keys"):
+        count = int(size)
+    else:
+        via = ""
+        count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
+        if workload == "rapid":
+            assert [route for route in Pages.routes if route in ("/typing", "/one")] == ["/typing", "/one"] * 2
         if workload == "navigation":
             expected = {"/nav": 1, "/unsolicited": 0, "/child": 1, "/blank": 1,
                         "/unstable?attempt=one": 23, "/fresh": 22, "/attachment": 1,
@@ -193,7 +215,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         assert count in (2, 10, 100)
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
-            process = subprocess.Popen(args + [str(count)], stderr=log)
+            process = subprocess.Popen(args + [str(count), via], stderr=log)
             try:
                 while process.poll() is None:
                     level = subprocess.check_output(
@@ -213,18 +235,38 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                 if process.returncode:
                     print("Confirmed switches before exit", sum(row.startswith("TIMING ") for row in lines))
                 for line in lines:
-                    if not line.startswith("TIMING "):
+                    if not line.startswith(("TIMING ", "OPEN ", "KEY ")):
                         print(line.rstrip())
             assert process.returncode == 0
         records = [list(map(int, row.split()[1:])) for row in lines if row.startswith("TIMING ")]
         assert sorted(r[0] for r in records) == list(range(1, count + 1))
         result = {"order": [r[0] for r in records]}
-        measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs"]
+        if via == "keys":
+            assert result["order"] == list(range(1, count + 1))
+        else:
+            assert result["order"] == [1 + i * 37 % count for i in range(count)]
+        assert sorted(p for p in Pages.routes if p.startswith("/live/")) == sorted(
+            f"/live/{i}" for i in result["order"]
+        )
+        if via:
+            print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
+        measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]
         assert all(len(record) == 1 + len(measures) for record in records)
         for index, name in enumerate(measures, 1):
-            values = [row[index] / 1e6 for row in records]
-            result[name] = values
-            pct = sorted(values)[math.ceil(count * 0.95) - 1]
+            result[name] = [row[index] / 1e6 for row in records]
+        assert all(0 < r[1] <= r[5] <= r[2] for r in records)
+        if via == "palette":
+            for event, name in [("OPEN", "openMs"), ("KEY", "keyMs")]:
+                samples = [list(map(int, row.split()[1:])) for row in lines if row.startswith(event + " ")]
+                expected = result["order"]
+                if event == "KEY":
+                    expected = [i for i in expected for _ in f"draft {i} f"]
+                assert [i for i, _ in samples] == expected
+                result[name] = [ns / 1e6 for _, ns in samples]
+        for name, values in result.items():
+            if name == "order":
+                continue
+            pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
         if len(sys.argv) > 3:
             Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")

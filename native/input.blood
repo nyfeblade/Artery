@@ -1,7 +1,63 @@
 namespace artery
 
-// The local AppKit monitor receives left mouse presses only in this
-// process. It never borrows a session or Blood UI scene during a poll.
+// WebKit can defer a key equivalent until after the poll has returned.
+// Resolve browser navigation while dispatching the original keyDown.
+// Leave editing, unmatched shortcuts and sheets to their own responders.
+// No callback may borrow a session or a Blood UI scene during a poll.
+pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple } {
+    let kind = Apple.event_type(event)
+    if kind == 1 { return toolbar_click(event) }
+    let .Some(window) = Apple.event_window(event) else { return .Some(event) }
+    // AppKit drains a whole batch before Blood can focus the field. Hold
+    // the events themselves until then so typing cannot reach the old page.
+    let pending = Apple.selector(c"arteryPendingEditor")
+    if Apple.attached(window,pending) is .Some(events) {
+        Apple.push(events,event)
+        return .None
+    }
+    if kind != 10 { return .Some(event) }
+    let mods = Apple.event_flags(event) & 0xfffe0000 // ignore device bits and Caps Lock
+    if mods != 1048576 && mods != 1179648 { return .Some(event) }
+    if !Apple.key(window) || Apple.sheet(window).is_some() { return .Some(event) }
+    if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() { return .Some(event) }
+    let .Some(key) = Apple.key_base(event,0) else { return .Some(event) }
+    for i in 0..Apple.count(navigation) {
+        let item = Apple.at_index(navigation,i)
+        if Apple.key_mask(item) == mods && Apple.equal(Apple.key_equivalent(item),key) &&
+                Apple.enabled(item) && !Apple.hidden(item) {
+            if Apple.attached(item,pending).is_some() {
+                let events = Apple.make(Apple.array())
+                Apple.attach(window,pending,events,1)
+                Apple.release(events)
+            }
+            enqueue(window.raw,Apple.tag(item))
+            return .None
+        }
+    }
+    .Some(event)
+}
+
+// Hand off only to this window's focused Blood field. Prepending in
+// reverse preserves the original order ahead of newly arriving events.
+pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
+    let pending = Apple.selector(c"arteryPendingEditor")
+    let .Some(events) = Apple.attached(b.window,pending) else { return }
+    defer Apple.associate(b.window,pending,.None,1)
+    if !Apple.key(b.window) || Apple.sheet(b.window).is_some() { return }
+    let .Some(focus) = Apple.responder(b.window) else { return }
+    if focus.raw != b.editor.raw { return }
+    let accepting = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.editing || (d.state.palette.panel is .Search)
+    }
+    if !accepting { return }
+    let app = Apple.app(Apple.application_class())
+    let i = Apple.count(events)
+    while i > 0 {
+        i -= 1
+        Apple.post(app,Apple.at_index(events,i),true)
+    }
+}
+
 pub fn toolbar_click(event:Cocoa) -> Option<Cocoa> needs { Apple } {
     let .Some(window) = Apple.event_window(event) else { return .Some(event) }
     let .Some(editor) = Apple.attached(window,Apple.selector(c"makeFirstResponder:")) else { return .Some(event) }

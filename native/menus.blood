@@ -48,7 +48,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
 
 // Blood UI installs the app, Edit, View and Window menus. Keep them and add
 // one native menu so shortcuts work while WebKit owns the first responder.
-pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
+pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>,navigation:Cocoa) -> Cocoa needs { Apple } {
     let main = Apple.menu(Apple.app(Apple.application_class()))
     let label = apple_string("Browse")
     defer Apple.release(label)
@@ -67,6 +67,15 @@ pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
         Apple.set_tag(item,i+1)
         Apple.target(item,target)
         Apple.modifiers(item,keys[i].mods)
+        // Keep the installed items themselves so the shortcut path observes
+        // AppKit's key equivalents, visibility and enabled state.
+        let cmd = keys[i].command
+        if cmd == "commands" || cmd == "location" || cmd == "new" || cmd == "next" || cmd == "previous" {
+            Apple.push(navigation,item)
+            if cmd == "commands" || cmd == "location" {
+                set_associated_number(item,Apple.selector(c"arteryPendingEditor"),1)
+            }
+        }
     }
     menu
 }
