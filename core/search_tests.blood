@@ -125,3 +125,63 @@ test "extension access is only offered for an active regular page" {
     let unknown = Access { status:"unrecognized" }
     assert unknown.message() == "Status unavailable"
 }
+
+test "a host offers session folder lookup only when supported and regular" {
+    for allowed in [true,false] {
+        for private_mode in [true,false] {
+            let s = Chrome { can_show_folder:allowed, private_mode }
+            let search = build_search(s,Library {},false,0)
+            search.filter("recovery files")
+            let found = false
+            for i in 0..search.order.len() {
+                if search.result(i).command == "sessionFolder" { found = true }
+            }
+            assert found == (allowed && !private_mode)
+        }
+    }
+}
+
+test "reopening a large library refreshes visits and never reuses replaced bookmarks" {
+    let w = Window {}
+    let s = Chrome {}
+    for i in 0..256 { w.library.saved.push(Link { title:"Note $i",url:"https://notes.test/$i" }) }
+    w.prepare_index()
+    let before = w.saved_revision
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://tab.test","First label")
+    let a = w.open_search(mut s,0)
+    assert a.saved.revision == before && a.saved.rows.len() == 256
+    a.filter("missing")
+    s.palette = Palette { panel:.Search,search:move a }
+    s.close_palette()
+    assert w.library.record(Link { title:"Visit 42",url:"https://local.test/new" })
+    assert s.session.update(id,"https://tab.test","Updated label")
+    let b = w.open_search(mut s,0)
+    assert b.saved.revision == before
+    for q in ["updated","note 255","visit 42","notes.test","https://notes.test/255","missing","note 2",""] {
+        b.filter(q)
+        let fresh = build_search(s,w.library,false,0)
+        fresh.filter(q)
+        assert b.order.len() == fresh.order.len()
+        for i in 0..b.order.len() {
+            assert b.order[i] == fresh.order[i]
+            assert b.result(i).title == fresh.result(i).title && b.result(i).url == fresh.result(i).url
+        }
+    }
+    s.palette = Palette { panel:.Search,search:move b }
+    s.close_palette()
+    w.library.saved[255] = Link { title:"Hollow",url:"https://replaced.test" }
+    w.invalidate_bookmarks()
+    let c = w.open_search(mut s,2)
+    assert c.saved.revision != before
+    c.filter("note 255")
+    assert c.order.is_empty()
+    c.filter("hollow")
+    assert c.order.len() == 1 && c.result(0).url == "https://replaced.test"
+    s.palette = Palette { panel:.Search,search:move c }
+    s.close_palette()
+    s.private_mode = true
+    let hidden = w.open_search(mut s,0)
+    assert hidden.saved.rows.is_empty() && s.saved_cache.rows.is_empty()
+    for row in hidden.rows { assert row.source != 2 && row.source != 3 }
+}

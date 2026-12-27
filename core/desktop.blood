@@ -17,7 +17,11 @@ pub struct Desktop {
 // AppKit pump. WebKit and native menus can call back into the session.
 @export("artery_desktop")
 pub fn desktop(private_mode: bool) -> u64 {
-    provide { ui.WindowHost } { open_desktop(private_mode,.Visible) }
+    let slot = provide { ui.WindowHost } { open_desktop(private_mode,.Visible) }
+    if slot != 0 {
+        std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.can_show_folder = !private_mode }
+    }
+    slot
 }
 
 // A system sign-in can start without opening a profile or displaying a tab.
@@ -125,7 +129,12 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
         }
         if d.state.recent.len() >= 32 { let _ = d.state.recent.try_remove(0) }
         d.state.recent.push(active)
-        if d.state.palette.visible() { d.state.palette = Palette {} }
+        if d.state.palette.visible() { d.state.close_palette() }
+    }
+    // A removed bookmark should not stay in the idle window cache.
+    if d.state.saved_cache.revision != 0 &&
+        d.state.saved_cache.revision != (std.hot.with_box<Window,u64>(handle) { w => w.saved_revision }) {
+        d.state.saved_cache = SavedRows {}
     }
     let address = std.text.from_utf8_slice(url) ?? ""
     d.state.bookmarked = flags.page && !d.state.private_mode && !address.is_empty() &&

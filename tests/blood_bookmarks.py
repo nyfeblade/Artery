@@ -1,5 +1,7 @@
 """Drive bookmark transfers only in a fresh, separately signed container."""
 import http.server
+import math
+import statistics
 import json
 from pathlib import Path
 import shutil
@@ -92,6 +94,23 @@ def check(app, port):
             print(result.stderr[-3800:], file=sys.stderr)
             print(Site.routes, file=sys.stderr)
             result.check_returncode()
+        if scenario == "books-scale":
+            rows = [list(map(int, line.split()[1:])) for line in result.stderr.splitlines()
+                    if line.startswith("LibraryKey ")]
+            assert [(i, n) for i, n, _ in rows] == [(i, n) for i in range(42) for n in range(8)]
+            assert all(ns > 0 for _, _, ns in rows)
+            if len(sys.argv) > 2:
+                Path(sys.argv[2]).write_text(json.dumps(rows, indent=2) + "\n")
+            print("Library first open ms", round(rows[0][2] / 1e6, 2))
+            for label, values in [
+                ("reopen from page", [ns for i, n, ns in rows if n == 0 and 0 < i < 21]),
+                ("open from New Tab", [ns for i, n, ns in rows if n == 0 and i >= 21]),
+                ("first character", [ns for _, n, ns in rows if n == 1]),
+                ("query character", [ns for _, n, ns in rows if n]),
+            ]:
+                p95 = sorted(values)[math.ceil(len(values) * .95) - 1]
+                print("Library", label, "ms median/p95/max",
+                      *(round(v / 1e6, 2) for v in (statistics.median(values), p95, max(values))))
         for line in result.stderr.splitlines():
             if line.startswith(("PASS ", "Review ", "Scale ", "Waiting on ")):
                 print(line, flush=True)

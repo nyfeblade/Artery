@@ -42,7 +42,7 @@ pub fn Palette.count(p: Palette) -> u64 {
     if p.actions.is_empty() { p.search.order.len() } else { p.actions.len() }
 }
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
-    if p.actions.is_empty() { p.search.rows[p.search.index(i)].clone() } else { p.actions[i].clone() }
+    if p.actions.is_empty() { p.search.result(i).to_owned() } else { p.actions[i].clone() }
 }
 
 pub fn Palette.select(mut p: Palette, position: u64) {
@@ -105,8 +105,15 @@ pub fn palette_id() -> ui.Id {
     ui.key("window").child("palette").child("position").child("panel").child("input").child("query")
 }
 
-pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+pub fn Chrome.close_palette(mut s: Chrome) {
+    if !s.private_mode && !s.palette.search.saved.rows.is_empty() {
+        s.saved_cache = move s.palette.search.saved
+    }
     s.palette = Palette {}
+}
+
+pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    s.close_palette()
     if s.editing {
         cmds.focus(address_id(s))
     } else if !s.page && s.recovery == 0 {
@@ -246,7 +253,7 @@ pub fn show_palette(slot: u64, handle: u64, scope: u64) {
         d.state.palette.more()
     } else {
         let search = std.hot.with_box_mut<Window,Search>(handle) { mut w =>
-            w.open_search(d.state,scope)
+            w.open_search(mut d.state,scope)
         }
         d.state.palette = Palette { panel:.Search, search:move search }
     }

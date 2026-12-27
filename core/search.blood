@@ -26,11 +26,20 @@ pub struct Choice {
     boost: u64 = 0
     label: str = ""
     terms: str = ""
-    missed: bool = false
     site_options: SiteOptions = SiteOptions {}
 }
 
+// Only saved pages survive between command sessions. Keep this block
+// separate so moving it in or out does not copy any URLs or titles.
+pub struct SavedRows {
+    revision: u64 = 0
+    rows: Vec<Choice> = []
+}
+
 pub struct Search {
+    saved: SavedRows = SavedRows {}
+    saved_at: u64 = 0
+    missed: Vec<bool> = []
     rows: Vec<Choice> = []
     beside: u64 = 0
     previous: str = ""
@@ -112,6 +121,19 @@ pub fn alias_score(row: Choice, q: str) -> u64 {
     best
 }
 
+// Preserve the uncached tie order, including rows after the bookmarks
+// and the temporary URL result at the end of the live rows.
+pub fn Search.item(search: Search, i: u64) -> view Choice from { search } {
+    if i < search.saved_at { return search.rows[i] }
+    let n = search.saved.rows.len()
+    if i-search.saved_at < n { return search.saved.rows[i-search.saved_at] }
+    search.rows[i-n]
+}
+
+pub fn Search.result(search: Search, pos: u64) -> view Choice from { search } {
+    search.item(search.index(pos))
+}
+
 // Sorting integers preserves the source order on ties without moving or
 // re-encoding titles and URLs on every keystroke.
 pub fn Search.filter(mut search: Search, value: str) {
@@ -123,7 +145,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     if !search.rows.is_empty() && search.rows[search.rows.len()-1].source == 5 {
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
-    let candidates = search.rows.len()
+    let candidates = search.rows.len()+search.saved.rows.len()
     if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
             let label = url.split("?")[0].split("#")[0].clone()
@@ -142,18 +164,19 @@ pub fn Search.filter(mut search: Search, value: str) {
         q.starts_with(search.previous)
     search.previous_scope = search.scope
     search.previous = q.clone()
-    let stride = search.rows.len()+1
+    let stride = search.rows.len()+search.saved.rows.len()+1
+    if search.missed.len() != candidates { search.missed = Vec.filled<bool>(candidates,false) }
     for i in 0..candidates {
-        let row = search.rows[i]
+        let row = search.item(i)
         if search.scope == 12 {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
-        if narrowing && row.source != 4 && row.missed { continue }
+        if narrowing && row.source != 4 && search.missed[i] { continue }
         let primary = fuzzy(row.label,q)
         let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
-        if !narrowing || relevance == 0 { search.rows[i].missed = relevance == 0 }
+        if !narrowing || relevance == 0 { search.missed[i] = relevance == 0 }
         if relevance == 0 { continue }
         let penalty = 1000 - std.num.min(1000,relevance+bonus)
         search.order.push(penalty*stride+i)
@@ -162,7 +185,7 @@ pub fn Search.filter(mut search: Search, value: str) {
 }
 
 pub fn Search.index(search: Search, pos: u64) -> u64 {
-    search.order[pos] % (search.rows.len()+1)
+    search.order[pos] % (search.rows.len()+search.saved.rows.len()+1)
 }
 
 pub fn search_detail(url: str) -> str {
@@ -206,20 +229,30 @@ pub fn Window.prepare_index(mut w: Window) {
         let indexed = Search {}
         add_links(mut indexed,w.library.saved,2)
         w.saved_index = move indexed.rows
+        w.saved_revision = std.sync.next_unique_id()
+        if w.saved_revision == 0 { w.saved_revision = std.sync.next_unique_id() }
     }
 }
 
-pub fn Window.open_search(mut w: Window, s: Chrome, scope: u64) -> Search {
-    if !s.private_mode { w.prepare_index() }
-    if w.saved_index.is_empty() { return build_search(s,w.library,!w.closed.is_empty(),scope) }
-    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,w.saved_index)
+pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
+    let saved = move s.saved_cache
+    s.saved_cache = SavedRows {}
+    if s.private_mode { return build_search(s,w.library,!w.closed.is_empty(),scope) }
+    // An import can prebuild rows on the window before the first search.
+    // Later openings reuse the editor's rows only for this exact revision.
+    if w.saved_revision == 0 || saved.revision != w.saved_revision || saved.rows.is_empty() {
+        w.prepare_index()
+        saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
+        w.saved_index = []
+    }
+    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,move saved)
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
-    build_indexed_search(s,lib,can_reopen,scope,[])
+    build_indexed_search(s,lib,can_reopen,scope,SavedRows {})
 }
 
-priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, saved: Vec<Choice>) -> Search {
+priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
     let search = Search { scope,beside:if s.page { s.session.active } else { 0 } }
     let seen = Set.new<u64>()
     for age in 0..s.recent.len() {
@@ -292,7 +325,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files")
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
     if !s.private_mode {
-        search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
+        if s.can_show_folder {
+            search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
+        }
         search.command(Choice { title:"Show Saved Pages",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"bookmarks favorites")
         search.command(Choice { title:"Show History",command:"history",symbol:"clock",hint:"⌘Y" },"recent visits")
         search.command(Choice { title:"Import Bookmarks…",command:"importBookmarks",symbol:"square.and.arrow.down" },"bring saved pages html favorites")
@@ -302,8 +337,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if lib.can_undo_import() {
             search.command(Choice { title:"Undo Last Bookmark Import…",command:"undoBookmarks",symbol:"arrow.uturn.backward" },"remove imported saved pages")
         }
-        if saved.is_empty() { add_links(mut search,lib.saved,2) }
-        else { for row in saved { search.rows.push(row.clone()) } }
+        if saved.rows.is_empty() { add_links(mut search,lib.saved,2) }
+        else {
+            search.saved_at = search.rows.len()
+            search.saved = move saved
+        }
         add_links(mut search,lib.history,3)
     }
     if s.page || s.recovery != 0 || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }

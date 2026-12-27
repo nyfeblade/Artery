@@ -38,6 +38,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let navigation = Apple.make(Apple.array())
             defer Apple.release(navigation)
             let menu = install_menu(receiver,shortcuts(),navigation)
+            let app = Apple.app(Apple.application_class())
+            let shortcuts_key = Apple.selector(c"arteryNavigationItems")
+            Apple.attach(app,shortcuts_key,navigation,1)
+            defer Apple.associate(app,shortcuts_key,.None,1)
             let handler = Apple.event_handler({ event => window_input(event,navigation) })
             // Local leftMouseDown, keyDown and keyUp only.
             let mask = (1u64 << 1) | (1u64 << 10) | (1u64 << 11)
@@ -50,7 +54,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let browser = launch_browser(slot,temporary,target,menu,supported,mut profile,sys.links)
                 browser.files.fixture = file_test
                 browser.files.native_check = file_test && scenario == "file-sheets"
-                if integration || media_test {
+                if integration || media_test || scenario == "books-scale" {
                     Apple.front(browser.window,.None)
                     SystemSessions.activate_app(Apple.app(Apple.application_class()))
                 }
@@ -147,7 +151,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].refresh()
                             }
                             windows[i].poll_sites(mut profile)
+                            // Group the first overlay frame with the focus change.
+                            // Blood UI flushes when it mounts its Metal overlay.
+                            // Give AppKit a chance to commit the full update together.
+                            let opening = windows[i].covered && !windows[i].overlay_presented
+                            if opening { Apple.start_frame(Apple.transaction()) }
                             render(current)
+                            if opening { Apple.commit_frame(Apple.transaction()) }
+                            windows[i].overlay_presented = windows[i].covered
                             windows[i].capture_rendered()
                             windows[i].palette_choice()
                             if !windows[i].defer_keys { windows[i].finish_input() }

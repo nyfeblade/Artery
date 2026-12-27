@@ -30,6 +30,8 @@ Version 0.29.0 adds [camera and microphone controls](blood-host.md#camera-and-mi
 
 Version 0.30.0 preserves [typing immediately after Return in ⌘K](blood-host.md#switch-and-type). The [100-tab tests](blood-host.md#030-verification) separate focus, page events, text entry and confirmation. Keep testing real editors, composition and different keyboard layouts. Measure paint on hardware and investigate delayed background page callbacks without sacrificing power or draft retention.
 
+Version 0.31.0 improves [⌘K from New Tab and large libraries](blood-host.md#031-verification). It groups the initial overlay frame with pending window changes and routes New Tab navigation shortcuts through the same menu items as web pages. Repeat under display changes, real keyboard layouts and sustained browsing. Keep tracking slow page confirmations and the longest individual keystrokes.
+
 The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions and provider integration. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint

@@ -96,10 +96,10 @@ test "a cached library stays equivalent through query edits, categories and book
     }
     let state = Chrome { page:true }
     let _ = state.session.open(false)
-    let search = w.open_search(state,0)
-    assert w.saved_index.len() == 300
-    let second = w.open_search(state,0)
-    assert second.rows.len() == search.rows.len()
+    let search = w.open_search(mut state,0)
+    assert search.saved.rows.len() == 300 && w.saved_index.is_empty()
+    let revision = search.saved.revision
+    assert revision != 0
     let fresh = build_search(state,w.library,false,0)
     for scope in [0u64,2u64,1u64,12u64,0u64] {
         search.scope = scope
@@ -111,17 +111,25 @@ test "a cached library stays equivalent through query edits, categories and book
             assert search.order.len() == fresh.order.len()
             for j in 0..fresh.order.len() {
                 assert search.order[j] == fresh.order[j]
-                assert search.rows[search.index(j)].url == fresh.rows[fresh.index(j)].url
+                assert search.result(j).url == fresh.rows[fresh.index(j)].url
             }
         }
     }
-    let internal = w.open_search(Chrome { private_mode:true },0)
+    state.palette = Palette { panel:.Search,search:move search }
+    state.close_palette()
+    let second = w.open_search(mut state,0)
+    assert second.saved.revision == revision && second.saved.rows.len() == 300
+    state.palette = Palette { panel:.Search,search:move second }
+    state.close_palette()
+    let private_state = Chrome { private_mode:true }
+    let internal = w.open_search(mut private_state,0)
+    assert internal.saved.rows.is_empty()
     for row in internal.rows { assert row.source != 2 }
     w.draft = w.library.plan_removal()
     w.library.saved.clear()
     w.invalidate_bookmarks()
     assert w.saved_index.is_empty() && !w.draft.valid
-    let changed = w.open_search(state,0)
+    let changed = w.open_search(mut state,0)
     changed.filter("reading group")
     assert changed.order.is_empty()
 }

@@ -101,20 +101,37 @@ pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,
             assert b.pages[0].title == "amber abe 2" && b.pages[1].title == "basil cd 0"
             for page in b.pages { assert page.commits == 1 && page.finishes == 1 }
             std.sys.Stdio.eprintln("PASS ⌘T and the first two letters in one batch reached the new tab search field")
+            press(b.window,"k",40,1048576)
+            press(b.window,"a",0,0)
+            press(b.window,"m",46,0)
+        }
+        11 => {
+            if !b.covered { return false }
+            let entered = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.field.value == "xy" && d.state.palette.query.value == "am" &&
+                    d.state.palette.count() != 0 && d.state.palette.row(0).id == 1
+            }
+            if !entered { return false }
+            press(b.window,"\u{1b}",53,0)
+        }
+        12 => {
+            if b.covered { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.field.value == "xy" }
+            std.sys.Stdio.eprintln("PASS immediate ⌘K search from New Tab preserved the unfinished address through Escape")
             b.act(Request { name:"closeCurrent" })
             b.act(Request { name:"select",id:1 })
         }
-        11 => {
+        13 => {
             if !ready(b,"amber abe 3") { return false }
             stale_batch(mut b,false)
             press(b.window,"f",3,0)
         }
-        12 => {
+        14 => {
             if !ready(b,"basil cdf 1") { return false }
             stale_batch(mut b,true)
             press(b.window,"g",5,0)
         }
-        13 => {
+        15 => {
             // The switch and close happen in the same poll. WebKit can
             // coalesce the focus changes. The resulting text must be exact.
             if !ready(b,"basil cdfg 1") && !ready(b,"basil cdfg 2") { return false }
@@ -134,34 +151,34 @@ pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,
             b.act(Request { name:"new" })
             b.load("$base/amber")
         }
-        14 => {
+        16 => {
             if !ready(b,"amber ready") { return false }
             press(b.window,"x",7,0)
         }
-        15 => {
+        17 => {
             if !ready(b,"amber x 0") { return false }
             b.act(Request { name:"select",id:2 })
         }
-        16 => {
+        18 => {
             assert b.active == 2
             press(b.window,"k",40,1048576)
         }
-        17 => {
+        19 => {
             if !b.covered || !t.submit(b,"amber",true) { return false }
             press(b.window,"j",38,0)
         }
-        18 => {
+        20 => {
             if b.covered { return false }
             // Invalidate the exact target while its keys await delivery.
             assert b.defer_keys && b.pages[1].id == b.active
             advance_document(b.pages[1].observer)
         }
-        19 => {
+        21 => {
             if !ready(b,"amber x 1") { return false }
             assert !b.defer_keys && Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_none()
             press(b.window,"y",16,0)
         }
-        20 => {
+        22 => {
             if !ready(b,"amber xy 1") { return false }
             assert b.pages[0].title.starts_with("basil cdfg ")
             std.sys.Stdio.eprintln("PASS document change after palette selection discarded the held key and accepted fresh typing")

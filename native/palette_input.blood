@@ -45,11 +45,28 @@ pub fn read_event(app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u
                     }
                     return raw
                 }
+                if editor_shortcut(Cocoa { raw:app },window,event,kind) { continue }
                 let .Some(choice) = Apple.attached(window,Apple.selector(c"arteryPaletteChoice")) else { return raw }
                 if !queue_after_return(window,choice,event,kind,mode) { return raw }
             }
         }
     }
+}
+
+// Blood fields handle key equivalents during polling, before the
+// sendEvent monitor can see them. Use the same menu items and handoff
+// as a web view, including user changes to their key equivalents.
+priv fn editor_shortcut(app:Cocoa,window:Cocoa,event:Cocoa,kind:u64) -> bool needs { Apple,PaletteInput } {
+    let pending = Apple.selector(c"arteryPendingKeys")
+    if Apple.attached(window,pending).is_none() &&
+            (kind != 10 || (Apple.event_flags(event) & 1048576) == 0) { return false }
+    let .Some(editor) = Apple.attached(window,Apple.selector(c"makeFirstResponder:")) else { return false }
+    let .Some(focus) = Apple.responder(window) else { return false }
+    if focus.raw != editor.raw || Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() ||
+        !Apple.key(window) || Apple.sheet(window).is_some() || Apple.modal(app).is_some() ||
+        PaletteInput.marked(editor) { return false }
+    let .Some(navigation) = Apple.attached(app,Apple.selector(c"arteryNavigationItems")) else { return false }
+    window_input(event,navigation).is_none()
 }
 
 priv fn queue_after_return(window:Cocoa,choice:Cocoa,event:Cocoa,kind:u64,mode:u64) -> bool needs { Apple,PaletteInput } {

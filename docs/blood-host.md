@@ -1,4 +1,4 @@
-# Artery Blood 0.30.0 for macOS
+# Artery Blood 0.31.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -24,7 +24,7 @@ These previews show the Blood UI layer in a test window. WebKit content and macO
 
 Put the cursor in a text box and switch to another tab. Open **⌘K**, find the original tab, press **Return** and keep typing. The first letters should land at the cursor, even when macOS delivers them together with Return. Escape from the palette returns to the current page.
 
-You can also type straight after **⇧⌘]** or **⇧⌘[** to continue in the next or previous tab’s editor. **⌘T** followed by text starts a query on a new tab.
+You can also type straight after **⇧⌘]** or **⇧⌘[** to continue in the next or previous tab’s editor. **⌘T** followed by text starts a query on a new tab. If you open **⌘K** partway through an address and change your mind, press Escape to return to the unfinished address.
 
 Wait for a loading page to finish. If the destination is loading, changes document, closes or loses focus, Artery can discard the characters that arrived with the shortcut. A live page can also handle typing itself. The tests cover synthetic Mac keystrokes and plain text areas. Other keyboard layouts, input methods, accessibility tools and complex editors need testing.
 
@@ -176,8 +176,8 @@ The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read
 - [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. Switching tabs detaches the old view while keeping the live document. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
 - [cocoa.blood](../native/cocoa.blood) declares the Objective-C classes, messages and native functions. [events.blood](../native/events.blood) registers the menu target, navigation delegate and WebKit observers. Changes to the title, address, theme color or background wake the app, even when a page is detached. The callbacks queue one refresh per batch and preserve the order of navigation events. [pages.blood](../native/pages.blood) handles URLs, titles, view lifetimes and page colors.
 - [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and both tab-switching shortcuts from the focused web window to the installed Browse commands. Artery holds any following key events from the same batch until it can [check the destination](../native/handoff_checks.blood). The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
-- [palette_input.blood](../native/palette_input.blood) holds key events that follow Return on a highlighted live tab. It checks the selected tab against the visible result, lets WebKit process focus and repeats the document and responder checks before sending the events. A different selection cancels the handoff.
-- [commands.blood](../native/commands.blood) consumes typed requests from the existing [Blood UI](../core/chrome.blood). The tab model, navigation parser, appearance, zoom rules and command search share code with the desktop alpha. The native target omits commands whose platform behavior still lives in Swift.
+- [palette_input.blood](../native/palette_input.blood) routes navigation shortcuts from the Blood editor using the active window’s installed menu items. It also holds key events that follow Return on a highlighted live tab. It checks the selected tab against the visible result, lets WebKit process focus and repeats the document and responder checks before sending the events. A different selection cancels the handoff.
+- [commands.blood](../native/commands.blood) consumes typed requests from the existing [Blood UI](../core/chrome.blood). The tab model, navigation parser, appearance, zoom rules and command search share code with the desktop alpha. The host declares which commands it supports before ranking the results. [Search](../core/search.blood) reuses the saved-page index between openings until the bookmarks change.
 - The compiler builds a single executable. Artery’s host and interface code in this target are Blood. The official Blood UI package has Objective-C platform sources. Apple provides AppKit, WebKit, Metal and other system frameworks. Artery does not implement its own web engine here.
 
 Blood 0.0.24 rejected the fetched `objc` package’s class-builder functions because they require `std.Unsafe`. The host uses the compiler’s Objective-C bindings, a local list of permitted symbols and two [unmodified files from Blood](../native/objc/README.md) to handle a local mouse monitor and WebKit’s asynchronous Find results. [input.blood](../native/input.blood) routes toolbar presses through the editor while leaving sites and native window controls alone. Native message signatures, ownership and callback lifetimes require review. The desktop alpha still uses its separate Swift host.
@@ -212,11 +212,47 @@ python3 tests/blood_host.py "$exe" handoff
 python3 tests/blood_host.py "$exe" typing:100 edits.json
 python3 tests/blood_media.py ".build/Artery Blood.app"
 python3 tests/blood_sites.py ".build/Artery Blood.app"
-python3 tests/blood_bookmarks.py ".build/Artery Blood.app"
+python3 tests/blood_bookmarks.py ".build/Artery Blood.app" library-keys.json
 python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.31 verification
+
+The [171 browser checks](results/blood-host/0.31/host.log) include typing immediately after ⌘K in New Tab, returning to the unfinished address with Escape, and finding an imported folder from both a web page and New Tab. Both Blood engines passed [61 core tests](results/blood-host/0.31/core.log). The tests compare ranked results with a fresh search before and after replacing saved pages, even when the number of bookmarks stays the same. The shared desktop interface is unchanged. See the [development build identifiers](results/blood-host/0.31/linkage.txt).
+
+### Opening ⌘K with 10,000 bookmarks
+
+Immediately after importing a full library, the test searched for the last admitted bookmark by typing its folder name, “orchard”. Each launch ran 21 searches from a restored web page, then 21 from New Tab. Escape dismissed each search. The window had to be key and its focus had to match the starting point. Each search checked the leading result’s type and full URL. All 252 searches across both builds returned the expected bookmark.
+
+Times in milliseconds include processing the synthetic key and completing the browser render pass. For each build, the three launches used fresh, separately signed test containers. The baseline is the 0.30.0 source at 0a04f15 with the same focused keyboard test. The build order was 0.30, 0.31, 0.31, 0.30, 0.31, 0.30. The [samples](results/blood-host/0.31/library.json) are grouped by version and launch. Each triple gives the zero-based search number, character number (zero means opening) and nanoseconds.
+
+| Action | Samples per build | 0.30 median | 0.30 p95 | 0.31 median | 0.31 p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First opening after import | 3 | 18.17 | 18.90 | 17.01 | 17.02 |
+| Reopen from web page | 60 | 8.41 | 9.00 | 8.43 | 8.72 |
+| Open from New Tab | 63 | 29.87 | 33.94 | 8.50 | 10.05 |
+| First query character | 126 | 6.16 | 8.85 | 8.25 | 13.76 |
+| All query characters | 882 | 8.31 | 12.04 | 8.31 | 9.55 |
+| Reopen through first key on page | 60 | 16.64 | 17.29 | 16.66 | 17.65 |
+| Open through first key on New Tab | 63 | 30.64 | 35.47 | 16.72 | 23.99 |
+
+The last two rows sum each opening with its own first query character. The first character measured alone got slower. From New Tab the median for both steps together fell from 30.64 to 16.72 ms. From a web page it stayed near 16.6 ms. Further work should track both the initial keystroke and the whole sequence.
+
+The New Tab field now uses the same installed navigation shortcuts as a web page. Artery also moves prepared bookmark rows between searches and ranks once per opening. These measurements cover the combined changes. The first-open samples are too few for a general latency claim.
+
+### Tracking long pauses
+
+Two of 1,100 openings in an instrumented 0.30.0 build took about half a second. The [slow frame trace](results/blood-host/0.31/slow-open.log) places one pause in a synchronous Core Animation flush. The host timestamps are cumulative nanoseconds. The Metal trace reports microseconds for each phase in a 20-frame group. The longest flush took 501,179 microseconds.
+
+Artery groups the first covered frame in a Core Animation transaction. This keeps the system from having to flush partway through that update. See [Apple’s transaction documentation](https://developer.apple.com/documentation/quartzcore/catransaction/flush%28%29). Across [14 completed diagnostic runs](results/blood-host/0.31/opening-traces.json) with this change, 1,400 openings had a 5.10 ms p95 and a 22.07 ms maximum. The before and after runs both had an 8.55 ms p95 for subsequent query keys. Four baseline runs and all grouped runs used the additional Metal trace. One further grouped run stalled at the 28th switch while a separate test app opened. That incomplete run is excluded. Three subsequent isolated runs passed. A rare pause can still recur. Hardware checks of the displayed transition and real input methods remain open.
+
+### Switching among 100 live tabs
+
+On a 32 GB M1 Pro with macOS 27.2.1 on AC power, the [palette frame test](results/blood-host/0.31/palette-icons-100.json) opened ⌘K in 9.86 ms at p95. Return through page confirmation took 82.74 ms at p95. This still misses the 50 ms goal. In the [palette typing test](results/blood-host/0.31/palette-typing-100.json) the first character reached the editor in an estimated 12.00 ms at p95. All drafts and icons survived. The same build passed the sequential [Next Tab frame](results/blood-host/0.31/keys-100.json) and [typing](results/blood-host/0.31/typing-100.json) tests. Page confirmation includes two animation callbacks, a draft check and an updated title. The tests use synthetic events and local pages. They exclude physical keyboard latency and display scanout.
+
+The download checks passed with ten empty-path sandbox diagnostics. Real sign-in providers, passkeys and hardware calls still need verification.
 
 ## 0.30 verification
 
