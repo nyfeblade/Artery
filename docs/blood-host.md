@@ -1,4 +1,4 @@
-# Artery Blood 0.35.0 for macOS
+# Artery Blood 0.36.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -23,6 +23,10 @@ These previews show the Blood UI layer in a test window. WebKit content and macO
 ## Switch and type
 
 Press **Control–Tab** to return to the last tab you used in this window. Press it again to switch back. For example, leave a document to check another page, then press Control–Tab and continue writing. The shortcut also works from New Tab and the command palette.
+
+When macOS delivers several **⇧⌘]** or **⇧⌘[** presses together, Artery goes directly to the final tab. Moving in the opposite direction cancels steps. A pinned tab keeps its place at the front of the list. Skipped pages stay unloaded after a restart. Control–Tab returns to the last tab you saw. Steps that arrive separately still take effect individually.
+
+If the destination is still loading, **⌘K**, **⌘L** and **⌘T** can take your next keystrokes. Artery discards plain text intended for a webpage if it cannot verify the destination editor in time.
 
 Look for **⌃⇥** beside the tab in ⌘K, type **last used tab**, or choose **Browse → Switch to Last Used Tab**. Pinning or moving the tab keeps it available. Closing it makes the next most recent open tab eligible. This list holds the last 32 distinct selections in this window. It starts fresh after a relaunch. The shortcut disappears from Browse when there is no recent destination.
 
@@ -220,6 +224,9 @@ python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
 python3 tests/blood_host.py "$exe" handoff
 python3 tests/blood_host.py "$exe" quick
+python3 tests/blood_host.py "$exe" sweep
+python3 tests/blood_host.py "$exe" 100 direct.json --shuffle 36
+python3 tests/blood_host.py "$exe" palette-icons:100 command.json --shuffle 36
 python3 tests/blood_host.py "$exe" last:100 last.json
 python3 tests/blood_host.py "$exe" last-typing:100 last-edits.json
 python3 tests/blood_host.py "$exe" wake
@@ -233,6 +240,33 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.36 verification
+
+### Rapid navigation across parked tabs
+
+The [keyboard test](../native/sweep_checks.blood) starts on tab 2 with two live editors, a pin and 98 tabs with saved addresses in the window model. It posts 43 Next Tab presses, ⌘K and the letters “am” in one batch. With the [previous keyboard path](results/blood-host/0.36/baseline.log), Artery stopped at tab 3 and the palette never opened. The [updated browser](results/blood-host/0.36/host.log) reached tab 45. It showed the query while the server was still delaying the page response. The timer starts before the first simulated key and stops when Blood sees the query in its search field. There is no intentional delay to collect shortcuts.
+
+The test then moved 48 steps back and four forward, wrapped to the pinned editor and inserted a trusted keystroke. Control–Tab returned to tab 45. More checks separated two runs with typed letters, reversed direction, followed 99 steps with ⌘L and opened New Tab from the address editor. The [loopback server](../tests/blood_host.py) saw exactly three page requests and the pin’s icon request. No skipped page was requested. This exercises the same saved tab model used on relaunch in an isolated window. The profile suite separately verifies loading one page from a 100-tab archive. Physical key repeat, other keyboard layouts and input methods still need testing.
+
+The [238 browser checks](results/blood-host/0.36/host.log) include cancellation after a page change or close. The [67 core tests](results/blood-host/0.36/core.log) passed with verdict caching disabled in both Blood runners. The desktop interface stayed unchanged. WebKit emitted ten empty-path sandbox diagnostics during download checks. Contents, quarantine and cleanup passed. See the [local development executable](results/blood-host/0.36/linkage.txt) and the packaged checksums for the two builds.
+
+### Shuffling 100 live tabs
+
+The [driver](../tests/blood_host.py) accepts a seed after `--shuffle` for direct selection, palette selection and palette typing. It sends the complete order to the [Blood test](../native/shortcut_checks.blood), which rejects missing IDs, duplicate IDs and a first choice that is already active. Python verifies the exact visit order. Each run records the time since the server received each page request and since it received the last one. These ages use the local wall clock. Total time uses a monotonic clock.
+
+These four diagnostic runs used the 0.35 keyboard path with the new measurement code, before changing navigation. Every tab was already live. Each visit checked that the draft and document survived, waited for two animation callbacks and observed the page title. ⌘K runs include site icons and start the selection clock at Return. The numbers describe individual launches and do not measure display hardware.
+
+| Path and seed | Focus p95 (ms) | Visibility event p95 (ms) | Page confirmation p95 (ms) | Over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Direct 36](results/blood-host/0.36/order-a.json) | 2 | 141 | 166.29 | 14/100 |
+| [⌘K 36](results/blood-host/0.36/cmd-a.json) | 3 | 137 | 151.55 | 12/100 |
+| [Direct 98](results/blood-host/0.36/order-b.json) | 2 | 151 | 165.51 | 15/100 |
+| [⌘K 98](results/blood-host/0.36/cmd-b.json) | 3 | 54 | 66.09 | 7/100 |
+
+The previous measurements suggested checking requests aged 5 to 11 seconds. This time 38 of 193 switches in that interval exceeded 50 ms, compared with 10 of 207 outside it. Request age, time since launch and order can still vary together. These observations do not establish a cause.
+
+A separate test page requested one more animation callback from its focus handler. It measured that callback and the last time the document became hidden in place of the two frame intervals. At p95 the callback arrived at [130 ms in direct selection](results/blood-host/0.36/frame1.json) and [74 ms with Next Tab](results/blood-host/0.36/frame3.json), close to the visibility event in each run. The additional callback had no recorded time for tab 100 in two ⌘K attempts, including a repeat with a different focus guard. Those attempts failed the measurement check. The standard measurements above use the original page. Upstream WebKit [queues the visibility event](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/dom/Document.cpp) separately from [focus updates](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/Page.cpp). The 50 ms goal across individual live tabs is still open.
 
 ## 0.35 verification
 

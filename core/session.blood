@@ -40,12 +40,18 @@ pub fn Session.select(mut s: Session, id: u64) -> u64 {
     s.active
 }
 
-pub fn Session.step(mut s: Session, forward: bool) -> u64 {
-    let n = s.tabs.len()
+// Resolve a run in displayed order, including pinned tabs. A burst
+// should wake only the final page, even if the run wraps several times.
+pub fn Session.step_target(s:Session,ahead:u64,back:u64) -> u64 {
     let .Some(i) = s.index(s.active) else { return 0 }
-    let delta = if forward { 1 } else { n - 1 }
-    s.active = s.tabs[(i + delta) % n].id
-    s.active
+    let n = s.tabs.len()
+    s.tabs[(i + n + ahead%n - back%n)%n].id
+}
+
+pub fn Session.step(mut s: Session, forward: bool) -> u64 {
+    let id = if forward { s.step_target(1,0) } else { s.step_target(0,1) }
+    if id != 0 { s.active = id }
+    id
 }
 
 pub fn Session.open(mut s: Session, background: bool) -> u64 {

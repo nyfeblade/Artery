@@ -81,6 +81,23 @@ priv fn type_marker(window:Cocoa,id:u64) needs { Apple } {
     press(window,"z",6,0)
 }
 
+// Optional explicit order for a loopback run. Keys and Control–Tab
+// have fixed destinations. Only direct and palette selection can vary.
+pub fn Trial.set_order(mut t:Trial,text:str) {
+    assert t.live == 2 || t.live == 10 || t.live == 100
+    assert t.via.is_empty() || t.via == "palette" || t.via == "palette-typing"
+    let items = text.split(",")
+    assert items.len() == t.live
+    let seen = Vec.filled<bool>(t.live+1,false)
+    for part in items {
+        let id = std.num.parse_u64(part) ?? 0
+        assert id > 0 && id <= t.live && !seen[id]
+        seen[id] = true
+        t.order.push(id)
+    }
+    assert t.order[0] != t.live
+}
+
 // Check each page after WebKit has detached and reattached it. The local
 // document can report success only after checking its input and its DOM.
 pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
@@ -144,7 +161,8 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         t.began = Apple.clock(8)
         t.stage = if t.settle { 5 } else { 2 }
     } else if t.stage == 2 {
-        let id = if quick { if t.checked%2 == 0 { t.live } else { t.live/2 } }
+        let id = if !t.order.is_empty() { t.order[t.checked] }
+            else if quick { if t.checked%2 == 0 { t.live } else { t.live/2 } }
             else if t.via == "typing" || t.via == "keys" { 1+t.checked } else { 1+(t.checked*37)%t.live }
         assert id != b.active && !b.covered
         t.target_id = id

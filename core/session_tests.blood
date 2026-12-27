@@ -14,6 +14,18 @@ test "closing a background tab keeps the foreground and late events are ignored"
     assert w.session.valid()
 }
 
+test "one keyboard batch resolves only the final tab in displayed order" {
+    let s = Session {}
+    assert s.step_target(4,3) == 0
+    for _ in 0..100 { let _ = s.open(true) }
+    assert s.select(2) == 2 && s.step_target(43,0) == 45
+    assert s.active == 2 && s.step_target(300,101) == 1
+    assert s.step_target(5,105) == 2 && s.step_target(500,502) == 100
+    s.pin(52)
+    assert s.step_target(0,2) == 52 && s.step_target(50,0) == 53
+    assert s.active == 2 && s.step_target(std.u64.MAX,std.u64.MAX) == 2
+}
+
 test "one hundred tabs wrap and persist selection and pins" {
     let w = restore([])
     for i in 1..100 {

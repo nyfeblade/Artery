@@ -3,6 +3,7 @@ import http.server
 import json
 import math
 import os
+import random
 import re
 import statistics
 import tempfile
@@ -16,6 +17,7 @@ from pathlib import Path
 class Pages(http.server.BaseHTTPRequestHandler):
     detached = threading.Event()
     routes = []
+    requested = {}
 
     def do_POST(self):
         self.routes.append("POST " + self.path)
@@ -23,6 +25,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
         self.close_connection = True
 
     def do_GET(self):
+        if self.path.startswith("/live/"):
+            self.requested[int(self.path.split("/")[-1])] = time.time_ns()
         self.routes.append(self.path)
         if with_icons and re.fullmatch(r"/icons/[1-9]\d{0,2}\.png", self.path):
             self.send_response(200)
@@ -226,6 +230,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 })
                 requestAnimationFrame(() => field.focus())
                 </script>""".replace("REPEATED_EDITS", "true" if alternating else "false")
+        if self.path == "/deferred":
+            time.sleep(0.65)
+            snippets[self.path] = "<title>Deferred</title>"
         if self.path in ("/amber", "/basil"):
             snippets[self.path] = """
                 <textarea autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><script>
@@ -250,7 +257,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 field.addEventListener("focus", report)
                 field.addEventListener("input", report)
                 requestAnimationFrame(() => field.focus())
-                </script>""".replace("QUICK_CHECK", "true" if workload == "quick" else "false")
+                </script>""".replace("QUICK_CHECK", "true" if workload in ("quick", "sweep") else "false")
         if self.path not in snippets:
             self.send_error(404)
             return
@@ -276,7 +283,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick")
+    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick", "sweep")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -297,6 +304,10 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         subprocess.run(args, timeout=40, check=True)
         if workload == "wake":
             assert Pages.routes == ["/wake"], Pages.routes
+        if workload == "sweep":
+            assert Pages.routes.count("/favicon.ico") == 1, Pages.routes
+            assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/amber", "/basil", "/deferred"], Pages.routes
+            print("PASS 100 tabs, three page requests, one pinned icon and no requests for skipped pages")
         if workload == "quick":
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "handoff":
@@ -316,6 +327,22 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
             flags = [str(count), via, "icons" if with_icons else "", "settle" if settled else ""]
+            order = None
+            if "--shuffle" in sys.argv[3:]:
+                if via not in ("", "palette", "palette-typing"):
+                    raise ValueError("Tab order can vary only for direct selection and ⌘K")
+                position = sys.argv.index("--shuffle", 3)
+                if position + 1 == len(sys.argv):
+                    raise ValueError("Supply an integer after --shuffle")
+                seed = int(sys.argv[position + 1])
+                order = list(range(1, count + 1))
+                rng = random.Random(seed)
+                # The final tab is already on screen. Require a real first switch.
+                while True:
+                    rng.shuffle(order)
+                    if order[0] != count:
+                        break
+                flags.append(",".join(map(str, order)))
             measure = "--family" in sys.argv[3:]
             if measure:
                 import family
@@ -372,7 +399,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             print("Footprints at rest", counters["measurements"]["idle"])
             print("Idle counters", counters["interval"])
         result = {"order": [r[0] for r in records]}
-        if alternating:
+        if order is not None:
+            assert result["order"] == order
+        elif alternating:
             assert result["order"] == [count, count // 2] * (count // 2)
         elif via in ("keys", "typing"):
             assert result["order"] == list(range(1, count + 1))
@@ -416,6 +445,12 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert abs(end - begin - row[2]) < 1_000_000
             assert begin // 1_000_000 <= events[0] <= events[-1] <= end // 1_000_000
             assert events == sorted(events)
+        # Page request age is measured at the switch, not at completion.
+        # The loopback server and the app use the same wall clock.
+        assert sorted(Pages.requested) == list(range(1, count + 1))
+        result["requestAgeMs"] = [(row[1] - Pages.requested[row[0]]) / 1e6 for row in stamps]
+        result["sinceLastRequestMs"] = [(row[1] - Pages.requested[count]) / 1e6 for row in stamps]
+        assert min(result["requestAgeMs"]) > 0
         for index, name in enumerate(points, 2):
             result[name] = [row[index] - row[1] // 1_000_000 for row in stamps]
         result["titleDelayEstimateMs"] = [row[-1] // 1_000_000 - row[-2] for row in stamps]
@@ -433,7 +468,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                 continue
             pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
-        if len(sys.argv) > 3 and sys.argv[3] != "--settle":
+        if len(sys.argv) > 3 and not sys.argv[3].startswith("--"):
             if measure:
                 result["familyEstimate"] = counters
             Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")

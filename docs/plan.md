@@ -42,6 +42,8 @@ Version 0.34.0 changes how quiet windows wait for work and checks WebKit documen
 
 Version 0.35.0 adds Firefox XPI import and a [⌘K shortcut to an approved extension tab](blood-host.md#035-verification). The local form verifies the chosen test account after switching. The [Proton Pass startup check](sign-in.md#isolated-startup-results) showed a popup with no detected sign-in option. Check a signed, supported provider on a controlled HTTPS domain before recommending a switch. Keep passkey registration and authentication as separate milestones.
 
+Version 0.36.0 [preserves rapid tab shortcuts](blood-host.md#036-verification) when a restored page has yet to load. The test checks the actual server requests, pinned order, both editors and the last displayed tab. Shuffling the order of 100 live tabs reproduced long page delays without ⌘K. Investigate WebKit scheduling with real documents and randomized intervals, measure first visible pixels, and keep physical key repeat and composition in the input matrix.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

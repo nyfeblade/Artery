@@ -1,0 +1,118 @@
+namespace artery
+
+// Post complete shortcuts before AppKit drains its queue. A hundred tabs
+// include two live editors and 98 parked pages. Only one parked page is
+// expected to load during the entire run.
+pub fn Trial.sweep_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    if t.ticks == 220 {
+        let stage = t.stage
+        let id = b.active
+        let count = b.pages.len()
+        let overlay = b.covered
+        std.sys.Stdio.eprintln("Sweep waiting at $stage on tab $id, $count live views, overlay $overlay")
+        for page in b.pages {
+            let title = page.title
+            std.sys.Stdio.eprintln("Page '$title'")
+        }
+    }
+    assert t.ticks < 240
+    match t.stage {
+        0 => b.load("$base/amber")
+        1 => {
+            if !ready(b,"amber ready") { return false }
+            b.act(Request { name:"new" })
+            b.load("$base/basil")
+        }
+        2 => {
+            if !ready(b,"basil ready") { return false }
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+                w.session.pin(1)
+                for n in 3..101 {
+                    let id = w.session.open(true)
+                    let path = if id == 45 { "deferred" } else { "skipped/$id" }
+                    assert id == n && w.session.update(id,"$base/$path","Tab $id")
+                }
+                w.tabs_revision += 1
+            }
+            b.dirty = true
+        }
+        3 => {
+            assert b.active == 2 && b.pages.len() == 2 && b.quick_tab == 1
+            t.began = Apple.clock(8)
+            for _ in 0..43 { press(b.window,"]",30,1179648) }
+            press(b.window,"k",40,1048576)
+            press(b.window,"a",0,0)
+            press(b.window,"m",46,0)
+        }
+        4 => {
+            if !b.covered || !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.panel is .Search && d.state.palette.query.value == "am"
+            }) { return false }
+            assert b.active == 45 && b.pages.len() == 3 && b.quick_tab == 2
+            assert Apple.loading(b.pages[2].view) && b.pages[2].commits == 0
+            let ms = (Apple.clock(8)-t.began)/1000000
+            std.sys.Stdio.eprintln("Sweep 43 steps through palette input $ms ms")
+            std.sys.Stdio.eprintln("PASS ⌘K and its query arrived before the requested tab committed")
+            press(b.window,"\u{1b}",53,0)
+        }
+        5 => {
+            if b.covered || !ready(b,"Deferred") { return false }
+            for _ in 0..48 { press(b.window,"[",33,1179648) }
+            for _ in 0..4 { press(b.window,"]",30,1179648) }
+            press(b.window,"a",0,0)
+        }
+        6 => {
+            if !ready(b,"amber a 0") { return false }
+            assert b.active == 1 && b.quick_tab == 45 && b.pages[1].title == "basil ready"
+            assert b.pages.len() == 3 && b.pages[2].commits == 1
+            std.sys.Stdio.eprintln("PASS mixed directions wrapped to the pin and typed only in its live editor")
+            press(b.window,"\t",48,262144)
+        }
+        7 => {
+            if b.active != 45 || !ready(b,"Deferred") { return false }
+            assert b.quick_tab == 1 && b.pages.len() == 3
+            std.sys.Stdio.eprintln("PASS Control-Tab returned to the last displayed tab after a run of shortcuts")
+            for _ in 0..57 { press(b.window,"]",30,1179648) }
+            press(b.window,"b",11,0)
+            press(b.window,"]",30,1179648)
+            // The edit is a boundary. The next step returns to a live
+            // editor by reversing immediately, without visiting tab 3.
+            press(b.window,"[",33,1179648)
+            press(b.window,"c",8,0)
+        }
+        8 => {
+            if !ready(b,"basil bc 0") { return false }
+            assert b.active == 2 && b.quick_tab == 45 && b.pages[0].title == "amber a 0"
+            for page in b.pages { assert page.commits == 1 && page.finishes == 1 }
+            std.sys.Stdio.eprintln("PASS typing split the shortcut groups and opposite steps canceled without changing focus")
+            for _ in 0..99 { press(b.window,"]",30,1179648) }
+            press(b.window,"l",37,1048576)
+            press(b.window,"z",6,0)
+        }
+        9 => {
+            if b.active != 1 || !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.editing && d.state.field.value == "z"
+            }) { return false }
+            assert b.pages[1].title == "basil bc 0" && b.quick_tab == 2
+            std.sys.Stdio.eprintln("PASS 99 queued steps and ⌘L kept the typed address out of both editors")
+            press(b.window,"]",30,1179648)
+            press(b.window,"t",17,1048576)
+            press(b.window,"y",16,0)
+        }
+        10 => {
+            if b.active != 101 || !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                !d.state.page && d.state.field.value == "y"
+            }) { return false }
+            assert b.pages.len() == 3 && b.quick_tab == 2
+            assert b.pages[0].title.starts_with("amber a ") && b.pages[1].title.starts_with("basil bc ")
+            std.sys.Stdio.eprintln("PASS a step from the address field followed by ⌘T typed only in New Tab")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}
