@@ -15,7 +15,7 @@ import threading
 from fixture_provider import package
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
-FILTERED = ("blocked", "inherited", "restored", "private", "parked", "companion")
+FILTERED = ("blocked", "inherited", "restored", "private", "parked", "companion", "incoming", "revisit")
 PAGES = FILTERED + ("before", "separate", "direct", "after", "optout")
 UNSENT = ("cancelled", "replaced")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
@@ -120,6 +120,10 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == "/favicon.ico":
             return self.send_error(404)
         stage, _, name = self.path.lstrip("/").partition("/")
+        if stage == "revisit?from=app" and not name:
+            stage = "revisit"
+        elif stage == "revisit" and not name:
+            return self.send_error(400)
         if stage not in PAGES + TRIP + UNSENT + ("queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
@@ -194,13 +198,17 @@ class Fixture(BaseHTTPRequestHandler):
 def profiles(root, port):
     root.mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
-    for name in ("old", "off", "on", "recover", "bad"):
+    for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name
         folder.mkdir(mode=0o700)
         tabs = [{"id": i, "url": base + stage, "title": stage, "pinned": False}
                 for i, stage in enumerate(("restored", "parked", "companion"), 1)]
         saved = {"version": 1, "mode": 0, "layout": 0,
                  "session": {"version": 1, "active": 1, "next": 4, "tabs": tabs}}
+        if name == "external":
+            for i, tab in enumerate(tabs):
+                tab["url"] = base + f"queued/old-{i}"
+            tabs[0]["pinned"] = True
         if name != "old":
             saved["ad_block"] = name != "off"
         data = json.dumps(saved).encode()
@@ -219,6 +227,17 @@ def check_profile(root):
     assert (root / "on/window.open").read_bytes() == b""
     assert b"cancelled" not in primary.read_bytes() and b"replaced" not in primary.read_bytes()
     print("PASS clean checkpoint kept the preference through rule failure in both copies")
+    external = root / "external/window-v1.json"
+    assert external.read_bytes() == external.with_suffix(".json.recovery").read_bytes()
+    state = json.loads(external.read_bytes())
+    session = state["session"]
+    assert state["ad_block"] and session["active"] == 6 and session["next"] == 7
+    assert session["tabs"][0]["pinned"] and len(session["tabs"]) == 6
+    assert [tab["url"].split("/", 3)[3] for tab in session["tabs"]] == [
+        "queued/old-0", "queued/old-1", "queued/old-2", "revisit?from=app#first",
+        "queued/unopened", "incoming#last"]
+    assert all("from=app" not in tab["title"] for tab in session["tabs"])
+    print("PASS saved all incoming links during rule failure in both session copies")
 
 
 def main():
@@ -263,6 +282,7 @@ def main():
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS original requested once across the Side Trip and two resizes")
+    print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")
     if ("signin", "target", "") in expected:
         assert not (root / "Provider.zip").exists()

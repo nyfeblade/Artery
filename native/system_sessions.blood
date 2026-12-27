@@ -123,7 +123,8 @@ pub fn system_link(text:Cocoa) -> Option<Cocoa> needs { Apple,SystemSessions } {
         if n == 0 || n > 65535 { return .None }
     }
     let address = read_string(Apple.address(url),65536)
-    if visit_host(address).is_empty() { return .None }
+    let host = visit_host(address)
+    if host.is_empty() || host.len() > 255 { return .None }
     .Some(url)
 }
 
@@ -133,32 +134,57 @@ pub fn receive_web_link(receiver:u64,_sel:u64,descriptor:u64,_reply:u64) {
         let .Some(queue) = Apple.attached(Cocoa { raw:receiver },Apple.selector(c"arteryWebLinks")) else { return }
         let .Some(value) = SystemSessions.parameter(Cocoa { raw:descriptor },0x2d2d2d2d) else { return }
         let .Some(text) = SystemSessions.string(value) else { return }
+        let pending = Apple.count(queue)
+        if pending >= 256 { return }
         let .Some(url) = system_link(text) else { return }
-        if Apple.count(queue) >= 256 { return }
         Apple.push(queue,url)
-        wake_app()
+        if pending == 0 { wake_app() }
     }
 }
 
-pub fn NativeWindow.open_links(mut b:NativeWindow,queue:Cocoa) needs { Apple,objc.BlockRuntime } {
-    if b.temporary || !b.running || b.files.closing || Apple.sheet(b.window).is_some() { return }
-    let .Some(url) = Apple.first(queue) else { return }
-    let request = Apple.request(Apple.request_class(),url)
-    Apple.pop(queue,0)
-    let room = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs.len() < 20000 }
-    if !room { b.notify("Too many open tabs"); return }
-    // Never let a sender replace an in-progress page, sign-in or editor.
-    let blank = b.web().is_none() && b.recovery == 0 && !b.covered &&
+// Keep pending links in their own FIFO while the current document owns
+// a prompt or a command. Never deliver ordinary URLs to a private window.
+fn NativeWindow.ready_for_links(b:NativeWindow) -> bool needs { Apple } {
+    !b.temporary && b.running && !b.files.closing && !b.covered && b.prompt.ticket == 0 &&
+        !b.defer_keys && !b.open_editor && !b.has_commands() &&
+        Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_none() &&
+        std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.outbox.is_empty() && !d.state.palette.visible() }
+}
+
+// Drain only the callbacks present at entry. No WebKit calls or focus
+// changes while updating the session. A burst creates one selected page.
+fn NativeWindow.take_links(mut b:NativeWindow,queue:Cocoa) -> bool needs { Apple } {
+    let n = Apple.count(queue)
+    if n == 0 || !b.ready_for_links() { return false }
+    let reuse = b.web().is_none() && b.recovery == 0 &&
         std.hot.with_box<Desktop,bool>(b.slot) { d =>
             !d.state.editing && d.state.field.value.is_empty() && d.state.home_field.value.is_empty()
-        } &&
-        std.hot.with_box<Window,bool>(b.handle) { w =>
-            let tab = w.session.tabs[w.session.index(w.session.active) ?? 0]
-            tab.url.is_empty() && !tab.pinned
         }
-    if !blank { b.act(Request { name:"new" }) }
-    b.navigate(request)
+    let links:Vec<str> = []
+    for _ in 0..n {
+        let .Some(url) = Apple.first(queue) else { break }
+        links.push(read_string(Apple.address(url),65536))
+        Apple.pop(queue,0)
+    }
+    let previous = b.active
+    let w = std.hot.box_take<Window>(b.handle)
+    let accepted = w.accept_links(links,reuse)
+    b.active = w.session.active
+    std.hot.box_put(b.handle,move w)
+    if accepted < n { b.notify("Too many open tabs") }
+    if accepted == 0 { return false }
+    if previous != b.active && b.ads.waiting() { b.park_unstarted(previous) }
+    b.recovery = 0
+    b.dirty = true
+    true
+}
+
+pub fn NativeWindow.open_links(mut b:NativeWindow,queue:Cocoa) -> bool needs { Apple,objc.BlockRuntime } {
+    if Apple.sheet(b.window).is_some() || !b.take_links(queue) { return false }
+    if b.find_owner != 0 { b.end_find(false) }
+    b.resume_page()
     Apple.front(b.window,.None)
+    true
 }
 
 @c_fn("artery_system_session")

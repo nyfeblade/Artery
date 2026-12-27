@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.51.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.52.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -23,6 +23,8 @@ The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and W
 Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **Control–Tab** in the Blood app to switch back and forth between your two most recent tabs. **⇧⌘]** and **⇧⌘[** still step through tabs in order. Choose an open tab in ⌘K, press Return and [keep typing in its editor](docs/blood-host.md#switch-and-type). On New Tab, open ⌘K while entering an address and press Escape to return to the draft. See the [100-tab and 10,000-bookmark results](docs/blood-host.md#031-verification).
 
 **⌘-click** a regular link to [open it in the background](docs/blood-host.md#background-tabs) and keep reading. In ⌘K, press **⇧⌘Return** on an address, bookmark, history result or web search. The tab waits to load until you select it. Find waiting tabs with `queued` in ⌘K.
+
+When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-sign-in) together, Artery selects the last one and queues the others. The regular session keeps their addresses even if ad-blocker setup fails. Look for them with **⌘K** and `queued`.
 
 Try [Side Trips](docs/blood-host.md#side-trips) in the Blood preview. **Shift-click** a link to open it beside the page. **Escape** returns to the original and keeps the other page as a tab, or click the checkmark to keep the split. New Tab drafts now follow their tabs when you switch.
 

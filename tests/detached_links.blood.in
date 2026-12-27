@@ -1,0 +1,161 @@
+namespace artery
+
+// Create Get URL descriptors in this process. Never register a system
+// handler, send an event to another application or open a real window.
+extern service LinkCheck {
+    @objc("arteryWebLink:reply:") fn deliver(owner:Cocoa,event:Cocoa,reply:Option<Cocoa>)
+    @objc_class("NSAppleEventDescriptor") fn descriptor() -> ObjcClass
+    @objc("appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:")
+    fn event(cls:ObjcClass,kind:u32,id:u32,target:Option<Cocoa>,reply:i16,transaction:i32) -> Cocoa
+    @objc("descriptorWithString:") fn value(cls:ObjcClass,text:Cocoa) -> Cocoa
+    @objc("setParamDescriptor:forKeyword:") fn put(event:Cocoa,value:Cocoa,key:u32)
+}
+
+priv fn incoming(owner:Cocoa,link:str) needs { Apple,LinkCheck } {
+    let cls = LinkCheck.descriptor()
+    let event = LinkCheck.event(cls,0x4755524c,0x4755524c,.None,-1,0)
+    if !link.is_empty() {
+        let text = apple_string(link)
+        defer Apple.release(text)
+        LinkCheck.put(event,LinkCheck.value(cls,text),0x2d2d2d2d)
+    }
+    LinkCheck.deliver(owner,event,.None)
+}
+
+priv fn project_external_tab(b:NativeWindow,url:str) needs { ui.WindowHost } {
+    let empty = std.bytes.of_str("")
+    let flags = PageState {
+        page:!url.is_empty(),busy:false,back:false,forward:false,editor:url.is_empty(),downloading:false,
+        addon_available:false,addon_active:false,copied:false,notice_kind:0,appearance:0,layout:0,
+        dark:false,contrast:false,recovery:0,tint:0
+    }
+    project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),empty,empty,PaneState { tint:0,https:false },empty)
+}
+
+priv fn check_link_draft(owner:Cocoa,queue:Cocoa,base:str) needs { Apple,LinkCheck,ui.WindowHost } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    for address in [false,true] {
+        project_external_tab(b,"")
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.art.available = true
+            d.state.editing = address
+            if address { d.state.field.set("Tokyo 東京") } else { d.state.home_field.set("café") }
+        }
+        let url = "$base/queued/draft"
+        incoming(owner,url)
+        b.defer_keys = true
+        assert !b.take_links(queue) && Apple.count(queue) == 1
+        b.defer_keys = false
+        let pending = Apple.selector(c"arteryPendingKeys")
+        let events = Apple.make(Apple.array())
+        Apple.attach(b.window,pending,events,1)
+        Apple.release(events)
+        assert !b.take_links(queue) && Apple.count(queue) == 1 && b.active == 1
+        Apple.associate(b.window,pending,.None,1)
+        assert b.take_links(queue) && b.active != 1
+        project_external_tab(b,url)
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.drafts.len() == 1 }
+        b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model =>
+            let json = std.json.encode(model.session)
+            assert !json.contains("Tokyo") && !json.contains("café")
+            assert model.session.tabs[0].url.is_empty()
+            model.session.select(1)
+        }
+        project_external_tab(b,"")
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            if address { d.state.editing && d.state.field.value == "Tokyo 東京" } else { d.state.home_field.value == "café" }
+        }
+    }
+    close_model(move b)
+}
+
+priv fn check_links_batch(app:Cocoa,loop_ref:Cocoa,base:str,list:Cocoa,root:str)
+    needs { Apple,Archive,LinkCheck,LoadCheck,SystemSessions,ui.WindowHost,std.sys.Stdio } {
+    let bridge = system_bridge(false)
+    defer bridge.release()
+    let owner = bridge.owner
+    let queue = bridge.links
+    for bad in ["","file:///tmp/not-a-site","search words","https://name@site.test/",
+            "https://site.test:0","https://site.test:65536","about:blank","javascript:void(0)"] {
+        incoming(owner,bad)
+    }
+    assert Apple.count(queue) == 0
+    incoming(owner,"$base/revisit?from=app#first")
+    incoming(owner,"$base/queued/unopened")
+    assert Apple.count(queue) == 2
+    let child = detached_model(std.hot.box_new(restore([])),true)
+    assert !child.take_links(queue) && child.pages.is_empty() && Apple.count(queue) == 2
+    close_model(move child)
+
+    let w = restore([])
+    let p = open_profile("$root/external",mut w)
+    assert p.fd >= 0 && p.ad_block && p.recovery == 0 && w.session.tabs.len() == 3
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let failed = b.begin_ads()
+    b.covered = true
+    assert !b.take_links(queue) && b.active == 1
+    b.covered = false
+    b.prompt.ticket = 1
+    assert !b.take_links(queue) && b.active == 1
+    b.prompt.ticket = 0
+    assert Apple.count(queue) == 2 && b.take_links(queue) && !b.take_links(queue)
+    assert b.active == 5 && b.pages.is_empty()
+    b.wake_tab(b.active,frame)
+    assert b.pages.len() == 1 && b.pages[0].deferred == "$base/queued/unopened"
+    incoming(owner,"$base/incoming#last")
+    assert b.take_links(queue)
+    assert b.active == 6 && b.pages.is_empty() && Apple.count(queue) == 0
+    b.wake_tab(b.active,frame)
+    assert b.pages.len() == 1 && b.pages[0].deferred == "$base/incoming#last"
+    assert Apple.url(b.pages[0].view).is_none() && !Apple.loading(b.pages[0].view)
+    assert receive_ad_result(b.window,failed,0,1)
+    b.poll_ads()
+    assert b.ads.unavailable && b.ads.wanted() && !b.pages[0].deferred.is_empty()
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.library.history.is_empty() }
+    save_failed_state(mut p,mut b)
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS external Apple events rejected invalid URLs, waited for UI and skipped private delivery")
+
+    let again = restore([])
+    let profile = open_profile("$root/external",mut again)
+    assert profile.fd >= 0 && profile.ad_block && profile.recovery == 0 && again.session.active == 6
+    assert again.session.tabs[3].url == "$base/revisit?from=app#first" && again.library.history.is_empty()
+    let resumed = detached_model(std.hot.box_new(move again),false)
+    resumed.active = 6
+    let valid = resumed.begin_ads()
+    resumed.wake_tab(resumed.active,frame)
+    assert resumed.pages.len() == 1 && resumed.pages[0].deferred == "$base/incoming#last"
+    assert !receive_ad_result(resumed.window,failed,list.raw,0)
+    assert receive_ad_result(resumed.window,valid,list.raw,0)
+    resumed.poll_ads()
+    resumed.release_waiting()
+    assert resumed.ads.enabled && installed_ads(Apple.configuration(resumed.pages[0].view)).is_some()
+    await_title(app,loop_ref,resumed.pages[0].view,"incoming")
+    resumed.pages[0].read_events()
+    let _ = resumed.pages[0].refresh(resumed.handle)
+    assert resumed.pages[0].address == "$base/incoming#last" && resumed.pages[0].commits == 1
+    assert resumed.pages.len() == 1 && resumed.pages[0].deferred.is_empty()
+    resumed.active = std.hot.with_box_mut<Window,u64>(resumed.handle) { mut model => model.session.select(4) }
+    resumed.wake_tab(4,frame)
+    assert resumed.pages.len() == 2 && resumed.pages[1].id == 4
+    await_title(app,loop_ref,resumed.pages[1].view,"revisit")
+    resumed.pages[1].read_events()
+    let _ = resumed.pages[1].refresh(resumed.handle)
+    assert resumed.pages[1].address == "$base/revisit?from=app#first"
+    assert resumed.pages[1].remember(resumed.handle,true)
+    assert std.hot.with_box<Window,bool>(resumed.handle) { model =>
+        model.library.history.len() == 1 && model.library.history[0].url == "$base/revisit"
+    }
+    let original = resumed.pages[1].view.raw
+    let _ = resumed.begin_ads()
+    incoming(owner,"$base/queued/later")
+    assert resumed.take_links(queue) && resumed.active == 7
+    assert resumed.pages.len() == 2 && resumed.pages[1].view.raw == original && resumed.pages[1].commits == 1
+    clear_ad_request(resumed.window)
+    close_model(move resumed)
+    check_link_draft(owner,queue,base)
+    std.sys.Stdio.eprintln("PASS external delivery kept a committed page and both New Tab drafts intact")
+    assert commit_file("$root/external/window.open",[]) && Archive.release(profile.fd) == 0
+    std.sys.Stdio.eprintln("PASS external batch survived rule failure and restart, preserved fragments and omitted queries from history")
+}

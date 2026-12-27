@@ -193,6 +193,23 @@ fn NativeWindow.wake_tab(mut b:NativeWindow,id:u64,frame:Rect) needs { Apple } {
     b.dirty = true
 }
 
+// A second external delivery can supersede the first while rules compile.
+// Return only an untouched, address-backed GET to the ordinary tab queue.
+// A different pending URL, a live document or a split must stay intact.
+fn NativeWindow.park_unstarted(mut b:NativeWindow,id:u64) needs { Apple } {
+    if id == b.active || b.split.other(id) != 0 { return }
+    let .Some(i) = b.index(id) else { return }
+    let page = b.pages[i]
+    if page.deferred.is_empty() || page.committed || page.provisional || page.failed ||
+        page.opener != 0 || page.addon.is_some() || Apple.loading(page.view) || Apple.url(page.view).is_some() ||
+        page.deferred != b.saved_link(id) { return }
+    if b.pages.try_remove(i) is .Some(old) {
+        b.warm.forget(id)
+        old.retire()
+        b.live_changed = true
+    }
+}
+
 fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
     b.make_view(id,b.frame())
 }

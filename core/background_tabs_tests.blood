@@ -210,3 +210,63 @@ test "a parked sidebar tab can be closed without selection and the palette foote
     assert s.outbox.len() == 2 && s.outbox[1].name == "queueLink" && s.outbox[1].id == 1
     scene.close()
 }
+
+test "incoming batch fills a pristine tab once and preserves the accepted order before any visit" {
+    let w = restore([])
+    let links:Vec<str> = ["file:///tmp/no","https://first.test/a?hidden=1#anchor","https://second.test/",
+        "https://name@wrong.test/","https://third.test/?q=last#end","words"]
+    assert w.accept_links(links,true) == 3
+    assert w.session.active == 3 && w.session.next == 4 && w.session.tabs.len() == 3
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].title == "first.test/a"
+    assert w.session.tabs[1].url == links[2] && w.session.tabs[2].id == 3
+    assert w.library.history.is_empty() && w.closed.is_empty() && w.session.valid()
+    let copy = restore(std.bytes.of_str(std.json.encode(w.session)))
+    assert copy.session.tabs[0].url == links[1] && copy.session.tabs[2].url == links[4]
+    assert copy.session.active == 3 && copy.session.tabs.len() == 3
+}
+
+test "incoming destinations leave restored pages, pinned tabs, drafts and split companions alone" {
+    for mode in 0..4 {
+        let w = restore([])
+        if mode == 0 { assert w.session.update(1,"https://retained.test/","Original") }
+        if mode == 1 { w.session.pin(1) }
+        if mode == 2 { let peer = w.session.open(true); assert w.pair_with(peer) }
+        let before = w.session.tabs.len()
+        let old = w.session.tabs[0].url.clone()
+        assert w.accept_links(["https://incoming.test/page"],mode != 3) == 1
+        assert w.session.active == before+1 && w.session.tabs.len() == before+1
+        assert w.session.tabs[0].url == old && w.session.tabs[0].pinned == (mode == 1)
+        assert w.visible_split().left == 0 && w.session.valid()
+        assert w.session.select(1) == 1
+        if mode == 2 { assert w.visible_split().other(1) == 2 }
+    }
+}
+
+test "bad external URLs cannot claim a tab and equal incoming URLs remain independent" {
+    let w = restore([])
+    let revision = w.tabs_revision
+    assert w.accept_links(["javascript:alert(1)","http:///empty","https://name@host.test/","text"],true) == 0
+    assert w.session.active == 1 && w.session.next == 2 && w.tabs_revision == revision
+    let link = "https://same.test/"
+    assert w.accept_links([link.clone(),link.clone()],true) == 2
+    assert w.session.tabs[0].id == 1 && w.session.active == 2
+    assert w.close(2) == 1 && w.session.tabs[0].url == link && w.closed.len() == 1
+}
+
+test "a full session reuses a blank safely and never redirects an existing page on overflow" {
+    let w = restore([])
+    for _ in 1..20000 { let _ = w.session.open(true) }
+    assert w.accept_links(["https://first.test","https://second.test"],true) == 1
+    assert w.session.tabs.len() == 20000 && w.session.active == 1 && w.session.tabs[0].url == "https://first.test"
+    let revision = w.tabs_revision
+    assert w.accept_links(["https://third.test"],true) == 0 && w.tabs_revision == revision
+    assert w.session.tabs[0].url == "https://first.test" && w.session.valid()
+}
+
+test "only the accepted prefix of incoming links can select a tab at the ID limit" {
+    let w = restore([])
+    w.session.next = std.u64.MAX/2 - 1
+    assert w.accept_links(["https://accepted.test","https://overflow.test"],false) == 1
+    assert w.session.active == std.u64.MAX/2 - 1 && w.session.tabs[1].url == "https://accepted.test"
+    assert w.session.next == std.u64.MAX/2 && w.session.valid()
+}

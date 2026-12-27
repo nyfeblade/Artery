@@ -125,6 +125,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     // A queued fixture command is ready input. While waiting for
                     // a page confirmation, use the regular app's wait policy.
                     if trial.live != 0 && (trial.stage == 0 || trial.stage == 2) { wait = 0 }
+                    let delivery = 0u64
                     if !exiting && Apple.count(sys.links) != 0 {
                         let regular = for n in 0..windows.len() {
                             if !windows[n].temporary { break n }
@@ -133,8 +134,13 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let new_slot = open_desktop(false,.Hidden)
                             if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profile,sys.links)) }
                             else { Apple.pop(sys.links,0) }
+                            wait = 0
+                        } else if windows[regular].ready_for_links() && Apple.sheet(windows[regular].window).is_none() {
+                            // Let the next poll consume any keys posted back to a
+                            // Blood field before switching away from that tab.
+                            delivery = windows[regular].slot
+                            wait = 0
                         }
-                        if regular < windows.len() { windows[regular].open_links(sys.links) }
                     }
                     if sys.waiting != 0 || login_ticket(sys.owner).is_some() {
                         if sys.pump(if windows.is_empty() { wait } else { 0 },exiting) { quit = true }
@@ -145,8 +151,12 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         i -= 1
                         let current = windows[i].slot
                         if windows[i].running {
+                            let before = windows[i].active
                             if poll(current,wait) {
                                 windows[i].commands()
+                                if current == delivery && !quit && before == windows[i].active {
+                                    let _ = windows[i].open_links(sys.links)
+                                }
                                 if trial.live != 0 { trial.measure_selection(windows[i].active) }
                             } else if quit_requested(current) { quit = true }
                             else { windows[i].running = false }
@@ -288,10 +298,8 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored
         // pages dormant, just as if the user selected a different tab.
-        if Apple.count(links) != 0 { browser.open_links(links) }
-        else if browser.recovery == 0 {
-            browser.resume_page()
-        }
+        let incoming = Apple.count(links) != 0 && browser.open_links(links)
+        if !incoming && Apple.count(links) == 0 && browser.recovery == 0 { browser.resume_page() }
     }
     browser.update_menu()
     browser.refresh()

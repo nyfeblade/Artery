@@ -74,6 +74,8 @@ Version 0.50.0 adds [local login search](blood-host.md#find-an-approved-site). I
 
 Version 0.51.0 adds [on-demand background tabs](blood-host.md#background-tabs) and immediate removal of hidden warm views at the next refresh under memory pressure. The [detached test](blood-host.md#051-verification) checks requests and document preservation. Verify physical ⌘-click, tab selection and actual process-family memory with the foreground suite before making performance claims.
 
+Version 0.52.0 [handles links from other apps in batches](blood-host.md#052-verification). The detached test exercises the Mac event callback and a session restart with the blocker enabled. Verify cold and warm delivery from Launch Services on a test account, including focus when a sheet closes and when a queued keyboard command finishes.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

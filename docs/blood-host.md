@@ -1,4 +1,4 @@
-# Artery Blood 0.51.0 for macOS
+# Artery Blood 0.52.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -123,6 +123,10 @@ A site that only serves icons from another origin, requires a signed-in request 
 ## Web links and app sign-in
 
 Open an HTTP or HTTPS link with **Artery Blood** from another Mac app. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
+
+When several links arrive together, the last accepted link takes focus. The others wait in arrival order. Type `queued` in **⌘K** to find them. An incoming link can use an empty tab once. Pinned tabs, split pairs and New Tab drafts keep their places. A pending permission question or open palette can delay delivery until you finish.
+
+With the ad blocker on, each accepted destination enters the regular session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments. A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
 
 [Apple’s browser sign-in guide](https://developer.apple.com/documentation/authenticationservices/supporting-single-sign-on-in-a-web-browser-app) describes a separate path for an app to request web sign-in through the default browser. Artery registers a [handler](../native/system_sessions.blood) for one request at a time. A sign-in launch can wait up to 15 seconds for a request without opening the regular browser profile. The [sign-in window](../native/login_window.blood) shows the full committed origin above the page. Use Back or ⌘[ for an earlier step. Click **Cancel** or press ⌘W to stop.
 
@@ -351,6 +355,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.52 verification
+
+The [detached link test](../tests/detached_links.blood.in) creates Mac Get URL events in the test process and calls the registered Objective-C method. It checks invalid destinations, a private window, a pending prompt, a held keyboard batch and both New Tab fields. Three accepted links arrive in two batches while ad rules are pending. The first selected tab returns to the queue before sending its request. After a simulated failure, both session files retain every destination. Reopening the profile restores the last selection.
+
+[Loopback request counts](results/blood-host/0.52/detached.log) show that the restored selection and a second link opened later each reached the server once. The third link and three older tabs stayed idle. Each visited page loaded its first-party controls. Neither loaded any of the nine resources from the listed host. The committed URL kept its query and fragment while history omitted both.
+
+[Both Blood runners](results/blood-host/0.52/core.log) passed 132 checks each, including tab limits, repeated links and session round trips. See the [arm64 executable](results/blood-host/0.52/linkage.txt). The detached test uses a synthetic profile and a non-activating process. Actual Launch Services delivery, window focus and sheet behavior on this build still need a foreground test.
 
 ## 0.51 verification
 

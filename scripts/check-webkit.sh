@@ -22,7 +22,9 @@ cp tests/detached_webkit.blood.in "$root/app/main.blood"
 cp tests/detached_startup.blood.in "$root/app/startup.blood"
 cp tests/detached_provider.blood.in "$root/app/provider.blood"
 cp tests/detached_background.blood.in "$root/app/background.blood"
+cp tests/detached_links.blood.in "$root/app/links.blood"
 sed '/"@indirect"/a\
+            "arteryWebLink:reply:", "NSAppleEventDescriptor", "appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:", "descriptorWithString:", "setParamDescriptor:forKeyword:",\
             "dataStoreForIdentifier:", "removeDataStoreForIdentifier:completionHandler:", "activationPolicy", "storeWithURL:", "currentRunLoop", "runUntilDate:", "dateWithTimeIntervalSinceNow:",
 ' native/package.blood > "$root/app/package.blood"
 (

@@ -113,7 +113,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0
     assert root.starts_with("/") && root.ends_with("/rules") && port > 1023 && port <= 65535
     provide { std.Unsafe } {
-        provide { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
+        provide { Apple,Archive,LoadCheck,LinkCheck,SystemSessions,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let app = Apple.app(Apple.application_class())
@@ -161,6 +161,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             read_fixture(app,loop_ref,web,local,"after")
             check_trip(app,loop_ref,web,local)
             check_background_tabs(app,loop_ref,local)
+            check_links_batch(app,loop_ref,local,list,profiles)
             check_startup(app,loop_ref,local,store,list,profiles)
             if register_extension_target() {
                 assert fixture_port() == port

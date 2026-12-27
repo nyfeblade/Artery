@@ -4,19 +4,45 @@ namespace artery
 // owns only an address and a short label. No opener, form or page state
 // crosses into the new tab, and the visit starts only on first selection.
 pub fn Window.queue_link(mut w:Window,source:u64,url:str) -> u64 {
-    if source == 0 || (source != w.session.active && source != w.visible_split().other(w.session.active)) ||
-        w.session.tabs.len() >= 20000 ||
-        w.session.next >= std.u64.MAX/2 || url.len() > 65536 || !restorable_address(url) { return 0 }
+    if source == 0 || (source != w.session.active && source != w.visible_split().other(w.session.active)) { return 0 }
+    w.stage_address(url,.None)
+}
+
+// A batch of links from another app selects only the last accepted URL.
+// Record every destination before handing any of them to the renderer.
+// Reuse at most one pristine tab, never a pin or one side of a split.
+pub fn Window.accept_links(mut w:Window,links:Vec<str>,reuse:bool) -> u64 {
+    let slot:Option<u64> = .None
+    if reuse && w.visible_split().left == 0 && w.session.index(w.session.active) is .Some(i) {
+        if !w.session.tabs[i].pinned && w.session.tabs[i].url.is_empty() { slot = .Some(i) }
+    }
+    let count = 0u64
+    let last = w.session.active
+    for url in links {
+        let id = w.stage_address(url,slot)
+        if id == 0 { continue }
+        slot = .None
+        last = id
+        count += 1
+    }
+    w.session.active = last
+    count
+}
+
+priv fn Window.stage_address(mut w:Window,url:str,slot:Option<u64>) -> u64 {
+    if url.len() > 65536 { return 0 }
     let host = visit_host(url)
     if host.is_empty() || host.len() > 255 { return 0 }
+    let i = if slot is .Some(index) { index } else {
+        if w.session.tabs.len() >= 20000 || w.session.next >= std.u64.MAX/2 { return 0 }
+        let _ = w.session.open(true)
+        w.session.tabs.len()-1
+    }
     let detail = search_detail(url)
-    let title = if detail.len() > 256 { host.clone() } else { detail.clone() }
-    let id = w.session.open(true)
-    let i = w.session.tabs.len()-1
     w.session.tabs[i].url = url.clone()
-    w.session.tabs[i].title = move title
+    w.session.tabs[i].title = if detail.len() > 256 { host.clone() } else { detail.clone() }
     w.tabs_revision += 1
-    id
+    w.session.tabs[i].id
 }
 
 // The native host projects just live IDs, never WebKit objects. A missing
