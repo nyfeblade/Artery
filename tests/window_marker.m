@@ -5,7 +5,7 @@
 #import <unistd.h>
 
 // Two guard colors bound a vertical stripe carrying eight bits followed
-// by their complement. Only the synthetic page draws a valid word.
+// by their complement. The optional toolbar word runs horizontally.
 
 static int decode(const uint8_t *p, size_t row, int h) {
     int top = -1, bottom = -1;
@@ -14,7 +14,7 @@ static int decode(const uint8_t *p, size_t row, int h) {
         if (at[0]>190 && at[1]<125 && at[2]>190 && top<0) top=y;
         if (at[0]>200 && at[1]>200 && at[2]<175) bottom=y;
     }
-    if (top<0 || bottom-top<100) return 0;
+    if (top<0 || bottom-top<(row==4 ? 45 : 100)) return 0;
     unsigned bits=0;
     for (int i=0; i<16; i++) {
         int y=top+((bottom-top+1)*(5+2*i))/40;
@@ -61,8 +61,18 @@ static int decode(const uint8_t *p, size_t row, int h) {
         if (light==9) word=-1;
         if (dark==9) word=-2;
     }
+#ifdef ARTERY_TOOLBAR
+    int address=0;
+    const uint8_t *start=CVPixelBufferGetBaseAddress(img);
+    for (int y=0; y<(int)h/4 && !address; y+=3)
+        address=decode(start+y*stride,4,(int)w);
+#endif
     CVPixelBufferUnlockBaseAddress(img,kCVPixelBufferLock_ReadOnly);
+#ifdef ARTERY_TOOLBAR
+    fprintf(stderr,"PIXEL %llu %llu %d %d\n",displayed,now,word,address);
+#else
     fprintf(stderr,"PIXEL %llu %llu %d\n",displayed,now,word);
+#endif
 }
 @end
 

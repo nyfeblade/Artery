@@ -56,6 +56,8 @@ Version 0.41.0 adds [Memory Saver and a system pressure response](blood-host.md#
 
 Version 0.42.0 adds [login autofill commands](blood-host.md#042-verification) scoped to the active extension tab. Dashlane reached an email field offline. WebKit reported errors for all three Bitwarden packages. Check provider readiness, two-account selection, locked vaults, MFA, save and update on signed builds with synthetic accounts. Test passkeys separately.
 
+Version 0.43.0 gives the displayed pages a [distinct surface in Blood UI](blood-host.md#043-verification) when switching tabs. Keep measuring address and page alignment, including during back-to-back shortcuts, split changes and delayed page updates. Exercise cross-site navigation and real monitors at different refresh rates before treating alignment as verified across sites.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

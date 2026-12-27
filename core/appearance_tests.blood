@@ -14,6 +14,61 @@ test "top tabs always include the selection within a bounded group" {
     }
 }
 
+test "same-size tab changes commit the address and web surface together in every layout" {
+    for layout in [0u64,1u64,2u64] {
+        let state = Chrome { page:true, private_mode:true, look:Look { layout } }
+        for _ in 0..3 { let _ = state.session.open(false) }
+        let scene = ui.Scene.open<Intent>(512,960.0,620.0)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.surface(1).is_some()
+        for next in [1u64,2u64] {
+            state.project_surface(next,TabSplit {},scene)
+            state.session.active = next
+            assert state.web_slot == 2
+        }
+        state.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.surface(2).is_some() && scene.surfaces_changed()
+        state.project_surface(2,TabSplit {},scene)
+        state.page_title = "New title"
+        state.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.surface(2).is_some() && !scene.surfaces_changed()
+        state.project_surface(3,TabSplit {},scene)
+        assert state.web_slot == 1
+        scene.close()
+    }
+}
+
+test "split membership and order change the surface while pane focus keeps it" {
+    let state = Chrome { page:true }
+    for _ in 0..3 { let _ = state.session.open(false) }
+    let scene = ui.Scene.open<Intent>(512,960.0,620.0)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+    let pair = TabSplit { left:1,right:3 }
+    state.project_surface(3,pair,scene)
+    state.split = pair
+    state.revision += 1
+    scene.invalidate()
+    let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.surface(2).is_some() && scene.surfaces_changed()
+    state.project_surface(1,pair,scene)
+    assert state.web_slot == 2
+    state.project_surface(3,TabSplit { left:3,right:1 },scene)
+    assert state.web_slot == 1
+    state.web_slot = 2
+    state.project_surface(3,TabSplit { left:2,right:3 },scene)
+    assert state.web_slot == 1
+    state.web_slot = 2
+    state.project_surface(3,TabSplit {},scene)
+    assert state.web_slot == 1
+    scene.close()
+}
+
 test "the Mac surface insets match the actual Blood scene in each layout" {
     let state = Chrome { page:true, editing:true, private_mode:true }
     for _ in 0..15 { let _ = state.session.open(false) }

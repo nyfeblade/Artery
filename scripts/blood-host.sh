@@ -51,6 +51,7 @@ if [[ "${1:-}" == "--test-frames" ]]; then
 fi
 if [[ "${1:-}" == "--test" ]]; then
     python3 tests/test_fixture_server.py
+    python3 tests/test_window_frames.py
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" wake
     python3 tests/blood_host.py "$bin" rapid

@@ -1,4 +1,4 @@
-# Artery Blood 0.42.0 for macOS
+# Artery Blood 0.43.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -281,6 +281,51 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.43 verification
+
+### Keeping the address and page together
+
+In one paced run of 100 Next Tab shortcuts, **90 switches had a mismatched frame before the change and four had one afterward**. In the earlier build the address changed first 89 times. In this build the page came first on four switches. Both runs showed all 100 correct pairs within 50 ms. The 95th percentile for the first matching frame moved from 29.59 to 31.10 ms. The gain is in consistency.
+
+Previously Artery marked every web view with the same Blood UI surface number. A change of tab often kept the same bounds, so the toolbar could present independently of the native page. [The projection](../core/desktop.blood) now picks the opposite surface number from the one in the last rendered scene when the displayed tab or split members change. This lets Blood UI synchronize the Metal and native views. Several selections can occur before a single render. The last committed scene remains the reference throughout. A title change or a focus change within the same split keeps the current surface. The app makes no extra requests to the page.
+
+### Window measurements
+
+The [frame test](../tests/window_frames.py) adds a numerical marker beside the address in a disposable build. It derives that marker from the URL in the browser state. A separate marker in the local document identifies the page and changes when the page receives focus again. The [observer](../tests/window_marker.m) reads both from one frame of the test app’s window. It saves numbers only. All 100 test URLs use one loopback origin with distinct paths. The toolbar marker identifies the address model drawn in the frame. The test cannot verify the actual text of an origin, cross-site transitions, unobserved frames or physical display latency.
+
+Each row covers a new process and 100 destinations. **Paired** counts destinations seen with both markers matching before the next shortcut. **Mismatch** counts switches with at least one conflicting frame, including switches that later matched. **Address first**, **Page first** and **Other** count conflicting frames. **Covered** counts frames with the toolbar’s panel bit set. **Unknown** counts remaining frames with an unreadable marker, including when the overlay obscures it. Neither group contributes a match. **Pair** measures the 95th percentile among matching observations. **Confirm** measures all page confirmations after two animation callbacks, the draft check and the title update. Times are milliseconds.
+
+| Run | Paired | Mismatch | Address first | Page first | Other | Covered | Unknown | Pair p95 | Confirm p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Next Tab 0.42](results/blood-host/0.43/pace-old.json) | 100 | 90 | 89 | 1 | 0 | 0 | 0 | 29.59 | 29.34 |
+| [Next Tab 0.43](results/blood-host/0.43/pace-new.json) | 100 | 4 | 0 | 4 | 0 | 0 | 0 | 31.10 | 26.01 |
+| [Rapid Next Tab 0.42](results/blood-host/0.43/burst-old.json) | 52 | 53 | 22 | 15 | 18 | 0 | 0 | 30.11 | 85.60 |
+| [Rapid Next Tab 0.43](results/blood-host/0.43/burst-new.json) | 54 | 45 | 0 | 33 | 14 | 0 | 0 | 37.15 | 84.60 |
+| [⌘K 0.42](results/blood-host/0.43/command-old.json) | 100 | 0 | 0 | 0 | 0 | 140 | 950 | 35.80 | 110.58 |
+| [⌘K 0.43](results/blood-host/0.43/command-new.json) | 100 | 0 | 0 | 0 | 0 | 124 | 971 | 61.40 | 79.67 |
+| [⌘K repeat 0.42](results/blood-host/0.43/command-repeat-old.json) | 100 | 0 | 0 | 0 | 0 | 133 | 939 | 36.51 | 48.77 |
+| [⌘K repeat 0.43](results/blood-host/0.43/command-repeat-new.json) | 100 | 0 | 0 | 0 | 0 | 77 | 990 | 33.89 | 140.20 |
+
+The rapid run still showed a conflicting frame on 45 switches, down from 53. Only 54 switches showed a matched pair before the next shortcut, compared with 52 in the previous build. The rapid timing percentile covers that subset. Treat the remaining switches as unconfirmed.
+
+The first ⌘K pair ran 0.42 first. The repeat ran 0.43 first. The first matching pair took 35.80 and 36.51 ms at p95 in 0.42, compared with 61.40 and 33.89 ms in 0.43. Two runs per build do not establish a speed improvement. Many intervening frames have unreadable markers, so matches at the destination cannot rule out a brief discrepancy while the palette is closing.
+
+Paced switches waited 50 ms after each page confirmed. Rapid switching began the next action immediately after confirmation. The palette ran with site icons and visited the tabs in steps of 37. For raw samples, each row links to JSON. Under `windowFrames.toolbar.frames`, each triple records elapsed milliseconds, the page word and the toolbar word. The low seven bits identify a tab. Bit 7 marks a page repaint after focus or an open panel on the toolbar. Nonpositive values have no readable identity. The older first-frame metric allows up to 50 ms of overlap with the following shortcut. The paired metric never borrows that time.
+
+One [initial control](results/blood-host/0.43/timeout.log) timed out on page 84 of the initial load. No switches were recorded. We repeated it from a new launch. The cause remains open. All completed runs kept 99 hidden views after loading, made one request per page and preserved each draft. Use these local results to compare timing and correctness. They cannot establish a ranking against other browsers.
+
+### Reproduce
+
+Build with Blood 0.0.24 on Apple Silicon. The control used the 0.42 source at `f608dab` with this version’s two window measurement files. Both builds used the same Mac, an M1 Pro with 32 GB of memory on macOS 27.2.1.
+
+```sh
+scripts/blood-host.sh --test-frames keys:100 .build/pace.json --toolbar
+scripts/blood-host.sh --test-frames keys:100 .build/burst.json --toolbar --burst
+scripts/blood-host.sh --test-frames palette-icons:100 .build/command.json --toolbar
+```
+
+The [scene tests](../core/appearance_tests.blood) check all three layouts, successive selections before rendering, title updates and split membership, order and focus. The [measurement tests](../tests/test_window_frames.py) cover both mismatch directions, unreadable samples, overlapping switches and late arrivals. The [core results](results/blood-host/0.43/core.log) show 82 tests in each runner. The [browser results](results/blood-host/0.43/host.log) cover 284 checks. WebKit logged two empty-path diagnostics when saves were declined. Ten approved downloads completed without them. [Development linkage and hash](results/blood-host/0.43/linkage.txt) apply to the normal build. The frame observer and toolbar marker stay out of that build.
 
 ## 0.42 verification
 
