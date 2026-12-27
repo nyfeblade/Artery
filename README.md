@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Alpha 0.13.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Alpha 0.14.0 · [MIT](LICENSE)**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -56,6 +56,12 @@ Pages reach the window edges beside or below the controls. Open **•••** fo
 **⌘D** toggles the bookmark next to the address. A checkmark briefly confirms copying a URL. Other notices appear near the bottom of the page without moving your tabs or resizing the site. Warnings have a close button. Only private windows show a label in the lower-left corner.
 
 In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
+
+## Sign in from a Mac app
+
+A Mac app can ask the default browser to sign you in. Artery handles this in a separate window. Check the site address at the top before continuing. Use Back to return to an earlier step or Cancel to stop. Closing the window with ⌘W also cancels.
+
+A regular request can reuse your existing site session. A private request starts with an empty, temporary website store. The sign-in window stays out of Artery’s tabs, history, restore files and ⌘K. The [local test](docs/sign-in.md#mac-app-sign-in) uses sample accounts. System delivery from another app, production providers and passkeys still need verification.
 
 ## Camera and microphone
 

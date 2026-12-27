@@ -2,6 +2,20 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.14.0
+
+The [100-page run](results/alpha-0140/live-commands-100.json) selected every loaded tab with ⌘K. All pages retained their unsaved drafts and DOM markers. The pages use the same local origin. This run included the updated window event loop with no sign-in request pending.
+
+| 100 loaded pages, milliseconds | First | Median | p95 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| Open ⌘K | 21.63 | 3.53 | 5.87 | 21.63 |
+| Search and Return through selection | 12.05 | 3.81 | 7.52 | 12.05 |
+| Search and Return through edit and two page callbacks | 72.21 | 29.89 | 72.21 | 95.68 |
+
+The last interval includes selection. Its p95 exceeded the 61.54 ms recorded in the prior run. These single runs do not isolate a regression or measure the time until pixels reach the display. The tests still need a mix of origins and workloads.
+
+In the [restored-session check](results/alpha-0140/commands.json), the first ⌘K open took 31.83 ms and 25 subsequent opens reached 10.21 ms at p95. With [1,000 restored tabs](results/alpha-0140/packaged-1000.json), tab selection and drawing took 15.25 ms at p95. Opening ⌘K reached 24.74 ms and key updates reached 8.58 ms at p95. [Full checks](results/alpha-0140/checks.txt) include file sandbox warnings during successful local transfer tests.
+
 ## Alpha 0.13.0
 
 A [100-live-page run](results/alpha-0130/live-commands-100.json) selected every page through ⌘K. Each page retained its own unsaved draft and DOM marker. These local fixtures share one origin. They lack the variety of a real browsing session. The timer ends on a host callback or a WebKit callback, before any verification of what reached the display.

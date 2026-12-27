@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 
 // The Blood window host drains the shared AppKit queue before dispatching
 // its field edits. Yield at a focus-changing menu command so the next key
@@ -60,6 +61,24 @@ class ArteryApplication: NSApplication {
     return true
   }
 
+  // WebKit can change state while the Blood host is waiting in nextEvent.
+  // Let that poll finish promptly instead of waiting for the idle timeout.
+  static func wakeQueue() {
+    if let event = NSEvent.otherEvent(
+      with: .applicationDefined, location: .zero,
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
+      context: nil, subtype: 0, data1: 0, data2: 0)
+    {
+      NSApp.postEvent(event, atStart: false)
+    }
+  }
+
+  func pollSignIn(_ slot: UInt64, wait: UInt64) -> Bool {
+    polling = true
+    defer { polling = false }
+    return artery_poll(slot, wait)
+  }
+
   func forget(_ browser: Browser) {
     if requestedEditor === browser { requestedEditor = nil }
     if fullEditor === browser { fullEditor = nil }
@@ -110,6 +129,7 @@ class ArteryApplication: NSApplication {
 final class Application: NSObject, NSApplicationDelegate {
   static let shared = Application()
   var browser: Browser?
+  let signIns = AppSignIns()
   private(set) var privateWindows = [Browser]()
   private var links = [URL]()
   private var pendingPrivate = false
@@ -136,6 +156,10 @@ final class Application: NSObject, NSApplicationDelegate {
   func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
+        if ProcessInfo.processInfo.environment["ARTERY_SIGN_IN"] == "1" {
+          SignInTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_RECOVERY"] == "1" {
           try! RecoveryTests.run(url)
           return
@@ -226,7 +250,13 @@ final class Application: NSObject, NSApplicationDelegate {
         openBrowser()
       }
     #else
-      openBrowser()
+      // The first Blood window runs finishLaunching. Resolve the reason
+      // for launch before opening a profile or restoring any regular tabs.
+      let slot = artery_desktop(false)
+      guard slot != 0 else { return }
+      let manager = ASWebAuthenticationSessionWebBrowserSessionManager.shared
+      startDesktop(slot, forSignIn: manager.wasLaunchedByAuthenticationServices)
+      manager.sessionHandler = signIns
     #endif
     NSApp.delegate = self
     menus()
@@ -234,7 +264,8 @@ final class Application: NSObject, NSApplicationDelegate {
     // ui.Window polls AppKit and routes input to Blood widgets or the hosted
     // page. Never run a second NSApplication.run loop on top of it.
     while !quitting
-      && (browser != nil || !privateWindows.isEmpty || pendingPrivate || !links.isEmpty)
+      && (browser != nil || !privateWindows.isEmpty || pendingPrivate || !links.isEmpty
+        || signIns.hasWork)
     {
       autoreleasepool {
         if pendingPrivate {
@@ -249,7 +280,9 @@ final class Application: NSObject, NSApplicationDelegate {
         // Blood polls the shared AppKit queue once. Pending commands in any
         // window skip waiting. Native events, WebKit state and active frames
         // wake the queue as needed, even during the idle fallback interval.
-        let immediate = windows.contains { $0.dirty || $0.focusPending || $0.pendingPalette != nil }
+        let immediate =
+          signIns.immediate
+          || windows.contains { $0.dirty || $0.focusPending || $0.pendingPalette != nil }
         for w in windows {
           let wait: UInt64 = w === windows.first && !immediate ? 500 : 0
           if !w.pump(wait: wait) {
@@ -258,15 +291,23 @@ final class Application: NSObject, NSApplicationDelegate {
             privateWindows.removeAll { $0 === w }
           }
         }
+        if signIns.hasWork && !quitting {
+          signIns.pump(wait: windows.isEmpty && !immediate ? 500 : 0)
+        }
       }
     }
+    signIns.shutdown()
     browser?.shutdown()
     for w in privateWindows { w.shutdown() }
   }
-  func openBrowser() {
+  func startDesktop(_ slot: UInt64, forSignIn: Bool) {
+    if forSignIn { signIns.waitForLaunch(slot) } else { openBrowser(preparedSlot: slot) }
+  }
+
+  func openBrowser(preparedSlot: UInt64? = nil) {
     if browser == nil {
       let file = URL.applicationSupportDirectory.appending(path: "Artery/window-v1.json")
-      browser = Browser(ephemeral: false, file: file)
+      browser = Browser(ephemeral: false, file: file, preparedSlot: preparedSlot)
     }
     browser?.window?.makeKeyAndOrderFront(nil)
   }

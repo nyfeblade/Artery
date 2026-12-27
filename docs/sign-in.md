@@ -1,4 +1,4 @@
-# Sign-in in Artery 0.9.0
+# Signing in with Artery
 
 **Use test sites and synthetic accounts only.** A sandboxed Mac build ran a test extension on a local page. A single scripted button press completed the test form for either of two accounts. No production vault, password saving, MFA, trusted account picker or passkey ceremony has passed. Keep using your existing browser for sensitive sign-ins.
 
@@ -18,6 +18,19 @@ The [Mac host](../mac/ExtensionHost.swift) loads a fresh [extension context](htt
 An extension can read and change the matching page, including sign-in fields, and send information over the network. Pages in a regular window share site sessions. The per-tab controller limits injection, but it cannot isolate changes to shared cookies, website storage or an account. An extension can also draw misleading content. Treat page buttons as untrusted. A malicious or compromised package is outside this experiment's trust assumptions.
 
 Blood owns the button, availability state and command choices. The Mac host passes activation flags and a bounded summary of the active grant into Blood. It observes [WebKit’s error updates](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/errorsdidupdatenotification) and maps them to status values. Raw error strings stay out of the panel and command index. No password export, vault indexing, autofill JavaScript or generic page inspection bridge is included in the release app. The [fixture provider](../tests/extensions/fixture/fixture.js) and form use fixed test data and stay out of the app. Site names, titles, URLs and session data can still be sensitive. See [local storage](../README.md#what-stays-on-this-mac).
+
+## Mac app sign-in
+
+When Artery is the selected default browser, [AuthenticationServices](https://developer.apple.com/documentation/authenticationservices/supporting-single-sign-on-in-a-web-browser-app) can ask it to handle an app’s web sign-in. This is a separate workflow from filling passwords on a website. Artery leaves the system browser choice alone.
+
+- The [Mac coordinator](../mac/AppSignIns.swift) accepts one request at a time. On a sign-in launch, it waits up to 15 seconds for the first request without restoring the user’s browser session. A request can use the normal WebKit data store or a fresh temporary store. A regular sign-in can change the cookies and local data of other regular tabs.
+- A [dedicated window](../mac/SignInWindow.swift) displays a read-only origin in a fixed Blood toolbar. Artery hides the page during provisional navigation and draws its new origin before showing it. Production sign-in pages require HTTPS and an origin that fits in full. Popups, attachments, file pickers, camera, microphone and site extensions are unavailable here. Artery declines requests that supply [extra HTTP headers](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsessionrequest/additionalheaderfields).
+- [Blood’s navigation policy](../core/sign_in.blood) allows a callback only from the main frame to the same main frame after the original request. The host checks [Apple’s URL matcher](https://developer.apple.com/documentation/authenticationservices/aswebauthenticationsession/callback/matchesurl%28_%3A%29) and restricts the destination. A matching callback goes back to the caller once, including its query and fragment. The requesting app remains responsible for validating its own sign-in response. Cancel or ⌘W closes the request. A caller can also withdraw it.
+- The sign-in window has no Artery tab, address editor or saved browser session. Full sign-in URLs, callback values and site titles stay out of the Blood toolbar, history, bookmarks and command index. A page can still display any content in its own area, including an account selector.
+
+Run `scripts/build.sh --release --test` and then `ARTERY_SIGN_IN=1 python3 tests/web.py`. The [sandboxed test](../tests/SignInTests.swift) injects requests at the coordinator boundary, uses Apple’s real custom scheme and HTTPS matchers and loads a [local test site](../tests/app-login.html) in WebKit. Only the test build permits the loopback HTTP origin. The accounts on the page belong to the fixture. They come from no vault or OS account list.
+
+[The checks](results/alpha-0140/checks.txt) cover immediate redirects, blocked frame callbacks, cancellation, process failure, a reused cookie, two independent private requests and a regular browser window with an unchanged tab, focus and saved state. The shared test store is temporary. Verification still needs a separate test Mac or account with a signed Artery build selected as default, an actual calling app, cold and warm launches and a test identity provider.
 
 ## Compatibility findings
 

@@ -9,7 +9,7 @@ final class PageCapture {
   private weak var page: WebPage?
   private var tab: UInt64 = 0
   private var observations: [NSKeyValueObservation] = []
-  private(set) var origin: MediaOrigin?
+  private(set) var origin: WebOrigin?
   var granted: Devices = []
   var blocked = false
   #if TESTING
@@ -30,7 +30,7 @@ final class PageCapture {
   }
 
   func commit(_ url: URL?) {
-    origin = MediaOrigin(url)
+    origin = WebOrigin(url)
   }
 
   func observe(camera: WKMediaCaptureState, microphone: WKMediaCaptureState) {
@@ -49,7 +49,7 @@ final class PageCapture {
     let label = origin?.label ?? owner.uses[tab]?.origin ?? "Stopping capture"
     owner.update(
       tab, .init(id: tab, origin: label, devices: devices.rawValue, muted: muted.rawValue))
-    guard let origin, origin == MediaOrigin(page.url), devices.isSubset(of: granted) else {
+    guard let origin, origin == WebOrigin(page.url), devices.isSubset(of: granted) else {
       stop()
       return
     }
@@ -106,7 +106,7 @@ extension WebPage {
       let reply: (WKPermissionDecision) -> Void = decisionHandler
     #endif
     owner.ask(
-      page: self, origin: MediaOrigin(origin), frameOrigin: MediaOrigin(frame.securityOrigin),
+      page: self, origin: WebOrigin(origin), frameOrigin: WebOrigin(frame.securityOrigin),
       mainFrame: frame.isMainFrame, devices: devices, reply: reply)
   }
 }

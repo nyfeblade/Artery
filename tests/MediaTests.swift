@@ -33,13 +33,13 @@ enum MediaTests {
       b.simulate(text, code: code, mods: mods)
       draw()
     }
-    verify(MediaOrigin(URL(string: "http://example.test/")) == nil)
-    verify(MediaOrigin(URL(string: "https://user:password@example.test/")) == nil)
+    verify(WebOrigin(URL(string: "http://example.test/")) == nil)
+    verify(WebOrigin(URL(string: "https://user:password@example.test/")) == nil)
     verify(
-      MediaOrigin(URL(string: "https://example.test:443/?q=private"))?.label
+      WebOrigin(URL(string: "https://example.test:443/?q=private"))?.label
         == "https://example.test")
     verify(
-      MediaOrigin(URL(string: "https://example.test:444/"))?.label == "https://example.test:444")
+      WebOrigin(URL(string: "https://example.test:444/"))?.label == "https://example.test:444")
     draw()
     b.navigate(base + "page/1")
     until("initial document") { b.page?.title == "Fixture 1" && b.page?.busy == false }
@@ -50,13 +50,13 @@ enum MediaTests {
       stops += 1
       p?.capture.observe(camera: .none, microphone: .none)
     }
-    let origin = MediaOrigin(p.url)!
+    let origin = WebOrigin(p.url)!
     verify(origin == p.capture.origin)
     var replies = [WKPermissionDecision]()
     func ask(main: Bool = true, other: Bool = false, devices: Devices = .both) {
       b.media.ask(
         page: p, origin: origin,
-        frameOrigin: other ? MediaOrigin(URL(string: "https://other.test/")) : origin,
+        frameOrigin: other ? WebOrigin(URL(string: "https://other.test/")) : origin,
         mainFrame: main, devices: devices
       ) { replies.append($0) }
     }
@@ -65,7 +65,7 @@ enum MediaTests {
       draw()
     }
     focus()
-    let long = MediaOrigin(
+    let long = WebOrigin(
       scheme: "https", host: String(repeating: "w", count: 55) + ".example.test", port: 0)!
     b.media.ask(page: p, origin: long, frameOrigin: long, mainFrame: true, devices: .camera) {
       verify($0 == .deny)

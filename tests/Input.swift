@@ -1,6 +1,18 @@
 import AppKit
 
-extension Browser {
+@MainActor
+protocol FixtureWindow: AnyObject {
+  var window: NSWindow? { get }
+  var root: NSView { get }
+  var slot: UInt64 { get }
+  var isPrivate: Bool { get }
+}
+
+extension Browser: FixtureWindow {}
+extension SignInWindow: FixtureWindow {
+  var isPrivate: Bool { request.ephemeral }
+}
+extension FixtureWindow {
   @discardableResult
   func captureUI(
     _ name: String, folder: URL = URL(fileURLWithPath: ".build", isDirectory: true),
@@ -57,6 +69,28 @@ extension Browser {
       to: folder.appending(path: name + ".png"))
     return image
   }
+  @discardableResult
+  func captureLocalPage(
+    _ name: String, frame: NSRect, snapshot: NSImage, plainAddress: Bool = false,
+    folder: URL = URL(fileURLWithPath: ".build", isDirectory: true)
+  ) -> CGContext {
+    let chrome = captureUI(name, folder: folder, plainAddress: plainAddress)!
+    let url = folder.appending(path: name + ".png")
+    let scale = window!.backingScaleFactor
+    let page = snapshot.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+    let output = CGContext(
+      data: nil, width: chrome.width, height: chrome.height,
+      bitsPerComponent: 8, bytesPerRow: chrome.width * 4,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        | CGBitmapInfo.byteOrder32Big.rawValue)!
+    output.scaleBy(x: scale, y: scale)
+    output.draw(chrome, in: root.bounds)
+    output.draw(page, in: NSRect(x: frame.minX, y: 0, width: frame.width, height: frame.height))
+    let rep = NSBitmapImageRep(cgImage: output.makeImage()!)
+    try! rep.representation(using: .png, properties: [:])!.write(to: url)
+    return output
+  }
   func simulate(_ characters: String, code: UInt16, mods: NSEvent.ModifierFlags = []) {
     for type in [NSEvent.EventType.keyDown, .keyUp] {
       (NSApp as! FixtureApplication).postKey(
@@ -112,6 +146,12 @@ final class FixtureApplication: ArteryApplication {
   override func activate(ignoringOtherApps flag: Bool) {}
   override func activate() {}
   override var keyWindow: NSWindow? {
-    super.keyWindow ?? windows.first { $0.windowController is Browser }
+    // In the background there is no key window. Mirror front-to-back
+    // ordering so a newer sign-in panel takes precedence over older tabs.
+    if let key = super.keyWindow { return key }
+    let eligible: (NSWindow) -> Bool = {
+      $0.isVisible && ($0.windowController is SignInWindow || $0.windowController is Browser)
+    }
+    return orderedWindows.first(where: eligible) ?? windows.first(where: eligible)
   }
 }

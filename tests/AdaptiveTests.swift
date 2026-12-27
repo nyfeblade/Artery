@@ -75,23 +75,12 @@ enum AdaptiveTests {
         snap = image
       }
       until("page snapshot") { snap != nil }
-      let chrome = b.captureUI(name, plainAddress: true)!
-      let url = URL(fileURLWithPath: ".build/\(name).png")
+      let output = b.captureLocalPage(name, frame: frame, snapshot: snap!, plainAddress: true)
       let scale = b.window!.backingScaleFactor
-      let page = snap!.cgImage(forProposedRect: nil, context: nil, hints: nil)!
-      let output = CGContext(
-        data: nil, width: chrome.width, height: chrome.height,
-        bitsPerComponent: 8, bytesPerRow: chrome.width * 4,
-        space: CGColorSpace(name: CGColorSpace.sRGB)!,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-          | CGBitmapInfo.byteOrder32Big.rawValue)!
-      output.scaleBy(x: scale, y: scale)
-      output.draw(chrome, in: b.root.bounds)
-      output.draw(page, in: NSRect(x: frame.minX, y: 0, width: frame.width, height: frame.height))
       let samples = output.data!.assumingMemoryBound(to: UInt8.self)
       let x = Int((b.root.bounds.width - 68) * scale)
       for y in 0..<Int(48 * scale) {
-        let offset = (y * chrome.width + x) * 4
+        let offset = (y * output.width + x) * 4
         let color =
           (UInt64(samples[offset]) << 16) | (UInt64(samples[offset + 1]) << 8)
           | UInt64(samples[offset + 2])
@@ -100,8 +89,7 @@ enum AdaptiveTests {
         }
         verify(color == rgb)
       }
-      let rep = NSBitmapImageRep(cgImage: output.makeImage()!)
-      try! rep.representation(using: .png, properties: [:])!.write(to: url)
+
     }
 
     verify(PageTint.encode(theme: .clear, background: nil) == 0)

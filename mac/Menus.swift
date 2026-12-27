@@ -142,23 +142,33 @@ extension Application {
   private func installTitlebarHandling() {
     guard titlebarClicks == nil else { return }
     titlebarClicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-      guard let window = event.window, let browser = window.windowController as? Browser,
-        window.attachedSheet == nil, !browser.paletteVisible
-      else { return event }
-      let root = browser.root
+      guard let window = event.window, window.attachedSheet == nil else { return event }
+      let root: NSView
+      let editor: NSView
+      let side: Bool
+      if let browser = window.windowController as? Browser, !browser.paletteVisible {
+        root = browser.root
+        editor = browser.editorView
+        side = browser.renderedLayout == .sidebar
+      } else if let login = window.windowController as? SignInWindow {
+        root = login.root
+        editor = login.editorView
+        side = false
+      } else {
+        return event
+      }
       let point = root.convert(event.locationInWindow, from: nil)
       let y = root.isFlipped ? point.y : root.bounds.height - point.y
-      let side = browser.renderedLayout == .sidebar
       guard y >= (side ? 3 : 8) && y < (side ? CGFloat(artery_top(0)) - 3 : 48),
         point.x >= (side ? CGFloat(artery_left(0)) + 8 : 86) && point.x < root.bounds.width - 8,
         let frame = root.superview,
-        root.hitTest(frame.convert(event.locationInWindow, from: nil)) === browser.editorView
+        root.hitTest(frame.convert(event.locationInWindow, from: nil)) === editor
       else { return event }
       if !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
       // The view forwards the event to its superview after recording it.
       let movable = window.isMovable
       window.isMovable = false
-      browser.editorView.mouseDown(with: event)
+      editor.mouseDown(with: event)
       window.isMovable = movable
       return nil
     }

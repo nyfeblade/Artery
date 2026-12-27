@@ -1,0 +1,96 @@
+namespace artery
+
+// AuthenticationServices owns the callback matcher. No request path,
+// callback URL, page title or query string crosses the UI boundary.
+@repr(C)
+@derive(Copy)
+pub struct SignInNavigation {
+    current: bool
+    main: bool
+    from_main: bool
+    new_window: bool
+    download: bool
+    matches: bool
+    safe_callback: bool
+    web: bool
+    initial_sent: bool
+    blank: bool
+}
+
+// 0 cancels just this navigation, 1 loads in WebKit, 2 hands the matched
+// URL to the waiting app. Only a later main-frame navigation can finish.
+@export("artery_sign_in_policy")
+pub fn sign_in_policy(n: SignInNavigation) -> u64 {
+    if !n.current || n.download || n.new_window { return 0 }
+    if n.matches {
+        return if n.main && n.from_main && n.initial_sent && n.safe_callback { 2 } else { 0 }
+    }
+    if n.web || (!n.main && n.blank) { 1 } else { 0 }
+}
+
+pub fn sign_in_height() -> u64 { 52 }
+
+@export("artery_sign_in_top")
+pub fn sign_in_top() -> u64 { sign_in_height() }
+
+@repr(C)
+@derive(Copy)
+pub struct SignInState {
+    ephemeral: bool
+    busy: bool
+    back: bool
+    dark: bool
+    contrast: bool
+}
+
+@export("artery_sign_in")
+pub fn sign_in(slot: u64, flags: SignInState, origin: [u8]) {
+    let SignInState { ephemeral,busy,back,dark,contrast } = flags
+    let d = std.hot.box_take<Desktop>(slot)
+    if d.state.look.dark != dark {
+        provide { ui.WindowHost } {
+            let _ = d.shell.set_theme(if dark { .Dark } else { .Light })
+        }
+    }
+    d.state.sign_in = true
+    d.state.look = Look { dark,contrast }
+    d.state.private_mode = ephemeral
+    d.state.site = std.text.from_utf8_slice(origin) ?? ""
+    d.state.loading = busy
+    d.state.back = back
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+}
+
+pub fn draw_sign_in(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let paper = v.style(ui.Style { bg:.Some(t.paper()) })
+    let subtitle = v.style(ui.Style { font:ui.Font.sized(11.0,1),color:.Some(t.tone(if t.dark { 0.66 } else { 0.86 })) })
+    let domain = v.style(ui.Style { font:ui.Font.sized(13.0,2),color:.Some(t.ink()) })
+    let control = v.style(ui.Style {
+        radius:9.0,bg:.Some(t.tone(if t.dark { 0.035 } else { 0.07 }))
+        hover_bg:.Some(t.tone(0.12)),pressed_bg:.Some(t.tone(0.17))
+    })
+    let label = if s.private_mode { "Private sign-in" } else { "Sign in" }
+    let purpose = if s.loading && !s.site.is_empty() { "$label · Loading…" } else { label.clone() }
+    v.col("signIn",ui.Box { h:.Fill,style:paper }) { mut v =>
+        v.row("bar",ui.Box { h:.Fixed(sign_in_height().to_f32()),gap:10.0,align:.Center,pad:ui.Insets.xy(14.0,0.0) }) { mut v =>
+            v.spacer("lights",.Fixed(64.0),.Fixed(1.0))
+            icon_button(mut v,t,"back","chevron.left",s.back,0)
+            v.col("identity",ui.Box { w:.Fill,h:.Hug,gap:1.0 }) { mut v =>
+                v.text("purpose",purpose,subtitle)
+                if s.site.is_empty() { v.text("starting","Connecting…",domain) }
+                else {
+                    v.text_box("origin",s.site,.Fill,.Fixed(18.0),domain)
+                    v.describe_live_polite()
+                }
+            }
+            v.row("cancel",ui.Box { w:.Fixed(72.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:control }) { mut v =>
+                v.text("text","Cancel",domain)
+            }
+            v.on_click(.Action { name:"cancelSignIn" })
+            v.describe_click_label("Cancel sign-in")
+        }
+        v.surface("web",1,.Fill,.Fill)
+    }
+}

@@ -10,6 +10,17 @@ from shutil import copyfile
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        # Closing a private view can reset a speculative connection before
+        # it sends a request. Keep failures on actual requests visible.
+        self.raw_requestline = b''
+        try:
+            super().handle_one_request()
+        except ConnectionResetError:
+            if self.raw_requestline:
+                raise
+            self.close_connection = True
+
     def do_POST(self):
         if (self.path == '/upload' and self.headers.get('Content-Length') == '3'
                 and self.rfile.read(3) == b'Two'):
@@ -19,6 +30,11 @@ class Fixture(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path in ('/auth/instant', '/auth/finish'):
+            self.send_response(302)
+            self.send_header('Location', 'artery-fixture://done/return?choice=2&state=sample#result')
+            self.end_headers()
+            return
         if self.path == '/away':
             self.send_response(302)
             self.send_header('Location', f'http://localhost:{self.server.server_port}/signin')
@@ -59,6 +75,8 @@ class Fixture(BaseHTTPRequestHandler):
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()
         if self.path.startswith('/toolbar/'):
             body = Path('tests/toolbar.html').read_bytes()
+        if self.path.startswith('/auth/'):
+            body = Path('tests/app-login.html').read_bytes()
         if self.path == '/storage':
             body = b'''<!doctype html><meta charset="utf-8"><title>Storage</title>
             <script>
@@ -127,27 +145,30 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         app = Path('.build/v070.app')
     if os.environ.get('ARTERY_SCALE') and os.environ.get('ARTERY_REFERENCE') == '1':
         app = Path('.build/ReferenceTests.app')
-    if os.environ.get('ARTERY_SITES') == '1' or os.environ.get('ARTERY_TRANSFERS') == '1':
-        suite = 'SiteTests' if os.environ.get('ARTERY_SITES') == '1' else 'TransferTests'
+    sandbox_suites = {
+        'ARTERY_SITES': 'SiteTests',
+        'ARTERY_TRANSFERS': 'TransferTests',
+        'ARTERY_SIGN_IN': 'SignInTests',
+        'ARTERY_EXTENSIONS': 'ExtensionTests',
+    }
+    selected = [name for key, name in sandbox_suites.items() if os.environ.get(key) == '1']
+    if len(selected) > 1:
+        raise SystemExit('Run one sandboxed suite at a time')
+    if selected:
+        suite = selected[0]
         app = Path(f'.build/{suite}.app')
         subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
         subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string',
                         f'dev.artery.browser.{suite.lower()}', app / 'Contents/Info.plist'], check=True)
-        subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
-                        'mac/Artery.entitlements', app], check=True)
-    if os.environ.get('ARTERY_EXTENSIONS') == '1':
-        app = Path('.build/ExtensionTests.app')
-        subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
-        subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string',
-                        'dev.artery.browser.extensiontests', app / 'Contents/Info.plist'], check=True)
-        with ZipFile(app / 'Contents/Resources/fixture.zip', 'w') as archive:
-            for p in Path('tests/extensions/fixture').iterdir():
-                if p.is_file() and not p.name.startswith('.'):
-                    archive.write(p, p.name)
-        inspect = app / 'Contents/Resources/inspect.zip'
-        inspect.unlink(missing_ok=True)
-        if os.environ.get('ARTERY_INSPECT_ZIP'):
-            copyfile(os.environ['ARTERY_INSPECT_ZIP'], inspect)
+        if suite == 'ExtensionTests':
+            with ZipFile(app / 'Contents/Resources/fixture.zip', 'w') as archive:
+                for p in Path('tests/extensions/fixture').iterdir():
+                    if p.is_file() and not p.name.startswith('.'):
+                        archive.write(p, p.name)
+            inspect = app / 'Contents/Resources/inspect.zip'
+            inspect.unlink(missing_ok=True)
+            if os.environ.get('ARTERY_INSPECT_ZIP'):
+                copyfile(os.environ['ARTERY_INSPECT_ZIP'], inspect)
         subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
                         'mac/Artery.entitlements', app], check=True)
     exe = app / 'Contents/MacOS/Artery'

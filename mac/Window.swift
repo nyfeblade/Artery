@@ -49,7 +49,7 @@ final class Browser: NSWindowController {
   var renderedDark: Bool?
   var renderedContrast: Bool?
   var dirty = true {
-    didSet { if dirty && !oldValue { wake() } }
+    didSet { if dirty && !oldValue { ArteryApplication.wakeQueue() } }
   }
   private(set) var selectionRevision: UInt64 = 0
   var focusPending = false
@@ -58,19 +58,7 @@ final class Browser: NSWindowController {
 
   func requestEditor() {
     host.requestedEditor = self
-    wake()
-  }
-
-  // WebKit can change state while the Blood host is waiting in nextEvent.
-  // Let that poll finish promptly instead of waiting for the idle timeout.
-  private func wake() {
-    if let event = NSEvent.otherEvent(
-      with: .applicationDefined, location: .zero,
-      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: 0,
-      context: nil, subtype: 0, data1: 0, data2: 0)
-    {
-      NSApp.postEvent(event, atStart: false)
-    }
+    ArteryApplication.wakeQueue()
   }
 
   enum NoticeKind: UInt64 { case info, done, download, warning }
@@ -97,11 +85,11 @@ final class Browser: NSWindowController {
     UInt64(max(0, UserDefaults.standard.integer(forKey: "SearchProvider")))
   }
 
-  init(ephemeral: Bool, file: URL? = nil, initial: Data? = nil) {
+  init(ephemeral: Bool, file: URL? = nil, initial: Data? = nil, preparedSlot: UInt64? = nil) {
     isPrivate = ephemeral
     session = Session(file: ephemeral ? nil : file, initial: initial)
     library = BrowserLibrary(session: session, beside: session.files == nil ? nil : file)
-    slot = artery_desktop(ephemeral)
+    slot = preparedSlot ?? artery_desktop(ephemeral)
     guard slot != 0, let address = UnsafeRawPointer(bitPattern: UInt(artery_nswindow(slot))) else {
       fatalError("Blood could not open a Metal window")
     }
@@ -117,7 +105,9 @@ final class Browser: NSWindowController {
       let fixture = Bundle.main.bundleIdentifier == "dev.artery.browser.extensiontests"
       let probe = Bundle.main.bundleIdentifier == "dev.artery.browser.providercheck"
       let sites = Bundle.main.bundleIdentifier == "dev.artery.browser.sitetests"
-      if (probe || sites) && !ephemeral {
+      if Bundle.main.bundleIdentifier == "dev.artery.browser.signintests" && !ephemeral {
+        store = Application.shared.signIns.sharedStore
+      } else if (probe || sites) && !ephemeral {
         store = WKWebsiteDataStore(forIdentifier: UUID())
       } else {
         store = fixture && !ephemeral ? .default() : .nonPersistent()

@@ -1,0 +1,66 @@
+namespace artery
+
+test "only a matching callback from a live top frame can finish a sign-in" {
+    let n = SignInNavigation {
+        current:true,main:true,from_main:true,new_window:false,download:false,
+        matches:false,safe_callback:false,web:true,initial_sent:false,blank:false
+    }
+    assert sign_in_policy(n) == 1
+    n.matches = true
+    n.safe_callback = true
+    assert sign_in_policy(n) == 0
+    n.initial_sent = true
+    assert sign_in_policy(n) == 2
+    n.download = true
+    assert sign_in_policy(n) == 0
+    n.download = false
+    n.new_window = true
+    assert sign_in_policy(n) == 0
+    n.new_window = false
+    n.main = false
+    assert sign_in_policy(n) == 0
+    n.main = true
+    n.from_main = false
+    assert sign_in_policy(n) == 0
+    n.from_main = true
+    n.safe_callback = false
+    assert sign_in_policy(n) == 0
+    n.web = false
+    n.safe_callback = true
+    assert sign_in_policy(n) == 2
+    n.matches = false
+    assert sign_in_policy(n) == 0
+    n.blank = true
+    assert sign_in_policy(n) == 0
+    n.main = false
+    assert sign_in_policy(n) == 1
+    n.current = false
+    n.matches = true
+    n.main = true
+    assert sign_in_policy(n) == 0
+}
+
+test "dedicated sign-in keeps trusted controls visible without ordinary browsing actions" {
+    let s = Chrome { sign_in:true,site:"https://login.example.test",page:true }
+    let scene = ui.Scene.open<Intent>(256,720.0,440.0)
+    let shell = ui.FakeShell {}
+    for dark in [false,true] {
+        s.look.dark = dark
+        s.private_mode = dark
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let root = ui.key("signIn")
+        let bar = root.child("bar")
+        let .Some(cancel) = scene.rect_of(bar.child("cancel")) else { assert false; return }
+        let .Some(origin) = scene.rect_of(bar.child("identity").child("origin")) else { assert false; return }
+        let .Some(web) = scene.rect_of(root.child("web")) else { assert false; return }
+        assert origin.w >= 460.0 && origin.x+origin.w < cancel.x
+        assert cancel.x+cancel.w <= 720.0 && cancel.y+cancel.h <= web.y
+        assert web.x == 0.0 && web.w == 720.0
+        assert web.y == sign_in_top().to_f32() && web.y+web.h == 440.0
+        assert scene.rect_of(address_id(s)).is_none()
+        assert scene.rect_of(tab_scroll_id()).is_none()
+        assert scene.rect_of(palette_id()).is_none()
+    }
+    scene.close()
+}

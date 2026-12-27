@@ -1,38 +1,6 @@
 import AppKit
 import WebKit
 
-/// Canonical origin only. No titles, paths, user info, queries or fragments
-/// from the page are allowed in the permission prompt.
-struct MediaOrigin: Equatable {
-  let label: String
-
-  init?(scheme: String, host: String, port: Int) {
-    let scheme = scheme.lowercased()
-    let host = host.lowercased()
-    let local = ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host)
-    guard scheme == "https" || (scheme == "http" && local),
-      (0...65535).contains(port), !host.isEmpty, host.utf8.count <= 253,
-      host.utf8.allSatisfy({
-        (97...122).contains($0) || (48...57).contains($0) || [45, 46, 58, 91, 93].contains($0)
-      })
-    else { return nil }
-    let name = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-    let standard = scheme == "https" ? 443 : 80
-    label = "\(scheme)://\(name)" + (port == 0 || port == standard ? "" : ":\(port)")
-  }
-
-  init?(_ url: URL?) {
-    guard let url = Bridge.safe(url), let host = url.host(), let scheme = url.scheme,
-      url.port != 0
-    else { return nil }
-    self.init(scheme: scheme, host: host, port: url.port ?? 0)
-  }
-
-  init?(_ source: WKSecurityOrigin) {
-    self.init(scheme: source.protocol, host: source.host, port: source.port)
-  }
-}
-
 struct Devices: OptionSet {
   let rawValue: UInt64
   static let camera = Devices(rawValue: 1)
@@ -67,13 +35,13 @@ final class MediaAccess {
   private final class Request {
     weak var page: WebPage?
     let tab, document, selection, ticket: UInt64
-    let origin: MediaOrigin
+    let origin: WebOrigin
     let devices: Devices
     var ready = false
     var presented = false
     let reply: (WKPermissionDecision) -> Void
     @MainActor init(
-      page: WebPage, browser: Browser, ticket: UInt64, origin: MediaOrigin,
+      page: WebPage, browser: Browser, ticket: UInt64, origin: WebOrigin,
       devices: Devices, reply: @escaping (WKPermissionDecision) -> Void
     ) {
       self.page = page
@@ -102,7 +70,7 @@ final class MediaAccess {
       page.web.window === window, page.view.superview === b.surface,
       !b.surface.isHidden, !window.isMiniaturized, window.attachedSheet == nil,
       NSApp.modalWindow == nil, !b.focusPending,
-      page.capture.origin == request.origin, MediaOrigin(page.url) == request.origin,
+      page.capture.origin == request.origin, WebOrigin(page.url) == request.origin,
       !page.capture.blocked, page.addon == nil
     else { return false }
     #if TESTING
@@ -116,7 +84,7 @@ final class MediaAccess {
   #endif
 
   func ask(
-    page: WebPage, origin: MediaOrigin?, frameOrigin: MediaOrigin?, mainFrame: Bool,
+    page: WebPage, origin: WebOrigin?, frameOrigin: WebOrigin?, mainFrame: Bool,
     devices: Devices, reply: @escaping (WKPermissionDecision) -> Void
   ) {
     guard let b = browser, let origin, origin == frameOrigin, mainFrame,

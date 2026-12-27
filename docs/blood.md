@@ -21,6 +21,10 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 [AdaptiveTests.swift](../tests/AdaptiveTests.swift) checks the WebKit theme and CSS fallback, switching, focus, resizing, navigation, overflow and the rendered seam. Its two previews use the actual offscreen Metal frame and a WebKit snapshot of [a local fixture](../tests/toolbar.html) placed at the page bounds. Native window buttons are outside those two layers.
 
+## Follow a sign-in
+
+[Sign-in policy and layout](../core/sign_in.blood) share a small set of inputs. The Mac host asks the system matcher about a destination, then passes flags to Blood for the frame, action, destination and current request. Blood chooses whether to block the navigation, load it or return a callback to the app. Only the displayed site origin and window state reach the toolbar. [Policy tests](../core/sign_in_tests.blood) cover the decisions and minimum window layout. The [WebKit checks](sign-in.md#mac-app-sign-in) exercise redirects and cancellation.
+
 ## Review device access
 
 [MediaAccess.swift](../mac/MediaAccess.swift) owns the pending reply. [PageCapture.swift](../mac/PageCapture.swift) observes the two capture states. Blood receives a ticket, display origin and device masks in [media.blood](../core/media.blood). [media_view.blood](../core/media_view.blood) draws the prompt, toolbar indicator and review list. A user action returns the ticket to the host, which checks the requesting page again. [MediaTests.swift](../tests/MediaTests.swift) injects decisions and state changes without asking for real devices.
