@@ -82,7 +82,7 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
     let d = std.hot.box_take<Desktop>(slot)
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
-    let look = Look { mode:flags.appearance, layout:flags.layout, dark:flags.dark, contrast:flags.contrast }
+    let look = Look { backdrop:d.state.look.backdrop,mode:flags.appearance, layout:flags.layout, dark:flags.dark, contrast:flags.contrast }
     let relayout = d.state.look.layout != look.layout
     if d.state.look.dark != look.dark {
         let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
@@ -228,6 +228,7 @@ pub fn actions(slot: u64, mut out: [u8]) -> u64 {
 pub fn end_desktop(slot: u64) {
     let d = std.hot.box_into_inner<Desktop>(slot)
     provide { ui.WindowHost } {
+        d.release_art()
         for icon in d.state.pin_images { d.shell.release_image(icon.image) }
         d.scene.close()
         d.shell.close()

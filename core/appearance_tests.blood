@@ -86,3 +86,48 @@ test "options and notices stay inside the smallest window without changing the v
     }
     scene.close()
 }
+
+test "retry and dismiss controls fit all layouts without moving the website" {
+    let s = Chrome { page:true,notice_kind:4,status:"Couldn’t load abcdefghijklmnopqrstu.test" }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    let card = ui.key("window").child("notice").child("card")
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout, dark:layout == 0,contrast:layout == 2 }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(row) = scene.rect_of(card) else { assert false; return }
+        let .Some(retry) = scene.rect_of(card.child("retry")) else { assert false; return }
+        let .Some(close) = scene.rect_of(card.child("dismissNotice")) else { assert false; return }
+        assert row.x >= page_left(layout).to_f32() && row.x+row.w <= 720.0
+        assert retry.w >= 50.0 && retry.x+retry.w <= close.x && close.x+close.w <= row.x+row.w
+        let .Some(web) = scene.rect_of(page_root(layout).child("web")) else { assert false; return }
+        assert web.x+web.w == 720.0 && web.y+web.h == 440.0
+    }
+    scene.close()
+}
+
+test "all Appearance backgrounds are reachable in both directions and fit at minimum size" {
+    let s = Chrome { art:Art { available:true },palette:Palette { panel:.Design } }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    let panel = ui.key("window").child("appearance").child("position").child("panel")
+    let visited = Set.new<u64>()
+    let current = 7u64
+    for _ in 0..14 {
+        let next = design_move(current,1,true)
+        assert design_move(next,7,true) == current && visited.insert(next)
+        current = next
+    }
+    assert current == 7 && design_move(7,5,true) == 13
+    for i in 0..6 {
+        s.look = Look { layout:i%3,dark:i >= 3,backdrop:i }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(tile) = scene.rect_of(panel.child("art").index(i+1)) else { assert false; return }
+        let .Some(done) = scene.rect_of(panel.child("actions").index(7)) else { assert false; return }
+        assert tile.x >= 0.0 && tile.x+tile.w <= 720.0 && tile.w >= 78.0
+        assert tile.y+tile.h < done.y && done.y+done.h <= 440.0
+    }
+    scene.close()
+}

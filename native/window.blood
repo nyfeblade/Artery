@@ -43,8 +43,10 @@ pub struct NativeWindow {
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
+    std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.art.available = true }
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
+    Apple.auto_open(Apple.preferences(config),false)
     if temporary { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
     let queue = Apple.make(Apple.array())
     Apple.attach(window,Apple.selector(c"arteryCommand:"),queue,1)
@@ -132,8 +134,7 @@ pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
 priv fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> Cocoa needs { Apple } {
     let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
     let observer = listener(b.target)
-    Apple.delegate(view,.Some(observer))
-    Apple.gestures(view,true)
+    configure_page(view,observer)
     let page = Surface { id,view,observer }
     page.watch(true)
     b.pages.push(move page)
@@ -160,6 +161,7 @@ priv fn authority(url:str) -> str {
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+    b.receive_pages()
     let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
     let dark = b.look.mode == 2
     if b.look.mode == 0 {
@@ -194,12 +196,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
     for i in 0..b.pages.len() {
         let active = b.pages[i].id == b.active
         let beside = b.pages[i].id == peer
-        let finished = b.pages[i].finishes
-        let events = b.pages[i].read_events()
+        let events = b.pages[i].changed
+        b.pages[i].changed = false
         if !active && !beside && !events { continue }
         if b.pages[i].refresh(b.handle) || events {
             b.dirty = true
-            let arrived = finished != b.pages[i].finishes
+            let arrived = b.pages[i].visit
+            b.pages[i].visit = false
             if !b.temporary && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
         }
         if active {
@@ -224,6 +227,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
     let url = ""
     let title = "New Tab"
     let status = b.warning.clone()
+    let retry = false
     let back = false
     let forward = false
     let has_page = false
@@ -232,8 +236,15 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
         has_page = true
         back = Apple.has_back(page.view)
         forward = Apple.has_forward(page.view)
-        if page.failed && !busy { status = "Couldn’t open this page" }
-        url = page.address.clone()
+        if !page.message.is_empty() && !busy {
+            status = page.message.clone()
+            retry = page.failed && !page.retry.is_empty()
+            if retry && !page.interrupted {
+                let name = visit_host(page.retry)
+                if !name.is_empty() && name.len() < 26 { status = "Couldn’t load $name" }
+            }
+        }
+        url = if !page.committed && page.failed { page.retry.clone() } else { page.address.clone() }
         host = authority(url)
         title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
     } else if b.recovery != 0 { host = visit_host(b.saved_link(b.active)) }
@@ -250,10 +261,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
     let transient = status.is_empty() && !b.notice.is_empty()
     if transient { status = b.notice.clone() }
     let flags = PageState { page:has_page,busy,back,forward,editor,downloading:false,
-        addon_available:false,addon_active:false,copied:false,notice_kind:if transient { 1 } else { 3 },
+        addon_available:false,addon_active:false,copied:false,notice_kind:if transient { 1 } else if retry { 4 } else { 3 },
         appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
+    b.prepare_art()
     if b.open_editor {
         b.open_editor = false
         let _ = Apple.focus(b.window,b.editor)

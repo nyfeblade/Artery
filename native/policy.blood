@@ -1,0 +1,101 @@
+namespace artery
+
+// Darwin arm64 only. This is a borrowed WebKit completion block. Read its
+// fixed header and call the entry point once on this stack. The callback
+// neither copies the block nor keeps a pointer after the delegate returns.
+// https://clang.llvm.org/docs/Block-ABI-Apple.html
+@repr(C)
+@derive(Copy)
+pub struct PolicyBlock {
+    isa:u64
+    flags:u32
+    reserved:u32
+    invoke:std.ffi.CFn<fn(u64,i64) -> ()>
+    descriptor:u64
+}
+
+extern service Policy {
+    @indirect fn decide(fp:u64,block:u64,choice:i64)
+}
+
+priv fn permits_url(url:Cocoa,embedded:bool,download:bool) -> bool needs { Apple } {
+    let .Some(kind) = Apple.scheme(url) else { return false }
+    let scheme = std.text.ascii_lower_str(read_string(kind,32))
+    let web = scheme == "https" || scheme == "http"
+    let address = if web || scheme == "about" { read_string(Apple.address(url),65536) } else { "" }
+    let valid = web && restorable_address(address) && !visit_host(address).is_empty() &&
+        Apple.host(url).is_some() && Apple.user(url).is_none() && Apple.password(url).is_none()
+    permits_page(scheme,PageContext {
+        valid_web:valid,embedded,download,blank:address == "about:blank"
+    })
+}
+
+pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
+    let request = Apple.action_request(action)
+    let .Some(url) = Apple.url(request) else { return false }
+    let embedded = if Apple.target_frame(action) is .Some(frame) { !Apple.main_frame(frame) } else { false }
+    permits_url(url,embedded,Apple.download_action(action))
+}
+
+// The tab owns only the URL needed to retry an ordinary GET. Never keep
+// a request body or replay a form submission as a GET.
+priv fn decide_action(owner:Cocoa,action:Cocoa) -> bool needs { Apple } {
+    let frame = Apple.target_frame(action)
+    let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
+    if !permitted_action(action) {
+        if top || frame.is_none() { page_event(owner.raw,9) }
+        return false
+    }
+    if Apple.download_action(action) {
+        if top || frame.is_none() { page_event(owner.raw,10) }
+        return false
+    }
+    if top {
+        let request = Apple.action_request(action)
+        let get = if Apple.method(request) is .Some(method) { read_string(method,16) == "GET" } else { false }
+        Apple.associate(owner,Apple.selector(c"arteryRequestURL"),if get { Apple.url(request) } else { .None },1)
+    }
+    true
+}
+
+priv fn decide_response(owner:Cocoa,response:Cocoa) -> bool needs { Apple } {
+    let top = Apple.response_main(response)
+    let resource = Apple.resource(response)
+    let .Some(url) = Apple.url(resource) else { return false }
+    if !permits_url(url,!top,false) {
+        if top { page_event(owner.raw,9) }
+        return false
+    }
+    let attachment = false
+    if Apple.kind(resource,Apple.http_class()) {
+        let field = apple_string("Content-Disposition")
+        defer Apple.release(field)
+        if Apple.header(resource,field) is .Some(value) {
+            let disposition = std.text.ascii_lower_str(read_string(value,8192))
+            attachment = disposition.split(";")[0].trim() == "attachment"
+        }
+    }
+    if attachment || !Apple.can_display(response) {
+        if top { page_event(owner.raw,10) }
+        return false
+    }
+    true
+}
+
+@c_fn("artery_policy")
+pub fn policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.Ptr<PolicyBlock>) {
+    let allowed = provide { Apple } {
+        let owner = Cocoa { raw:receiver }
+        if sel == Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw {
+            decide_action(owner,Cocoa { raw:item })
+        } else { decide_response(owner,Cocoa { raw:item }) }
+    }
+    // WKNavigationActionPolicy and WKNavigationResponsePolicy both use
+    // NSInteger with Cancel = 0 and Allow = 1.
+    provide { std.Unsafe } {
+        let header = decision.read()
+        provide { Policy } {
+            Policy.decide(header.invoke.raw(),decision.raw(),if allowed { 1 } else { 0 })
+        }
+    }
+}

@@ -10,12 +10,7 @@ cp mac/Info.plist "$app/Contents/"
 mkdir -p "$app/Contents/Resources/Licenses"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
 cp licenses/Blood.txt "$app/Contents/Resources/Licenses/Blood.txt"
-if [[ ! -f .build/Artery.icns || scripts/icon.swift -nt .build/Artery.icns ]]; then
-    mkdir -p .build/Artery.iconset
-    swift scripts/icon.swift
-    iconutil -c icns .build/Artery.iconset -o .build/Artery.icns
-fi
-cp .build/Artery.icns "$app/Contents/Resources/"
+cp native/Artery.icns "$app/Contents/Resources/"
 flags=(-Onone)
 mode=--dev
 if [[ "$*" == *--release* ]]; then flags=(-O -whole-module-optimization); mode=--release; fi

@@ -9,12 +9,15 @@ fn mouse(b:NativeWindow,point:Point,change:f64,count:i64) needs { Apple,std.sys.
     let .Some(parent) = Apple.parent(b.root) else { assert false; return }
     let .Some(hit) = Apple.hit(b.root,Apple.relative(parent,point,.None)) else { assert false; return }
     let divider = hit.raw == b.divider.view.raw
-    let web = b.pages.len() > 0 && Apple.inside(hit,b.pages[0].view)
-    let direct = !Apple.key(window) && (divider || web)
+    let web:Option<Cocoa> = .None
+    for page in b.pages {
+        if Apple.inside(hit,page.view) { web = .Some(page.view); break }
+    }
+    let direct = !Apple.key(window) && (divider || web.is_some())
     if direct {
         // AppKit normally makes the hit page first responder before
         // delivering mouseDown. Reproduce both inputs for inactive tests.
-        if web { assert Apple.focus(window,b.pages[0].view) }
+        if web is .Some(view) { assert Apple.focus(window,view) }
         let target = if divider { "divider" } else { "WebKit and its first responder" }
         std.sys.Stdio.eprintln("Inactive window, routed mouse events directly to $target")
     }

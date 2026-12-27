@@ -24,8 +24,15 @@ pub fn press_close(b:NativeWindow) needs { Apple,std.sys.Stdio } {
     defer Apple.release(key)
     let event = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },1048576,0.0,
         Apple.window_number(b.window),.None,key,key,false,13)
-    assert Apple.perform_key(b.menu,event)
-    std.sys.Stdio.eprintln("Inactive window, routed ⌘W through Browse")
+    if Apple.perform_key(b.menu,event) {
+        std.sys.Stdio.eprintln("Inactive window, routed ⌘W through Browse")
+        return
+    }
+    // A newly launched background app may have no active key equivalents
+    // yet. Invoke the installed Close Tab item, still via AppKit.
+    assert b.keys[3].command == "closeCurrent" && b.keys[3].key == "w" && b.keys[3].mods == 1048576
+    Apple.activate(b.menu,3)
+    std.sys.Stdio.eprintln("Inactive window, used Browse > Close Tab before keyboard activation")
 }
 
 pub struct Trial {
@@ -38,6 +45,8 @@ pub struct Trial {
     live:u64 = 0
     split_check:bool = false
     find_check:bool = false
+    navigation_check:bool = false
+    art_check:bool = false
     loaded:u64 = 0
     checked:u64 = 0
     began:u64 = 0
@@ -86,6 +95,8 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.Blo
     t.ticks += 1
     if t.split_check { return t.exercise_panes(mut b) }
     if t.find_check { return t.exercise_find(mut b) }
+    if t.navigation_check { return t.exercise_navigation(mut b) }
+    if t.art_check { return t.exercise_art(mut b) }
     if t.live != 0 { return t.exercise_tabs(mut b) }
     let at = t.stage
     if t.ticks == 1150 {
@@ -290,7 +301,11 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
         assert std.hot.with_box<Window,bool>(b.handle) { w =>
             (stage > 1 || w.session.tabs.len() == 1) && w.library.history.is_empty() && w.library.saved.is_empty()
         }
-        if stage == 0 { b.load("$base/private") }
+        if stage == 0 {
+            assert b.look.backdrop == 3
+            b.act(Request { name:"backdrop",value:"2" })
+            b.load("$base/private")
+        }
         else if stage == 1 {
             if !ready(b,"Isolated") { return false }
             b.act(Request { name:"bookmark" })
@@ -324,6 +339,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
                 b.act(Request { name:"pinCurrent" })
                 b.act(Request { name:"layout",value:"1" })
                 b.act(Request { name:"appearance",value:"2" })
+                b.act(Request { name:"backdrop",value:"3" })
                 b.act(Request { name:"new" })
                 b.load("$base/second")
             }
@@ -345,7 +361,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             _ => return false
         }
     } else if scenario == "hundred" {
-        assert b.active == 42 && b.recovery == 0 && b.pages.len() == 1
+        assert b.active == 42 && b.recovery == 0 && b.pages.len() == 1 && b.look.backdrop == 0
         if !ready(b,"Second") { return false }
         assert std.hot.with_box<Window,bool>(b.handle) { w =>
             w.session.tabs.len() == 100 && w.session.tabs[0].pinned && w.session.tabs[99].id == 100
@@ -403,7 +419,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
     } else {
         assert p.fd >= 0 && !b.temporary
         if stage == 0 {
-            assert b.active == 2 && b.look.layout == 1 && b.look.mode == 2
+            assert b.active == 2 && b.look.layout == 1 && b.look.mode == 2 && b.look.backdrop == 3
             assert std.hot.with_box<Window,bool>(b.handle) { w =>
                 w.session.tabs.len() == 2 && w.session.tabs[0].pinned && w.library.saved.len() == 1 &&
                 w.library.history.len() == 2 && w.library.history[0].url == "$base/first"

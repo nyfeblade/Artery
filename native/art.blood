@@ -1,0 +1,75 @@
+namespace artery
+
+// Only fixed names in the signed bundle can reach ImageIO. Keep the
+// rendering buffer alive until Core Graphics has released its context.
+priv fn load_png(mut shell:ui.Window,name:str,small:bool) -> Picture needs { Apple,ui.WindowHost } {
+    let file = apple_string(name)
+    let ext = apple_string("png")
+    let folder = apple_string(if small { "Art/Small" } else { "Art" })
+    defer Apple.release(file)
+    defer Apple.release(ext)
+    defer Apple.release(folder)
+    let bundle = Apple.bundle(Apple.bundle_class())
+    let .Some(url) = Apple.resource_file(bundle,file,ext,folder) else { return Picture {} }
+    let .Some(source) = Apple.png_source(url,.None) else { return Picture {} }
+    defer Apple.dispose(source)
+    let .Some(image) = Apple.png_image(source,0,.None) else { return Picture {} }
+    defer Apple.dispose(image)
+    let x = Apple.image_w(image)
+    let y = Apple.image_h(image)
+    if x == 0 || y == 0 || x > 4096 || y > 2160 { return Picture {} }
+    let word = name == "Artery Dark" || name == "Artery Light"
+    let width = if word { 780u64 } else { x }
+    let height = if word { 130u64 } else { y }
+    let pixels = Vec.filled<u8>(width*height*4,0)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(context) = Apple.bitmap(mut pixels.slice_mut(0,width*height*4),width,height,8,width*4,space,1) else { return Picture {} }
+    Apple.draw_bitmap(context,Rect { x:0.0,y:0.0,w:width.to_f64(),h:height.to_f64() },image)
+    Apple.dispose(context)
+    Picture { image:shell.upload_image(pixels,width,height),width,height }
+}
+
+fn art_file(index:u64,dark:bool) -> str {
+    if index == 4 { return "Artery Title" }
+    if index == 5 { return "Artery Split" }
+    let name = match index { 1 => "Flight", 2 => "Bloom", 3 => "Axis", _ => "Artery" }
+    if dark { "$name Dark" } else { "$name Light" }
+}
+
+pub fn NativeWindow.prepare_art(b:NativeWindow) needs { Apple,ui.WindowHost } {
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let choice = b.look.backdrop
+    let dark = b.look.dark
+    d.state.look.backdrop = choice
+    d.state.art.available = true
+    if dark != d.state.art.theme {
+        for picture in d.state.art.thumbnails { d.shell.release_image(picture.image) }
+        d.state.art.thumbnails.clear()
+        if choice < 4 { d.state.art.selected = 0 }
+        d.state.art.theme = dark
+    }
+    if choice != d.state.art.selected || choice == 0 {
+        d.shell.release_image(d.state.art.wallpaper.image)
+        d.state.art.wallpaper = Picture {}
+        d.state.art.selected = choice
+    }
+    if d.state.palette.panel is .Design && d.state.art.thumbnails.is_empty() {
+        d.state.art.thumbnails.push(Picture {})
+        for i in 1..6 {
+            let item = load_png(mut d.shell,art_file(i,dark),true)
+            d.state.art.thumbnails.push(item)
+        }
+    }
+    if !d.state.page && d.state.recovery == 0 {
+        if choice > 0 && d.state.art.wallpaper.image.is_none() {
+            d.state.art.wallpaper = load_png(mut d.shell,art_file(choice,dark),false)
+        }
+        let white = dark || (choice >= 4 && !d.state.art.wallpaper.image.is_none())
+        if white != d.state.art.white || d.state.art.word.image.is_none() {
+            d.shell.release_image(d.state.art.word.image)
+            d.state.art.word = load_png(mut d.shell,art_file(0,white),false)
+            d.state.art.white = white
+        }
+    }
+    std.hot.box_put(b.slot,move d)
+}

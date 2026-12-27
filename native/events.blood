@@ -11,6 +11,11 @@ pub fn native_class() -> ObjcClass needs { Apple } {
     assert Apple.add_error(cls,Apple.selector(c"webView:didFailNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
     assert Apple.add_error(cls,Apple.selector(c"webView:didFailProvisionalNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
     assert Apple.add_change(cls,Apple.selector(c"observeValueForKeyPath:ofObject:change:context:"),Apple.change_imp(),c"v@:@@@^v")
+    assert Apple.add_policy(cls,Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:"),Apple.policy_imp(),c"v@:@@@?")
+    assert Apple.add_policy(cls,Apple.selector(c"webView:decidePolicyForNavigationResponse:decisionHandler:"),Apple.policy_imp(),c"v@:@@@?")
+    assert Apple.add_event(cls,Apple.selector(c"webViewWebContentProcessDidTerminate:"),Apple.terminate_imp(),c"v@:@")
+    assert Apple.add_child(cls,Apple.selector(c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),Apple.spawn_imp(),c"@@:@@@@")
+    assert Apple.add_event(cls,Apple.selector(c"webViewDidClose:"),Apple.closed_imp(),c"v@:@")
     Apple.register(cls)
     cls
 }
@@ -81,7 +86,7 @@ pub fn command_window() -> Option<Cocoa> needs { Apple } {
 // WKWebView can change title, URL or colors between navigations, even
 // while detached. Wake the AppKit pump once for each batch. A pending
 // navigation event already causes the same metadata refresh.
-priv fn page_event(receiver:u64,code:u64) needs { Apple } {
+fn page_event(receiver:u64,code:u64) needs { Apple } {
     let .Some(queue) = Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) else { return }
     let pending = Apple.count(queue) != 0
     if pending && code == 5 { return }
@@ -102,16 +107,42 @@ pub fn changed_callback(receiver:u64,_sel:u64,_key:u64,_view:u64,_change:u64,_co
     provide { Apple } { page_event(receiver,5) }
 }
 
+// WebKit can report cancellation for the previous request after starting
+// its replacement. Compare identity without retaining WKNavigation or any
+// HTTP body it might own.
+priv fn current_navigation(target:Cocoa,navigation:u64) -> bool needs { Apple } {
+    let .Some(token) = Apple.attached(target,Apple.selector(c"arteryNavigation")) else { return true }
+    Apple.value(token) == navigation
+}
+
 @c_fn("artery_view_callback")
-pub fn load_callback(receiver:u64, sel:u64, _web:u64, _navigation:u64) {
+pub fn load_callback(receiver:u64, sel:u64, _web:u64, navigation:u64) {
     provide { Apple } {
-        let event = if sel == Apple.selector(c"webView:didCommitNavigation:").raw { 1u64 }
-            else if sel == Apple.selector(c"webView:didFinishNavigation:").raw { 2 } else { 4 }
-        page_event(receiver,event)
+        let target = Cocoa { raw:receiver }
+        if sel == Apple.selector(c"webView:didStartProvisionalNavigation:").raw {
+            Apple.attach(target,Apple.selector(c"arteryNavigation"),Apple.number(Apple.number_class(),navigation),1)
+            page_event(receiver,4)
+        } else if current_navigation(target,navigation) {
+            let committed = sel == Apple.selector(c"webView:didCommitNavigation:").raw
+            page_event(receiver,if committed { 1 } else { 2 })
+        }
     }
 }
 
 @c_fn("artery_view_failed")
-pub fn fail_callback(receiver:u64, _sel:u64, _web:u64, _navigation:u64, _error:u64) {
-    provide { Apple } { page_event(receiver,3) }
+pub fn fail_callback(receiver:u64,_sel:u64,_web:u64,navigation:u64,error:u64) {
+    provide { Apple } {
+        if !current_navigation(Cocoa { raw:receiver },navigation) { return }
+        let value = Cocoa { raw:error }
+        let domain = read_string(Apple.error_domain(value),128)
+        let code = Apple.error_code(value)
+        let cancelled = (domain == "NSURLErrorDomain" && code == -999) ||
+            ((domain == "WebKitErrorDomain" || domain == "WKErrorDomain") && code == 102)
+        page_event(receiver,if cancelled { 11 } else { 3 })
+    }
+}
+
+@c_fn("artery_terminated")
+pub fn terminated_callback(receiver:u64,_sel:u64,_web:u64) {
+    provide { Apple } { page_event(receiver,6) }
 }

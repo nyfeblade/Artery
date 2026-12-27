@@ -32,6 +32,7 @@ pub struct Request {
 }
 
 pub struct Chrome {
+    art: Art = Art {}
     session: Session = Session {}
     recent: Vec<u64> = []
     look: Look = Look {}
@@ -98,7 +99,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             s.editing = false
             s.field.set("")
             if s.recovery != 0 { cmds.focus(ui.Id.none()) }
-            else { cmds.focus(page_root(s.look.layout).child("home").child("center").child("query")) }
+            else { cmds.focus(start_query(s)) }
         }
         .Edit { change } => {
             let _ = s.field.apply_change(change)
@@ -111,7 +112,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
                 s.outbox.push(Request { name: "page" })
             } else if s.recovery != 0 { cmds.focus(ui.Id.none()) }
             else {
-                cmds.focus(page_root(s.look.layout).child("home").child("center").child("query"))
+                cmds.focus(start_query(s))
             }
         }
         .Submit => {

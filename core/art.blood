@@ -1,0 +1,99 @@
+namespace artery
+
+// Texture handles belong to a single Blood UI window. Only the choice
+// survives relaunch. The desktop reference host can omit these resources.
+@derive(Copy)
+pub struct Picture {
+    image:ui.ImageId = ui.ImageId.none()
+    width:u64 = 0
+    height:u64 = 0
+}
+
+pub struct Art {
+    available:bool = false
+    theme:bool = false
+    selected:u64 = 0
+    white:bool = false
+    word:Picture = Picture {}
+    wallpaper:Picture = Picture {}
+    thumbnails:Vec<Picture> = []
+}
+
+pub fn Desktop.release_art(mut d:Desktop) needs { ui.WindowHost } {
+    d.shell.release_image(d.state.art.word.image)
+    d.shell.release_image(d.state.art.wallpaper.image)
+    for picture in d.state.art.thumbnails { d.shell.release_image(picture.image) }
+    d.state.art = Art {}
+}
+
+pub fn art_label(index:u64) -> str {
+    match index { 1 => "Ribbon", 2 => "Bloom", 3 => "Axis", 4 => "Title", 5 => "Split", _ => "Horizon" }
+}
+
+// Lay the texture out at its natural aspect ratio, then scale about the
+// focal point. The containing stack clips overflow as the window resizes.
+pub fn draw_wallpaper(mut v:ui.View<Intent>,picture:Picture,choice:u64,size:ui.Size) {
+    if picture.image.is_none() || picture.width == 0 || picture.height == 0 { return }
+    let ratio = picture.width.to_f32()/picture.height.to_f32()
+    let wide = size.w/size.h > ratio
+    let w = if wide { size.h*ratio } else { size.w }
+    let h = if wide { size.h } else { size.w/ratio }
+    let scale = if wide { size.w/w } else { size.h/h }
+    let anchor = art_anchor(choice,size)
+    let style = v.style(ui.Style { scale,anchor_x:if wide { 0.0 } else { anchor },anchor_y:if wide { 0.5 } else { 0.0 } })
+    v.col("crop",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+        v.image_styled("art",ui.Size { w,h },picture.image,style)
+        v.decorative()
+    }
+}
+
+fn art_anchor(choice:u64,size:ui.Size) -> f32 {
+    if choice != 2 && choice != 3 { return 0.5 }
+    std.num.min(0.80,0.71+0.065*size.w/size.h)
+}
+
+pub fn start_query(s:Chrome) -> ui.Id {
+    let center = page_root(s.look.layout).child("home").child("center")
+    if s.art.available { center.child("search").child("query") } else { center.child("query") }
+}
+
+// Reserve the right side of narrow views for the sun or the sphere.
+pub fn start_position(size:ui.Size,choice:u64) -> SearchPlacement {
+    let focal = choice == 2 || choice == 3
+    let w = std.num.min(472.0,size.w*(if focal { 0.56f32 } else { 0.87 }))
+    let center = size.w*(if choice == 0 { 0.50f32 } else { 0.48 })
+    if focal {
+        let art = std.num.max(size.w,size.h*1.60)
+        let edge = if choice == 3 { 0.71f32 } else { 0.74 }
+        let first = edge*art-art_anchor(choice,size)*(art-size.w)
+        center = std.num.max(16.0+w/2.0,std.num.min(center,first-w/2.0-24.0))
+    }
+    SearchPlacement { width:w,inset:std.num.max(0.0,size.w-center*2.0) }
+}
+
+@derive(Copy)
+pub struct SearchPlacement { width:f32, inset:f32 }
+
+pub fn home_search(mut v:ui.View<Intent>,s:Chrome,width:f32) {
+    let t = s.look
+    if t.backdrop >= 4 && !s.art.wallpaper.image.is_none() { t.dark = true }
+    let border = if t.contrast { t.ink() } else { t.tone(0.12) }
+    let style = v.style(ui.Style { radius:15.0,bg:.Some(if t.dark { t.paper() } else { ui.Color.srgb(255,255,255,0.97) }),
+        border:.Some(border),border_w:1.0,shadow_blur:19.0,shadow_dy:5.0,shadow_alpha:if t.dark { 0.15 } else { 0.08 } })
+    let editor = v.style(ui.Style { bg:.Some(t.tone(0.0)),color:.Some(t.ink()),caret_ink:.Some(blood_red(1.0)),
+        font:ui.Font.sized(if width < 320.0 { 13.0 } else { 15.0 },0),pad:ui.Insets.xy(2.0,12.0) })
+    let key = v.style(ui.Style { bg:.Some(t.tone(0.06)),hover_bg:.Some(t.tone(0.12)),radius:6.0 })
+    let hint = v.style(ui.Style { color:.Some(t.tone(0.70)),font:ui.Font.sized(12.0,1) })
+    v.row("search",ui.Box { w:.Fixed(width),h:.Fixed(54.0),align:.Center,pad:ui.Insets { left:15.0,right:12.0 },gap:8.0,style }) { mut v =>
+        v.system_symbol("glass","magnifyingglass",18.0,14.0,1,.Color(t.tone(0.68)))
+        v.decorative()
+        v.text_field("query","Search or enter address",s.field,ui.FieldSpec { w:.Fill,h:.Fixed(48.0),style:editor }) { move edit => .Edit { change:move edit } }
+        v.on_key(.Enter,ui.Mods {},.Submit)
+        v.on_key(.Escape,ui.Mods {},.Cancel)
+        v.row("palette",ui.Box { w:.Fixed(36.0),h:.Fixed(24.0),justify:.Center,align:.Center,style:key }) { mut v =>
+            v.text("keys","⌘K",hint)
+        }
+        v.on_click(.Action { name:"commands" })
+        v.describe_click_label("Open Command Palette")
+    }
+}

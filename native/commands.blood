@@ -1,6 +1,6 @@
 namespace artery
 
-priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
+fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     let previous = b.active
     let w = std.hot.box_take<Window>(b.handle)
     let close = command == "close" || command == "closeCurrent"
@@ -12,7 +12,12 @@ priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     if command == "select" { let _ = w.session.select(id) }
     else if command == "next" || command == "previous" { let _ = w.session.step(command == "next") }
     else {
-        if close { let _ = w.close(id) }
+        if close {
+            let opener = if b.index(id) is .Some(i) { b.pages[i].opener } else { 0u64 }
+            let return_to_parent = id == previous && w.visible_split().left == 0 && opener != 0
+            let _ = w.close(id)
+            if return_to_parent { let _ = w.session.select(opener) }
+        }
         else if command == "reopen" { let _ = w.reopen() }
         else if command == "new" { let _ = w.session.open(false) }
         else if command == "pin" || command == "pinCurrent" { w.session.pin(id) }
@@ -32,6 +37,16 @@ priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
         }
     }
     b.dirty = true
+}
+
+priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return }
+    if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
+    let .Some(request) = page_request(b.pages[i].retry) else {
+        b.pages[i].message = "Go back to try again"
+        return
+    }
+    b.navigate(request)
 }
 
 priv fn supported(command:str) -> bool {
@@ -93,7 +108,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     }
     let design = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Design }
     let resize = cmd == "widenPane" || cmd == "narrowPane" || cmd == "equalPanes" || cmd == "swapPanes"
-    let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "resetLook"))
+    let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "backdrop" || cmd == "resetLook"))
     if b.covered && !keep {
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
         b.overlay(false)
@@ -109,7 +124,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "bookmark" || cmd == "unsave" || cmd == "forget" {
         if !b.temporary { b.change_library(cmd,r.value) }
     } else if cmd == "dismissNotice" {
-        b.warning = ""
+        if b.index(b.active) is .Some(i) {
+            if !b.pages[i].message.is_empty() { b.pages[i].message = "" }
+            else { b.warning = "" }
+        } else { b.warning = "" }
+    } else if cmd == "retryPage" {
+        if id == b.active { b.retry_page() }
     } else if cmd == "location" {
         b.open_editor = true
     } else if cmd == "visit" || cmd == "go" {
@@ -121,6 +141,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
         tab_change(mut b,"new",0)
         if page_request(link) is .Some(request) { b.navigate(request) }
+    } else if cmd == "backdrop" {
+        let choice = std.num.parse_u64(r.value) ?? 6
+        if choice < 6 { b.look.backdrop = choice }
     } else if cmd == "layout" || cmd == "appearance" || cmd == "compact" || cmd == "resetLook" {
         let value = std.num.parse_u64(r.value) ?? 0
         if cmd == "compact" { b.look.layout = if b.look.layout == 2 { 0 } else { 2 } }
@@ -135,7 +158,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             if cmd == "back" { let _ = Apple.back(view) }
             else if cmd == "forward" { let _ = Apple.forward(view) }
             else if cmd == "reload" {
-                if Apple.loading(view) { Apple.stop(view) } else { let _ = Apple.reload(view) }
+                if Apple.loading(view) { Apple.stop(view) }
+                else if b.index(b.active) is .Some(i) {
+                    if b.pages[i].failed { b.retry_page() } else { let _ = Apple.reload(view) }
+                }
             } else {
                 let old = (Apple.zoom(view)*100.0+0.5).to_u64()
                 let level = if cmd == "zoomReset" { 100u64 } else { next_zoom(old,cmd == "zoomIn") }

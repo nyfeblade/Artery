@@ -17,7 +17,7 @@ pub fn configure(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<Inte
     match move event {
         .Close => { palette_dismiss(mut s,mut cmds); return }
         .Move { delta } => {
-            s.palette.control = (s.palette.control+delta)%8
+            s.palette.control = design_move(s.palette.control,delta,s.art.available)
             s.palette.key_focus = true
             return
         }
@@ -30,6 +30,13 @@ pub fn configure(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<Inte
     let at = s.palette.control
     if at == 7 { palette_dismiss(mut s,mut cmds); return }
     if at == 6 { s.outbox.push(Request { name:"resetLook" }); return }
+    if at >= 8 {
+        if s.art.available && at <= 13 {
+            let id = at-8
+            s.outbox.push(Request { name:"backdrop",value:"$id" })
+        }
+        return
+    }
     let mode = at%3
     s.outbox.push(Request { name:if at < 3 { "appearance" } else { "layout" }, value:"$mode" })
 }
@@ -113,7 +120,62 @@ priv fn design_button(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, label
     v.describe_click_label(label)
 }
 
-pub fn draw_design(mut v: ui.View<Intent>, p: Palette, t: Look) {
+// Color and layout have three columns, wallpapers six and actions two.
+// Keep the saved control IDs stable in the reference build.
+pub fn design_move(i:u64,delta:u64,art:bool) -> u64 {
+    if !art { return (i+delta)%8 }
+    let order = [0u64,1,2,3,4,5,8,9,10,11,12,13,6,7]
+    if delta == 1 || delta == 7 {
+        for n in 0..order.len() {
+            if order[n] == i { return order[(n+if delta == 1 { 1u64 } else { 13 })%14] }
+        }
+    }
+    if delta == 3 {
+        if i < 3 { return i+3 }
+        if i < 6 { return 8+(i-3)*2 }
+        if i < 8 { return (i-6)*2 }
+        return if i < 11 { 6 } else { 7 }
+    }
+    if i < 3 { return if i == 0 { 6 } else { 7 } }
+    if i < 6 { return i-3 }
+    if i < 8 { return if i == 6 { 8 } else { 13 } }
+    3+(i-8)/2
+}
+
+priv fn art_tile(mut v:ui.View<Intent>,t:Look,p:Palette,art:Art,i:u64) {
+    let active = t.backdrop == i
+    let focus = p.key_focus && p.control == i+8
+    let name = art_label(i)
+    let rim = if focus { t.ink() } else if active { blood_red(1.0) } else { t.tone(0.15) }
+    let card = v.style(ui.Style { border:.Some(rim),border_w:if active || focus { 1.7 } else { 0.8 },
+        hover_bg:.Some(t.tone(0.07)),radius:11.0 })
+    let artboard = v.style(ui.Style { bg:.Some(t.frame()),clip_children:true,radius:7.0 })
+    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,if active { 2 } else { 1 }) })
+    let size = ui.Size { w:78.0,h:49.0 }
+    v.col_ix(i+1,ui.Box { w:.Fill,h:.Fill,gap:6.0,align:.Center,justify:.Center,style:card }) { mut v =>
+        v.stack("sample",ui.Box { w:.Fixed(size.w),h:.Fixed(size.h),style:artboard }) { mut v =>
+            if i == 0 {
+                if t.dark { v.canvas("plain",size,dark_horizons) }
+                else { v.canvas("plain",size,horizons) }
+            } else if i < art.thumbnails.len() {
+                draw_wallpaper(mut v,art.thumbnails[i],i,size)
+            }
+        }
+        v.row("caption",ui.Box { w:.Hug,h:.Fixed(16.0),align:.Center,gap:3.0 }) { mut v =>
+            v.text("name",name,label)
+            if active { v.system_symbol("check","checkmark",12.0,10.0,2,.Color(blood_red(1.0))) }
+        }
+    }
+    v.on_click(design(.Select { index:i+8 }))
+    v.describe_click_label(name)
+    v.describe_radio(active)
+}
+
+pub fn draw_design(mut v: ui.View<Intent>, p: Palette, t: Look, art: Art) {
+    let compact = art.available && v.height() < 510.0
+    let width = if art.available { 612.0f32 } else { 512.0 }
+    let height = if compact { 414.0f32 } else if art.available { 482.0 } else { 352.0 }
+    let gap = if compact { 9.0f32 } else if art.available { 13.0 } else { 15.0 }
     let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
     let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.16)),border_w:1.0,radius:20.0,
         shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
@@ -134,7 +196,7 @@ pub fn draw_design(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.key(.Space,ui.Mods {},design(.Apply))
         v.key(.Enter,ui.Mods {},design(.Apply))
         v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
-            v.col("panel",ui.Box { w:.Fixed(512.0),h:.Fixed(352.0),pad:ui.Insets.all(24.0),gap:15.0,style:card }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),pad:ui.Insets.all(if compact { 16.0 } else { 24.0 }),gap,style:card }) { mut v =>
                 v.describe_pane_title("Appearance")
                 v.text("title","Appearance",title)
                 v.row("colors",ui.Box { h:.Fixed(46.0),gap:10.0 }) { mut v =>
@@ -143,10 +205,16 @@ pub fn draw_design(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     design_option(mut v,t,p,2,"Dark","moon")
                 }
                 v.text("tabs","Tab layout",label)
-                v.row("layouts",ui.Box { h:.Fixed(110.0),gap:10.0 }) { mut v =>
+                v.row("layouts",ui.Box { h:.Fixed(if compact { 96.0 } else { 110.0 }),gap:10.0 }) { mut v =>
                     design_option(mut v,t,p,3,"Sidebar","")
                     design_option(mut v,t,p,4,"Top tabs","")
                     design_option(mut v,t,p,5,"Compact","")
+                }
+                if art.available {
+                    v.text("background","New Tab background",label)
+                    v.row("art",ui.Box { h:.Fixed(if compact { 82.0 } else { 88.0 }),gap:6.0 }) { mut v =>
+                        for i in 0..6 { art_tile(mut v,t,p,art,i) }
+                    }
                 }
                 v.rect("divider",ui.Box { w:.Fill,h:.Fixed(1.0),style:line })
                 v.row("actions",ui.Box { h:.Fixed(34.0),align:.Center }) { mut v =>

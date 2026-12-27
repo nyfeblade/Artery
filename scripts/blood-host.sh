@@ -17,6 +17,9 @@ cp -R native/objc package.lock "$stage/src/"
 printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$stage/src/workspace.blood"
 cp native/Info.plist "$app/Contents/"
 cp native/Artery.icns "$app/Contents/Resources/"
+mkdir "$app/Contents/Resources/Art"
+cp native/Art/*.png "$app/Contents/Resources/Art/"
+cp -R native/Art/Small "$app/Contents/Resources/Art/"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
 cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
 (
@@ -35,6 +38,8 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" split
     python3 tests/blood_host.py "$bin" find
+    python3 tests/blood_host.py "$bin" navigation
+    python3 tests/blood_host.py "$bin" art
     python3 tests/blood_profile.py "$app"
 fi
 dest="$PWD/.build/Artery Blood.app"

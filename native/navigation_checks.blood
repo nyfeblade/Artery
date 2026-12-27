@@ -1,0 +1,173 @@
+namespace artery
+
+// Only the loopback fixture uses this fixed grid of 56-point HTML controls.
+priv fn nav_click(b:NativeWindow,row:u64) needs { Apple,std.sys.Stdio } {
+    let .Some(view) = b.web() else { assert false; return }
+    let y = 27.0+row.to_f64()*56.0
+    let point = Point { x:72.0,y:if Apple.flipped(view) { y } else { Apple.bounds(view).h-y } }
+    mouse(b,Apple.absolute(view,point,.None),0.0,1)
+}
+
+// The first layout can precede the overlay's entry animation and AppKit
+// hit region. Wait for presentation, then send exactly one click.
+priv fn Trial.notice_click(mut t:Trial,b:NativeWindow,name:str) -> bool needs { Apple,std.sys.Stdio } {
+    let now = Apple.clock(8)
+    if t.began == 0 { t.began = now }
+    if now-t.began < 250000000 { return false }
+    t.began = 0
+    let p = std.hot.with_box<Desktop,Point>(b.slot) { d =>
+        let button = ui.key("window").child("notice").child("card").child(name)
+        let .Some(rect) = d.scene.rect_of(button) else { assert false; return Point { x:0.0,y:0.0 } }
+        Point { x:(rect.x+rect.w/2.0).to_f64(),y:(rect.y+rect.h/2.0).to_f64() }
+    }
+    if !Apple.flipped(b.root) { p.y = Apple.bounds(b.root).h-p.y }
+    mouse(b,Apple.absolute(b.root,p,.None),0.0,1)
+    true
+}
+
+priv fn has_retry(b:NativeWindow) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.notice_kind == 4 && d.scene.rect_of(ui.key("window").child("notice").child("card").child("retry")).is_some()
+    }
+}
+
+pub fn Trial.exercise_navigation(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let stage = t.stage
+    if t.ticks == 1200 {
+        let active = b.active
+        let pages = b.pages.len()
+        std.sys.Stdio.eprintln("Navigation step $stage, tab $active and $pages pages")
+        for page in b.pages {
+            let id = page.id
+            let title = page.title
+            let message = page.message
+            let retry = page.retry
+            let busy = Apple.loading(page.view)
+            let commits = page.commits
+            std.sys.Stdio.eprintln("Fixture $id title '$title' notice '$message' retry '$retry' loading $busy commits $commits")
+        }
+    }
+    assert t.ticks < 1220
+    match stage {
+        0 => b.load("$base/nav")
+        1 => {
+            if !ready(b,"Form ready") { return false }
+            assert b.pages.len() == 1 && b.active == 1 && b.temporary
+            t.first = b.pages[0].view.raw
+            std.sys.Stdio.eprintln("PASS embedded data document allowed and automatic popup refused")
+            nav_click(b,0)
+        }
+        2 => {
+            if b.active != 2 || !ready(b,"Connected") { return false }
+            assert b.pages.len() == 2 && b.pages[1].opener == 1
+            assert b.pages[1].commits == 1 && Apple.parent(b.pages[0].view).is_none()
+            nav_click(b,0)
+        }
+        3 => {
+            if b.active != 1 || !ready(b,"Signed in") { return false }
+            assert b.pages.len() == 1 && b.pages[0].view.raw == t.first && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS sign-in popup shared the private store, sent its result and closed without losing the draft")
+            nav_click(b,1)
+        }
+        4 => {
+            if b.active != 3 || !ready(b,"Independent") { return false }
+            assert b.pages.len() == 2 && b.pages[1].commits == 1
+            press_close(b)
+        }
+        5 => {
+            if b.active != 1 || !ready(b,"Signed in") { return false }
+            assert b.pages.len() == 1 && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS target=_blank preserved noopener and returned to the original live tab on close")
+            nav_click(b,2)
+        }
+        6 => {
+            if b.pages[0].message != "Link blocked" { return false }
+            assert ready(b,"Signed in") && !b.pages[0].failed
+            if !t.notice_click(b,"dismissNotice") { return false }
+        }
+        7 => {
+            if !b.pages[0].message.is_empty() { return false }
+            nav_click(b,4)
+        }
+        8 => {
+            if b.pages[0].message != "Downloads unavailable in this build" || b.busy { return false }
+            assert !b.pages[0].failed && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS external link and attachment kept the current page intact")
+            nav_click(b,3)
+        }
+        9 => {
+            if !b.pages[0].failed || !has_retry(b) { return false }
+            assert b.pages[0].retry == "$base/unstable?attempt=one"
+            assert b.pages[0].address == "$base/nav" && b.pages[0].title == "Signed in"
+            let old = std.hot.with_box<Window,str>(b.handle) { w => w.session.tabs[0].url.clone() }
+            assert old == "$base/nav"
+            if !t.notice_click(b,"retry") { return false }
+        }
+        10 => {
+            if !ready(b,"Recovered") { return false }
+            assert !b.pages[0].failed && b.pages[0].commits == 2 && b.pages[0].retry.is_empty()
+            assert b.pages[0].address == "$base/unstable?attempt=one"
+            std.sys.Stdio.eprintln("PASS interrupted GET kept the old address and Retry opened the failed link with its query")
+            press(b.window,"f",3,1048576)
+        }
+        11 => {
+            if b.find_owner != 1 { return false }
+            Apple.simulate_termination(b.pages[0].observer,b.pages[0].view)
+        }
+        12 => {
+            if !b.pages[0].interrupted || !has_retry(b) { return false }
+            assert b.find_owner == 0 && b.pages[0].commits == 2 && b.tint == 0
+            if !t.notice_click(b,"dismissNotice") { return false }
+        }
+        13 => {
+            if !b.pages[0].message.is_empty() { return false }
+            assert !has_retry(b)
+            press(b.window,"r",15,1048576)
+        }
+        14 => {
+            if b.pages[0].commits != 3 || b.pages[0].finishes != 3 || !ready(b,"Recovered") { return false }
+            assert !b.pages[0].interrupted && b.pages[0].message.is_empty()
+            std.sys.Stdio.eprintln("PASS simulated WebKit termination cleared Find, waited for ⌘R and recovered in the same tab")
+            b.act(Request { name:"new" })
+            b.load("$base/fresh")
+        }
+        15 => {
+            if b.pages.len() != 2 || !b.pages[1].failed || !has_retry(b) { return false }
+            let text = std.hot.with_box<Desktop,str>(b.slot) { d => d.state.url.clone() }
+            assert text == "$base/fresh" && !b.pages[1].committed
+            press(b.window,"r",15,1048576)
+        }
+        16 => {
+            if !ready(b,"First load recovered") { return false }
+            assert b.pages[1].commits == 1 && !b.pages[1].failed
+            b.load("$base/redirect")
+        }
+        17 => {
+            if !ready(b,"Redirected") { return false }
+            assert b.pages[1].address == "$base/after"
+            std.sys.Stdio.eprintln("PASS retry on an empty tab and redirect to the final address")
+            b.load("$base/send")
+        }
+        18 => {
+            if !ready(b,"Form") { return false }
+            nav_click(b,0)
+        }
+        19 => {
+            if !b.pages[1].failed { return false }
+            assert b.pages[1].retry.is_empty() && !has_retry(b)
+            press(b.window,"r",15,1048576)
+        }
+        20 => {
+            if b.pages[1].message != "Go back to try again" { return false }
+            assert !b.busy && !has_retry(b) && b.pages[1].title == "Form"
+            std.sys.Stdio.eprintln("PASS failed POST offers no Retry and ⌘R cannot resubmit it")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

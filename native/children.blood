@@ -1,0 +1,84 @@
+namespace artery
+
+// WebKit needs a view synchronously, while the window's Blood model may
+// still be in use by the AppKit event pump. The opener holds the new view
+// until the next poll. The view holds its delegate until then as well.
+@c_fn("artery_create_child")
+pub fn child_callback(receiver:u64,_sel:u64,web:u64,configuration:u64,action:u64,_features:u64) -> u64 {
+    provide { Apple } {
+        let owner = Cocoa { raw:receiver }
+        let source = Cocoa { raw:web }
+        let config = Cocoa { raw:configuration }
+        let link = Cocoa { raw:action }
+        let child_key = Apple.selector(c"arteryChild")
+        if Apple.event_window(source).is_none() || Apple.attached(owner,child_key).is_some() ||
+            Apple.target_frame(link).is_some() || Apple.download_action(link) || !permitted_action(link) { return 0 }
+        if Apple.store(config).raw != Apple.store(Apple.configuration(source)).raw { return 0 }
+        let view = Apple.web(Apple.alloc(Apple.web_class()),Apple.bounds(source),config)
+        let observer = listener(Apple.class_named(c"ArteryBloodTarget"))
+        Apple.attach(view,Apple.selector(c"arteryChildObserver"),observer,1)
+        Apple.attach(owner,child_key,view,1)
+        configure_page(view,observer)
+        Apple.release(observer)
+        Apple.release(view)
+        page_event(receiver,7)
+        view.raw
+    }
+}
+
+@c_fn("artery_child_closed")
+pub fn closed_callback(receiver:u64,_sel:u64,_web:u64) {
+    provide { Apple } { page_event(receiver,8) }
+}
+
+pub fn configure_page(view:Cocoa,observer:Cocoa) needs { Apple } {
+    Apple.delegate(view,.Some(observer))
+    Apple.ui_delegate(view,.Some(observer))
+    Apple.gestures(view,true)
+}
+
+priv fn NativeWindow.adopt(mut b:NativeWindow,opener:u64,owner:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryChild")
+    let .Some(child) = Apple.attached(owner,key) else { return }
+    defer Apple.associate(owner,key,.None,1)
+    let observer_key = Apple.selector(c"arteryChildObserver")
+    let .Some(target) = Apple.attached(child,observer_key) else { return }
+    let foreground = !b.covered && (opener == b.active || opener == b.split.other(b.active))
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        if w.session.tabs.len() >= 20000 { return 0 }
+        w.tabs_revision += 1
+        w.session.open(!foreground)
+    }
+    if id == 0 { Apple.stop(child); return }
+    let page = Surface { id,view:Apple.retain(child),observer:Apple.retain(target),opener }
+    Apple.associate(child,observer_key,.None,1)
+    page.watch(true)
+    b.pages.push(move page)
+    if foreground {
+        b.end_find(false)
+        b.active = id
+        b.present()
+    }
+    b.dirty = true
+    wake_app()
+}
+
+// Read each delegate once per refresh. Process pending view ownership
+// changes in reverse so deleting a tab never shifts an unvisited item.
+pub fn NativeWindow.receive_pages(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let i = b.pages.len()
+    while i > 0 {
+        i -= 1
+        let page = b.pages[i]
+        let id = page.id
+        let observer = page.observer
+        b.pages[i].read_events()
+        if b.pages[i].close_child && b.pages[i].opener != 0 {
+            if b.find_owner == id { b.end_find(false) }
+            tab_change(mut b,"close",id)
+        } else if b.pages[i].open_child {
+            b.pages[i].open_child = false
+            b.adopt(id,observer)
+        }
+    }
+}

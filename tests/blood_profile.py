@@ -90,7 +90,7 @@ def check(app, port):
     saved = json.loads(path.read_bytes())
     assert marker.read_bytes() == b"" and path.read_bytes() == alt.read_bytes()
     assert saved["session"]["active"] == 2 and saved["session"]["tabs"][0]["pinned"]
-    assert saved["mode"] == 2 and saved["layout"] == 1
+    assert saved["mode"] == 2 and saved["layout"] == 1 and saved["backdrop"] == 3
     assert all((f.stat().st_mode & 0o777) == 0o600 for f in root.iterdir())
     links = json.loads(library.read_bytes())
     assert links["history"][0]["url"].endswith("/first")
@@ -99,7 +99,7 @@ def check(app, port):
     assert library.read_bytes() == (root / "library-v1.json.recovery").read_bytes()
     print("PASS delayed page title in both history files and query-bearing title redaction", flush=True)
     assert links["saved"][0]["url"].endswith("/first?token=test#part")
-    print("PASS autosave, clean ⌘Q, pins, selection, preferences, ⌘D and history redaction", flush=True)
+    print("PASS autosave, clean ⌘Q, pins, selection, background, preferences, ⌘D and history redaction", flush=True)
     assert "FIND OPEN" in seed
     assert all(b"silentneedle" not in f.read_bytes() for f in root.iterdir() if f.is_file())
     assert all("silentneedle" not in url for url in visits)
@@ -186,6 +186,7 @@ def check(app, port):
     ])
     # Version 0.17 had no pairs field. Preserve the entire 100-tab window.
     saved.pop("pairs", None)
+    saved.pop("backdrop", None)
     saved["session"]["tabs"][84]["url"] = f"http://127.0.0.1:{port}/first?token=test#part"
     path.write_bytes(json.dumps(saved).encode())
     alt.write_bytes(path.read_bytes())

@@ -1,0 +1,146 @@
+namespace artery
+
+priv fn art_choice(b:NativeWindow,i:u64) needs { Apple,std.sys.Stdio } {
+    let p = std.hot.with_box<Desktop,Point>(b.slot) { d =>
+        let key = ui.key("window").child("appearance").child("position").child("panel").child("art").index(i+1)
+        let .Some(rect) = d.scene.rect_of(key) else { assert false; return Point { x:0.0,y:0.0 } }
+        Point { x:(rect.x+rect.w/2.0).to_f64(),y:(rect.y+rect.h/2.0).to_f64() }
+    }
+    if !Apple.flipped(b.root) { p.y = Apple.bounds(b.root).h-p.y }
+    mouse(b,Apple.absolute(b.root,p,.None),0.0,1)
+}
+
+pub fn Trial.exercise_art(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let stage = t.stage
+    if t.ticks == 600 {
+        let choice = b.look.backdrop
+        let open = b.covered
+        std.sys.Stdio.eprintln("Appearance step $stage, background $choice and open $open")
+    }
+    assert t.ticks < 620
+    let choice = b.look.backdrop
+    let panel = b.covered
+    let dark = b.look.dark
+    assert b.pages.is_empty()
+    let valid = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let art = d.state.art
+        if !art.available || art.word.image.is_none() || art.selected != choice || art.theme != dark { return false }
+        if art.white != (dark || choice >= 4) || art.wallpaper.image.is_none() != (choice == 0) { return false }
+        if panel {
+            if art.thumbnails.len() != 6 { return false }
+            for i in 1..6 {
+                if art.thumbnails[i].image.is_none() || art.thumbnails[i].width != 192 { return false }
+            }
+        }
+        true
+    }
+    assert valid
+    match stage {
+        0 => {
+            assert choice == 1
+            b.act(Request { name:"appearance",value:"1" })
+        }
+        1 => {
+            assert !dark
+            std.sys.Stdio.eprintln("PASS Split wordmark and light Ribbon on first New Tab")
+            press(b.window,",",43,1048576)
+        }
+        2 => {
+            if !panel { return false }
+            art_choice(b,2)
+        }
+        3 => {
+            if choice != 2 { return false }
+            assert panel
+            press(b.window,"\u{1b}",53,0)
+        }
+        4 => {
+            if panel { return false }
+            std.sys.Stdio.eprintln("PASS ⌘, opens six previews, click selects Bloom and Escape returns to New Tab")
+            b.act(Request { name:"appearance",value:"2" })
+        }
+        5 => {
+            assert dark && choice == 2
+            press(b.window,",",43,1048576)
+        }
+        6 => {
+            if !panel { return false }
+            art_choice(b,3)
+        }
+        7 => {
+            if choice != 3 { return false }
+            press(b.window,"\u{1b}",53,0)
+        }
+        8 => {
+            if panel { return false }
+            assert choice == 3 && dark
+            b.act(Request { name:"appearance",value:"1" })
+        }
+        9 => {
+            assert !dark && choice == 3
+            std.sys.Stdio.eprintln("PASS paired Bloom and Axis assets switch with the window theme")
+            b.act(Request { name:"backdrop",value:"4" })
+        }
+        10 => {
+            assert !dark && choice == 4
+            b.act(Request { name:"backdrop",value:"5" })
+        }
+        11 => {
+            assert !dark && choice == 5
+            std.sys.Stdio.eprintln("PASS both film backgrounds use the white lettering even in a light window")
+            b.act(Request { name:"backdrop",value:"0" })
+        }
+        12 => {
+            assert choice == 0
+            b.act(Request { name:"appearance",value:"2" })
+            b.act(Request { name:"backdrop",value:"1" })
+        }
+        13 => {
+            assert dark && choice == 1
+            b.act(Request { name:"customize" })
+        }
+        14 => {
+            if !panel { return false }
+            // From Done, move up to the last background, then left.
+            press(b.window,"\u{f700}",126,0)
+            press(b.window,"\u{f702}",123,0)
+            press(b.window,"\r",36,0)
+        }
+        15 => {
+            if choice != 4 { return false }
+            assert panel
+            b.act(Request { name:"resetLook" })
+        }
+        16 => {
+            assert choice == 1 && b.look.mode == 0 && b.look.layout == 0
+            std.sys.Stdio.eprintln("PASS Horizon fallback, keyboard selection and reset to defaults")
+            press(b.window,"\u{1b}",53,0)
+        }
+        17 => {
+            if panel { return false }
+            let p = std.hot.with_box<Desktop,Point>(b.slot) { d =>
+                let key = page_root(d.state.look.layout).child("home").child("center").child("search").child("palette")
+                let .Some(rect) = d.scene.rect_of(key) else { assert false; return Point { x:0.0,y:0.0 } }
+                Point { x:(rect.x+rect.w/2.0).to_f64(),y:(rect.y+rect.h/2.0).to_f64() }
+            }
+            if !Apple.flipped(b.root) { p.y = Apple.bounds(b.root).h-p.y }
+            mouse(b,Apple.absolute(b.root,p,.None),0.0,1)
+        }
+        18 => {
+            if !panel { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Search }
+            press(b.window,"\u{1b}",53,0)
+        }
+        19 => {
+            if panel { return false }
+            if !t.type_in(b,"test",false) { return false }
+            std.sys.Stdio.eprintln("PASS New Tab shortcut opens ⌘K and Escape returns focus for typing")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+    false
+}

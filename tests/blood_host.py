@@ -14,8 +14,27 @@ from pathlib import Path
 
 class Pages(http.server.BaseHTTPRequestHandler):
     detached = threading.Event()
+    routes = []
+
+    def do_POST(self):
+        self.routes.append("POST " + self.path)
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.close_connection = True
 
     def do_GET(self):
+        self.routes.append(self.path)
+        # Exhaust WebKit’s redirect limit on the first visit. The next
+        # explicit request succeeds. A dropped GET can be retried silently.
+        if self.path in ("/unstable?attempt=one", "/fresh") and self.routes.count(self.path) <= 21:
+            self.send_response(302)
+            self.send_header("Location", self.path)
+            self.end_headers()
+            return
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/after")
+            self.end_headers()
+            return
         # The keyboard trial navigates to /three only after detaching /two.
         # A window can already be covered when a tab is removed, in which
         # case WebKit sends no new document visibility change.
@@ -29,6 +48,39 @@ class Pages(http.server.BaseHTTPRequestHandler):
         if self.path == "/three":
             self.detached.set()
         snippets = {
+            "/nav": """<title>Starting</title>
+                <style>body{margin:0}button,a{display:block;box-sizing:border-box;width:240px;height:56px}</style>
+                <button onclick="window.open('/child','login')">Sign in</button>
+                <a href="/blank" target="_blank" rel="noopener">Documentation</a>
+                <a href="artery-fixture:blocked">External link</a>
+                <a href="/unstable?attempt=one">Retry test</a>
+                <a href="/attachment">Attachment</a>
+                <textarea id="draft"></textarea>
+                <script>
+                  const draft = document.querySelector('#draft')
+                  draft.value = 'Not submitted'
+                  localStorage.setItem('test', 'same-window')
+                  const automatic = window.open('/unsolicited', '_blank')
+                  addEventListener('message', e => {
+                    if (e.data === 'embedded' && !automatic) document.title = 'Form ready'
+                    if (e.origin === location.origin && e.data === 'accepted')
+                      document.title = draft.value === 'Not submitted' ? 'Signed in' : 'Lost draft'
+                  })
+                </script>
+                <iframe src="data:text/html,%3Cscript%3Eparent.postMessage('embedded','*')%3C/script%3E"></iframe>""",
+            "/child": """<style>body{margin:0}button{width:240px;height:56px}</style>
+                <button onclick="opener.postMessage('accepted',location.origin);window.close()">Approve</button>
+                <script>
+                  document.title = opener && localStorage.getItem('test') === 'same-window'
+                    ? 'Connected' : 'No parent'
+                </script>""",
+            "/blank": """<script>document.title = opener ? 'Unexpected parent' : 'Independent'</script>""",
+            "/unstable?attempt=one": "<title>Recovered</title><p>Find this</p>",
+            "/fresh": "<title>First load recovered</title>",
+            "/after": "<title>Redirected</title>",
+            "/attachment": "<title>Should not render</title>",
+            "/send": """<title>Form</title><style>body{margin:0}button{width:240px;height:56px}</style>
+                <form method="POST" action="/submit"><button name="code" value="test">Submit</button></form>""",
             "/one": "<script>document.title='Field Notes '+(6*7)</script>",
             "/two": """<title>Café — 東京</title><script>
                 fetch('/draft').then(response => {
@@ -108,6 +160,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 + snippets[self.path] + "<body style='background:#13141b;color:white'>"
                 + "<h1>Test page</h1><input name=note>").encode()
         self.send_response(200)
+        if self.path == "/attachment":
+            self.send_header("Content-Disposition", 'attachment; filename="fixture.txt"')
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -121,12 +175,20 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("split", "find")
+    scripted = workload in ("split", "find", "navigation", "art")
     if scripted:
         args.append(workload)
     count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
+        if workload == "navigation":
+            expected = {"/nav": 1, "/unsolicited": 0, "/child": 1, "/blank": 1,
+                        "/unstable?attempt=one": 23, "/fresh": 22, "/attachment": 1,
+                        "/send": 1, "POST /submit": 1, "/submit": 0, "/redirect": 1, "/after": 1}
+            counts = {path: Pages.routes.count(path) for path in expected}
+            if counts != expected:
+                raise AssertionError((counts, Pages.routes))
+            print("PASS server counted each request, no unsolicited popup or replayed submission", file=sys.stderr)
     else:
         assert count in (2, 10, 100)
         deadline = time.monotonic() + 150

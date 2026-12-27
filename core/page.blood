@@ -13,8 +13,11 @@ pub struct PageContext {
 
 @export("artery_page_allowed")
 pub fn page_allowed(scheme: [u8], context: PageContext) -> bool {
+    permits_page(std.text.from_utf8_slice(scheme) ?? "",context)
+}
+
+pub fn permits_page(kind:str,context:PageContext) -> bool {
     let PageContext {valid_web, embedded, blank, download} = context
-    let kind = std.text.from_utf8_slice(scheme) ?? ""
     if kind == "http" || kind == "https" { return valid_web }
     if kind == "about" { return !download && (blank || embedded) }
     if kind == "blob" { return download || embedded }

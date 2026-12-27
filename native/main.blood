@@ -41,7 +41,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
 
         let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
         let test_port = if fixture == 0 { port } else { fixture }
-        let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split",find_check:workload == "find" }
+        let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split",find_check:workload == "find",navigation_check:workload == "navigation",art_check:workload == "art" }
         let child = Trial { base:trial.base.clone() }
         if fixture != 0 {
             let folder = profile.folder
@@ -57,7 +57,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             while !windows.is_empty() {
                 let frame = Apple.pool()
                 defer Apple.drain(frame)
-                let add_private = false
+                let add_private:Option<Look> = .None
                 let wait = if test_port != 0 && trial.live == 0 { 6u64 } else { 150u64 }
                 for view in windows {
                     if view.busy || view.peer_busy { wait = std.num.min(16u64,wait) }
@@ -84,7 +84,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         render(current)
                         if windows[i].new_private {
                             windows[i].new_private = false
-                            add_private = true
+                            add_private = .Some(windows[i].look)
                         }
                         if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                         if fixture != 0 {
@@ -108,10 +108,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         }
                     }
                 }
-                if add_private && !windows.is_empty() {
+                if add_private is .Some(look) {
                     let other = open_desktop(true,startup)
                     if other != 0 {
                         let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
+                        view.look = look
                         view.update_menu()
                         view.refresh()
                         render(other)

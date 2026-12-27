@@ -1,4 +1,4 @@
-# Artery Blood 0.19.0 for macOS
+# Artery Blood 0.20.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,28 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## New Tab and Appearance
+
+Press **⌘,** or open **Appearance** from **⌘K**. Select a background to see it behind the panel on a blank tab. Use Tab or the arrow keys to move and Space or Return to choose. Done and Escape keep the selection. **Reset to Defaults** restores System, Sidebar and Ribbon together.
+
+- **Ribbon**, **Bloom** and **Axis** switch artwork with the window’s light or dark appearance. Ribbon uses the folded red artwork from the Split browser study.
+- **Title** and **Split** are two dark stills from the launch film. They keep light lettering and a dark search field in either window theme.
+- **Horizon** keeps the original quiet curves. Profiles saved before the background picker open with Horizon. Fresh profiles start with Ribbon.
+
+The regular window remembers your choice. A private window opened with ⇧⌘N starts with the same appearance. Changes there last until the window closes. Type in New Tab to open a location, or click **⌘K** inside the field to search commands and tabs.
+
+![Split wordmark and dark Ribbon artwork](results/blood-host/0.20/new-tab.png)
+
+[Light Ribbon](results/blood-host/0.20/new-tab-light.png) · [Appearance panel](results/blood-host/0.20/appearance.png) · [Axis at 720 × 440](results/blood-host/0.20/axis-small.png)
+
+These are Blood UI renders of the app’s own window during a private test. They omit native macOS window buttons. The [art loader](../native/art.blood) reads PNGs from the app bundle. One full background, the selected Split wordmark and small tile previews can stay in a window’s texture cache. Websites never provide the filenames. The [layout](../core/art.blood) uses proportional cropping and leaves room for the sun or sphere.
+
+## Links and recovery
+
+A user-opened popup becomes a separate tab. WebKit handles the relationship between the two pages, including links that request `noopener`. Closing the new tab returns to its opener when available. Automatic popups are disabled. The [navigation policy](../native/policy.blood) checks page actions and responses. Unsupported app links and attachments leave the page in place. Download support is still pending in this host.
+
+After a failed GET, choose **Retry** or press **⌘R** to request the failed address. When the previous page is still visible, the toolbar keeps that page’s address. A failed form POST does not get a Retry button. Return to the form to try again. If WebKit reports a process exit, Artery clears Find and offers recovery for eligible pages. There is no guarantee that a draft inside a terminated process can be recovered.
 
 ## Find on Page
 
@@ -35,7 +57,7 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 
 The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
 
-- `window-v1.json` records tabs, their order, pins, current selection, theme, layout, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. A 0.17 window without pair data opens with the original tabs. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
+- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. A 0.17 window without pair data opens with the original tabs. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
 - Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
@@ -54,7 +76,7 @@ Blood 0.0.24 rejected the fetched `objc` package’s class-builder functions bec
 
 ## Build and verify
 
-Use the official Blood 0.0.24 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the existing app icon. No Swift compilation or Rust toolchain is required.
+Use the official Blood 0.0.24 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
 
 ```sh
 blood pkg fetch
@@ -62,17 +84,31 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
 ```sh
 exe=".build/Artery Blood.app/Contents/MacOS/ArteryBlood"
+python3 tests/blood_host.py "$exe" art
+python3 tests/blood_host.py "$exe" navigation
 python3 tests/blood_host.py "$exe" find
 python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 ```
+
+## 0.20 verification
+
+[Core checks](results/blood-host/0.20/core.log) cover the minimum-size Appearance panel, keyboard traversal and placement of the Retry and dismiss controls. [App checks](results/blood-host/0.20/host.log) cover the [artwork](../native/art_checks.blood), [navigation](../native/navigation_checks.blood) and the saved choice after relaunch. [Executable inspection](results/blood-host/0.20/linkage.txt) records the hash and dependencies of the local build used for the timing run. Rebuilding can change the Mach-O linker stubs, UUID and signature. The distribution’s `SHA256SUMS` records the actual packaged executable and both ZIPs. Verify it with `shasum -a 256 -c SHA256SUMS` from the folder containing the app and the archives.
+
+The popup test uses a local page and synthetic form data. It exercises real WebKit child views, a message back to the original page, script-driven close and a separate link with no opener. The [fixture](../tests/blood_host.py) triggers a redirect loop to exercise a failed GET, then serves the requested page on retry. WebKit could recover automatically from a dropped connection in an earlier test. The test calls the process termination delegate directly. It does not kill a WebKit process. A live provider login and a genuine renderer crash still need separate verification.
+
+The 50 core tests passed in each Blood engine. The app log includes 43 distinct checks, with the nine navigation checks repeated twice. Earlier attempts exposed two timing issues in the input driver. It now waits for the notice to appear before sending a single click, and it can select Close Tab when an inactive window lacks a working key equivalent. All three navigation runs completed. [Asset checksums](results/blood-host/0.20/art.sha256) cover the icon, the two wordmarks, eight full backgrounds and their previews.
+
+### Switching between 100 loaded pages
+
+In [one run of the signed 0.20 app](results/blood-host/0.20/100-tabs.json) on an M1 Pro on battery in Low Power Mode, every local page retained its draft and DOM marker without a reload. Selecting a live tab by ID took 0.58 ms at the median and 0.70 ms at p95. Including two page animation callbacks and confirmation by title change, the median was 32.35 ms, p95 was 65.47 ms and the slowest switch took 132.72 ms. Ten switches took more than 50 ms. This run missed the 50 ms p95 target. Repeat runs and hardware input measurements are still needed for a fair comparison.
 
 ## 0.19 verification
 
@@ -128,4 +164,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over site icons, data clearing, bookmark transfers, file dialogs, downloads, media permissions, extension access and system sign-in. Test native navigation policy, popup and error handling, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while bringing over site icons, data clearing, bookmark transfers, file dialogs, downloads, media permissions, extension access and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
