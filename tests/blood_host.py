@@ -64,6 +64,24 @@ class Pages(http.server.BaseHTTPRequestHandler):
             "/wake": """<title>Quiet</title><script>
                 setTimeout(() => { document.title = 'Awake ' + Date.now() }, 1300)
                 </script>""",
+            "/trip": """<title>Start</title>
+                <style>body{margin:0;height:3000px}section{position:fixed;top:0;left:0}
+                a,button,textarea{display:block;box-sizing:border-box;width:240px;height:56px}</style>
+                <section><a href="/trip-away">Explore</a>
+                <button id="check">Check draft and position</button><textarea></textarea></section>
+                <script>
+                  const editor = document.querySelector('textarea')
+                  const report = prefix => {document.title = prefix + ' ' + editor.value + ' ' + scrollY}
+                  document.querySelector('#check').onclick = () => report('Verified')
+                  addEventListener('load', () => {
+                    editor.value = 'unsent'
+                    scrollTo(0, 400)
+                    requestAnimationFrame(() => report('Trip'))
+                  })
+                </script>""",
+            "/trip-away": """<title>Trip away</title><style>body{margin:0}</style>
+                <a style="display:block;width:240px;height:56px" href="/trip-deeper">Continue</a>""",
+            "/trip-deeper": "<title>Trip deeper</title>",
             "/nav": """<title>Starting</title>
                 <style>body{margin:0}button,a{display:block;box-sizing:border-box;width:240px;height:56px}</style>
                 <button onclick="window.open('/child','login')">Sign in</button>
@@ -290,7 +308,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         import window_frames
         window_frames.validate(sys.argv[2:-1])
         marker = window_frames.MARKER
-    scripted = workload in ("wake", "split", "find", "navigation", "search", "art", "rapid", "handoff", "quick", "memory", "sweep")
+    scripted = workload in ("wake", "split", "find", "trip", "navigation", "search", "art", "rapid", "handoff", "quick", "memory", "sweep")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -326,6 +344,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         if workload == "search":
             assert Pages.routes == ["/one"], Pages.routes
             print("PASS search checks sent exactly one direct page request to the loopback server")
+        if workload == "trip":
+            assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/trip", "/trip-away", "/trip-deeper"], Pages.routes
+            print("PASS Side Trip without requesting the original page twice")
         if workload == "navigation":
             expected = {"/nav": 1, "/unsolicited": 0, "/child": 1, "/blank": 1,
                         "/unstable?attempt=one": 23, "/fresh": 22, "/attachment": 1,

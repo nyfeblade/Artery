@@ -1,0 +1,78 @@
+namespace artery
+
+// Only the live desktop owns unfinished New Tab edits. Never put them in
+// Session, the closed tab stack, a window title or a searchable tab row.
+pub struct TabDraft {
+    id: u64
+    center: ui.TextField
+    location: ui.TextField
+    editing: bool
+}
+
+pub fn Desktop.park_draft(mut d: Desktop) {
+    let id = d.state.session.active
+    if id == 0 || d.state.page || d.state.sign_in || d.state.recovery != 0 { return }
+    let address = (d.state.editing || !d.state.art.available) && !d.state.field.value.is_empty()
+    let center = !d.state.home_field.value.is_empty()
+    if !address && !center { return }
+    let field_rev = d.state.field.rev
+    let home_rev = d.state.home_field.rev
+    let a = move d.state.field
+    d.state.field = ui.TextField { rev:field_rev }
+    let h = move d.state.home_field
+    d.state.home_field = ui.TextField { rev:home_rev }
+    // Do not park an input method's uncommitted composition or an empty
+    // field's Undo buffer after the user cleared the text.
+    if address { a.blur() } else { a = ui.TextField {} }
+    if center { h.blur() } else { h = ui.TextField {} }
+    d.drafts.push(TabDraft { id,center:move h,location:move a,editing:address && d.state.editing })
+}
+
+pub fn Desktop.prune_drafts(mut d: Desktop) {
+    if d.drafts.is_empty() { return }
+    let blank = Set.new<u64>()
+    for tab in d.state.session.tabs {
+        if tab.url.is_empty() { let _ = blank.insert(tab.id) }
+    }
+    let i = d.drafts.len()
+    while i > 0 {
+        i -= 1
+        if !blank.contains(d.drafts[i].id) { let _ = d.drafts.try_remove(i) }
+    }
+}
+
+pub fn Desktop.activate_draft(mut d: Desktop) {
+    // Two blank tabs use the same view identifiers. Advance both revisions
+    // so that a delayed edit or selection cannot target the next tab.
+    let home_rev = d.state.home_field.rev+1
+    let field_rev = d.state.field.rev+1
+    d.state.editing = false
+    d.state.field = ui.TextField { rev:field_rev }
+    d.state.home_field = ui.TextField { rev:home_rev }
+    if d.state.page || d.state.recovery != 0 || d.state.sign_in { return }
+    for i in 0..d.drafts.len() {
+        if d.drafts[i].id != d.state.session.active { continue }
+        let .Some(draft) = d.drafts.try_remove(i) else { return }
+        d.state.editing = draft.editing
+        d.state.field = move draft.location
+        d.state.home_field = move draft.center
+        d.state.field.rev = field_rev
+        d.state.home_field.rev = home_rev
+        return
+    }
+}
+
+pub fn Desktop.retain_selection(mut d: Desktop) {
+    if d.state.palette.visible() {
+        d.state.palette.retain_selection(d.scene)
+    } else if !d.state.page && d.state.recovery == 0 {
+        if d.state.editing {
+            let key = address_id(d.state)
+            retain_field_selection(mut d.state.field,d.scene,key)
+        } else {
+            let key = start_query(d.state)
+            if d.state.art.available { retain_field_selection(mut d.state.home_field,d.scene,key) }
+            else { retain_field_selection(mut d.state.field,d.scene,key) }
+        }
+    }
+}

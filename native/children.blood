@@ -14,6 +14,7 @@ pub fn child_callback(receiver:u64,_sel:u64,web:u64,configuration:u64,action:u64
         if Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return 0 }
         if Apple.hidden(source) || Apple.event_window(source).is_none() || Apple.attached(owner,child_key).is_some() ||
             Apple.target_frame(link).is_some() || Apple.download_action(link) || !permitted_action(link) { return 0 }
+        if offer_trip(owner,source,link) { return 0 }
         if Apple.store(config).raw != Apple.store(Apple.configuration(source)).raw { return 0 }
         let view = Apple.web(Apple.alloc(Apple.web_class()),Apple.bounds(source),config)
         let observer = listener(Apple.class_named(c"ArteryBloodTarget"))
@@ -85,6 +86,10 @@ pub fn NativeWindow.receive_pages(mut b:NativeWindow) needs { Apple,objc.BlockRu
                 b.pages[i].extension_state = move status
                 b.dirty = true
             }
+        }
+        if b.pages[i].trip_pending {
+            b.pages[i].trip_pending = false
+            b.receive_trip(id,observer)
         }
         if b.pages[i].leaving && b.pages[i].addon.is_some() {
             if b.find_owner == id { b.end_find(false) }

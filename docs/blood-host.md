@@ -1,4 +1,4 @@
-# Artery Blood 0.46.0 for macOS
+# Artery Blood 0.47.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Side Trips
+
+With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other page in its own tab so any edits there stay open. Click the checkmark on the right to keep both pages in Split View instead. Both choices are in the Browse menu during a trip.
+
+This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
+
+### New Tab drafts
+
+Start entering an address in a blank tab, switch to another tab, then come back. Each New Tab keeps its unfinished search and location text, selection and undo history in the current window. Navigating or closing that tab clears its draft. Drafts stay out of the saved session, closed-tab list and tab search. They do not survive a restart. Uncommitted input method composition is discarded on a switch.
 
 ## Searchable actions
 
@@ -311,6 +321,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.47 verification
+
+All 109 tests passed with the verdict cache disabled on the default and native runners. See the [runner results](results/blood-host/0.47/core.log) and [binary details](results/blood-host/0.47/linkage.txt).
+
+The [Side Trips tests](../core/side_trip_tests.blood) start from 100 tabs and exercise returning, keeping a split, replacing a pair, closing either tab and rejecting stale input. They send 36 clicks through Blood UI across three layouts, two window widths and three divider positions. The [draft tests](../core/tab_drafts_tests.blood) switch among 100 independent drafts and check private windows, selection, undo and disposal after navigation or close.
+
+These checks were windowless. The [foreground test](../native/trip_checks.blood) is compiled but has not run. It uses [loopback pages](../tests/blood_host.py) to check a real WebKit Shift-click, a second navigation, Escape and a return to the original view with its form text and scroll position intact. WebKit gesture delivery, keyboard focus, scroll behavior and live performance remain unverified in this build.
 
 ## 0.46 verification
 

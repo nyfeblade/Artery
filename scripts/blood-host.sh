@@ -75,6 +75,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin" split
     python3 tests/blood_host.py "$bin" find
     python3 tests/blood_host.py "$bin" navigation
+    python3 tests/blood_host.py "$bin" trip
     python3 tests/blood_host.py "$bin" search
     python3 tests/blood_host.py "$bin" art
     python3 tests/blood_icons.py "$bin"

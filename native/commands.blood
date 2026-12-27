@@ -74,6 +74,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.covered { b.overlay(false) } else { b.focus_page() }
         return
     }
+    if cmd == "returnTrip" || cmd == "keepTrip" {
+        if !b.covered {
+            let away = if r.id != 0 { r.id } else { associated_number(b.window,Apple.selector(c"arteryTripEscape")) }
+            b.end_trip(away,cmd == "keepTrip")
+        }
+        return
+    }
     if cmd == "devices" {
         if Apple.sheet(b.window).is_some() { return }
         b.dismiss_sites()
@@ -249,6 +256,14 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
 pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.defer_keys = false
     b.pane_input()
+    let back = Apple.selector(c"arteryTripReturn")
+    if Apple.attached(b.window,back) is .Some(target) {
+        let away = Apple.value(target)
+        Apple.associate(b.window,back,.None,1)
+        if !b.covered && b.find_owner == 0 && b.prompt.ticket == 0 && foreground_window(b.window) {
+            b.end_trip(away,false)
+        }
+    }
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox
     d.state.outbox = []

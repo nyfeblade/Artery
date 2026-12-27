@@ -86,9 +86,13 @@ pub fn Palette.filter_actions(mut p: Palette) {
 // Blood UI can move a caret without emitting a text change. Only take a
 // selection from the same displayed revision of this field, never a child.
 pub fn Palette.retain_selection(mut p: Palette, scene: ui.Scene<Intent>) {
-    if !(p.panel is .Search) || scene.eph.focus != palette_id() { return }
+    if p.panel is .Search { retain_field_selection(mut p.query,scene,palette_id()) }
+}
+
+pub fn retain_field_selection(mut field: ui.TextField, scene: ui.Scene<Intent>, key: ui.Id) {
+    if scene.eph.focus != key { return }
     let .Some(shown) = scene.eph.declared_selection else { return }
-    if shown.text_rev != p.query.rev || scene.eph.preedit.is_some() || scene.eph.deferred_selection.is_some() { return }
+    if shown.text_rev != field.rev || scene.eph.preedit.is_some() || scene.eph.deferred_selection.is_some() { return }
     let anchor = 0u64
     let caret = 0u64
     if scene.eph.selection is .Some(sel) && sel.field == scene.eph.focus {
@@ -98,8 +102,8 @@ pub fn Palette.retain_selection(mut p: Palette, scene: ui.Scene<Intent>) {
         anchor = pos.at.to_u64()
         caret = anchor
     } else { return }
-    if anchor != p.query.selection.anchor || caret != p.query.selection.caret {
-        p.query.select(anchor,caret)
+    if anchor != field.selection.anchor || caret != field.selection.caret {
+        field.select(anchor,caret)
     }
 }
 

@@ -1,0 +1,121 @@
+namespace artery
+
+priv fn trip_fixture() -> Window {
+    let w = Window {}
+    for i in 1..101 {
+        assert w.session.open(true) == i
+        assert w.session.update(i,"https://pages.test/$i","Article $i")
+    }
+    move w
+}
+
+test "a Side Trip returns to the same page through navigation, pinning, swaps and focus changes" {
+    let w = trip_fixture()
+    let id = w.start_trip(1)
+    assert id == 101 && w.session.active == id
+    assert w.trip().home == 1 && w.trip().away == id
+    assert w.visible_split().other(id) == 1
+    assert w.session.update(id,"https://notes.test/one","Detour")
+    assert w.session.update(id,"https://notes.test/two","Follow-up")
+    assert w.start_trip(id) == 0 && w.session.tabs.len() == 101
+    w.session.pin(id)
+    w.swap_panes()
+    w.resize_panes(371)
+    assert w.session.select(1) == 1
+    assert w.trip().away == id
+    assert w.finish_trip(id,false)
+    assert w.session.active == 1 && w.visible_split().left == 0 && w.trips.is_empty()
+    assert w.session.tabs[0].id == id && w.session.tabs[0].url == "https://notes.test/two"
+    assert w.session.tabs[1].id == 1 && w.session.tabs[1].url == "https://pages.test/1"
+    assert w.session.tabs.len() == 101 && w.closed.is_empty() && w.session.valid()
+    assert !w.finish_trip(id,false)
+}
+
+test "a kept Side Trip becomes an ordinary restorable split without changing the layout" {
+    let w = trip_fixture()
+    let id = w.start_trip(1)
+    assert w.session.update(id,"https://dictionary.test/word","Definition")
+    w.resize_panes(691)
+    let pair = w.visible_split()
+    assert w.finish_trip(id,true) && w.visible_split() == pair && w.session.active == id
+    assert w.trip().home == 0 && w.trips.is_empty() && !w.finish_trip(id,false)
+    let restored = w.session.restorable_pairs(w.pairs)
+    assert restored.len() == 1 && restored[0] == pair
+    assert w.start_trip(id) == 0
+}
+
+test "parked Side Trips are independent and stale return actions never take over another split" {
+    let w = trip_fixture()
+    assert w.start_trip(0) == 0 && w.start_trip(3) == 0
+    let first = w.start_trip(1)
+    assert w.session.select(4) == 4 && w.trip().home == 0
+    let second = w.start_trip(4)
+    assert w.trips.len() == 2
+    assert !w.finish_trip(first,true) && !w.finish_trip(first,false)
+    assert w.session.active == second && w.visible_split().other(second) == 4
+    assert w.pair_with(7)
+    assert !w.finish_trip(second,false) && w.trips.len() == 1
+    assert w.session.select(first) == first && w.finish_trip(first,false)
+    assert w.session.active == 1 && w.trips.is_empty()
+    assert w.session.select(7) == 7 && w.visible_split().other(7) == second
+}
+
+test "closing either member retires the trip and a reopened tab cannot inherit its return target" {
+    for home in [true,false] {
+        let w = trip_fixture()
+        let id = w.start_trip(1)
+        assert w.session.update(id,"https://example.test/away","Link")
+        let next = if home { id } else { 1u64 }
+        assert w.close(if home { 1u64 } else { id }) == next
+        assert w.trips.is_empty() && w.pairs.is_empty() && w.session.tabs.len() == 100
+        assert w.reopen() > id
+        assert !w.finish_trip(id,false) && w.trip().away == 0
+    }
+    let empty = Window {}
+    let _ = empty.session.open(false)
+    assert empty.start_trip(1) == 0 && empty.session.tabs.len() == 1
+}
+
+test "a Side Trip requires Shift alone and a recent click on the same document" {
+    assert trip_modifiers(131072) && trip_modifiers(131074) && trip_modifiers(196608)
+    for mods in [0u64,1048576u64,1179648u64,655360u64,393216u64] { assert !trip_modifiers(mods) }
+    assert trip_gesture(100,100,8,8) && trip_gesture(100,1500000100,8,8)
+    assert !trip_gesture(0,100,8,8) && !trip_gesture(30,100,0,0) && !trip_gesture(100,110,8,9)
+    assert !trip_gesture(120,100,8,8) && !trip_gesture(100,1500000101,8,8)
+}
+
+test "Side Trip controls stay clickable at minimum width without covering either origin" {
+    let s = Chrome { page:true,private_mode:true,site:"a.test",companion_site:"b.test",
+        split:TabSplit { left:1,right:2 },trip:SideTrip { home:1,away:2 } }
+    let _ = s.session.open(false)
+    let _ = s.session.open(false)
+    for width in [720.0f32,1320.0f32] {
+        let scene = ui.Scene.open<Intent>(512,width,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for layout in [0u64,1u64,2u64] {
+            s.look = Look { layout,dark:layout==0 }
+            for share in [100u64,560u64,900u64] {
+                s.split.share = share
+                s.revision += 1
+                scene.invalidate()
+                let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                let bar = page_root(layout).child("pair")
+                for id in [1u64,2u64] {
+                    let cmd = if id == 1 { "returnTrip" } else { "keepTrip" }
+                    let .Some(button) = scene.rect_of(bar.index(id).child(cmd)) else { assert false;return }
+                    let .Some(label) = scene.rect_of(bar.index(id).child("site")) else { assert false;return }
+                    assert label.w >= 74.0 && label.x+label.w <= button.x
+                    assert button.w >= 26.0 && button.x+button.w <= width
+                    let x = button.x+button.w/2.0
+                    let y = button.y+button.h/2.0
+                    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+                    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+                    assert s.outbox.len() == 1 && s.outbox[0].name == cmd && s.outbox[0].id == 2
+                    s.outbox.clear()
+                }
+            }
+        }
+        scene.close()
+    }
+}

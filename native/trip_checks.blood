@@ -1,0 +1,48 @@
+namespace artery
+
+// Foreground fixture only. Use the real event monitor and WebKit policy
+// path, without calling the Side Trip actions directly.
+pub fn Trial.exercise_trip(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
+    let base = t.base
+    assert t.ticks < 1200
+    if !foreground_window(b.window) { return false }
+    match t.stage {
+        0 => b.load("$base/trip")
+        1 => {
+            if !ready(b,"Trip unsent 400") { return false }
+            assert b.active == 1 && b.pages.len() == 1
+            let .Some(view) = b.web() else { assert false; return false }
+            t.first = view.raw
+            let point = Point { x:72.0,y:if Apple.flipped(view) { 27.0 } else { Apple.bounds(view).h-27.0 } }
+            mouse_with_mods(b,Apple.absolute(view,point,.None),0.0,1,0x20000)
+        }
+        2 => {
+            if b.active != 2 || !ready(b,"Trip away") { return false }
+            assert b.pages.len() == 2 && b.split.left == 1 && b.split.right == 2
+            assert b.pages[0].view.raw == t.first && b.pages[0].commits == 1
+            nav_click(b,0)
+        }
+        3 => {
+            if !ready(b,"Trip deeper") { return false }
+            assert b.active == 2 && b.pages[1].commits == 2
+            press(b.window,"\u{1b}",53,0)
+        }
+        4 => {
+            if b.active != 1 || b.split.left != 0 || !ready(b,"Trip unsent 400") { return false }
+            assert b.pages.len() == 2 && b.pages[1].title == "Trip deeper"
+            assert b.pages[0].view.raw == t.first && b.pages[0].commits == 1
+            nav_click(b,1)
+        }
+        5 => {
+            if !ready(b,"Verified unsent 400") { return false }
+            assert b.active == 1 && b.pages[0].commits == 1 && b.pages[0].finishes == 1
+            std.sys.Stdio.eprintln("PASS Shift-click, follow another link and Escape back to the same draft and scroll position")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

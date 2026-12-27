@@ -64,6 +64,8 @@ Version 0.45.0 adds [sidebar pinning, a continuous New Tab background and web se
 
 Version 0.46.0 adds [searchable actions and reversible palette navigation](blood-host.md#046-verification). Confirm the new Return shortcuts, repeated opening and immediate typing with physical keyboards, VoiceOver, WebKit and input methods. Compare the 100-tab timing with earlier builds separately from the windowless regression checks.
 
+Version 0.47.0 adds [Side Trips and per-tab drafts](blood-host.md#047-verification). Verify Shift-click, nested navigation, focus and Escape with the foreground fixture. Check responsive sites for scroll changes when the split resizes, and exercise both editors with real input methods.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

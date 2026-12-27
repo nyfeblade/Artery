@@ -1,0 +1,129 @@
+namespace artery
+
+// Only the current, unpaired web view may originate a Side Trip. The
+// event monitor records a real Shift-click without touching the model
+// while AppKit owns it. No script runs in the page.
+pub fn NativeWindow.project_trip(b:NativeWindow) needs { Apple } {
+    let key = Apple.selector(c"arteryTripView")
+    let enabled = !b.covered && b.prompt.ticket == 0 && b.find_owner == 0
+    let source:Option<Cocoa> = .None
+    if enabled && b.split.left == 0 && b.index(b.active) is .Some(i) {
+        let page = b.pages[i]
+        if page.committed && !page.provisional && !page.failed && page.addon.is_none() {
+            source = .Some(page.view)
+        }
+    }
+    let before = Apple.attached(b.window,key)
+    let changed = if before is .Some(old) {
+        if source is .Some(next) { next.raw != old.raw } else { true }
+    } else { source.is_some() }
+    if changed {
+        Apple.associate(b.window,key,source,1)
+        Apple.associate(b.window,Apple.selector(c"arteryTripPress"),.None,1)
+    }
+    let escape = Apple.selector(c"arteryTripEscape")
+    let away = if enabled && b.split.left != 0 {
+        std.hot.with_box<Window,u64>(b.handle) { w => w.trip().away }
+    } else { 0u64 }
+    if associated_number(b.window,escape) != away { set_associated_number(b.window,escape,away) }
+}
+
+pub fn note_trip_click(event:Cocoa) needs { Apple } {
+    let .Some(window) = Apple.event_window(event) else { return }
+    let .Some(view) = Apple.attached(window,Apple.selector(c"arteryTripView")) else { return }
+    let key = Apple.selector(c"arteryTripPress")
+    Apple.associate(window,key,.None,1)
+    if !trip_modifiers(Apple.event_flags(event)) || !foreground_window(window) || Apple.hidden(view) { return }
+    let .Some(parent) = Apple.parent(view) else { return }
+    let .Some(hit) = Apple.hit(view,Apple.relative(parent,Apple.position(event),.None)) else { return }
+    if hit.raw != view.raw && !Apple.inside(hit,view) { return }
+    let .Some(owner) = Apple.nav_delegate(view) else { return }
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    if doc == 0 { return }
+    set_associated_number(window,Apple.selector(c"arteryTripDocument"),doc)
+    set_associated_number(window,key,Apple.clock(8))
+}
+
+// The bounded handoff carries a URL only. Never replay a form, a request
+// body, an extension grant, subframe navigation or a download in a new tab.
+pub fn offer_trip(owner:Cocoa,view:Cocoa,action:Cocoa) -> bool needs { Apple } {
+    if Apple.navigation_type(action) != 0 || !trip_modifiers(Apple.event_flags(action)) ||
+        Apple.download_action(action) || Apple.hidden(view) { return false }
+    let .Some(window) = Apple.event_window(view) else { return false }
+    let .Some(source) = Apple.attached(window,Apple.selector(c"arteryTripView")) else { return false }
+    if view.raw != source.raw || !foreground_window(window) { return false }
+    let key = Apple.selector(c"arteryTripPress")
+    let stamp = associated_number(window,key)
+    if stamp == 0 { return false }
+    Apple.associate(window,key,.None,1)
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    if !trip_gesture(stamp,Apple.clock(8),associated_number(window,Apple.selector(c"arteryTripDocument")),doc) { return false }
+    let frame = Apple.origin_frame(action)
+    if !Apple.main_frame(frame) { return false }
+    let .Some(sender) = Apple.frame_view(frame) else { return false }
+    if sender.raw != source.raw { return false }
+    if Apple.target_frame(action) is .Some(target) && !Apple.main_frame(target) { return false }
+    let request = Apple.action_request(action)
+    let .Some(method) = Apple.method(request) else { return false }
+    if read_string(method,16) != "GET" { return false }
+    let .Some(url) = Apple.url(request) else { return false }
+    if page_request(read_string(Apple.address(url),65536)).is_none() { return false }
+    let destination = Apple.selector(c"arteryTripURL")
+    if Apple.attached(owner,destination).is_some() { return true }
+    Apple.attach(owner,destination,url,1)
+    set_associated_number(owner,Apple.selector(c"arteryTripRevision"),doc)
+    page_event(owner.raw,14)
+    true
+}
+
+pub fn NativeWindow.receive_trip(mut b:NativeWindow,id:u64,owner:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arteryTripURL")
+    let .Some(url) = Apple.attached(owner,key) else { return }
+    defer Apple.associate(owner,key,.None,1)
+    if b.active != id || b.covered || b.split.left != 0 || b.find_owner != 0 ||
+        b.prompt.ticket != 0 || !foreground_window(b.window) { return }
+    let .Some(i) = b.index(id) else { return }
+    let page = b.pages[i]
+    if page.observer.raw != owner.raw || page.addon.is_some() || !page.committed || page.provisional ||
+        page.failed || Apple.hidden(page.view) { return }
+    let document = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    if document == 0 || document != associated_number(owner,Apple.selector(c"arteryTripRevision")) { return }
+    let .Some(request) = page_request(read_string(Apple.address(url),65536)) else { return }
+    let next = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(id) }
+    if next == 0 { return }
+    b.active = next
+    b.pair_dirty = true
+    b.navigate(request)
+}
+
+pub fn NativeWindow.end_trip(mut b:NativeWindow,away:u64,keep:bool) needs { Apple } {
+    if away == 0 || b.split.other(away) == 0 { return }
+    let active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        if w.finish_trip(away,keep) { w.session.active } else { 0u64 }
+    }
+    if active == 0 { return }
+    b.active = active
+    b.pair_dirty = true
+    b.dirty = true
+    if !keep { b.present() }
+}
+
+// Leave Escape to overlays, modal sheets, text composition and full-screen
+// video. A repeated key must never affect a second page.
+pub fn trip_escape(window:Cocoa,event:Cocoa) -> bool needs { Apple } {
+    if Apple.input_code(event) != 53 || (Apple.event_flags(event) & 0xfffe0000) != 0 ||
+        Apple.repeating(event) { return false }
+    let away = associated_number(window,Apple.selector(c"arteryTripEscape"))
+    if away == 0 || !foreground_window(window) { return false }
+    let .Some(focus) = Apple.responder(window) else { return false }
+    if !Apple.kind(focus,Apple.view_class()) { return false }
+    let web = focus
+    while !Apple.kind(web,Apple.web_class()) {
+        let .Some(parent) = Apple.parent(web) else { return false }
+        web = parent
+    }
+    if Apple.fullscreen_state(web) != 0 { return false }
+    if Apple.responds(focus,Apple.selector(c"hasMarkedText")) && Apple.composing(focus) { return false }
+    set_associated_number(window,Apple.selector(c"arteryTripReturn"),away)
+    true
+}

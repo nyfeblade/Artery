@@ -1,0 +1,65 @@
+namespace artery
+
+// A Side Trip uses two real tabs and an ordinary split. Only the direction
+// of return is temporary. A restored session opens it as a normal pair.
+@derive(Copy, Eq)
+pub struct SideTrip {
+    home: u64 = 0
+    away: u64 = 0
+}
+
+pub fn Window.trip(w: Window) -> SideTrip {
+    let pair = w.visible_split()
+    if pair.left != 0 {
+        for t in w.trips {
+            if pair.other(t.home) == t.away { return t }
+        }
+    }
+    SideTrip {}
+}
+
+pub fn Window.forget_trip(mut w: Window, id: u64) {
+    for i in 0..w.trips.len() {
+        if w.trips[i].home == id || w.trips[i].away == id {
+            let _ = w.trips.try_remove(i)
+            return
+        }
+    }
+}
+
+pub fn Window.start_trip(mut w: Window, home: u64) -> u64 {
+    if home == 0 || w.session.active != home || w.session.tabs.len() >= 20000 ||
+        w.visible_split().left != 0 { return 0 }
+    let .Some(i) = w.session.index(home) else { return 0 }
+    if !restorable_address(w.session.tabs[i].url) { return 0 }
+    let away = w.session.open(true)
+    w.tabs_revision += 1
+    w.pairs.push(TabSplit { left:home,right:away,share:560 })
+    w.trips.push(SideTrip { home,away })
+    w.session.select(away)
+}
+
+// Validate the actual pair even if its orientation or focus changed since
+// the button was drawn. Neither path closes a page or replays a request.
+pub fn Window.finish_trip(mut w: Window, away: u64, keep: bool) -> bool {
+    let t = w.trip()
+    if away == 0 || away != t.away { return false }
+    if keep { w.forget_trip(away) }
+    else {
+        let _ = w.separate(away)
+        let _ = w.session.select(t.home)
+    }
+    true
+}
+
+// A link flag alone is insufficient. Match a recent local Shift-click in
+// the same live document before changing a WebKit navigation into a split.
+pub fn trip_gesture(pressed:u64,now:u64,document:u64,current:u64) -> bool {
+    pressed != 0 && now >= pressed && now-pressed <= 1500000000 &&
+        document != 0 && document == current
+}
+
+pub fn trip_modifiers(flags:u64) -> bool {
+    // Ignore Caps Lock and device-specific bits. Only Shift may be held.
+    (flags & 0xfffe0000) == 0x20000
+}

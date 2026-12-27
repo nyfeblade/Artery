@@ -14,9 +14,10 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
     let ink = t.tone(if current { 1.0 } else { 0.76 })
     let title = v.style(ui.Style { color:.Some(ink),font:ui.Font.sized(13.0,if current { 2 } else { 1 }) })
     let hit = v.style(ui.Style { clip_children:true,hover_bg:.Some(t.tone(0.055)),radius:8.0 })
+    let side_trip = s.trip.away != 0
     let tools = (if left && !side { 80u64 } else { 0 }) +
         (if !left && !side { 62u64 } else { 0 }) +
-        (if !left { 31u64 } else { 0 }) +
+        (if !left || side_trip { 31u64 } else { 0 }) +
         (if !side && left && s.private_mode { 24u64 } else { 0 }) +
         (if current && !s.media.rows.is_empty() { 31u64 } else { 0 }) +
         (if current && s.addon_active { 31u64 } else { 0 }) +
@@ -56,9 +57,12 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
             }
             device_indicator(mut v,s)
         }
-        if left && room >= 284 { icon_button(mut v,t,"swapPanes","arrow.left.arrow.right",true,0) }
+        if left && side_trip {
+            icon_button(mut v,t,"returnTrip","arrow.uturn.backward",true,s.trip.away)
+        } else if left && room >= 284 { icon_button(mut v,t,"swapPanes","arrow.left.arrow.right",true,0) }
         if !left {
-            icon_button(mut v,t,"exitSplit","arrow.up.left.and.arrow.down.right",true,0)
+            if side_trip { icon_button(mut v,t,"keepTrip","checkmark",true,s.trip.away) }
+            else { icon_button(mut v,t,"exitSplit","arrow.up.left.and.arrow.down.right",true,0) }
             if !side {
                 icon_button(mut v,t,"tabs","square.on.square",true,0)
                 icon_button(mut v,t,"options","ellipsis.circle",true,0)

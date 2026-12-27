@@ -1,0 +1,160 @@
+namespace artery
+
+priv fn draft_desktop(private_mode:bool) -> u64 {
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    std.hot.box_new(Desktop {
+        shell:ui.Window.headless(.Light),scene:move scene,
+        state:Chrome { private_mode,art:Art { available:true } }
+    })
+}
+
+priv fn draw_draft_tab(slot:u64,handle:u64,page:bool,layout:u64) needs { ui.WindowHost } {
+    let address = std.bytes.of_str(if page { "https://note.test/" } else { "" })
+    let empty = std.bytes.of_str("")
+    project_chrome(slot,handle,PageState {
+        page,busy:false,back:false,forward:false,editor:!page,downloading:false,addon_available:false,
+        addon_active:false,copied:false,notice_kind:0,appearance:0,layout,dark:false,contrast:false,recovery:0,tint:0
+    },address,empty,empty,PaneState { tint:0,https:false },empty)
+    let d = std.hot.box_take<Desktop>(slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    std.hot.box_put(slot,move d)
+}
+
+priv fn draft_input(slot:u64,input:ui.Input) {
+    let d = std.hot.box_take<Desktop>(slot)
+    d.scene.input_with(mut d.state,input,draw_chrome,on_intent)
+    d.retain_selection()
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    std.hot.box_put(slot,move d)
+}
+
+priv fn check_draft(slot:u64,home:str,address:str,editing:bool) {
+    let d = std.hot.box_take<Desktop>(slot)
+    assert d.state.home_field.value == home
+    assert d.state.field.value == address
+    assert d.state.editing == editing
+    if !d.state.page {
+        let expected = if editing { address_id(d.state) } else { start_query(d.state) }
+        assert d.scene.eph.focus == expected
+    }
+    std.hot.box_put(slot,move d)
+}
+
+test "one hundred independent New Tab drafts follow IDs through pins, layouts and an active split" {
+    provide { ui.WindowHost } {
+        let slot = draft_desktop(false)
+        defer end_desktop(slot)
+        let handle = std.hot.box_new(Window {})
+        defer destroy(handle)
+        for i in 1..101 {
+            assert open_tab(handle,false) == i
+            draw_draft_tab(slot,handle,false,i%3)
+            check_draft(slot,"","",false)
+            draft_input(slot,.Commit { text:"confidential 東京 $i",composed:true })
+        }
+        for i in [91u64,3u64,77u64,29u64,31u64,99u64,1u64] { pin_tab(handle,i) }
+        let first = open_tab(handle,false)
+        let second = open_tab(handle,true)
+        for id in [first,second] {
+            assert update_page(handle,id,std.bytes.of_str("https://note.test/"),std.bytes.of_str("Note"))
+        }
+        assert std.hot.with_box_mut<Window,bool>(handle) { mut w => w.pair_with(second) }
+        draw_draft_tab(slot,handle,true,0)
+        check_draft(slot,"","",false)
+        assert select_tab(handle,second) == second
+        draw_draft_tab(slot,handle,true,0)
+        check_draft(slot,"","",false)
+        assert std.hot.with_box<Desktop,bool>(slot) { d =>
+            let search = build_search(d.state,Library {},false,0)
+            search.filter("confidential")
+            d.drafts.len() == 100 && search.order.is_empty() && d.state.split.other(second) == first
+        }
+        assert std.hot.with_box<Window,bool>(handle) { w => !std.json.encode(w.session).contains("confidential") }
+        for j in 0..100 {
+            let id = 1+(j*37)%100
+            assert select_tab(handle,id) == id
+            draw_draft_tab(slot,handle,false,j%3)
+            check_draft(slot,"confidential 東京 $id","",false)
+            draft_input(slot,.Commit { text:"!" })
+            check_draft(slot,"confidential 東京 $id!","",false)
+        }
+        assert std.hot.with_box<Desktop,bool>(slot) { d => d.drafts.len() == 99 }
+    }
+}
+
+test "two New Tab fields preserve independent selections and undo history" {
+    provide { ui.WindowHost } {
+        let slot = draft_desktop(false)
+        defer end_desktop(slot)
+        let handle = std.hot.box_new(Window {})
+        defer destroy(handle)
+        let a = open_tab(handle,false)
+        draw_draft_tab(slot,handle,false,0)
+        draft_input(slot,.Commit { text:"café",composed:true })
+        draft_input(slot,.Key { key:.Left,mods:ui.Mods { shift:true } })
+        let b = open_tab(handle,false)
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"","",false)
+        draft_input(slot,.Commit { text:"new" })
+        assert select_tab(handle,a) == a
+        draw_draft_tab(slot,handle,false,0)
+        draft_input(slot,.Commit { text:"e" })
+        check_draft(slot,"cafe","",false)
+        begin_location(slot)
+        draw_draft_tab(slot,handle,false,0)
+        draft_input(slot,.Commit { text:"note.test" })
+        draft_input(slot,.Key { key:.Left })
+        assert select_tab(handle,b) == b
+        draw_draft_tab(slot,handle,false,2)
+        check_draft(slot,"new","",false)
+        assert select_tab(handle,a) == a
+        draw_draft_tab(slot,handle,false,1)
+        check_draft(slot,"cafe","note.test",true)
+        draft_input(slot,.Commit { text:"s" })
+        check_draft(slot,"cafe","note.tesst",true)
+        draft_input(slot,.Key { key:.Escape })
+        check_draft(slot,"cafe","",false)
+        draft_input(slot,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } })
+        check_draft(slot,"café","",false)
+    }
+}
+
+test "closing or navigating a New Tab releases its parked text without crossing private windows" {
+    provide { ui.WindowHost } {
+        let regular = draft_desktop(false)
+        let other = draft_desktop(true)
+        defer end_desktop(regular)
+        defer end_desktop(other)
+        let handle = std.hot.box_new(Window {})
+        let temporary = std.hot.box_new(Window {})
+        defer destroy(handle)
+        defer destroy(temporary)
+        let a = open_tab(handle,false)
+        assert open_tab(temporary,false) == a
+        draw_draft_tab(regular,handle,false,0)
+        draw_draft_tab(other,temporary,false,0)
+        draft_input(regular,.Commit { text:"regular" })
+        draft_input(other,.Commit { text:"private" })
+        let b = open_tab(handle,false)
+        assert open_tab(temporary,false) == b
+        draw_draft_tab(regular,handle,false,0)
+        draw_draft_tab(other,temporary,false,0)
+        check_draft(regular,"","",false)
+        check_draft(other,"","",false)
+        assert close_tab(handle,a) == b
+        draw_draft_tab(regular,handle,false,0)
+        assert std.hot.with_box<Desktop,bool>(regular) { d => d.drafts.is_empty() }
+        assert select_tab(temporary,a) == a
+        draw_draft_tab(other,temporary,false,0)
+        check_draft(other,"private","",false)
+        assert select_tab(temporary,b) == b
+        draw_draft_tab(other,temporary,false,0)
+        assert update_page(temporary,a,std.bytes.of_str("https://note.test/"),std.bytes.of_str("Note"))
+        draw_draft_tab(other,temporary,false,0)
+        assert std.hot.with_box<Desktop,bool>(other) { d => d.drafts.is_empty() }
+        assert select_tab(temporary,a) == a
+        draw_draft_tab(other,temporary,true,0)
+        check_draft(other,"","",false)
+    }
+}

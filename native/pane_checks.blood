@@ -3,6 +3,10 @@ namespace artery
 // Send events only to this test window. Local fixture titles report clicks,
 // unsubmitted text and invalidated documents back through WebKit.
 fn mouse(b:NativeWindow,point:Point,change:f64,count:i64) needs { Apple,std.sys.Stdio } {
+    mouse_with_mods(b,point,change,count,0)
+}
+
+fn mouse_with_mods(b:NativeWindow,point:Point,change:f64,count:i64,mods:u64) needs { Apple,std.sys.Stdio } {
     let window = b.window
     // An inactive window can consume the first press for activation.
     // Resolve the native target once so an off-window drag stays with it.
@@ -26,7 +30,7 @@ fn mouse(b:NativeWindow,point:Point,change:f64,count:i64) needs { Apple,std.sys.
         if kind == 6 && change == 0.0 { continue }
         let x = if kind == 1 { point.x } else { point.x+change }
         let time = Apple.clock(8).to_f64()/1000000000.0
-        let event = Apple.mouse_event(Apple.event_class(),kind,Point { x,y:point.y },0,time,
+        let event = Apple.mouse_event(Apple.event_class(),kind,Point { x,y:point.y },mods,time,
             Apple.window_number(window),.None,1,count,1.0)
         if !direct { Apple.post(app,event,false) }
         else if kind == 1 { Apple.down(hit,event) }

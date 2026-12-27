@@ -46,6 +46,7 @@ pub struct Chrome {
     tab_images: Vec<TabImage> = []
     page_title: str = ""
     split: TabSplit = TabSplit {}
+    trip: SideTrip = SideTrip {}
     companion_site: str = ""
     companion_tint: u64 = 0
     companion_https: bool = false
@@ -114,10 +115,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             cmds.focus(address_id(s))
         }
         .FocusHome => {
-            s.editing = false
-            s.field.set("")
-            s.home_field.set("")
             if s.recovery != 0 { cmds.focus(ui.Id.none()) }
+            else if s.editing { cmds.focus(address_id(s)) }
             else { cmds.focus(start_query(s)) }
         }
         .Edit { change } => {
@@ -185,6 +184,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
+            "returnTrip" => "Return to original page", "keepTrip" => "Keep as split view",
             "exitSplit" => "Exit split view", "swapPanes" => "Swap panes", "tabs" => "Search tabs",
             "findNext" => "Next match", "findPrevious" => "Previous match", "endFind" => "Close Find",
             "dismissNotice" => "Dismiss notification",

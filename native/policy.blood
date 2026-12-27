@@ -39,7 +39,7 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 
 // The tab owns only the URL needed to retry an ordinary GET. Never keep
 // a request body or replay a form submission as a GET.
-priv fn decide_action(owner:Cocoa,action:Cocoa) -> i64 needs { Apple } {
+priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
     let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
@@ -53,6 +53,7 @@ priv fn decide_action(owner:Cocoa,action:Cocoa) -> i64 needs { Apple } {
         page_event(owner.raw,10)
         return 0
     }
+    if !limited && (top || frame.is_none()) && offer_trip(owner,view,action) { return 0 }
     if top {
         let request = Apple.action_request(action)
         let get = if Apple.method(request) is .Some(method) { read_string(method,16) == "GET" } else { false }
@@ -102,7 +103,7 @@ pub fn policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.
     let choice = provide { Apple } {
         let owner = Cocoa { raw:receiver }
         if sel == Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw {
-            decide_action(owner,Cocoa { raw:item })
+            decide_action(owner,Cocoa { raw:_view },Cocoa { raw:item })
         } else { decide_response(owner,Cocoa { raw:item }) }
     }
     // WKNavigationActionPolicy and WKNavigationResponsePolicy both use
