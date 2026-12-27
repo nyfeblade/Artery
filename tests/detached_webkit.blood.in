@@ -842,6 +842,47 @@ priv fn check_routing_and_clean_links(app:Cocoa,loop_ref:Cocoa,local:str,target:
     std.sys.Stdio.eprintln("PASS Workspace domain routing and Clean Links stripped trackers on the wire, switched spaces without reload and persisted")
 }
 
+// Element fullscreen must be enabled on browser configs, back/forward history
+// jump must bind to document revision and navigate multi-step, and Reload
+// Without Cache (reloadFromOrigin) must bypass a cached response.
+priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
+    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    let b = detached_model(std.hot.box_new(move w),false)
+    configure_browser_config(b.config,true)
+    assert Apple.fullscreen_enabled(Apple.preferences(b.config))
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+
+    read_fixture(app,loop_ref,b.pages[0].view,local,"nav-1")
+    read_fixture(app,loop_ref,b.pages[0].view,local,"nav-2")
+    read_fixture(app,loop_ref,b.pages[0].view,local,"nav-3")
+    let history = b.read_tab_history()
+    assert history.len() == 2 && history[0].offset == -1 && history[1].offset == -2
+    assert history[0].detail.ends_with("/nav-2") && history[1].detail.ends_with("/nav-1")
+    let doc = history[0].document
+    assert doc != 0 && !b.jump_tab_history(doc+99, -2)
+    assert b.jump_tab_history(doc, -2)
+    await_title(app,loop_ref,b.pages[0].view,"nav-1")
+
+    let fwd = b.read_tab_history()
+    assert fwd.len() == 2 && fwd[0].offset == 1 && fwd[1].offset == 2
+    assert fwd[1].detail.ends_with("/nav-3")
+    assert b.jump_tab_history(fwd[1].document, 2)
+    await_title(app,loop_ref,b.pages[0].view,"nav-3")
+
+    // Hard reload bypasses Cache-Control: max-age=3600 on nav-3 and fetches v2.
+    assert b.hard_reload()
+    await_title(app,loop_ref,b.pages[0].view,"nav-3-v2")
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Element fullscreen enabled, multi-step tab history jump bound to document revision and hard reload bypassed HTTP cache")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -941,6 +982,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_history_controls(app,loop_ref,local,profiles)
             check_page_export(app,loop_ref,local,profiles)
             check_routing_and_clean_links(app,loop_ref,local,target,profiles)
+            check_navigation_controls(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

@@ -108,6 +108,8 @@ Version 0.67.0 adds [Native PDF (`⇧⌘P`) and Web Archive Export](blood-host.m
 
 Version 0.68.0 adds [Workspace Domain Link Routing and Automatic Clean Links](blood-host.md#068-verification). External links from Mac apps route by most-specific exact or subdomain rule to the matching regular workspace with an explicit notice and zero reloads on the previous workspace’s live editors, strictly respecting private boundaries; opt-in Clean Links strips common tracking query parameters on explicit, background and external links before requests leave the Mac. Detached WebKit checks verified wire-level tracker stripping, zero-reload workspace routing and `window-v1.json` round-trip persistence.
 
+Version 0.69.0 adds [Hard Reload (`⇧⌘R`), HTML5 Element Fullscreen and Tab Back/Forward History Jump in ⌘K](blood-host.md#069-verification). Browser WebKit configurations now enable `elementFullscreenEnabled`, `Browse → Reload Without Cache` (`⇧⌘R`) calls `reloadFromOrigin` to bypass stale HTTP caches, and **⌘K** lists up to 8 back and 4 forward entries from the active tab’s `WKBackForwardList` bound to the current document revision for multi-step navigation. Detached WebKit checks verified `isElementFullscreenEnabled`, multi-step back/forward jumps, stale-revision rejection and cache-bypassing hard reloads.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

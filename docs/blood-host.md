@@ -366,6 +366,17 @@ python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
 
+## 0.69 verification
+
+Artery Blood 0.69.0 (build 54) adds **Hard Reload (`⇧⌘R`)**, **HTML5 Element Fullscreen**, and **Tab Back/Forward History Jump in ⌘K**:
+
+- **Hard Reload (`⇧⌘R`, Browse → Reload Without Cache & ⌘K)**: calls WebKit’s `reloadFromOrigin` on the focused page so stale cached resources are re-fetched from origin when needed.
+- **HTML5 Element Fullscreen**: enables `WKPreferences.elementFullscreenEnabled` on browser configurations (regular and private) so standard web `<video>` and element fullscreen requests work on modern media sites.
+- **Tab Back/Forward History Jump in ⌘K**: snapshots the active tab’s `WKBackForwardList` (up to 8 recent back entries and 4 forward entries, bounded by the current document revision) when opening **⌘K**, letting users jump multiple steps back or forward (`Back · <title>` / `Forward · <title>`) via `goToBackForwardListItem:` while rejecting stale document revisions cleanly.
+- [Core checks](results/blood-host/0.69/core.log) passed 165/165 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.69/detached.log) verified `isElementFullscreenEnabled == true`, 3-step history navigation (`nav-1` → `nav-2` → `nav-3` with `Cache-Control: max-age=3600`), stale document revision rejection, multi-step `-2` back and `+2` forward jumps via `goToBackForwardListItem:`, and `hard_reload()` bypassing the 1-hour HTTP cache to load fresh server content.
+- [Linkage inspection](results/blood-host/0.69/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive fullscreen video playback on external media sites remains pending desktop approval.
+
 ## 0.68 verification
 
 Artery Blood 0.68.0 (build 53) adds **Workspace Domain Link Routing** and **Automatic Clean Links**:

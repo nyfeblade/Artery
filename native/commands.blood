@@ -279,6 +279,79 @@ pub fn NativeWindow.toggle_inspector(mut b:NativeWindow) -> bool needs { Apple }
     actual
 }
 
+priv fn clean_history_title(raw:str,fallback:str) -> str {
+    let clean = ""
+    for c in raw.chars() {
+        if c < 32 || c == 127 { continue }
+        let ch = ""
+        ch.push_char(c)
+        if clean.len()+ch.len() > 128 { break }
+        clean.push(ch)
+    }
+    let trimmed = clean.trim()
+    if trimmed.is_empty() { fallback } else { trimmed }
+}
+
+pub fn NativeWindow.read_tab_history(b:NativeWindow) -> Vec<TabHistoryEntry> needs { Apple } {
+    let rows:Vec<TabHistoryEntry> = []
+    let .Some(i) = b.index(b.active) else { return move rows }
+    let page = b.pages[i]
+    let document = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    if document == 0 { return move rows }
+    let list = Apple.history_list(page.view)
+    for step in 1..13 {
+        let offset = -(step.to_i64())
+        let .Some(item) = Apple.history_item(list,offset) else { break }
+        let .Some(url_obj) = Apple.url(item) else { continue }
+        let address = read_string(Apple.address(url_obj),65536)
+        if !restorable_address(address) { continue }
+        let detail = search_detail(address)
+        let raw_title = if Apple.title(item) is .Some(t) { read_string(t,256) } else { "" }
+        let title = clean_history_title(raw_title,if detail.is_empty() { visit_host(address) } else { detail.clone() })
+        rows.push(TabHistoryEntry { offset,document,title,detail })
+    }
+    for step in 1..9 {
+        let offset = step.to_i64()
+        let .Some(item) = Apple.history_item(list,offset) else { break }
+        let .Some(url_obj) = Apple.url(item) else { continue }
+        let address = read_string(Apple.address(url_obj),65536)
+        if !restorable_address(address) { continue }
+        let detail = search_detail(address)
+        let raw_title = if Apple.title(item) is .Some(t) { read_string(t,256) } else { "" }
+        let title = clean_history_title(raw_title,if detail.is_empty() { visit_host(address) } else { detail.clone() })
+        rows.push(TabHistoryEntry { offset,document,title,detail })
+    }
+    move rows
+}
+
+priv fn NativeWindow.offer_tab_history(b:NativeWindow) needs { Apple } {
+    let entries = b.read_tab_history()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.tab_history = move entries }
+}
+
+pub fn NativeWindow.jump_tab_history(mut b:NativeWindow,doc:u64,offset:i64) -> bool needs { Apple } {
+    if doc == 0 || offset == 0 || offset < -12 || offset > 8 { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let current = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
+    if current != doc { return false }
+    let list = Apple.history_list(b.pages[i].view)
+    let .Some(item) = Apple.history_item(list,offset) else { return false }
+    let _ = Apple.go_history_item(b.pages[i].view,item)
+    b.dirty = true
+    true
+}
+
+pub fn NativeWindow.hard_reload(mut b:NativeWindow) -> bool needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return false }
+    let view = b.pages[i].view
+    if b.pages[i].cancel_waiting() { b.dirty = true; return true }
+    if Apple.loading(view) { Apple.stop(view); return true }
+    if b.pages[i].failed { b.retry_page(); return true }
+    let _ = Apple.reload_origin(view)
+    b.dirty = true
+    true
+}
+
 pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
     let .Some(i) = b.index(b.active) else { return 100 }
     let view = b.pages[i].view
@@ -422,7 +495,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, "chooseEngine" => 14, _ => 5 }
         b.files.visible = false
         b.overlay(true)
-        if scope <= 4 { b.offer_extensions() }
+        if scope <= 4 {
+            b.offer_extensions()
+            b.offer_tab_history()
+        }
         show_palette(b.slot,b.handle,scope)
         return
     }
@@ -624,10 +700,20 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             else if n == 1 { b.notify("Copied clean URL · Removed 1 tracker") }
             else { b.notify("Copied clean URL · Removed $n trackers") }
         }
-    } else if cmd == "back" || cmd == "forward" || cmd == "reload" || cmd.starts_with("zoom") {
+    } else if cmd == "back" || cmd == "forward" || cmd == "reload" || cmd == "reloadOrigin" || cmd == "jumpHistory" || cmd.starts_with("zoom") {
         if b.web() is .Some(view) {
             if cmd == "back" { let _ = Apple.back(view) }
             else if cmd == "forward" { let _ = Apple.forward(view) }
+            else if cmd == "reloadOrigin" { let _ = b.hard_reload() }
+            else if cmd == "jumpHistory" {
+                let neg = r.value.starts_with("-")
+                let digits = if neg { r.value[1..r.value.len()].clone() } else { r.value.clone() }
+                let mag = std.num.parse_u64(digits) ?? 0
+                if mag > 0 && mag <= 12 {
+                    let offset = if neg { -(mag.to_i64()) } else { mag.to_i64() }
+                    let _ = b.jump_tab_history(r.id,offset)
+                }
+            }
             else if cmd == "reload" {
                 if b.index(b.active) is .Some(i) {
                     if b.pages[i].cancel_waiting() { b.dirty = true; return }

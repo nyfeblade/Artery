@@ -23,7 +23,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main")
-ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work")
+ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -190,6 +190,11 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage in ZOOMS and not name:
             if stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
+            elif stage == "nav-3":
+                with self.server.lock:
+                    count = self.server.hits[(stage, "site", "")]
+                label = "ready-nav-3" if count == 1 else f"ready-nav-3-v{count}"
+                data = f"<!doctype html><title>{label}</title>".encode()
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
@@ -247,7 +252,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Access-Control-Allow-Origin", f"http://{origin}")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", "max-age=3600" if stage in ("nav-1", "nav-2", "nav-3") else "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -319,6 +324,9 @@ def main():
     expected[("history-2", "site", "")] = 1
     expected[("export-page", "site", "")] = 1
     expected[("route-work", "target", "")] = 1
+    expected[("nav-1", "site", "")] = 1
+    expected[("nav-2", "site", "")] = 1
+    expected[("nav-3", "site", "")] = 2
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

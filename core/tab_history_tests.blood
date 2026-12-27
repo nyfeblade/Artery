@@ -1,0 +1,30 @@
+namespace artery
+
+test "palette surfaces Reload Without Cache and document-bound back/forward jump items" {
+    let s = Chrome { page:true,back:true,forward:true }
+    s.tab_history = [
+        TabHistoryEntry { offset:-1,document:42,title:"API Guide",detail:"docs.test/api" },
+        TabHistoryEntry { offset:-2,document:42,title:"Home",detail:"docs.test/" },
+        TabHistoryEntry { offset:1,document:42,title:"Changelog",detail:"docs.test/changes" }
+    ]
+    let search = build_search(s,Library {},false,0)
+    search.filter("hard reload")
+    assert search.result(0).command == "reloadOrigin" && search.result(0).hint == "⇧⌘R"
+
+    search.filter("back api guide")
+    let row = search.result(0)
+    assert row.command == "jumpHistory" && row.id == 42 && row.url == "-1" && row.hint == "1 step"
+
+    search.filter("forward changelog")
+    let fwd = search.result(0)
+    assert fwd.command == "jumpHistory" && fwd.id == 42 && fwd.url == "1" && fwd.hint == "1 step"
+
+    // Private windows still allow per-tab back/forward jump (in-memory only).
+    s.private_mode = true
+    let priv_search = build_search(s,Library {},false,0)
+    priv_search.filter("back home")
+    assert priv_search.result(0).command == "jumpHistory" && priv_search.result(0).url == "-2" && priv_search.result(0).hint == "2 steps"
+
+    s.close_palette()
+    assert s.tab_history.is_empty()
+}

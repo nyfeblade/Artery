@@ -87,6 +87,13 @@ pub fn appearance_names() -> Cocoa needs { Apple } {
     themes
 }
 
+pub fn configure_browser_config(config:Cocoa,temporary:bool) needs { Apple } {
+    let prefs = Apple.preferences(config)
+    Apple.auto_open(prefs,false)
+    Apple.set_fullscreen(prefs,true)
+    if temporary { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
+}
+
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple } {
     std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
         d.state.art.available = true
@@ -99,8 +106,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     }
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
-    Apple.auto_open(Apple.preferences(config),false)
-    if temporary { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
+    configure_browser_config(config,temporary)
     let queue = Apple.make(Apple.array())
     Apple.attach(window,Apple.selector(c"arteryCommand:"),queue,1)
     Apple.release(queue)

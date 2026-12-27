@@ -484,8 +484,23 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:"Save offline snapshot (.webarchive)" },"save webarchive offline snapshot archive")
         search.command(Choice { title:"Find on Page",command:"find",symbol:"text.magnifyingglass",hint:"⌘F" },"search text")
         search.command(Choice { title:if s.loading { "Stop Loading" } else { "Reload Page" },command:"reload",symbol:"arrow.clockwise",hint:"⌘R" },"refresh")
+        search.command(Choice { title:"Reload Without Cache",command:"reloadOrigin",symbol:"arrow.clockwise.circle",detail:"Ignore cached resources",hint:"⇧⌘R" },"hard reload refresh bypass cache force")
         if s.back { search.command(Choice { title:"Go Back",command:"back",symbol:"chevron.left",hint:"⌘[" },"previous page") }
         if s.forward { search.command(Choice { title:"Go Forward",command:"forward",symbol:"chevron.right",hint:"⌘]" },"next page") }
+        for entry in s.tab_history {
+            if entry.offset == 0 || entry.document == 0 { continue }
+            let back = entry.offset < 0
+            let steps = if back { (-entry.offset).to_u64() } else { entry.offset.to_u64() }
+            let label = entry.title.clone()
+            let detail = entry.detail.clone()
+            let off = entry.offset
+            let dir = if back { "Back" } else { "Forward" }
+            let hint = if steps == 1 { "1 step" } else { "$steps steps" }
+            search.command(Choice {
+                title:"$dir · $label",command:"jumpHistory",id:entry.document,url:"$off",
+                symbol:if back { "arrow.uturn.left" } else { "arrow.uturn.right" },detail:detail.clone(),hint
+            },if back { "back tab history jump previous $label $detail" } else { "forward tab history jump next $label $detail" })
+        }
         search.command(Choice { title:"Duplicate Tab",command:"duplicateCurrent",symbol:"plus.square.on.square",hint:"" },"clone copy tab")
         search.command(Choice { title:"Zoom In",command:"zoomIn",symbol:"plus.magnifyingglass",hint:"⌘=" },"bigger enlarge")
         search.command(Choice { title:"Zoom Out",command:"zoomOut",symbol:"minus.magnifyingglass",hint:"⌘−" },"smaller shrink")
