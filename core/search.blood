@@ -513,6 +513,28 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files")
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
     if !s.private_mode {
+        if s.spaces.len() < 8 {
+            search.command(Choice { title:"New Workspace",command:"newSpace",symbol:"square.stack.badge.plus",
+                detail:"Create a named group of tabs and pins" },"workspace space new group")
+        }
+        if s.spaces.len() > 1 {
+            search.command(Choice { title:"Next Workspace",command:"nextSpace",symbol:"chevron.right.square",
+                detail:s.space_name.clone(),hint:"⌃⌘]" },"workspace space switch next")
+            search.command(Choice { title:"Previous Workspace",command:"prevSpace",symbol:"chevron.left.square",
+                detail:s.space_name.clone(),hint:"⌃⌘[" },"workspace space switch previous")
+            for sp in s.spaces {
+                if sp.active { continue }
+                let label = sp.name.clone()
+                let n = sp.tabs
+                search.command(Choice { title:"Switch to $label",command:"switchSpace",id:sp.id,symbol:"square.stack",
+                    detail:if n == 1 { "1 tab" } else { "$n tabs" } },"workspace space switch $label")
+                search.command(Choice { title:"Move Tab to $label",command:"moveTabSpace",id:sp.id,symbol:"arrow.right.square",
+                    detail:"Move current tab without reloading" },"workspace space move tab send $label")
+            }
+            let current_space = s.space_name.clone()
+            search.command(Choice { title:"Close Workspace",command:"closeSpace",symbol:"xmark.square",
+                detail:"Close tabs in $current_space" },"workspace space remove delete")
+        }
         if s.can_show_folder {
             search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
         }

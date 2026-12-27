@@ -165,6 +165,75 @@ priv fn NativeWindow.reorder_tab(mut b:NativeWindow,id:u64,earlier:bool) {
     if moved { b.dirty = true }
 }
 
+pub fn NativeWindow.activate_workspace(mut b:NativeWindow,frame:Rect) needs { Apple } {
+    let active = std.hot.with_box<Window,u64>(b.handle) { w => w.session.active }
+    let split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    b.active = active
+    b.split = split
+    b.recovery = 0
+    b.pair_dirty = true
+    if b.index(b.active).is_none() { b.wake_tab(b.active,frame) }
+    let peer = b.split.other(b.active)
+    if peer != 0 && b.index(peer).is_none() { b.wake_tab(peer,frame) }
+    b.dirty = true
+}
+
+pub fn NativeWindow.create_workspace(mut b:NativeWindow,name:str,frame:Rect) -> u64 needs { Apple } {
+    if b.temporary { return 0 }
+    let created = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.create_space(name) }
+    if created == 0 { return 0 }
+    b.activate_workspace(frame)
+    created
+}
+
+pub fn NativeWindow.switch_workspace(mut b:NativeWindow,target:u64,frame:Rect) -> bool needs { Apple } {
+    if b.temporary { return false }
+    let switched = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.switch_space(target) }
+    if !switched { return false }
+    b.activate_workspace(frame)
+    true
+}
+
+priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:str) needs { Apple } {
+    if b.temporary { return }
+    let frame = b.frame()
+    if cmd == "newSpace" {
+        if b.create_workspace(value,frame) == 0 {
+            b.notify("Workspace limit reached")
+            return
+        }
+        b.present()
+        let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+        b.notify("Workspace · $label")
+    } else if cmd == "switchSpace" {
+        if !b.switch_workspace(id,frame) { return }
+        b.present()
+        let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+        b.notify("Workspace · $label")
+    } else if cmd == "nextSpace" || cmd == "prevSpace" {
+        let next = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.step_space(cmd == "nextSpace") }
+        if next == 0 { return }
+        b.activate_workspace(frame)
+        b.present()
+        let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+        b.notify("Workspace · $label")
+    } else if cmd == "moveTabSpace" {
+        let moved = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.move_tab_to_space(b.active,id) }
+        if !moved { return }
+        b.activate_workspace(frame)
+        b.present()
+        b.notify("Moved tab to workspace")
+    } else if cmd == "closeSpace" {
+        let retired = std.hot.with_box_mut<Window,Vec<u64>>(b.handle) { mut w => w.close_active_space() }
+        if retired.is_empty() { return }
+        b.retire_ids(retired)
+        b.activate_workspace(frame)
+        b.present()
+        let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+        b.notify("Workspace · $label")
+    }
+}
+
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
@@ -357,6 +426,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.close_group(cmd == "closeBelow",id)
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {
         b.reorder_tab(id,cmd == "moveTabUp")
+    } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
+        b.workspace_command(cmd,r.id,r.value)
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {

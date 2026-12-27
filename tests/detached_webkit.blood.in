@@ -326,6 +326,71 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Read in Place queued 5 shelf links lazily, stepped with live reuse, discarded cleanly and kept home draft intact")
 }
 
+// Workspaces must keep live WebKit editors intact across switches with zero
+// reloads and round-trip both active and parked spaces cleanly via window-v1.json.
+priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    let p = open_profile("$root/spaces",mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    assert w.session.update(1,"$base/space-home","Space Home")
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    let .Some(home_req) = page_request("$base/space-home") else { assert false; return }
+    assert Apple.navigate(b.pages[0].view,home_req).is_some()
+    await_title(app,loop_ref,b.pages[0].view,"draft")
+    let _ = b.pages[0].refresh(b.handle)
+
+    // Create Work workspace and load a live page there.
+    let work_id = b.create_workspace("",frame)
+    assert work_id == 2 && b.active > 1
+    let work_tab = b.active
+    let wview = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let wobs = listener(b.target)
+    configure_page(wview,wobs)
+    let wpage = Surface { id:work_tab,view:wview,observer:wobs,committed:true }
+    wpage.watch(true)
+    b.pages.push(move wpage)
+    read_fixture(app,loop_ref,b.pages[1].view,base,"space-work")
+    let _ = b.pages[1].refresh(b.handle)
+
+    // Switch back to Main: live editor kept its exact view, draft, selection and scroll.
+    assert b.switch_workspace(1,frame) && b.active == 1
+    let .Some(one_i) = b.index(1) else { assert false; return }
+    assert b.pages[one_i].view.raw == view.raw
+    Apple.set_frame(b.pages[one_i].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[one_i].view,"narrow")
+    Apple.set_frame(b.pages[one_i].view,frame)
+    await_title(app,loop_ref,b.pages[one_i].view,"back")
+
+    // Persist both workspaces via real Profile.checkpoint and verify clean reopen.
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+    close_model(move b)
+
+    let reopened = restore([])
+    let p2 = open_profile("$root/spaces",mut reopened)
+    assert p2.fd >= 0 && p2.recovery == 0
+    assert reopened.space_name == "Main" && reopened.parked_spaces.len() == 1
+    assert reopened.parked_spaces[0].name == "Work"
+    assert reopened.session.tabs[0].url == "$base/space-home"
+    assert reopened.parked_spaces[0].session.tabs[0].url == "$base/space-work"
+    assert commit_file("$root/spaces/window.open",[]) && Archive.release(p2.fd) == 0
+    std.sys.Stdio.eprintln("PASS Workspaces kept live editor intact across switches and round-tripped through window-v1.json")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -418,6 +483,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_rewind(app,loop_ref,local)
             check_sleep(app,loop_ref,local)
             check_read_shelf(app,loop_ref,local)
+            check_workspaces(app,loop_ref,local,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

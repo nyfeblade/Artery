@@ -86,6 +86,8 @@ pub struct Chrome {
     ad_site_allowed: bool = false
     rewind_label: str = ""
     sleepable_tabs: u64 = 0
+    space_name: str = "Main"
+    spaces: Vec<SpaceSummary> = []
     search_engine: Option<u64> = .None
     extension_tabs: Vec<ExtensionShortcut> = []
     page: bool = false
@@ -359,6 +361,15 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         }
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
             if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
+            else if s.spaces.len() > 1 {
+                v.row("workspace",ui.Box { w:.Fill,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
+                    v.system_symbol("glyph","square.stack",14.0,11.0,1,.Color(blood_red(1.0)))
+                    v.text_box("name",s.space_name,.Fill,.Fixed(16.0),text)
+                }
+                v.on_click(.Action { name:"nextSpace" })
+                let label = s.space_name.clone()
+                v.describe_click_label("Workspace $label, switch to next")
+            }
             else { v.spacer("space",.Fill,.Fixed(1.0)) }
             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
                 v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))

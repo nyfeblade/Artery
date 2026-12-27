@@ -404,10 +404,14 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
+    let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+    let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
     let sleepable = b.sleepable_count()
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.rewind_label = rewind.clone()
         d.state.shelf = shelf
+        d.state.space_name = space_name.clone()
+        d.state.spaces = spaces.clone()
         d.state.sleepable_tabs = sleepable
     }
     b.project_ad_site()

@@ -100,9 +100,7 @@ priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64) -> SleepCand
     let page = b.pages[page_index]
     let id = page.id
     let split = id == b.split.left || id == b.split.right
-    let pinned = std.hot.with_box<Window,bool>(b.handle) { w =>
-        if w.session.index(id) is .Some(pos) { w.session.tabs[pos].pinned } else { false }
-    }
+    let pinned = std.hot.with_box<Window,bool>(b.handle) { w => w.tab_pinned_anywhere(id) }
     let capture = page.capture.devices != 0 || page.capture.granted != 0 || page.capture.stopping
     let picker = associated_number(page.observer,Apple.selector(c"arteryFilePending")) != 0
     SleepCandidate {

@@ -1,0 +1,95 @@
+namespace artery
+
+test "workspaces keep monotonic tab IDs, independent splits and zero-reload tab moves" {
+    let w = restore([])
+    assert w.session.update(1,"https://main.test/","Main Home")
+    w.session.pin(1)
+    let m2 = w.session.open(false)
+    assert w.session.update(m2,"https://main.test/doc","Doc")
+    assert w.pair_with(1)
+    assert w.space_summaries().len() == 1 && w.space_name == "Main"
+
+    // Creating a second workspace picks a clean preset name and allocates disjoint tab IDs.
+    let work = w.create_space("")
+    assert work == 2 && w.space_name == "Work" && w.session.tabs.len() == 1
+    let w1 = w.session.active
+    assert w1 > m2 && w.visible_split().left == 0
+    assert w.session.update(w1,"https://work.test/issue","Issue 1")
+    let w2 = w.session.open(false)
+    assert w.session.update(w2,"https://work.test/pr","PR 2")
+    assert w.tab_pinned_anywhere(1) && !w.tab_pinned_anywhere(w1)
+
+    // Move a live tab from Work to Main keeping its exact ID.
+    assert w.move_tab_to_space(w2,1)
+    assert w.session.index(w2).is_none() && w.session.active == w1
+    assert w.switch_space(1)
+    assert w.space_name == "Main" && w.session.active == w2 && w.session.index(w2).is_some()
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned && w.session.valid()
+    // Main's split pair survived the workspace switch intact.
+    assert w.pair_index(1).is_some() && w.pair_index(m2).is_some()
+
+    // Background tab update reaches inactive workspaces too.
+    assert w.update_tab_anywhere(w1,"https://work.test/issue","Issue 1 Updated")
+    assert w.step_space(true) == work && w.session.tabs[0].title == "Issue 1 Updated"
+
+    // Closing Work returns its tab IDs for view retirement and returns to Main.
+    let retired = w.close_active_space()
+    assert retired.len() == 1 && retired[0] == w1
+    assert w.space_id == 1 && w.space_summaries().len() == 1
+    assert w.close_active_space().is_empty()
+}
+
+test "workspaces enforce 8-space limit, reject duplicate tab IDs and validate archives" {
+    let w = restore([])
+    assert w.session.update(1,"https://a.test/","A")
+    for _ in 0..7 { assert w.create_space("") != 0 }
+    assert w.space_summaries().len() == 8
+    assert w.create_space("Ninth") == 0
+    let exported = w.export_spaces()
+    assert exported.len() == 7 && valid_saved_spaces(w.session,w.space_name,exported)
+    // Duplicate tab ID across workspaces must fail validation.
+    let bad = exported.clone()
+    bad[0].session.tabs[0].id = w.session.tabs[0].id
+    assert !valid_saved_spaces(w.session,w.space_name,bad)
+    // Round-trip restore preserves spaces and clears pairs on recovery.
+    let fresh = restore(std.bytes.of_str(std.json.encode(w.session)))
+    fresh.restore_spaces(w.space_name,exported,true)
+    assert fresh.space_summaries().len() == 8 && fresh.space_name == w.space_name
+}
+
+test "workspace commands and sidebar switcher follow regular vs private boundaries" {
+    let spaces:Vec<SpaceSummary> = [
+        SpaceSummary { id:1,name:"Main",tabs:3,active:true },
+        SpaceSummary { id:2,name:"Work",tabs:2,active:false }
+    ]
+    let s = Chrome { page:true,space_name:"Main",spaces:spaces.clone() }
+    let _ = s.session.open(false)
+    let search = build_search(s,Library {},false,0)
+    search.filter("switch to work")
+    assert search.result(0).command == "switchSpace" && search.result(0).id == 2
+    search.filter("move tab to work")
+    assert search.result(0).command == "moveTabSpace" && search.result(0).id == 2
+    search.filter("new workspace")
+    assert search.result(0).command == "newSpace"
+    search.filter("close workspace")
+    assert search.result(0).command == "closeSpace"
+    // Private windows hide all workspace commands.
+    let priv_win = Chrome { page:true,private_mode:true,space_name:"Main",spaces:move spaces }
+    let psearch = build_search(priv_win,Library {},false,0)
+    for row in psearch.rows {
+        assert row.command != "newSpace" && row.command != "switchSpace" && row.command != "closeSpace"
+    }
+    // Sidebar footer pill renders only when 2+ workspaces exist in a regular window.
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let pill = ui.key("window").child("root").child("sidebar").child("footer").child("workspace")
+    let .Some(rect) = scene.rect_of(pill) else { assert false; return }
+    let x = rect.x+rect.w/2.0
+    let y = rect.y+rect.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "nextSpace"
+    scene.close()
+}

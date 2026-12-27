@@ -1,0 +1,302 @@
+namespace artery
+
+// Named workspaces group tabs, pins, splits, Side Trips, reading shelves and
+// rewind history per regular window while sharing one monotonic tab ID space
+// so live WebKit views survive workspace switches with zero reloads.
+@derive(std.Json)
+pub struct SavedSpace {
+    id: u64
+    name: str
+    session: Session
+    pairs: Vec<TabSplit> = []
+}
+
+pub struct Workspace {
+    id: u64 = 1
+    name: str = "Main"
+    session: Session = Session {}
+    closed: Vec<Tab> = []
+    pairs: Vec<TabSplit> = []
+    trips: Vec<SideTrip> = []
+    shelves: Vec<TripShelf> = []
+    rewind_stack: Vec<LayoutSnapshot> = []
+}
+
+pub struct SpaceSummary {
+    id: u64 = 0
+    name: str = ""
+    tabs: u64 = 0
+    active: bool = false
+}
+
+pub fn valid_space_name(name: str) -> bool {
+    let trimmed = name.trim()
+    if trimmed.is_empty() || trimmed.len() > 48 { return false }
+    for c in trimmed.chars() {
+        if c < 32 || c == 127 { return false }
+    }
+    true
+}
+
+pub fn default_space_name(used: Vec<str>) -> str {
+    let presets = ["Main","Work","Research","Personal","Reading","Projects","Studio","Extra"]
+    for preset in presets {
+        let taken = for name in used {
+            if std.text.ascii_lower_str(name) == std.text.ascii_lower_str(preset) { break true }
+        } else { false }
+        if !taken { return preset.clone() }
+    }
+    for n in 2..16 {
+        let candidate = "Space $n"
+        let taken = for name in used {
+            if std.text.ascii_lower_str(name) == std.text.ascii_lower_str(candidate) { break true }
+        } else { false }
+        if !taken { return candidate }
+    }
+    "Space"
+}
+
+pub fn Window.space_names(w: Window) -> Vec<str> {
+    let names:Vec<str> = [w.space_name.clone()]
+    for sp in w.parked_spaces { names.push(sp.name.clone()) }
+    move names
+}
+
+pub fn Window.space_summaries(w: Window) -> Vec<SpaceSummary> {
+    let rows:Vec<SpaceSummary> = []
+    rows.push(SpaceSummary { id:w.space_id,name:w.space_name.clone(),tabs:w.session.tabs.len(),active:true })
+    for sp in w.parked_spaces {
+        rows.push(SpaceSummary { id:sp.id,name:sp.name.clone(),tabs:sp.session.tabs.len(),active:false })
+    }
+    // Sort by stable workspace ID so sidebar & palette order never jumps on switch.
+    let i = 1u64
+    while i < rows.len() {
+        let j = i
+        while j > 0 && rows[j].id < rows[j-1].id {
+            rows.swap(j,j-1)
+            j -= 1
+        }
+        i += 1
+    }
+    move rows
+}
+
+priv fn Window.sync_next_id(mut w: Window) {
+    let ceiling = w.session.next
+    for sp in w.parked_spaces {
+        if sp.session.next > ceiling { ceiling = sp.session.next }
+        for tab in sp.session.tabs {
+            if tab.id >= ceiling { ceiling = tab.id+1 }
+        }
+    }
+    for tab in w.session.tabs {
+        if tab.id >= ceiling { ceiling = tab.id+1 }
+    }
+    w.session.next = ceiling
+    for i in 0..w.parked_spaces.len() { w.parked_spaces[i].session.next = ceiling }
+}
+
+pub fn Window.total_tabs(w: Window) -> u64 {
+    let total = w.session.tabs.len()
+    for sp in w.parked_spaces { total += sp.session.tabs.len() }
+    total
+}
+
+pub fn Window.tab_pinned_anywhere(w: Window, id: u64) -> bool {
+    if w.session.index(id) is .Some(i) { return w.session.tabs[i].pinned }
+    for sp in w.parked_spaces {
+        if sp.session.index(id) is .Some(i) { return sp.session.tabs[i].pinned }
+    }
+    false
+}
+
+pub fn Window.update_tab_anywhere(mut w: Window, id: u64, url: str, title: str) -> bool {
+    if w.session.update(id,url,title) { return true }
+    for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].session.update(id,url,title) { return true }
+    }
+    false
+}
+
+pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
+    if w.parked_spaces.len()+1 >= 8 || w.total_tabs() >= 20000 { return 0 }
+    let label = if requested.trim().is_empty() { default_space_name(w.space_names()) } else { requested.trim().clone() }
+    if !valid_space_name(label) { return 0 }
+    w.sync_next_id()
+    let id = w.next_space
+    w.next_space += 1
+    let fresh = Session { next:w.session.next }
+    let _ = fresh.open(false)
+    let next_id = fresh.next
+    let current = Workspace {
+        id:w.space_id,
+        name:w.space_name.clone(),
+        session:move w.session,
+        closed:move w.closed,
+        pairs:move w.pairs,
+        trips:move w.trips,
+        shelves:move w.shelves,
+        rewind_stack:move w.rewind_stack
+    }
+    w.parked_spaces.push(move current)
+    w.space_id = id
+    w.space_name = label
+    w.session = move fresh
+    w.session.next = next_id
+    w.closed = []
+    w.pairs = []
+    w.trips = []
+    w.shelves = []
+    w.rewind_stack = []
+    w.sync_next_id()
+    w.tabs_revision += 1
+    id
+}
+
+pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
+    if target_id == 0 || target_id == w.space_id { return false }
+    let pos = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == target_id { break i }
+    } else { return false }
+    let .Some(next) = w.parked_spaces.try_remove(pos) else { return false }
+    let current = Workspace {
+        id:w.space_id,
+        name:w.space_name.clone(),
+        session:move w.session,
+        closed:move w.closed,
+        pairs:move w.pairs,
+        trips:move w.trips,
+        shelves:move w.shelves,
+        rewind_stack:move w.rewind_stack
+    }
+    w.parked_spaces.push(move current)
+    w.space_id = next.id
+    w.space_name = move next.name
+    w.session = move next.session
+    w.closed = move next.closed
+    w.pairs = move next.pairs
+    w.trips = move next.trips
+    w.shelves = move next.shelves
+    w.rewind_stack = move next.rewind_stack
+    w.sync_next_id()
+    w.tabs_revision += 1
+    true
+}
+
+pub fn Window.step_space(mut w: Window, next: bool) -> u64 {
+    let rows = w.space_summaries()
+    if rows.len() < 2 { return 0 }
+    let current = for i in 0..rows.len() {
+        if rows[i].id == w.space_id { break i }
+    } else { return 0 }
+    let n = rows.len()
+    let target = rows[if next { (current+1)%n } else { (current+n-1)%n }].id
+    if w.switch_space(target) { target } else { 0 }
+}
+
+// Move a live or dormant tab to another workspace without changing its tab ID,
+// preserving its live WebKit surface with zero reloads.
+pub fn Window.move_tab_to_space(mut w: Window, tab_id: u64, target_space: u64) -> bool {
+    if tab_id == 0 || target_space == 0 || target_space == w.space_id { return false }
+    let .Some(tab_idx) = w.session.index(tab_id) else { return false }
+    let dst = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == target_space { break i }
+    } else { return false }
+    w.record_rewind("move tab to workspace")
+    let .Some(tab) = w.session.tabs.try_remove(tab_idx) else { return false }
+    let partner = w.separate(tab_id)
+    w.remove_from_shelves(tab_id)
+    if w.session.tabs.is_empty() {
+        w.sync_next_id()
+        let _ = w.session.open(false)
+    } else if w.session.active == tab_id {
+        w.session.active = if partner != 0 { partner } else { w.session.tabs[std.num.min(tab_idx,w.session.tabs.len()-1)].id }
+    }
+    // Insert pinned tabs at the end of the target workspace's pin block.
+    let target_pinned = tab.pinned
+    let insert_at = if target_pinned {
+        let p = 0u64
+        while p < w.parked_spaces[dst].session.tabs.len() && w.parked_spaces[dst].session.tabs[p].pinned { p += 1 }
+        p
+    } else { w.parked_spaces[dst].session.tabs.len() }
+    let moved_id = tab.id
+    w.parked_spaces[dst].session.tabs.push(move tab)
+    let k = w.parked_spaces[dst].session.tabs.len()-1
+    while k > insert_at {
+        w.parked_spaces[dst].session.tabs.swap(k,k-1)
+        k -= 1
+    }
+    w.parked_spaces[dst].session.active = moved_id
+    w.sync_next_id()
+    w.tabs_revision += 1
+    true
+}
+
+// Close the active workspace when at least one other workspace exists. Returns
+// the tab IDs belonging to the closed workspace so the host retires their views.
+pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
+    if w.parked_spaces.is_empty() { return [] }
+    let rows = w.space_summaries()
+    let next_id = for row in rows {
+        if row.id != w.space_id { break row.id }
+    } else { return [] }
+    let retired:Vec<u64> = []
+    for tab in w.session.tabs { retired.push(tab.id) }
+    let pos = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == next_id { break i }
+    } else { return [] }
+    let .Some(next) = w.parked_spaces.try_remove(pos) else { return [] }
+    w.space_id = next.id
+    w.space_name = move next.name
+    w.session = move next.session
+    w.closed = move next.closed
+    w.pairs = move next.pairs
+    w.trips = move next.trips
+    w.shelves = move next.shelves
+    w.rewind_stack = move next.rewind_stack
+    w.sync_next_id()
+    w.tabs_revision += 1
+    move retired
+}
+
+pub fn Window.export_spaces(w: Window) -> Vec<SavedSpace> {
+    let out:Vec<SavedSpace> = []
+    for sp in w.parked_spaces {
+        let pairs = sp.session.restorable_pairs(sp.pairs)
+        out.push(SavedSpace { id:sp.id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs })
+    }
+    move out
+}
+
+pub fn valid_saved_spaces(active: Session, space_name: str, spaces: Vec<SavedSpace>) -> bool {
+    if spaces.len() >= 8 { return false }
+    if !space_name.is_empty() && !valid_space_name(space_name) { return false }
+    let tab_ids = Set.new<u64>()
+    let total = active.tabs.len()
+    for tab in active.tabs { let _ = tab_ids.insert(tab.id) }
+    let space_ids = Set.new<u64>()
+    for sp in spaces {
+        if sp.id == 0 || !valid_space_name(sp.name) || !space_ids.insert(sp.id) || !sp.session.valid() { return false }
+        total += sp.session.tabs.len()
+        if total > 20000 { return false }
+        for tab in sp.session.tabs {
+            if !tab_ids.insert(tab.id) { return false }
+        }
+    }
+    true
+}
+
+pub fn Window.restore_spaces(mut w: Window, space_name: str, spaces: Vec<SavedSpace>, clear_pairs: bool) {
+    w.parked_spaces.clear()
+    w.space_id = 1
+    w.space_name = if valid_space_name(space_name) { space_name.trim().clone() } else { "Main" }
+    let max_space = 1u64
+    for sp in spaces {
+        let id = if sp.id == 1 { max_space+1 } else { sp.id }
+        if id > max_space { max_space = id }
+        let pairs = if clear_pairs { [] } else { sp.session.restorable_pairs(sp.pairs) }
+        w.parked_spaces.push(Workspace { id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs })
+    }
+    w.next_space = max_space+1
+    w.sync_next_id()
+}

@@ -22,7 +22,7 @@ REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "shelf-home", "shelf-1", "shelf-2", "shelf-3")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -182,7 +182,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home"):
+            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home"):
                 data = EDITOR
             elif stage == "sleep-clean":
                 data = SLEEP_CLEAN
@@ -247,6 +247,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 def profiles(root, port):
     root.mkdir(mode=0o700)
+    (root / "spaces").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name

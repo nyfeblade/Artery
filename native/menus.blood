@@ -21,6 +21,10 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Close Tabs Below",command:"closeBelow" },
         Shortcut { title:"Move Tab Up",command:"moveTabUp" },
         Shortcut { title:"Move Tab Down",command:"moveTabDown" },
+        Shortcut { title:"New Workspace",command:"newSpace" },
+        Shortcut { title:"Next Workspace",command:"nextSpace",key:"]",mods:1310720 },
+        Shortcut { title:"Previous Workspace",command:"prevSpace",key:"[",mods:1310720 },
+        Shortcut { title:"Close Workspace",command:"closeSpace" },
         Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
         Shortcut { title:"Return Pin to Home",command:"pinHome" },
         Shortcut { title:"Set Pin Home Here",command:"setPinHome" },
@@ -226,6 +230,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == allowed { Apple.hide(item,!allowed) }
+                } else if cmd == "newSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "closeSpace" {
+                    let count = std.hot.with_box<Window,u64>(b.handle) { w => w.parked_spaces.len()+1 }
+                    let hide = b.temporary || (cmd == "newSpace" && count >= 8) || (cmd != "newSpace" && count <= 1)
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "pinHome" || cmd == "setPinHome" {
                     let drifted = std.hot.with_box<Window,bool>(b.handle) { w =>
                         if w.session.index(b.active) is .Some(pos) { w.session.tabs[pos].drifted() } else { false }

@@ -1,4 +1,4 @@
-# Artery Blood 0.61.0 for macOS
+# Artery Blood 0.62.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.62 verification
+
+**Named Workspaces** let regular windows organize tabs, pins (with `home_url`), split pairs, Side Trips, reading shelves and per-workspace Rewind stacks into up to 8 named groups (`Main`, `Work`, `Research`, `Personal`, etc.) without crossing private window boundaries. All workspaces in a window share one monotonic tab ID counter so live WebKit documents stay open across workspace switches and tab moves with zero reloads. Create, switch, move tabs between workspaces or close a workspace via **⌘K** (`New Workspace`, `Switch to …`, `Move Tab to …`, `Close Workspace`), **Browse** (`⌃⌘]` / `⌃⌘[`), or the quiet sidebar footer pill (shown only when two or more workspaces exist). Regular sessions persist inactive workspaces alongside the active workspace in `window-v1.json` while staying backward-compatible with older archives.
+
+[Both Blood runners](results/blood-host/0.62/core.log) passed 152 checks each, covering disjoint tab IDs, zero-reload tab moves, cross-workspace pinned protection, 8-workspace cap, duplicate-ID archive rejection, private-window isolation, sidebar footer pill and ⌘K commands. In the [detached WebKit run](results/blood-host/0.62/detached.log), `check_workspaces` loaded a live editor in `Main`, created `Work` and loaded a second page, switched back to `Main` keeping the live editor’s view, draft, selection and 400-pixel scroll intact with zero reloads, and round-tripped both workspaces through `Profile.checkpoint` and `open_profile`. See the [arm64 build](results/blood-host/0.62/linkage.txt). Physical `⌃⌘]` / `⌃⌘[` shortcuts and foreground switcher clicks still require an approved foreground run.
 
 ## 0.61 verification
 

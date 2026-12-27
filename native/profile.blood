@@ -22,16 +22,26 @@ pub struct SavedWindow {
     ad_block:bool = false
     search_engine:u64 = 0
     pairs:Vec<TabSplit> = []
+    space_name:str = ""
+    spaces:Vec<SavedSpace> = []
 }
 
 priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
     if bytes.is_empty() { return .None }
     let saved = std.json.decode_bytes<SavedWindow>(bytes) catch { std.json.Bad { .. } => { return .None } }
-    if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() { return .None }
+    if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() ||
+        !valid_saved_spaces(saved.session,saved.space_name,saved.spaces) { return .None }
     for tab in saved.session.tabs {
         let pool = Apple.pool()
         defer Apple.drain(pool)
         if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
+    }
+    for sp in saved.spaces {
+        for tab in sp.session.tabs {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
+        }
     }
     .Some(move saved)
 }
@@ -97,6 +107,8 @@ pub struct Profile {
     search_engine:u64 = 0
     revision:u64 = 1
     active:u64 = 1
+    space_id:u64 = 1
+    space_count:u64 = 1
     due:u64 = 0
     pending:bool = false
     warning:str = ""
@@ -131,7 +143,10 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.search_engine = if saved.search_engine <= 2 { saved.search_engine } else { 0 }
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
+        w.restore_spaces(saved.space_name,saved.spaces,p.recovery != 0)
         p.active = w.session.active
+        p.space_id = w.space_id
+        p.space_count = w.parked_spaces.len()+1
     } else if p.tabs.bad_primary || p.tabs.bad_mirror {
         p.warning = "Couldn’t recover tabs · Files kept"
     }
@@ -240,8 +255,13 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
     if job.tabs.dirty && !job.tabs.blocked {
         let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
+        let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
+        let space_name = std.hot.with_box<Window,str>(handle) { w =>
+            if w.parked_spaces.is_empty() && w.space_name == "Main" { "" } else { w.space_name.clone() }
+        }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
-            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,search_engine:p.search_engine,pairs:move pairs })
+            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,search_engine:p.search_engine,
+            pairs:move pairs,space_name,spaces:move spaces })
     }
     if approved.is_some() {
         job.reviewed = true
@@ -289,7 +309,10 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     }
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
-    if pair_changed || revision != p.revision || active != p.active || p.memory_saver != b.memory_saver ||
+    let space_id = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
+    let space_count = std.hot.with_box<Window,u64>(handle) { w => w.parked_spaces.len()+1 }
+    if pair_changed || revision != p.revision || active != p.active || space_id != p.space_id ||
+            space_count != p.space_count || p.memory_saver != b.memory_saver ||
             p.ad_block != b.ads.wanted() || p.search_engine != b.search_engine ||
             p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {
         p.memory_saver = b.memory_saver
@@ -297,6 +320,8 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
         p.search_engine = b.search_engine
         p.revision = revision
         p.active = active
+        p.space_id = space_id
+        p.space_count = space_count
         p.look = look
         p.tabs.dirty = true
         p.due = now+400000000
