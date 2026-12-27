@@ -139,6 +139,31 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let .Some(list) = Apple.attached(store,key) else { assert false; return }
             let local = "http://localhost:$port"
             let target = "http://127.0.0.1:$port"
+            let site_key = Apple.selector(c"arterySiteReply")
+            let site_reply = Apple.object_error_handler({ value,error =>
+                if value != 0 && error == 0 { Apple.attach(store,site_key,Cocoa { raw:value },1) }
+            })
+            let allow_local:Vec<str> = ["localhost"]
+            let allow_other:Vec<str> = ["sub.localhost","localhost.invalid"]
+            let allow_none:Vec<str> = []
+            compile_ads_for(store,"dev.artery.ads.site.local",allow_local,site_reply)
+            objc.block_release(move site_reply)
+            let site_deadline = Apple.clock(8)+8000000000
+            while Apple.attached(store,site_key).is_none() && Apple.clock(8) < site_deadline {
+                tick(loop_ref,app)
+            }
+            let .Some(site_list) = Apple.attached(store,site_key) else { assert false; return }
+            let other_key = Apple.selector(c"arteryOtherSiteReply")
+            let other_reply = Apple.object_error_handler({ value,error =>
+                if value != 0 && error == 0 { Apple.attach(store,other_key,Cocoa { raw:value },1) }
+            })
+            compile_ads_for(store,"dev.artery.ads.site.other",allow_other,other_reply)
+            objc.block_release(move other_reply)
+            let other_deadline = Apple.clock(8)+8000000000
+            while Apple.attached(store,other_key).is_none() && Apple.clock(8) < other_deadline {
+                tick(loop_ref,app)
+            }
+            let .Some(other_list) = Apple.attached(store,other_key) else { assert false; return }
             let config = Apple.make(Apple.config_class())
             defer Apple.release(config)
             Apple.use_store(config,Apple.ephemeral(Apple.store_class()))
@@ -159,6 +184,15 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             Apple.use_store(isolated,Apple.ephemeral(Apple.store_class()))
             other_view(app,loop_ref,isolated,local,"separate")
             read_fixture(app,loop_ref,web,target,"direct")
+            apply_ads(config,.Some(site_list))
+            apply_ad_exceptions(config,allow_local)
+            read_fixture(app,loop_ref,web,local,"site-allowed")
+            apply_ads(config,.Some(other_list))
+            apply_ad_exceptions(config,allow_other)
+            read_fixture(app,loop_ref,web,local,"site-other")
+            apply_ads(config,.Some(list))
+            apply_ad_exceptions(config,allow_none)
+            read_fixture(app,loop_ref,web,local,"site-resumed")
             apply_ads(config,.None)
             assert installed_ads(Apple.configuration(web)).is_none()
             read_fixture(app,loop_ref,web,local,"after")

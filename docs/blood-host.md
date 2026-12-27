@@ -1,4 +1,4 @@
-# Artery Blood 0.56.0 for macOS
+# Artery Blood 0.57.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -18,7 +18,7 @@ When blocking is requested, a fresh web view can show the destination while it w
 
 The [Blood policy](../core/adblock.blood) covers 24 ad-serving domains and their subdomains. It checks embedded frames with a different hostname from the top page. For images, scripts, stylesheets, fonts, media, raw requests and SVG documents, Blood generates [content rules](../native/ad_rules.blood) that WebKit evaluates for third-party requests. The list lives in the source tree. There are no list subscriptions, page scripts, remote classification calls or ad logs.
 
-Expect gaps in coverage. The blocker leaves top-level visits alone, skips first-party resources and does no cosmetic filtering. Empty slots can remain. Ads served from a video stream or an unlisted host can still appear. If a site breaks, turn blocking off and reload.
+Expect gaps in coverage. The blocker leaves top-level visits alone, skips first-party resources and does no cosmetic filtering. Empty slots can remain. Ads served from a video stream or an unlisted host can still appear. If one site breaks, choose **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** to add a temporary exact-host exception for this window, then reload. Choose **Resume Blocking Ads on This Site** to re-enable blocking. Turning Ad Blocker off clears temporary site exceptions. Private windows keep independent exception lists and never inherit exceptions from regular windows.
 
 ## Background tabs
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.57 verification
+
+When Ad Blocker is active, **Browse → Allow Ads on This Site** and **⌘K** (`Allow Ads on This Site` / `Resume Blocking Ads on This Site`) toggle a temporary exact-host exception for the current window. [Blood policy](../core/adblock.blood) normalizes and validates exact hosts (capped at 256 per window) and emits a WebKit `ignore-previous-rules` rule scoped by `if-top-url`. [The WebKit rule bridge](../native/ad_rules.blood) stores matching exception metadata on the window’s content controllers so embedded frame checks (`ad_frame`), popups and single-site extension tabs follow the same exact-host exceptions without polluting the shared process-wide compiled list or other windows. Removing the last exception immediately reuses the cached default list. Exceptions stay in memory only and are never persisted or copied to private windows.
+
+[Both Blood runners](results/blood-host/0.57/core.log) passed 138 checks each, including host normalization, exact-host boundary checks, 256-site cap, rule JSON generation and ⌘K command discovery. [The rule helper](../scripts/check-ad-rules.sh) compiled the combined `block` and `ignore-previous-rules` list with WebKit and independently checked `if-top-url` host boundaries. In the [detached WebKit run](results/blood-host/0.57/detached.log), an excepted host received all nine listed third-party resources (`site-allowed: 9 / 9`), non-matching hosts including subdomains stayed blocked (`site-other: 0 / 9`), removing the exception restored blocking (`site-resumed: 0 / 9`) and the startup fixture verified per-window isolation and cache reuse. See the [arm64 build](results/blood-host/0.57/linkage.txt). Interactive menu state and foreground reloads still require an approved foreground run.
 
 ## 0.56 verification
 

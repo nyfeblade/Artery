@@ -23,9 +23,30 @@ pub fn clear_ad_request(window:Cocoa) needs { Apple } {
     Apple.associate(window,Apple.selector(c"arteryPreparedAds"),.None,1)
 }
 
+pub fn NativeWindow.active_ad_host(b:NativeWindow) -> str {
+    if !b.ads.enabled { return "" }
+    let .Some(i) = b.index(b.active) else { return "" }
+    ad_site_host(visit_host(b.pages[i].visible_address()))
+}
+
+pub fn NativeWindow.project_ad_site(b:NativeWindow) {
+    let host = b.active_ad_host()
+    let allowed = !host.is_empty() && ad_site_allowed(b.ad_allowed,host)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.ad_site_host = host.clone()
+        d.state.ad_site_allowed = allowed
+    }
+}
+
 priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
     let wanted = b.ads.wanted()
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.ad_block = .Some(wanted) }
+    let host = b.active_ad_host()
+    let allowed = !host.is_empty() && ad_site_allowed(b.ad_allowed,host)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.ad_block = .Some(wanted)
+        d.state.ad_site_host = host.clone()
+        d.state.ad_site_allowed = allowed
+    }
     b.dirty = true
 }
 
@@ -33,17 +54,25 @@ priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
 // tab may use a different one from the window's default configuration.
 priv fn NativeWindow.configure_ads(b:NativeWindow,list:Option<Cocoa>) needs { Apple } {
     apply_ads(b.config,list)
-    for page in b.pages { apply_ads(Apple.configuration(page.view),list) }
+    if list.is_some() { apply_ad_exceptions(b.config,b.ad_allowed) }
+    for page in b.pages {
+        let config = Apple.configuration(page.view)
+        apply_ads(config,list)
+        if list.is_some() { apply_ad_exceptions(config,b.ad_allowed) }
+    }
 }
 
-// Reuse the immutable list for this process only. Never share a content
-// controller, a website data store or a preference across windows.
+// Reuse the immutable list for this process only when no per-site exceptions
+// apply. Never share a content controller, a website data store or exceptions
+// across windows.
 priv fn NativeWindow.activate_ads(mut b:NativeWindow,list:Cocoa) needs { Apple } {
     b.ads = AdBlock { enabled:true }
     b.configure_ads(.Some(list))
     b.project_ads()
     b.release_waiting()
-    if !b.ad_silent { b.notify("Ad blocker on") }
+    let notice = b.ad_notice.clone()
+    b.ad_notice = ""
+    if !b.ad_silent { b.notify(if !notice.is_empty() { notice } else { "Ad blocker on" }) }
 }
 
 // Starting a held request must not present a tab or change the responder.
@@ -63,6 +92,14 @@ pub fn NativeWindow.begin_ads(mut b:NativeWindow) -> u64 needs { Apple } {
     ticket
 }
 
+priv fn NativeWindow.compile_ads_ticket(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    let number = Apple.window_number(b.window)
+    let name = if b.ad_allowed.is_empty() { "dev.artery.ads.v1" } else { "dev.artery.ads.site.$ticket" }
+    let reply = Apple.object_error_handler({ value,error => ad_reply(number,ticket,value,error) })
+    compile_ads_for(Apple.rules_store(Apple.rules_class()),name,b.ad_allowed,reply)
+    objc.block_release(move reply)
+}
+
 @derive(Copy)
 pub enum AdSource { Restore, User }
 
@@ -72,6 +109,8 @@ pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { 
     clear_ad_request(b.window)
     b.ad_silent = silent
     if !on {
+        b.ad_allowed.clear()
+        b.ad_notice = ""
         b.ads = AdBlock {}
         b.configure_ads(.None)
         b.project_ads()
@@ -80,15 +119,39 @@ pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { 
         return
     }
     let app = Apple.app(Apple.application_class())
-    if Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+    if b.ad_allowed.is_empty() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
         b.activate_ads(list)
         return
     }
-    let number = Apple.window_number(b.window)
     let ticket = b.begin_ads()
-    let reply = Apple.object_error_handler({ value,error => ad_reply(number,ticket,value,error) })
-    compile_ads(Apple.rules_store(Apple.rules_class()),reply)
-    objc.block_release(move reply)
+    b.compile_ads_ticket(ticket)
+}
+
+pub fn NativeWindow.prepare_site_ads(mut b:NativeWindow) -> Option<u64> needs { Apple } {
+    if !b.ads.enabled { return .None }
+    let host = b.active_ad_host()
+    if host.is_empty() { return .None }
+    let .Some(allowed) = toggle_ad_site(mut b.ad_allowed,host) else {
+        b.notify("Site exception limit reached")
+        return .None
+    }
+    let label = if host.len() > 28 { "this site" } else { host }
+    b.ad_notice = if allowed { "Allowed ads on $label · Reload to apply" }
+        else { "Blocking ads on $label · Reload to apply" }
+    b.ad_silent = false
+    clear_ad_request(b.window)
+    let app = Apple.app(Apple.application_class())
+    if b.ad_allowed.is_empty() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+        b.activate_ads(list)
+        return .Some(0)
+    }
+    .Some(b.begin_ads())
+}
+
+pub fn NativeWindow.toggle_site_ads(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.prepare_site_ads() is .Some(ticket) && ticket != 0 {
+        b.compile_ads_ticket(ticket)
+    }
 }
 
 pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
@@ -99,7 +162,9 @@ pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
     let rules = Apple.attached(b.window,Apple.selector(c"arteryPreparedAds"))
     if !b.ads.complete(ticket,ready && rules.is_some()) { return }
     if b.ads.enabled && rules is .Some(list) {
-        Apple.attach(Apple.app(Apple.application_class()),Apple.selector(c"arteryCompiledAds"),list,1)
+        if b.ad_allowed.is_empty() {
+            Apple.attach(Apple.app(Apple.application_class()),Apple.selector(c"arteryCompiledAds"),list,1)
+        }
         b.activate_ads(list)
     } else {
         // Keep the preference and the pending first load. The user can

@@ -446,6 +446,14 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title,command:"adBlock",symbol:"shield",
             detail:if on { "Allow ads in this window" } else { "Block third-party ads in this window" } },
             "adblock ad blocker block ads advertising content blocking")
+        if on && s.page && !s.ad_site_host.is_empty() {
+            let host = s.ad_site_host.clone()
+            let site_title = if s.ad_site_allowed { "Resume Blocking Ads on This Site" } else { "Allow Ads on This Site" }
+            let site_symbol = if s.ad_site_allowed { "shield.fill" } else { "shield.slash" }
+            let site_aliases = if s.ad_site_allowed { "resume blocking ads reenable site exception $host" }
+                else { "allow ads pause site exception unblock whitelist $host" }
+            search.command(Choice { title:site_title,command:"toggleSiteAds",symbol:site_symbol,detail:host },site_aliases)
+        }
     }
     if s.memory_saver is .Some(enabled) {
         let title = if enabled { "Turn Off Memory Saver" } else { "Turn On Memory Saver" }

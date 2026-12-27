@@ -10,13 +10,13 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.56.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.57.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
 
-Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Reload an existing page to refetch its content.
+Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 

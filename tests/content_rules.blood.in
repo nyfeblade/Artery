@@ -30,22 +30,39 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } fails { std.sys.IoError } {
                 RuleTest.run(loop_ref,RuleTest.later(Apple.class_named(c"NSDate"),0.01))
             }
             let .Some(list) = Apple.attached(store,key) else { assert false; return }
+            let site_key = Apple.selector(c"arterySiteReply")
+            let site_reply = Apple.object_error_handler({ value,error =>
+                if value != 0 && error == 0 { Apple.attach(store,site_key,Cocoa { raw:value },1) }
+            })
+            let sites:Vec<str> = ["Example.ORG.","docs.test"]
+            compile_ads_for(store,"dev.artery.ads.site.test",sites,site_reply)
+            objc.block_release(move site_reply)
+            let site_deadline = Apple.clock(8)+8000000000
+            while Apple.attached(store,site_key).is_none() && Apple.clock(8) < site_deadline {
+                RuleTest.run(loop_ref,RuleTest.later(Apple.class_named(c"NSDate"),0.01))
+            }
+            let .Some(site_list) = Apple.attached(store,site_key) else { assert false; return }
             let a = Apple.make(Apple.config_class())
             let b = Apple.make(Apple.config_class())
             defer Apple.release(a)
             defer Apple.release(b)
-            assert installed_ads(a).is_none()
+            assert installed_ads(a).is_none() && installed_ad_exceptions(a).is_none()
+            apply_ads(a,.Some(site_list))
+            apply_ad_exceptions(a,sites)
+            assert installed_ads(a).is_some() && installed_ad_exceptions(a).is_some() && installed_ads(b).is_none()
+            copy_ads(a,b)
+            assert installed_ads(b).is_some() && installed_ad_exceptions(b).is_some()
             apply_ads(a,.Some(list))
             apply_ads(a,.Some(list))
-            assert installed_ads(a).is_some() && installed_ads(b).is_none()
-            apply_ads(b,.Some(list))
+            apply_ad_exceptions(a,[])
+            assert installed_ads(a).is_some() && installed_ad_exceptions(a).is_none() && installed_ad_exceptions(b).is_some()
             apply_ads(a,.None)
             apply_ads(a,.None)
             assert installed_ads(a).is_none() && installed_ads(b).is_some()
             apply_ads(b,.None)
-            assert installed_ads(b).is_none()
-            std.sys.Stdio.write_out(webkit_ad_rules())?
-            std.sys.Stdio.eprintln("PASS WebKit compiled Blood rules and accepted independent installation and removal")
+            assert installed_ads(b).is_none() && installed_ad_exceptions(b).is_none()
+            std.sys.Stdio.write_out(webkit_ad_rules_for(sites))?
+            std.sys.Stdio.eprintln("PASS WebKit compiled Blood rules with per-site exceptions and accepted independent installation and removal")
         }
     }
 }

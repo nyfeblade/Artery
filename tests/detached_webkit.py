@@ -15,8 +15,8 @@ import threading
 from fixture_provider import package
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
-FILTERED = ("blocked", "inherited", "restored", "private", "parked", "companion", "incoming", "revisit")
-PAGES = FILTERED + ("before", "separate", "direct", "after", "optout")
+FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit")
+PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
 UNSENT = ("cancelled", "replaced")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS

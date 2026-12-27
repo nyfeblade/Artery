@@ -71,7 +71,53 @@ test "the native ad blocker command reflects the window and host" {
         }
     }
     let other = build_search(Chrome {},Library {},false,0)
-    for row in other.rows { assert row.command != "adBlock" }
+    for row in other.rows { assert row.command != "adBlock" && row.command != "toggleSiteAds" }
+    let blocked = build_search(Chrome { page:true,ad_block:.Some(true),ad_site_host:"example.org",ad_site_allowed:false },Library {},false,0)
+    blocked.filter("allow ads")
+    assert blocked.result(0).command == "toggleSiteAds"
+    assert blocked.result(0).title == "Allow Ads on This Site"
+    assert blocked.result(0).detail == "example.org"
+    blocked.filter("adblock")
+    assert blocked.result(0).command == "adBlock"
+    let allowed = build_search(Chrome { page:true,ad_block:.Some(true),ad_site_host:"example.org",ad_site_allowed:true },Library {},false,0)
+    allowed.filter("resume blocking")
+    assert allowed.result(0).command == "toggleSiteAds"
+    assert allowed.result(0).title == "Resume Blocking Ads on This Site"
+    assert allowed.result(0).detail == "example.org"
+    let off = build_search(Chrome { page:true,ad_block:.Some(false),ad_site_host:"example.org" },Library {},false,0)
+    for row in off.rows { assert row.command != "toggleSiteAds" }
+}
+
+test "per-site ad exceptions normalize exact hosts and scope WebKit ignore rules" {
+    assert ad_site_host("Example.ORG.") == "example.org"
+    assert ad_site_host("localhost") == "localhost"
+    for bad in ["",".example.org","a..b","[::1]","example.org:80","example.org/a","a*b.com","a\"b.com"] {
+        assert ad_site_host(bad).is_empty()
+    }
+    let allowed:Vec<str> = []
+    assert toggle_ad_site(mut allowed,"Example.ORG.") == .Some(true)
+    assert allowed.len() == 1 && allowed[0] == "example.org"
+    assert ad_site_allowed(allowed,"EXAMPLE.ORG")
+    assert !ad_site_allowed(allowed,"sub.example.org")
+    assert !ad_site_allowed(allowed,"other.org")
+    assert !block_ad_on(true,.ThirdParty,"doubleclick.net","example.org",allowed)
+    assert block_ad_on(true,.ThirdParty,"doubleclick.net","sub.example.org",allowed)
+    assert block_ad_on(true,.ThirdParty,"doubleclick.net","other.org",allowed)
+    let raw:Vec<str> = ["Example.ORG.","example.org","bad/host","docs.test"]
+    let bad_only:Vec<str> = ["bad/host"]
+    let rules = webkit_ad_rules_for(raw)
+    assert rules.contains("\"type\":\"ignore-previous-rules\"")
+    assert rules.contains("\"if-top-url\":[\"^https?://docs[.]test[.]?[:/]\",\"^https?://example[.]org[.]?[:/]\"]")
+    assert !rules.contains("bad/host")
+    assert !webkit_ad_rules_for(bad_only).contains("ignore-previous-rules")
+    assert toggle_ad_site(mut allowed,"example.org") == .Some(false)
+    assert allowed.is_empty() && block_ad_on(true,.ThirdParty,"doubleclick.net","example.org",allowed)
+    let full:Vec<str> = []
+    for i in 0..256 {
+        assert toggle_ad_site(mut full,"s$i.example.org") == .Some(true)
+    }
+    assert toggle_ad_site(mut full,"extra.example.org").is_none()
+    assert toggle_ad_site(mut full,"s0.example.org") == .Some(false)
 }
 
 test "a blocker error offers retry and explicit opt out in every layout" {

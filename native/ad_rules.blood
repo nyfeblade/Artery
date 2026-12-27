@@ -1,11 +1,33 @@
 namespace artery
 
 pub fn compile_ads(store:Cocoa,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
-    let name = apple_string("dev.artery.ads.v1")
-    let source = apple_string(webkit_ad_rules())
+    compile_ads_for(store,"dev.artery.ads.v1",[],reply)
+}
+
+pub fn compile_ads_for(store:Cocoa,identifier:str,allowed:Vec<str>,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let name = apple_string(identifier)
+    let json = if allowed.is_empty() { webkit_ad_rules() } else { webkit_ad_rules_for(allowed) }
+    let source = apple_string(json)
     defer Apple.release(name)
     defer Apple.release(source)
     Apple.compile_rules(store,name,source,reply)
+}
+
+pub fn ad_exceptions_value(allowed:Vec<str>) -> str {
+    let out = std.text.Builder.new()
+    let seen = Set.new<str>()
+    let count = 0u64
+    for entry in allowed {
+        if count >= 256 { break }
+        let host = ad_site_host(entry)
+        if !host.is_empty() && seen.insert(host.clone()) {
+            if out.len() == 0 { out.push_str("\n") }
+            out.push_str(host)
+            out.push_str("\n")
+            count += 1
+        }
+    }
+    out.finish()
 }
 
 // One content controller can be shared by many tabs. Remember exactly the
@@ -14,9 +36,27 @@ pub fn installed_ads(config:Cocoa) -> Option<Cocoa> needs { Apple } {
     Apple.attached(Apple.contents(config),Apple.selector(c"arteryAdRules"))
 }
 
+pub fn installed_ad_exceptions(config:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(Apple.contents(config),Apple.selector(c"arteryAdAllowed"))
+}
+
+pub fn apply_ad_exceptions(config:Cocoa,allowed:Vec<str>) needs { Apple } {
+    let controller = Apple.contents(config)
+    let key = Apple.selector(c"arteryAdAllowed")
+    let value = ad_exceptions_value(allowed)
+    if value.is_empty() {
+        Apple.associate(controller,key,.None,1)
+        return
+    }
+    let text = apple_string(value)
+    defer Apple.release(text)
+    Apple.attach(controller,key,text,1)
+}
+
 pub fn apply_ads(config:Cocoa,list:Option<Cocoa>) needs { Apple } {
     let controller = Apple.contents(config)
     let key = Apple.selector(c"arteryAdRules")
+    if list.is_none() { Apple.associate(controller,Apple.selector(c"arteryAdAllowed"),.None,1) }
     if Apple.attached(controller,key) is .Some(old) {
         if list is .Some(next) { if old.raw == next.raw { return } }
         Apple.remove_rules(controller,old)
@@ -25,10 +65,19 @@ pub fn apply_ads(config:Cocoa,list:Option<Cocoa>) needs { Apple } {
     Apple.associate(controller,key,list,1)
 }
 
+pub fn copy_ads(source:Cocoa,target:Cocoa) needs { Apple } {
+    let list = installed_ads(source)
+    apply_ads(target,list)
+    if list.is_some() {
+        Apple.associate(Apple.contents(target),Apple.selector(c"arteryAdAllowed"),installed_ad_exceptions(source),1)
+    }
+}
+
 // Only subframe requests reach this function. The network stack parses
 // both hostnames. Never scan a destination path for ad-like substrings.
 pub fn ad_frame(view:Cocoa,action:Cocoa) -> bool needs { Apple } {
-    if installed_ads(Apple.configuration(view)).is_none() { return false }
+    let config = Apple.configuration(view)
+    if installed_ads(config).is_none() { return false }
     let .Some(target) = Apple.url(Apple.action_request(action)) else { return false }
     let .Some(proto) = Apple.scheme(target) else { return false }
     let scheme = std.text.ascii_lower_str(read_string(proto,16))
@@ -36,8 +85,14 @@ pub fn ad_frame(view:Cocoa,action:Cocoa) -> bool needs { Apple } {
     let .Some(url) = Apple.url(view) else { return false }
     let .Some(main) = Apple.host(url) else { return false }
     let .Some(host) = Apple.host(target) else { return false }
-    let top = std.text.ascii_lower_str(read_string(main,255))
+    let top = ad_site_host(read_string(main,255))
     let name = std.text.ascii_lower_str(read_string(host,255))
+    let allowed:Vec<str> = []
+    if !top.is_empty() && installed_ad_exceptions(config) is .Some(stored) {
+        for entry in read_string(stored,65536).split("\n") {
+            if !entry.is_empty() { allowed.push(entry.clone()) }
+        }
+    }
     let load = if top.is_empty() || top == name { AdLoad.FirstParty } else { AdLoad.ThirdParty }
-    block_ad(true,load,name)
+    block_ad_on(true,load,name,top,allowed)
 }

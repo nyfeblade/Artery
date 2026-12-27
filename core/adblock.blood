@@ -1,15 +1,52 @@
 namespace artery
 
+// Normalize an HTTP(S) hostname for per-site ad exceptions. Keep this check
+// self-contained so the standalone rule helper needs no extra core files.
+pub fn ad_site_host(parsed:str) -> str {
+    if parsed.is_empty() || parsed.len() > 254 { return "" }
+    let name = std.text.ascii_lower_str(parsed)
+    if name.starts_with(".") || name.contains("..") { return "" }
+    for c in name.chars() {
+        if !(c == 45 || c == 46 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return "" }
+    }
+    let host = if name.ends_with(".") { name[0..name.len()-1].clone() } else { move name }
+    if host.is_empty() { return "" }
+    host
+}
+
+pub fn ad_site_allowed(allowed:Vec<str>,top_host:str) -> bool {
+    let host = ad_site_host(top_host)
+    if host.is_empty() { return false }
+    for entry in allowed {
+        if ad_site_host(entry) == host { return true }
+    }
+    false
+}
+
+pub fn toggle_ad_site(mut allowed:Vec<str>,raw_host:str) -> Option<bool> {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return .None }
+    let removed = false
+    let i = allowed.len()
+    while i > 0 {
+        i -= 1
+        if ad_site_host(allowed[i]) == host {
+            let _ = allowed.try_remove(i)
+            removed = true
+        }
+    }
+    if removed { return .Some(false) }
+    if allowed.len() >= 256 { return .None }
+    allowed.push(host)
+    allowed.sort()
+    .Some(true)
+}
+
 // The caller supplies parsed HTTP(S) hostnames and the resource context.
 // Never guess at domain boundaries in a complete URL, path or search term.
 pub fn ad_host(parsed:str) -> bool {
-    if parsed.is_empty() || parsed.len() > 254 { return false }
-    let name = std.text.ascii_lower_str(parsed)
-    if name.starts_with(".") || name.contains("..") { return false }
-    for c in name.chars() {
-        if !(c == 45 || c == 46 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return false }
-    }
-    let host = if name.ends_with(".") { name[0..name.len()-1] } else { name[0..name.len()] }
+    let host = ad_site_host(parsed)
+    if host.is_empty() { return false }
     for domain in ad_domains() {
         if host == domain || (host.len() > domain.len() && host.ends_with(domain) &&
             host.byte(host.len()-domain.len()-1) == 46) { return true }
@@ -24,10 +61,18 @@ pub fn block_ad(enabled:bool,load:AdLoad,host:str) -> bool {
     enabled && (load is .ThirdParty) && ad_host(host)
 }
 
+pub fn block_ad_on(enabled:bool,load:AdLoad,host:str,top_host:str,allowed:Vec<str>) -> bool {
+    block_ad(enabled,load,host) && !ad_site_allowed(allowed,top_host)
+}
+
 // WebKit has no per-subresource navigation callback. Compile the same
-// policy to its declarative format. Frame loads use block_ad directly.
+// policy to its declarative format. Frame loads use block_ad_on directly.
 // Match only HTTP(S) authorities, optional port and absolute DNS suffix.
 pub fn webkit_ad_rules() -> str {
+    webkit_ad_rules_for([])
+}
+
+pub fn webkit_ad_rules_for(allowed:Vec<str>) -> str {
     let rules = std.text.Builder.new()
     rules.push_str("[")
     for domain in ad_domains() {
@@ -37,6 +82,25 @@ pub fn webkit_ad_rules() -> str {
         rules.push_str("[.]?[:/]\",\"load-type\":[\"third-party\"],")
         rules.push_str("\"resource-type\":[\"image\",\"script\",\"style-sheet\",\"font\",\"raw\",\"media\",\"svg-document\"]},")
         rules.push_str("\"action\":{\"type\":\"block\"}}")
+    }
+    let hosts:Vec<str> = []
+    let seen = Set.new<str>()
+    for entry in allowed {
+        if hosts.len() >= 256 { break }
+        let host = ad_site_host(entry)
+        if !host.is_empty() && seen.insert(host.clone()) { hosts.push(host) }
+    }
+    if !hosts.is_empty() {
+        hosts.sort()
+        if rules.len() > 1 { rules.push_str(",") }
+        rules.push_str("{\"trigger\":{\"url-filter\":\".*\",\"if-top-url\":[")
+        for i in 0..hosts.len() {
+            if i > 0 { rules.push_str(",") }
+            rules.push_str("\"^https?://")
+            rules.push_str(hosts[i].replace(".","[.]"))
+            rules.push_str("[.]?[:/]\"")
+        }
+        rules.push_str("]},\"action\":{\"type\":\"ignore-previous-rules\"}}")
     }
     rules.push_str("]")
     rules.finish()

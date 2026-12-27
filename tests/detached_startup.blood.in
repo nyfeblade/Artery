@@ -152,6 +152,40 @@ priv fn check_startup(app:Cocoa,loop_ref:Cocoa,base:str,store:Cocoa,list:Cocoa,r
     assert child.ads.enabled && child.ads.ticket == 0 && child.notice.is_empty()
     assert Apple.store(child.config).raw != Apple.store(b.config).raw
     other_view(app,loop_ref,child.config,base,"private")
+    // Per-site exceptions belong to one window only and never pollute the
+    // process-wide compiled list or a private window.
+    b.active = 1
+    let _ = b.pages[0].refresh(b.handle)
+    b.project_ad_site()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.ad_site_host == "localhost" && !d.state.ad_site_allowed }
+    let .Some(site_ticket) = b.prepare_site_ads() else { assert false; return }
+    assert site_ticket != 0 && b.ad_allowed.len() == 1 && b.ad_allowed[0] == "localhost" && b.ads.ticket == site_ticket
+    assert child.ad_allowed.is_empty() && installed_ad_exceptions(child.config).is_none()
+    let owner = b.window
+    let site_key = Apple.selector(c"arterySiteStartup")
+    let site_reply = Apple.object_error_handler({ value,error =>
+        if value != 0 && error == 0 {
+            Apple.attach(store,site_key,Cocoa { raw:value },1)
+            let _ = receive_ad_result(owner,site_ticket,value,error)
+        }
+    })
+    compile_ads_for(store,"dev.artery.ads.startup.site",b.ad_allowed,site_reply)
+    objc.block_release(move site_reply)
+    let site_deadline = Apple.clock(8)+8000000000
+    while associated_number(b.window,Apple.selector(c"arteryAdDone")) != site_ticket {
+        assert Apple.clock(8) < site_deadline
+        tick(loop_ref,app)
+    }
+    b.poll_ads()
+    assert b.ads.enabled && installed_ad_exceptions(b.config).is_some()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.ad_site_host == "localhost" && d.state.ad_site_allowed }
+    assert b.notice.contains("Allowed ads on localhost")
+    // Removing the last exception reuses the cached default rule list immediately.
+    assert b.prepare_site_ads() == .Some(0)
+    assert b.ad_allowed.is_empty() && b.ads.enabled && b.ads.ticket == 0
+    assert installed_ad_exceptions(b.config).is_none()
+    let .Some(restored_list) = installed_ads(b.config) else { assert false; return }
+    assert restored_list.raw == list.raw && b.notice.contains("Blocking ads on localhost")
     child.set_ads(false,.User)
     assert installed_ads(child.config).is_none() && installed_ads(b.config).is_some()
     child.set_ads(true,.User)
@@ -159,5 +193,5 @@ priv fn check_startup(app:Cocoa,loop_ref:Cocoa,base:str,store:Cocoa,list:Cocoa,r
     assert cached.raw == list.raw && child.ads.ticket == 0
     close_model(move child)
     close_model(move b)
-    std.sys.Stdio.eprintln("PASS cached toggle and private inheritance with independent ephemeral stores")
+    std.sys.Stdio.eprintln("PASS cached toggle, per-site exceptions and private inheritance with independent ephemeral stores")
 }

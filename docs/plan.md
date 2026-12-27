@@ -84,6 +84,8 @@ Version 0.55.0 [keeps address drafts and selections](blood-host.md#055-verificat
 
 Version 0.56.0 [holds trailing input across Side Trip Escape](blood-host.md#056-verification), clears all window associated objects on close and replays the two-tab `draft 1 f` query through Blood UI’s `interpretKeyEvents:` offscreen. Every synthetic key produced one byte and one field revision for both `keyCode = 0` and physical key codes. The historical 0.45 extra-byte failure did not recur offscreen and still awaits an approved foreground run.
 
+Version 0.57.0 adds [per-site Ad Blocker exceptions](blood-host.md#057-verification) (`Allow Ads on This Site` / `Resume Blocking Ads on This Site`) in ⌘K and the Browse menu. Blood generates exact-host `if-top-url` `ignore-previous-rules` entries for WebKit subresources and checks the same host set for embedded frames, keeping exceptions temporary and isolated per window. Detached WebKit checks verified 9/9 allowed resources on an excepted host, 0/9 for non-matching hosts including subdomains and 0/9 after resuming blocking.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
