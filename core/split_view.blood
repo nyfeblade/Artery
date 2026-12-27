@@ -24,6 +24,8 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
         (if current && s.can_fill() { 31u64 } else { 0 })
     let show_quote = side_trip && current && id == s.trip.away && width >= tools+123
     if show_quote { tools += 31 }
+    let show_shelf = side_trip && !left && s.shelf.total > 1 && width >= tools+174
+    if show_shelf { tools += 92 }
     let room = width-std.num.min(tools,width)
     let label = if site.is_empty() { "Loading…" } else { site.clone() }
     v.row_ix(id,ui.Box { w:.Fixed(width.to_f32()),h:.Fill,align:.Center,gap:3.0,pad:ui.Insets.xy(8.0,0.0),style }) { mut v =>
@@ -64,6 +66,14 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
             icon_button(mut v,t,"returnTrip","arrow.uturn.backward",true,s.trip.away)
         } else if left && room >= 284 { icon_button(mut v,t,"swapPanes","arrow.left.arrow.right",true,0) }
         if !left {
+            if show_shelf {
+                let pos = s.shelf.pos
+                let total = s.shelf.total
+                let counter = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(11.5,1) })
+                icon_button(mut v,t,"tripPrev","chevron.left",true,s.trip.away)
+                v.text("shelfCount","$pos/$total",counter)
+                icon_button(mut v,t,"tripNext","chevron.right",true,s.trip.away)
+            }
             if side_trip { icon_button(mut v,t,"keepTrip","checkmark",true,s.trip.away) }
             else { icon_button(mut v,t,"exitSplit","arrow.up.left.and.arrow.down.right",true,0) }
             if !side {

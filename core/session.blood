@@ -38,6 +38,7 @@ pub struct Window {
     closed: Vec<Tab> = []
     pairs: Vec<TabSplit> = []
     trips: Vec<SideTrip> = []
+    shelves: Vec<TripShelf> = []
     rewind_stack: Vec<LayoutSnapshot> = []
 }
 
@@ -148,6 +149,7 @@ pub fn Window.close(mut w: Window, id: u64) -> u64 {
     let .Some(i) = w.session.index(id) else { return w.session.active }
     let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
     let partner = w.separate(id)
+    w.remove_from_shelves(id)
     if !tab.url.is_empty() {
         if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
         w.closed.push(move tab)

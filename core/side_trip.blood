@@ -8,6 +8,19 @@ pub struct SideTrip {
     away: u64 = 0
 }
 
+// Read in Place attaches an ordered, bounded queue of lazily loaded links
+// to an active Side Trip so you can step through links beside one home page.
+pub struct TripShelf {
+    home: u64 = 0
+    items: Vec<u64> = []
+}
+
+@derive(Copy, Eq)
+pub struct ShelfState {
+    pos: u64 = 0
+    total: u64 = 0
+}
+
 pub fn Window.trip(w: Window) -> SideTrip {
     let pair = w.visible_split()
     if pair.left != 0 {
@@ -18,10 +31,37 @@ pub fn Window.trip(w: Window) -> SideTrip {
     SideTrip {}
 }
 
+pub fn Window.forget_shelf(mut w: Window, home: u64) {
+    let i = w.shelves.len()
+    while i > 0 {
+        i -= 1
+        if w.shelves[i].home == home { let _ = w.shelves.try_remove(i) }
+    }
+}
+
+pub fn Window.remove_from_shelves(mut w: Window, id: u64) {
+    let i = w.shelves.len()
+    while i > 0 {
+        i -= 1
+        if w.shelves[i].home == id {
+            let _ = w.shelves.try_remove(i)
+            continue
+        }
+        let j = w.shelves[i].items.len()
+        while j > 0 {
+            j -= 1
+            if w.shelves[i].items[j] == id { let _ = w.shelves[i].items.try_remove(j) }
+        }
+        if w.shelves[i].items.is_empty() { let _ = w.shelves.try_remove(i) }
+    }
+}
+
 pub fn Window.forget_trip(mut w: Window, id: u64) {
     for i in 0..w.trips.len() {
         if w.trips[i].home == id || w.trips[i].away == id {
+            let home = w.trips[i].home
             let _ = w.trips.try_remove(i)
+            w.forget_shelf(home)
             return
         }
     }
@@ -36,7 +76,107 @@ pub fn Window.start_trip(mut w: Window, home: u64) -> u64 {
     w.tabs_revision += 1
     w.pairs.push(TabSplit { left:home,right:away,share:560 })
     w.trips.push(SideTrip { home,away })
+    w.forget_shelf(home)
+    w.shelves.push(TripShelf { home,items:[away] })
     w.session.select(away)
+}
+
+priv fn Window.shelf_index(w: Window, home: u64) -> Option<u64> {
+    for i in 0..w.shelves.len() {
+        if w.shelves[i].home == home { return .Some(i) }
+    }
+    .None
+}
+
+// Queue another link from the home page onto the active Side Trip's reading
+// shelf as a dormant tab (zero network requests until stepped to).
+pub fn Window.queue_trip_link(mut w: Window, home: u64, url: str) -> u64 {
+    let t = w.trip()
+    if home == 0 || t.home != home || t.away == 0 { return 0 }
+    if w.shelf_index(home) is .Some(si) {
+        if w.shelves[si].items.len() >= 32 { return 0 }
+    }
+    let id = w.queue_link(home,url)
+    if id == 0 { return 0 }
+    if w.shelf_index(home) is .Some(si) {
+        w.shelves[si].items.push(id)
+    } else {
+        w.shelves.push(TripShelf { home,items:[t.away,id] })
+    }
+    id
+}
+
+pub fn Window.shelf_state(w: Window) -> ShelfState {
+    let t = w.trip()
+    if t.home == 0 || t.away == 0 { return ShelfState {} }
+    let .Some(si) = w.shelf_index(t.home) else { return ShelfState {} }
+    let total = 0u64
+    let pos = 0u64
+    for item in w.shelves[si].items {
+        if w.session.index(item).is_none() { continue }
+        total += 1
+        if item == t.away { pos = total }
+    }
+    if pos == 0 || total <= 1 { return ShelfState {} }
+    ShelfState { pos,total }
+}
+
+pub fn Window.step_trip_shelf(mut w: Window, next: bool) -> u64 {
+    let t = w.trip()
+    if t.home == 0 || t.away == 0 { return 0 }
+    let .Some(si) = w.shelf_index(t.home) else { return 0 }
+    let live_items:Vec<u64> = []
+    for item in w.shelves[si].items {
+        if w.session.index(item).is_some() { live_items.push(item) }
+    }
+    if live_items.len() < 2 { return 0 }
+    let current = for i in 0..live_items.len() {
+        if live_items[i] == t.away { break i }
+    } else { return 0 }
+    let n = live_items.len()
+    let target_idx = if next { (current+1)%n } else { (current+n-1)%n }
+    let target = live_items[target_idx]
+    if target == t.away { return 0 }
+    let .Some(pi) = w.pair_index(t.home) else { return 0 }
+    let pair = w.pairs[pi]
+    w.pairs[pi] = if pair.left == t.away {
+        TabSplit { left:target,right:pair.right,share:pair.share }
+    } else {
+        TabSplit { left:pair.left,right:target,share:pair.share }
+    }
+    for ti in 0..w.trips.len() {
+        if w.trips[ti].home == t.home && w.trips[ti].away == t.away {
+            w.trips[ti].away = target
+            break
+        }
+    }
+    w.shelves[si].items = move live_items
+    w.tabs_revision += 1
+    w.session.select(target)
+}
+
+// Discard the current right-pane shelf item and step to the next item without
+// waking unvisited shelf links. Records a Rewind snapshot first.
+pub fn Window.discard_trip_item(mut w: Window) -> u64 {
+    let t = w.trip()
+    if t.home == 0 || t.away == 0 { return 0 }
+    let state = w.shelf_state()
+    if state.total < 2 { return 0 }
+    w.record_rewind("discard shelf item")
+    let gone = t.away
+    let next = w.step_trip_shelf(true)
+    if next == 0 || next == gone { return 0 }
+    w.remove_from_shelves(gone)
+    if w.session.index(gone) is .Some(pos) {
+        if w.session.tabs.try_remove(pos) is .Some(old) {
+            if !old.url.is_empty() {
+                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+                w.closed.push(move old)
+            }
+        }
+    }
+    w.tabs_revision += 1
+    gone
 }
 
 // Validate the actual pair even if its orientation or focus changed since

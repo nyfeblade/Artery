@@ -17,12 +17,12 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
-UNSENT = ("cancelled", "replaced", "rewind-idle")
+UNSENT = ("cancelled", "replaced", "rewind-idle", "shelf-4", "shelf-5")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "shelf-home", "shelf-1", "shelf-2", "shelf-3")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -182,7 +182,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            if stage in ("draft", "pin-draft", "rewind-draft"):
+            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home"):
                 data = EDITOR
             elif stage == "sleep-clean":
                 data = SLEEP_CLEAN

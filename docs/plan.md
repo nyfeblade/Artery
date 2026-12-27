@@ -92,6 +92,8 @@ Version 0.59.0 adds [Rewind Window (`⌥⌘Z`)](blood-host.md#059-verification) 
 
 Version 0.60.0 adds [Explicit Tab Sleep](blood-host.md#060-verification) (`Sleep Inactive Tabs` in ⌘K and Browse). Artery never silently discards background work; when requested explicitly, an isolated WebKit probe returns only a numeric edit/media bitmask (failing closed on timeout or error) so clean background tabs sleep and wake on demand while pinned, split, extension, capturing, edited and playing media tabs stay live. Detached WebKit checks verified sleeping a clean tab, waking it once on demand and protecting live edited and playing-media tabs.
 
+Version 0.61.0 adds [Read in Place](blood-host.md#061-verification) (Side Trip reading shelf). Shift-clicking additional links from the home pane of an active Side Trip queues up to 32 links lazily without loading them until stepped to via `⌥⌘]` / `⌥⌘[`, right-pane chevrons, Browse or ⌘K. Detached WebKit checks verified 5-link lazy queuing, single-GET on-demand loads, zero-reload reuse of visited shelf views, clean discarding, zero requests for unvisited shelf links and full home-editor preservation on return.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

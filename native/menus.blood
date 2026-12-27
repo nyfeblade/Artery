@@ -41,6 +41,9 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Bring Back Selection",command:"bringBack",key:"B",mods:1179648 },
         Shortcut { title:"Return from Side Trip",command:"returnTrip" },
         Shortcut { title:"Keep Side Trip as Split View",command:"keepTrip" },
+        Shortcut { title:"Next Shelf Item",command:"tripNext",key:"]",mods:1572864 },
+        Shortcut { title:"Previous Shelf Item",command:"tripPrev",key:"[",mods:1572864 },
+        Shortcut { title:"Discard Shelf Item",command:"tripDiscard" },
         Shortcut { title:"Swap Panes",command:"swapPanes" },
         Shortcut { title:"Equalize Panes",command:"equalPanes" },
         Shortcut { title:"Widen Current Pane",command:"widenPane" },
@@ -228,6 +231,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                         if w.session.index(b.active) is .Some(pos) { w.session.tabs[pos].drifted() } else { false }
                     }
                     let hide = !drifted
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "tripNext" || cmd == "tripPrev" || cmd == "tripDiscard" {
+                    let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
+                    let hide = b.covered || shelf.total <= 1
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "returnTrip" || cmd == "keepTrip" || cmd == "bringBack" {

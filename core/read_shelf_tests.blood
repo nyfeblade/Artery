@@ -1,0 +1,86 @@
+namespace artery
+
+test "Read in Place queues lazy shelf items, steps both ways and cleans up on discard or return" {
+    let w = restore([])
+    assert w.session.update(1,"https://hn.test/","News")
+    let first = w.start_trip(1)
+    assert first == 2 && w.session.update(first,"https://read.test/1","Article 1")
+    assert w.shelf_state().total == 0
+    let second = w.queue_trip_link(1,"https://read.test/2")
+    let third = w.queue_trip_link(1,"https://read.test/3")
+    assert second == 3 && third == 4
+    // Queuing leaves the active reading pane unchanged and reports 1 of 3.
+    assert w.session.active == first && w.visible_split().other(1) == first
+    assert w.shelf_state() == ShelfState { pos:1,total:3 }
+    // Stepping forward wraps around and keeps the home pane and divider width.
+    w.resize_panes(610)
+    assert w.step_trip_shelf(true) == second && w.session.active == second
+    assert w.visible_split() == TabSplit { left:1,right:second,share:610 }
+    assert w.shelf_state() == ShelfState { pos:2,total:3 }
+    assert w.step_trip_shelf(true) == third && w.shelf_state() == ShelfState { pos:3,total:3 }
+    assert w.step_trip_shelf(true) == first && w.shelf_state() == ShelfState { pos:1,total:3 }
+    assert w.step_trip_shelf(false) == third && w.shelf_state() == ShelfState { pos:3,total:3 }
+    // Discarding current item advances to the next item and records a Rewind snapshot.
+    assert w.discard_trip_item() == third
+    assert w.session.index(third).is_none() && w.session.active == first
+    assert w.shelf_state() == ShelfState { pos:1,total:2 }
+    assert w.rewind_label() == "discard shelf item"
+    // Rewinding restores the discarded shelf item and 3-item reading shelf.
+    let live = Set.new<u64>()
+    let _ = live.insert(1)
+    let _ = live.insert(first)
+    let .Some(rev) = w.rewind(live) else { assert false; return }
+    assert rev.label == "discard shelf item" && w.session.index(third).is_some()
+    assert w.shelf_state() == ShelfState { pos:3,total:3 }
+    // Returning from the Side Trip dissolves the shelf while keeping all tabs.
+    assert w.finish_trip(third,false) && w.session.active == 1 && w.shelf_state().total == 0
+    assert w.session.tabs.len() == 4 && w.session.valid()
+}
+
+test "reading shelf caps at 32 items and rejects invalid or mismatched sources" {
+    let w = restore([])
+    assert w.session.update(1,"https://index.test/","Index")
+    assert w.queue_trip_link(1,"https://read.test/0") == 0
+    let first = w.start_trip(1)
+    assert w.queue_trip_link(first,"https://read.test/from-away") == 0
+    assert w.queue_trip_link(1,"file:///tmp/bad") == 0
+    for i in 2..33 {
+        assert w.queue_trip_link(1,"https://read.test/$i") != 0
+    }
+    assert w.shelf_state() == ShelfState { pos:1,total:32 }
+    assert w.queue_trip_link(1,"https://read.test/33") == 0
+}
+
+test "reading shelf controls fit cleanly in the right pane and appear in command palette" {
+    let s = Chrome {
+        page:true,site:"read.test",companion_site:"hn.test",
+        split:TabSplit { left:1,right:2,share:500 },
+        trip:SideTrip { home:1,away:2 },
+        shelf:ShelfState { pos:2,total:5 }
+    }
+    let _ = s.session.open(false)
+    let _ = s.session.open(false)
+    assert s.session.select(2) == 2
+    let scene = ui.Scene.open<Intent>(512,1280.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let right = page_root(0).child("pair").index(2)
+    let .Some(prev) = scene.rect_of(right.child("tripPrev")) else { assert false; return }
+    let .Some(next) = scene.rect_of(right.child("tripNext")) else { assert false; return }
+    let .Some(label) = scene.rect_of(right.child("site")) else { assert false; return }
+    assert label.w >= 74.0 && label.x+label.w <= prev.x && prev.x+prev.w < next.x
+    let x = next.x+next.w/2.0
+    let y = next.y+next.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "tripNext" && s.outbox[0].id == 2
+    let search = build_search(s,Library {},false,0)
+    search.filter("next shelf")
+    assert search.result(0).command == "tripNext" && search.result(0).detail == "2 of 5"
+    search.filter("previous shelf")
+    assert search.result(0).command == "tripPrev"
+    search.filter("discard shelf")
+    assert search.result(0).command == "tripDiscard"
+    scene.close()
+}

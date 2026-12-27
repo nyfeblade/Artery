@@ -1,4 +1,4 @@
-# Artery Blood 0.60.0 for macOS
+# Artery Blood 0.61.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -32,7 +32,7 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 
 ## Side Trips
 
-With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other page in its own tab so any edits there stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. Both choices are in the Browse menu during a trip.
+With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
 
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.61 verification
+
+**Read in Place** extends Side Trips with an attached, bounded (up to 32 items) in-memory reading shelf. While a Side Trip is active, **Shift-clicking** additional links in the original home pane queues them onto the shelf as dormant tabs with zero network requests until stepped to. **Next Shelf Item** (**⌥⌘]**), **Previous Shelf Item** (**⌥⌘[**) and **Discard Shelf Item** appear in **Browse**, **⌘K** and (when pane width permits without clipping the origin below 74 points) as chevron controls with a `pos/total` counter in the right pane header. Stepping loads unvisited links lazily once on demand and reuses already-visited shelf views with zero reloads. Discarding records a Rewind Window snapshot (`⌥⌘Z`) and refuses active capture or extension tabs.
+
+[Both Blood runners](results/blood-host/0.61/core.log) passed 149 checks each, covering lazy shelf queuing, 32-item cap, forward/backward wrapping, divider-share preservation, discarding with Rewind restoration, UI layout/hit targets and ⌘K commands. In the [detached WebKit run](results/blood-host/0.61/detached.log), `check_read_shelf` opened a Side Trip from a live editor (`shelf-home`), queued four additional links (`shelf-2`..`shelf-5`), verified only `shelf-home` and `shelf-1` held WebKit views, stepped through `shelf-2` and `shelf-3` (one GET each), stepped back to `shelf-1` reusing its live view with zero reloads, discarded `shelf-1`, verified `shelf-4` and `shelf-5` received zero server requests, and returned to `shelf-home` with its textarea draft, selection and 400-pixel scroll intact. See the [arm64 build](results/blood-host/0.61/linkage.txt). Interactive Shift-click queuing, physical `⌥⌘[`/`⌥⌘]` shortcuts and VoiceOver remain unverified pending an approved foreground run.
 
 ## 0.60 verification
 

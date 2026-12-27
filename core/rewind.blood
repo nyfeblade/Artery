@@ -8,6 +8,7 @@ pub struct LayoutSnapshot {
     active: u64 = 0
     pairs: Vec<TabSplit> = []
     trips: Vec<SideTrip> = []
+    shelves: Vec<TripShelf> = []
 }
 
 pub struct RewindOutcome {
@@ -78,7 +79,8 @@ pub fn Window.record_rewind(mut w: Window, label: str) {
         tabs:w.session.tabs.clone(),
         active:w.session.active,
         pairs:w.pairs.clone(),
-        trips:w.trips.clone()
+        trips:w.trips.clone(),
+        shelves:w.shelves.clone()
     })
 }
 
@@ -106,6 +108,7 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
     w.session.active = snap.active
     w.pairs = move snap.pairs
     w.trips = move snap.trips
+    w.shelves = move snap.shelves
     w.tabs_revision += 1
     .Some(RewindOutcome { label:snap.label,reloaded,retired })
 }
@@ -147,6 +150,7 @@ pub fn Window.close_other_tabs(mut w: Window, keep_id: u64) -> Vec<u64> {
         let id = tab.id
         if w.session.tabs.try_remove(i) is .Some(old) {
             let _ = w.separate(id)
+            w.remove_from_shelves(id)
             if !old.url.is_empty() {
                 if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
                 w.closed.push(move old)
@@ -171,6 +175,7 @@ pub fn Window.close_tabs_below(mut w: Window, anchor_id: u64) -> Vec<u64> {
         let id = w.session.tabs[i].id
         if w.session.tabs.try_remove(i) is .Some(old) {
             let _ = w.separate(id)
+            w.remove_from_shelves(id)
             if !old.url.is_empty() {
                 if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
                 w.closed.push(move old)

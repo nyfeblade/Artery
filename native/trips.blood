@@ -33,10 +33,14 @@ pub fn NativeWindow.project_trip(b:NativeWindow) needs { Apple } {
     let split = if paired { 1u64 } else { 0u64 }
     if associated_number(b.window,split_key) != split { set_associated_number(b.window,split_key,split) }
     let escape = Apple.selector(c"arteryTripEscape")
-    let away = if enabled && b.split.left != 0 {
-        std.hot.with_box<Window,u64>(b.handle) { w => w.trip().away }
-    } else { 0u64 }
+    let home_key = Apple.selector(c"arteryTripHome")
+    let trip = if enabled && b.split.left != 0 {
+        std.hot.with_box<Window,SideTrip>(b.handle) { w => w.trip() }
+    } else { SideTrip {} }
+    let away = trip.away
     if associated_number(b.window,escape) != away { set_associated_number(b.window,escape,away) }
+    let home_view = if away != 0 && b.link_source(trip.home) is .Some(v) { v.raw } else { 0u64 }
+    if associated_number(b.window,home_key) != home_view { set_associated_number(b.window,home_key,home_view) }
 }
 
 priv fn hit_link_view(event:Cocoa,view:Cocoa) -> bool needs { Apple } {
@@ -52,10 +56,13 @@ pub fn note_link_click(event:Cocoa) needs { Apple } {
     Apple.associate(window,key,.None,1)
     let flags = Apple.event_flags(event)
     if !background_modifiers(flags) && !trip_modifiers(flags) { return }
-    if trip_modifiers(flags) && associated_number(window,Apple.selector(c"arteryLinkSplit")) != 0 { return }
+    let in_split = associated_number(window,Apple.selector(c"arteryLinkSplit")) != 0
+    let trip_home = associated_number(window,Apple.selector(c"arteryTripHome"))
+    if trip_modifiers(flags) && in_split && trip_home == 0 { return }
     if !foreground_window(window) { return }
     for name in [c"arteryTripView",c"arteryLinkPeer"] {
         let .Some(view) = Apple.attached(window,Apple.selector(name)) else { continue }
+        if trip_modifiers(flags) && in_split && view.raw != trip_home { continue }
         if !hit_link_view(event,view) { continue }
         let .Some(owner) = Apple.nav_delegate(view) else { return }
         let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
@@ -106,20 +113,70 @@ pub fn NativeWindow.receive_trip(mut b:NativeWindow,id:u64,owner:Cocoa) needs { 
     let key = Apple.selector(c"arteryTripURL")
     let .Some(url) = Apple.attached(owner,key) else { return }
     defer Apple.associate(owner,key,.None,1)
-    if b.active != id || b.covered || b.split.left != 0 || b.find_owner != 0 ||
-        b.prompt.ticket != 0 || !foreground_window(b.window) { return }
+    if b.covered || b.find_owner != 0 || b.prompt.ticket != 0 || !foreground_window(b.window) { return }
     let .Some(i) = b.index(id) else { return }
     let page = b.pages[i]
     if page.observer.raw != owner.raw || page.addon.is_some() || !page.committed || page.provisional ||
         page.failed || Apple.hidden(page.view) { return }
     let document = associated_number(owner,Apple.selector(c"arteryFileDocument"))
     if document == 0 || document != associated_number(owner,Apple.selector(c"arteryTripRevision")) { return }
-    let .Some(request) = page_request(read_string(Apple.address(url),65536)) else { return }
+    let address = read_string(Apple.address(url),65536)
+    let .Some(request) = page_request(address) else { return }
+    if b.split.left != 0 {
+        let total = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+            if w.queue_trip_link(id,address) != 0 { w.shelf_state().total } else { 0u64 }
+        }
+        if total > 1 {
+            b.dirty = true
+            b.notify("Queued on reading shelf ($total)")
+        }
+        return
+    }
+    if b.active != id { return }
     let next = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(id) }
     if next == 0 { return }
     b.active = next
     b.pair_dirty = true
     b.navigate(request)
+}
+
+pub fn NativeWindow.step_trip_shelf(mut b:NativeWindow,next:bool,frame:Rect) -> u64 needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    let target = w.step_trip_shelf(next)
+    let split = w.visible_split()
+    std.hot.box_put(b.handle,move w)
+    if target == 0 { return 0 }
+    b.active = target
+    b.split = split
+    b.pair_dirty = true
+    if b.index(target).is_none() { b.wake_tab(target,frame) }
+    b.dirty = true
+    target
+}
+
+pub fn NativeWindow.discard_trip_item(mut b:NativeWindow,frame:Rect) -> u64 needs { Apple } {
+    let current = std.hot.with_box<Window,u64>(b.handle) { w => w.trip().away }
+    if current == 0 { return 0 }
+    if b.index(current) is .Some(i) {
+        if b.pages[i].addon.is_some() || b.pages[i].capture.devices != 0 || b.pages[i].capture.granted != 0 {
+            b.notify("Kept active shelf tab open")
+            return 0
+        }
+    }
+    let w = std.hot.box_take<Window>(b.handle)
+    let gone = w.discard_trip_item()
+    let active = w.session.active
+    let split = w.visible_split()
+    std.hot.box_put(b.handle,move w)
+    if gone == 0 { return 0 }
+    let drop_ids:Vec<u64> = [gone]
+    b.retire_ids(drop_ids)
+    b.active = active
+    b.split = split
+    b.pair_dirty = true
+    if b.index(b.active).is_none() { b.wake_tab(b.active,frame) }
+    b.dirty = true
+    gone
 }
 
 pub fn NativeWindow.end_trip(mut b:NativeWindow,away:u64,keep:bool) needs { Apple } {
