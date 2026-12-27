@@ -366,6 +366,16 @@ python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
 
+## 0.70 verification
+
+Artery Blood 0.70.0 (build 55) adds **Built-in Distraction-Free Reader View (`⌥⌘R`)**:
+
+- **Reader View (`⌥⌘R`, Browse → Reader View & ⌘K → Reader View / Exit Reader View)**: opt-in per-tab reading mode that runs strictly on request in a dedicated isolated `WKContentWorld` (`dev.artery.reader`), extracts clean semantic blocks (`h1`–`h4`, paragraphs, safe `http`/`https` links, lists, blockquotes and code blocks without `innerHTML`), and mounts a closed Shadow DOM overlay styled in Artery’s light (`#F5F5F5`) and dark (`#050405`) palette with `#DC1F3A` accents.
+- **Zero host mutation & zero reloads**: toggling Reader View off (via `⌥⌘R`, ⌘K or the subtle `book.fill` icon in the address strip) removes the Shadow DOM overlay without reloading the page or touching form state; appearance changes re-theme active Reader View live; navigating resets state; single-site extension tabs and short non-article pages (`< 200` chars) are cleanly refused.
+- [Core checks](results/blood-host/0.70/core.log) passed 166/166 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.70/detached.log) verified mounting the closed Shadow DOM overlay on a live article fixture (`reader-article`, 1 GET total), live light → dark re-theming without reload, clean teardown with host `<textarea>` intact, and refusal without overlay on a short non-article page (`reader-short`).
+- [Linkage inspection](results/blood-host/0.70/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive reading layout across diverse real-world sites and physical `⌥⌘R` shortcut remain pending desktop approval.
+
 ## 0.69 verification
 
 Artery Blood 0.69.0 (build 54) adds **Hard Reload (`⇧⌘R`)**, **HTML5 Element Fullscreen**, and **Tab Back/Forward History Jump in ⌘K**:

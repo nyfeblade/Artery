@@ -110,6 +110,8 @@ Version 0.68.0 adds [Workspace Domain Link Routing and Automatic Clean Links](bl
 
 Version 0.69.0 adds [Hard Reload (`⇧⌘R`), HTML5 Element Fullscreen and Tab Back/Forward History Jump in ⌘K](blood-host.md#069-verification). Browser WebKit configurations now enable `elementFullscreenEnabled`, `Browse → Reload Without Cache` (`⇧⌘R`) calls `reloadFromOrigin` to bypass stale HTTP caches, and **⌘K** lists up to 8 back and 4 forward entries from the active tab’s `WKBackForwardList` bound to the current document revision for multi-step navigation. Detached WebKit checks verified `isElementFullscreenEnabled`, multi-step back/forward jumps, stale-revision rejection and cache-bypassing hard reloads.
 
+Version 0.70.0 adds [Built-in Distraction-Free Reader View (`⌥⌘R`)](blood-host.md#070-verification). On explicit request, an isolated `WKContentWorld` (`dev.artery.reader`) extracts article headings, paragraphs, code blocks, lists, blockquotes and safe links into a closed Shadow DOM overlay styled in Artery’s light and dark themes without mutating host DOM or reloading. Detached WebKit checks verified mounting, live light-to-dark re-theming, zero-reload exit with host form inputs intact and clean refusal on short non-article pages.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

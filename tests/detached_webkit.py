@@ -23,7 +23,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main")
-ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3")
+ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -195,6 +195,21 @@ class Fixture(BaseHTTPRequestHandler):
                     count = self.server.hits[(stage, "site", "")]
                 label = "ready-nav-3" if count == 1 else f"ready-nav-3-v{count}"
                 data = f"<!doctype html><title>{label}</title>".encode()
+            elif stage == "reader-article":
+                data = (
+                    b"<!doctype html><meta charset=utf-8><title>ready-reader-article</title>"
+                    b"<nav><a href='/'>Nav Clutter</a></nav><aside>Sidebar ad</aside>"
+                    b"<textarea id=note>keep-me</textarea>"
+                    b"<article><h1>Artery Design Notes</h1>"
+                    b"<p>Artery keeps browsing calm, fast and intentional on macOS without clutter or background bloat. "
+                    b"Every interaction stays responsive even when dozens of tabs remain open across workspaces.</p>"
+                    b"<blockquote>Focused typography turns crowded pages into calm reading spaces.</blockquote>"
+                    b"<p>Reader View extracts clean headings, paragraphs, code and links into an isolated closed Shadow DOM "
+                    b"overlay while keeping the original document untouched beneath it.</p>"
+                    b"<pre><code>let calm = true;</code></pre></article>"
+                )
+            elif stage == "reader-short":
+                data = b"<!doctype html><meta charset=utf-8><title>ready-reader-short</title><p>Short notice.</p>"
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
@@ -327,6 +342,8 @@ def main():
     expected[("nav-1", "site", "")] = 1
     expected[("nav-2", "site", "")] = 1
     expected[("nav-3", "site", "")] = 2
+    expected[("reader-article", "site", "")] = 1
+    expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

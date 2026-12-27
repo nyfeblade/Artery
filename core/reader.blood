@@ -1,0 +1,38 @@
+namespace artery
+
+// Eligibility and message helpers for opt-in Distraction-Free Reader View.
+// Reader View runs only on explicit user request, never on extension tabs
+// or uncommitted/failed pages.
+@derive(Copy)
+pub struct ReaderCheck {
+    committed: bool = false
+    provisional: bool = false
+    failed: bool = false
+    addon: bool = false
+}
+
+@derive(Copy)
+pub enum ReaderMode { Off, Light, Dark }
+
+pub fn can_use_reader(check: ReaderCheck, address: str) -> bool {
+    check.committed && !check.provisional && !check.failed && !check.addon &&
+        !address.is_empty() && restorable_address(address)
+}
+
+pub fn reader_argument(mode: ReaderMode, address: str) -> str {
+    match mode {
+        .Off => "off:$address"
+        .Light => "0:$address"
+        .Dark => "1:$address"
+    }
+}
+
+pub fn reader_notice(code: u64, silent: bool) -> str {
+    if code == 1 {
+        if silent { "" } else { "Reader View" }
+    } else if code == 2 {
+        "Exited Reader View"
+    } else {
+        "Reader View unavailable on this page"
+    }
+}

@@ -1,0 +1,56 @@
+namespace artery
+
+test "reader view eligibility, commands and location strip toggle" {
+    assert can_use_reader(ReaderCheck { committed:true },"https://example.org/post")
+    assert !can_use_reader(ReaderCheck {},"https://example.org/post")
+    assert !can_use_reader(ReaderCheck { committed:true,provisional:true },"https://example.org/post")
+    assert !can_use_reader(ReaderCheck { committed:true,failed:true },"https://example.org/post")
+    assert !can_use_reader(ReaderCheck { committed:true,addon:true },"https://example.org/post")
+    assert !can_use_reader(ReaderCheck { committed:true },"")
+    assert !can_use_reader(ReaderCheck { committed:true },"about:blank")
+
+    assert reader_argument(.Light,"https://example.org/post") == "0:https://example.org/post"
+    assert reader_argument(.Dark,"https://example.org/post") == "1:https://example.org/post"
+    assert reader_argument(.Off,"https://example.org/post") == "off:https://example.org/post"
+    assert reader_notice(1,false) == "Reader View"
+    assert reader_notice(1,true).is_empty()
+    assert reader_notice(2,false) == "Exited Reader View"
+    assert reader_notice(3,false) == "Reader View unavailable on this page"
+    assert reader_notice(0,false) == "Reader View unavailable on this page"
+
+    let blank = Chrome {}
+    let s0 = build_search(blank,Library {},false,0)
+    for row in s0.rows { assert row.command != "toggleReader" }
+    let ext = Chrome { page:true,addon_active:true,url:"https://example.org/post",site:"example.org" }
+    let s_ext = build_search(ext,Library {},false,0)
+    for row in s_ext.rows { assert row.command != "toggleReader" }
+
+    let active = Chrome { page:true,url:"https://example.org/post",site:"example.org" }
+    let s1 = build_search(active,Library {},false,0)
+    s1.filter("reader")
+    assert s1.result(0).command == "toggleReader" && s1.result(0).title == "Reader View" && s1.result(0).hint == "⌥⌘R"
+
+    let reading = Chrome { page:true,reader_active:true,url:"https://example.org/post",site:"example.org" }
+    let s2 = build_search(reading,Library {},false,0)
+    s2.filter("exit reader")
+    assert s2.result(0).command == "toggleReader" && s2.result(0).title == "Exit Reader View"
+
+    let scene = ui.Scene.open<Intent>(512,920.0,600.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(active,mut shell,ui.OutlineText {},draw_chrome)
+    let btn = toolbar_id(0).child("locationStrip").child("toggleReader")
+    assert scene.rect_of(btn).is_none()
+
+    active.reader_active = true
+    scene.invalidate()
+    let _ = scene.step_with(active,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(r) = scene.rect_of(btn) else { assert false; return }
+    assert r.w == 28.0 && r.h == 28.0
+    let x = r.x+r.w/2.0
+    let y = r.y+r.h/2.0
+    scene.input_with(mut active,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut active,.Up { x,y },draw_chrome,on_intent)
+    assert active.outbox.len() == 1 && active.outbox[0].name == "toggleReader"
+    scene.close()
+}

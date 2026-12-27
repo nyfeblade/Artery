@@ -1,0 +1,307 @@
+namespace artery
+
+// Opt-in Distraction-Free Reader View runs strictly on request in an isolated
+// WKContentWorld (dev.artery.reader) and mounts a closed Shadow DOM overlay
+// without mutating host page DOM or reloading the document.
+pub struct ReaderRequest {
+    ticket: u64 = 0
+    id: u64 = 0
+    view: u64 = 0
+    revision: u64 = 0
+    address: str = ""
+    mode: ReaderMode = .Off
+    silent: bool = false
+}
+
+pub fn ReaderRequest.deadline(r:ReaderRequest) -> u64 {
+    if r.ticket != 0 { r.ticket+2000000000 } else { 0 }
+}
+
+priv fn reader_script_source() -> str {
+    r#"
+    const sep = arg.indexOf(':');
+    if (sep < 1) return 0;
+    const mode = arg.slice(0, sep);
+    const expected = arg.slice(sep + 1);
+    if (location.href !== expected) return 0;
+    const state = globalThis.__arteryReader || null;
+    if (mode === 'off') {
+        if (state) {
+            try { state.host.remove(); } catch (_) {}
+            try { document.documentElement.style.overflow = state.prevOverflow; } catch (_) {}
+            globalThis.__arteryReader = null;
+        }
+        return 2;
+    }
+    const dark = mode === '1';
+    if (state && state.host.isConnected) {
+        state.root.className = dark ? 'wrap dark' : 'wrap light';
+        return 1;
+    }
+    const skipSel = 'nav, header, footer, aside, script, style, noscript, template, form, dialog, svg, canvas, iframe, [aria-hidden="true"]';
+    const cleanText = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    let best = null;
+    let bestScore = 0;
+    for (const el of document.querySelectorAll('article, [role="main"], main')) {
+        const len = cleanText(el).length;
+        if (len > bestScore) { best = el; bestScore = len; }
+    }
+    if (!best || bestScore < 200) {
+        for (const el of document.querySelectorAll('section, div')) {
+            if (el.closest(skipSel)) continue;
+            let score = 0;
+            for (const p of el.querySelectorAll(':scope > p')) score += cleanText(p).length;
+            if (score > bestScore) { best = el; bestScore = score; }
+        }
+    }
+    if (!best) best = document.body;
+    if (!best) return 3;
+    const doc = document;
+    const frag = doc.createDocumentFragment();
+    let totalChars = 0;
+    let totalWords = 0;
+    const seen = new Set();
+    const safeHref = (raw) => {
+        try {
+            const u = new URL(raw, location.href);
+            return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+        } catch (_) { return ''; }
+    };
+    const appendInline = (src, dst) => {
+        for (const child of src.childNodes) {
+            if (child.nodeType === Node.TEXT_NODE) {
+                dst.appendChild(doc.createTextNode(child.textContent || ''));
+            } else if (child.nodeType === Node.ELEMENT_NODE) {
+                const tag = child.tagName;
+                if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT') continue;
+                if (tag === 'A') {
+                    const href = safeHref(child.getAttribute('href') || '');
+                    if (href) {
+                        const a = doc.createElement('a');
+                        a.href = href;
+                        a.rel = 'noopener noreferrer';
+                        a.textContent = child.textContent || '';
+                        dst.appendChild(a);
+                    } else {
+                        dst.appendChild(doc.createTextNode(child.textContent || ''));
+                    }
+                } else if (tag === 'STRONG' || tag === 'B' || tag === 'EM' || tag === 'I' || tag === 'CODE') {
+                    const el = doc.createElement(tag.toLowerCase());
+                    el.textContent = child.textContent || '';
+                    dst.appendChild(el);
+                } else {
+                    appendInline(child, dst);
+                }
+            }
+        }
+    };
+    const h1 = best.querySelector('h1') || doc.querySelector('h1');
+    const titleText = (h1 && cleanText(h1)) || (doc.title || '').trim() || location.hostname;
+    for (const el of best.querySelectorAll('h1, h2, h3, h4, p, blockquote, pre, ul, ol')) {
+        if (el.closest(skipSel)) continue;
+        const ancestor = el.closest('blockquote, pre, ul, ol');
+        if (ancestor && ancestor !== el) continue;
+        const tag = el.tagName;
+        const txt = cleanText(el);
+        if (tag === 'H1' && txt === titleText) continue;
+        if (txt.length < 2 || seen.has(txt)) continue;
+        seen.add(txt);
+        if (tag === 'PRE') {
+            const pre = doc.createElement('pre');
+            const code = doc.createElement('code');
+            code.textContent = el.textContent || '';
+            pre.appendChild(code);
+            frag.appendChild(pre);
+        } else if (tag === 'UL' || tag === 'OL') {
+            const list = doc.createElement(tag.toLowerCase());
+            for (const li of el.querySelectorAll(':scope > li')) {
+                const lt = cleanText(li);
+                if (!lt) continue;
+                const item = doc.createElement('li');
+                appendInline(li, item);
+                list.appendChild(item);
+            }
+            if (list.childNodes.length === 0) continue;
+            frag.appendChild(list);
+        } else if (tag === 'P') {
+            const p = doc.createElement('p');
+            appendInline(el, p);
+            frag.appendChild(p);
+        } else {
+            const node = doc.createElement(tag.toLowerCase());
+            node.textContent = txt;
+            frag.appendChild(node);
+        }
+        totalChars += txt.length;
+        totalWords += txt.split(/\s+/).filter(Boolean).length;
+        if (totalChars > 240000) break;
+    }
+    if (totalChars < 200) return 3;
+    const host = doc.createElement('div');
+    host.setAttribute('data-artery-reader', '1');
+    host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;margin:0;padding:0;border:0;';
+    const shadow = host.attachShadow({ mode: 'closed' });
+    const style = doc.createElement('style');
+    style.textContent =
+        ':host{all:initial;position:fixed;inset:0;z-index:2147483647;display:block;}' +
+        '.wrap{position:fixed;inset:0;overflow-y:auto;-webkit-font-smoothing:antialiased;font-family:"New York",Georgia,ui-serif,serif;line-height:1.68;font-size:19px;}' +
+        '.wrap.light{background:#F5F5F5;color:#141214;--muted:#6A6569;--rule:#DDD8DB;--code:#EAE6E8;}' +
+        '.wrap.dark{background:#050405;color:#F0EFF0;--muted:#9A9498;--rule:#242024;--code:#151315;}' +
+        'main{max-width:68ch;margin:0 auto;padding:56px 28px 96px;}' +
+        '.meta{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:13px;color:var(--muted);letter-spacing:0.01em;margin:0 0 12px;}' +
+        'h1.title{font-family:-apple-system,BlinkMacSystemFont,sans-serif;font-size:34px;line-height:1.18;font-weight:700;letter-spacing:-0.02em;margin:0 0 28px;padding-bottom:20px;border-bottom:1px solid var(--rule);}' +
+        'h2,h3,h4{font-family:-apple-system,BlinkMacSystemFont,sans-serif;line-height:1.28;margin:1.7em 0 0.6em;font-weight:650;}' +
+        'p,ul,ol,blockquote,pre{margin:0 0 1.25em;}' +
+        'a{color:#DC1F3A;text-decoration:underline;text-underline-offset:3px;}' +
+        'blockquote{padding:2px 0 2px 18px;border-left:3px solid #DC1F3A;color:var(--muted);}' +
+        'pre{background:var(--code);padding:16px 18px;border-radius:10px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;line-height:1.55;}' +
+        'code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.88em;background:var(--code);padding:2px 5px;border-radius:5px;}' +
+        'pre code{background:transparent;padding:0;font-size:inherit;}' +
+        'ul,ol{padding-left:1.5em;} li{margin-bottom:0.45em;}';
+    const wrap = doc.createElement('div');
+    wrap.className = dark ? 'wrap dark' : 'wrap light';
+    const main = doc.createElement('main');
+    const meta = doc.createElement('div');
+    meta.className = 'meta';
+    const mins = Math.max(1, Math.round(totalWords / 220));
+    meta.textContent = location.hostname + ' · ' + mins + ' min read';
+    const titleEl = doc.createElement('h1');
+    titleEl.className = 'title';
+    titleEl.textContent = titleText;
+    main.appendChild(meta);
+    main.appendChild(titleEl);
+    main.appendChild(frag);
+    wrap.appendChild(main);
+    shadow.appendChild(style);
+    shadow.appendChild(wrap);
+    const prevOverflow = doc.documentElement.style.overflow;
+    doc.documentElement.style.overflow = 'hidden';
+    doc.documentElement.appendChild(host);
+    globalThis.__arteryReader = { host, root: wrap, prevOverflow };
+    return 1;
+    "#
+}
+
+pub fn clear_reader_reply(window:Cocoa) needs { Apple } {
+    for key in [c"arteryReaderTicket",c"arteryReaderDone",c"arteryReaderResult"] {
+        Apple.associate(window,Apple.selector(key),.None,1)
+    }
+}
+
+pub fn receive_reader_result(window:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
+    if ticket == 0 || associated_number(window,Apple.selector(c"arteryReaderTicket")) != ticket ||
+        associated_number(window,Apple.selector(c"arteryReaderDone")) == ticket { return false }
+    let code = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+        let raw = Apple.value(Cocoa { raw:value })
+        if raw <= 3 { raw } else { 0u64 }
+    } else { 0u64 }
+    set_associated_number(window,Apple.selector(c"arteryReaderResult"),code+1)
+    set_associated_number(window,Apple.selector(c"arteryReaderDone"),ticket)
+    true
+}
+
+priv fn reader_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if receive_reader_result(window,ticket,value,error) { wake_app() }
+}
+
+pub fn run_reader_view(view:Cocoa,mode:ReaderMode,address:str,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let body = apple_string(reader_script_source())
+    let name = apple_string("dev.artery.reader")
+    let key = apple_string("arg")
+    let value = apple_string(reader_argument(mode,address))
+    defer Apple.release(value)
+    defer Apple.release(key)
+    defer Apple.release(name)
+    defer Apple.release(body)
+    let args = Apple.script_argument(Apple.dict_class(),value,key)
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+}
+
+pub fn NativeWindow.clear_reader(mut b:NativeWindow) needs { Apple } {
+    clear_reader_reply(b.window)
+    b.reader = ReaderRequest {}
+}
+
+pub fn NativeWindow.prepare_reader(mut b:NativeWindow,mode:ReaderMode,silent:bool,now:u64) -> u64 needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return 0 }
+    let page = b.pages[i]
+    let check = ReaderCheck { committed:page.committed,provisional:page.provisional,failed:page.failed,addon:page.addon.is_some() }
+    if !can_use_reader(check,page.address) {
+        if !silent { b.notify("Reader View unavailable on this page") }
+        return 0
+    }
+    let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    let ticket = if now == 0 { 1u64 } else { now }
+    clear_reader_reply(b.window)
+    set_associated_number(b.window,Apple.selector(c"arteryReaderTicket"),ticket)
+    b.reader = ReaderRequest {
+        ticket,
+        id:page.id,
+        view:page.view.raw,
+        revision,
+        address:page.address.clone(),
+        mode,
+        silent
+    }
+    b.dirty = true
+    ticket
+}
+
+pub fn NativeWindow.toggle_reader(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let .Some(i) = b.index(b.active) else { return }
+    let mode = if b.pages[i].reader_active { ReaderMode.Off } else if b.look.dark { ReaderMode.Dark } else { ReaderMode.Light }
+    let ticket = b.prepare_reader(mode,false,Apple.clock(8))
+    if ticket == 0 { return }
+    let number = Apple.window_number(b.window)
+    let reply = Apple.object_error_handler({ value,error => reader_reply(number,ticket,value,error) })
+    run_reader_view(Cocoa { raw:b.reader.view },b.reader.mode,b.reader.address,reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.sync_reader_theme(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let .Some(i) = b.index(b.active) else { return }
+    if !b.pages[i].reader_active || b.reader.ticket != 0 { return }
+    let mode = if b.look.dark { ReaderMode.Dark } else { ReaderMode.Light }
+    let ticket = b.prepare_reader(mode,true,Apple.clock(8))
+    if ticket == 0 { return }
+    let number = Apple.window_number(b.window)
+    let reply = Apple.object_error_handler({ value,error => reader_reply(number,ticket,value,error) })
+    run_reader_view(Cocoa { raw:b.reader.view },b.reader.mode,b.reader.address,reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.poll_reader(mut b:NativeWindow,now:u64) -> Option<u64> needs { Apple } {
+    let ticket = b.reader.ticket
+    if ticket == 0 { return .None }
+    let done = associated_number(b.window,Apple.selector(c"arteryReaderDone")) == ticket
+    let timed_out = now >= b.reader.deadline()
+    if !done && !timed_out { return .None }
+    let raw = associated_number(b.window,Apple.selector(c"arteryReaderResult"))
+    let req_id = b.reader.id
+    let req_view = b.reader.view
+    let req_rev = b.reader.revision
+    let req_addr = b.reader.address.clone()
+    let req_off = b.reader.mode is .Off
+    let req_silent = b.reader.silent
+    b.clear_reader()
+    let code = if done && raw > 0 { raw - 1 } else { 0u64 }
+    let .Some(i) = b.index(req_id) else { return .Some(0) }
+    let page = b.pages[i]
+    let rev = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    let check = ReaderCheck { committed:page.committed,provisional:page.provisional,failed:page.failed,addon:page.addon.is_some() }
+    let valid = page.view.raw == req_view &&
+        rev == req_rev &&
+        page.address == req_addr &&
+        can_use_reader(check,page.address)
+    if !valid { return .Some(0) }
+    if code == 1 {
+        b.pages[i].reader_active = true
+    } else if code == 2 || code == 3 || req_off {
+        b.pages[i].reader_active = false
+    }
+    let notice = reader_notice(code,req_silent)
+    if !notice.is_empty() { b.notify(notice) }
+    b.dirty = true
+    .Some(code)
+}

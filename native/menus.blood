@@ -80,6 +80,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Save Web Archive…",command:"exportWebArchive" },
         Shortcut { title:"Clean Links",command:"toggleCleanLinks" },
         Shortcut { title:"Reload Without Cache",command:"reloadOrigin",key:"R",mods:1179648 },
+        Shortcut { title:"Reader View",command:"toggleReader",key:"r",mods:1572864 },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
         Shortcut { library:true,title:"Show History",command:"history",key:"y" },
@@ -246,6 +247,16 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let hide = if active_idx is .Some(idx) { b.pages[idx].addon.is_some() } else { true }
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     let state = if !hide && active_idx is .Some(idx) && b.pages[idx].inspectable { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "toggleReader" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let active_idx = b.index(b.active)
+                    let hide = if active_idx is .Some(idx) {
+                        let p = b.pages[idx]
+                        !can_use_reader(ReaderCheck { committed:p.committed,provisional:p.provisional,failed:p.failed,addon:p.addon.is_some() },p.address)
+                    } else { true }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if !hide && active_idx is .Some(idx) && b.pages[idx].reader_active { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "lastTab" {
                     let item = Apple.menu_entry(b.menu,i)

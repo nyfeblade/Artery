@@ -48,6 +48,7 @@ pub struct NativeWindow {
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
     sleep:SleepSweep = SleepSweep {}
+    reader:ReaderRequest = ReaderRequest {}
     divider:Divider
     mounted_left:u64 = 0
     mounted_right:u64 = 0
@@ -131,6 +132,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
     b.clear_sleep()
+    b.clear_reader()
     b.end_settings("")
     b.end_export("")
     b.dismiss_sites()
@@ -276,6 +278,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
     wait = wait_until(wait,now,b.ads.deadline())
     wait = wait_until(wait,now,b.quote.deadline())
     wait = wait_until(wait,now,b.sleep.deadline)
+    wait = wait_until(wait,now,b.reader.deadline())
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -308,6 +311,7 @@ pub fn NativeWindow.sync_page_zoom(mut b:NativeWindow,i:u64) needs { Apple } {
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     if b.ads.ticket != 0 { b.poll_ads() }
     if b.sleep.ticket != 0 { let _ = b.poll_sleep(Apple.clock(8)) }
+    if b.reader.ticket != 0 { let _ = b.poll_reader(Apple.clock(8)) }
     b.expire_views()
     b.receive_pages()
     b.receive_files()
@@ -322,9 +326,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         }
     }
     if dark != b.look.dark || contrast != b.look.contrast {
+        let theme_changed = dark != b.look.dark
         b.look.dark = dark
         b.look.contrast = contrast
         if b.split.left != 0 { b.arrange() }
+        if theme_changed { b.sync_reader_theme() }
         b.dirty = true
     }
     let rect = b.frame()
@@ -388,11 +394,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let has_page = false
     let media_suspended = false
     let inspectable = false
+    let reader_active = false
     if b.index(b.active) is .Some(i) {
         let page = b.pages[i]
         has_page = true
         media_suspended = page.media_suspended
         inspectable = page.inspectable
+        reader_active = page.reader_active
         back = Apple.has_back(page.view)
         forward = Apple.has_forward(page.view)
         if !page.message.is_empty() && !busy {
@@ -457,6 +465,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.zoom_level = zoom_level
         d.state.media_suspended = media_suspended
         d.state.inspectable = inspectable
+        d.state.reader_active = reader_active
         d.state.background_live_tabs = bg_live
         d.state.custom_engines = custom_engines.clone()
         d.state.clean_links = b.clean_links
