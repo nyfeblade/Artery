@@ -1,17 +1,22 @@
 namespace artery
 
-// Only a separately signed fixture copy can reach this branch. The ZIP
-// comes from the test bundle. AppKit still owns the actual approval sheet.
-fn check_package(mut b:NativeWindow,name:str) needs { Apple,objc.BlockRuntime } {
+// Only a separately signed fixture copy can reach this branch. Packages
+// come from the test bundle. AppKit still owns the actual approval sheet.
+fn fixture_package(name:str,suffix:str) -> Option<Cocoa> needs { Apple } {
     assert fixture_port() != 0
     let bundle = Apple.bundle(Apple.bundle_class())
     let dir = apple_string("Fixtures")
     let title = apple_string(name)
-    let ext = apple_string("zip")
+    let ext = apple_string(suffix)
     defer Apple.release(title)
     defer Apple.release(dir)
     defer Apple.release(ext)
-    let file = Apple.resource_file(bundle,title,ext,dir)
+    Apple.resource_file(bundle,title,ext,dir)
+}
+
+fn check_package(mut b:NativeWindow,name:str) needs { Apple,objc.BlockRuntime } {
+    let file = fixture_package(name,"app")
+    if file.is_none() { file = fixture_package(name,"zip") }
     assert file.is_some()
     b.choose_package(file)
 }
@@ -114,7 +119,19 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
             press(b.window,"\u{1b}",53,0)
         }
         3 => {
-            if b.covered { return false }
+            if b.covered || b.pending.ticket != 0 { return false }
+            if fixture_package("Provider","app").is_some() {
+                let invalid = ["Missing","Ambiguous","Linked","BadInfo","NoManifest","TooDeep"]
+                if t.checked != 0 {
+                    assert b.notice == "Couldn’t read a single Safari web extension" && !b.has_extension()
+                }
+                if t.checked < invalid.len() {
+                    check_package(mut b,invalid[t.checked])
+                    t.checked += 1
+                    return false
+                }
+                std.sys.Stdio.eprintln("PASS refused absent and ambiguous plug-ins, linked files, invalid plug-in metadata, missing manifest and excessive depth")
+            }
             check_package(mut b,"Unrelated")
         }
         4 => {
@@ -126,6 +143,16 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
         5 => {
             assert !b.has_extension() && b.pages.len() == 1
             if !t.answer_sheet(b,.ReturnKey) { return false }
+            if fixture_package("Provider","app").is_some() {
+                assert b.pending.app
+                let .Some(copy) = b.pending.archive else { assert false; return false }
+                for item in ["manifest.json","js","MacOS","Contents","Info.plist","ignored","Other.appex"] {
+                    let part = apple_string(item)
+                    defer Apple.release(part)
+                    assert file_present(Apple.append(copy,part)) == (item == "manifest.json" || item == "js")
+                }
+                std.sys.Stdio.eprintln("PASS Mac app with a Safari web extension and a separate native plug-in reached review")
+            } else { assert !b.pending.app }
         }
         6 => {
             if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
@@ -253,12 +280,16 @@ pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { A
     assert fixture_port() != 0 && !b.has_extension() && b.pages.len() <= 1
     match stage {
         0 => b.load("$base/signin")
-        1 | 3 => {
+        1 | 3 | 5 => {
             if !ready(b,"Clean") || b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
-            check_package(mut b,if stage == 1 { "Chrome" } else { "Firefox" })
+            if stage == 5 && fixture_package("Safari","app").is_none() {
+                t.stage = 7
+                return false
+            }
+            check_package(mut b,if stage == 1 { "Chrome" } else if stage == 3 { "Firefox" } else { "Safari" })
             b.pending.inspect_only = true
         }
-        2 | 4 => {
+        2 | 4 | 6 => {
             if b.pending.ticket == 0 {
                 let notice = b.notice
                 std.sys.Stdio.eprintln("Manifest review stopped: $notice")
@@ -269,7 +300,8 @@ pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { A
             let .Some(url) = b.current_source() else { assert false; return false }
             let .Some(access) = inspect_package(ext,url) else { assert false; return false }
             if !t.answer_sheet(b,.Cancel) { return false }
-            let name = if stage == 2 { "Chrome" } else { "Firefox" }
+            let name = if stage == 2 { "Chrome" } else if stage == 4 { "Firefox" } else { "Safari" }
+            assert b.pending.app == (stage == 6)
             let version = Apple.manifest_version(ext).to_u64()
             let unknown = access.unrecognized
             let withheld = access.withheld
@@ -278,7 +310,7 @@ pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { A
             assert withheld == (if stage == 2 { 15u64 } else { 11u64 })
             std.sys.Stdio.eprintln("PASS Bitwarden $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
         }
-        5 => {
+        7 => {
             if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
             assert ready(b,"Clean") && b.pages[0].commits == 1
             t.passed = true

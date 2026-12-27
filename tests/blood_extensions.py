@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from hashlib import sha256
 import json
 import platform
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,6 +11,8 @@ import sys
 import tempfile
 import threading
 import zipfile
+
+from provider_samples import BROWSERS, sample_zip, safari_resources
 
 FORM = b"""<!doctype html><meta charset=utf-8>
 <meta http-equiv=Content-Security-Policy content="form-action 'none';connect-src 'none';img-src 'none'">
@@ -105,6 +108,50 @@ def package(dest, unrelated):
             "<style>", "<title>Fixture accounts</title><style>"))
 
 
+def app_samples(fixtures):
+    app = fixtures / "Provider.app"
+    plugins = app / "Contents/PlugIns"
+    for name, point in [("Web", "com.apple.Safari.web-extension"),
+                        ("Other", "com.apple.authentication-services-credential-provider-ui")]:
+        contents = plugins / f"{name}.appex/Contents"
+        (contents / "Resources").mkdir(parents=True)
+        (contents / "Info.plist").write_bytes(plistlib.dumps({
+            "NSExtension": {"NSExtensionPointIdentifier": point}
+        }, fmt=plistlib.FMT_BINARY))
+        (contents / "MacOS").mkdir()
+        (contents / "MacOS/ignored").write_text("not an executable")
+    (plugins / "Other.appex/Contents/Resources/manifest.json").write_text("{}")
+    provider = fixtures / "Provider.zip"
+    resources = Path("Contents/PlugIns/Web.appex/Contents/Resources")
+    with zipfile.ZipFile(provider) as source:
+        source.extractall(app / resources)
+    provider.unlink()
+    # Require the importer to preserve relative paths for nested scripts.
+    web = app / resources
+    (web / "js").mkdir()
+    (web / "fixture.js").rename(web / "js/fixture.js")
+    manifest = web / "manifest.json"
+    manifest.write_text(manifest.read_text().replace('"fixture.js"', '"js/fixture.js"'))
+    for name in ("Missing", "Ambiguous", "Linked", "BadInfo", "NoManifest", "TooDeep"):
+        dest = fixtures / f"{name}.app"
+        shutil.copytree(app, dest)
+        ext = dest / "Contents/PlugIns/Web.appex"
+        if name == "Missing":
+            shutil.rmtree(ext)
+        elif name == "Ambiguous":
+            shutil.copytree(ext, ext.with_name("Second.appex"))
+        elif name == "Linked":
+            (dest / resources / "alias.js").symlink_to("js/fixture.js")
+        elif name == "BadInfo":
+            (ext / "Contents/Info.plist").write_bytes(plistlib.dumps({"NSExtension": []}))
+        elif name == "NoManifest":
+            (dest / resources / "manifest.json").unlink()
+        else:
+            folder = dest / resources / ("child/" * 17)
+            folder.mkdir(parents=True)
+            (folder / "file").touch()
+
+
 def check(app, port):
     ident = f"dev.artery.bloodhosttests.p{port}"
     container = Path.home() / "Library/Containers" / ident
@@ -112,25 +159,22 @@ def check(app, port):
         raise RuntimeError("Test container already exists")
     fixtures = app / "Contents/Resources/Fixtures"
     fixtures.mkdir()
-    inspect = len(sys.argv) == 3
+    inspect = len(sys.argv) > 2 and sys.argv[2] != "--app"
     if inspect:
-        digests = {
-            "chrome": "cc2b928a0eb132266b60f495a672e3f3e46b5900b0033ce13546beb49004c28d",
-            "firefox": "fc4700f25796fbb08f93a64e2ed6a307453f60970e83d9de3d7a0f5242192d2b",
-        }
-        for browser, expected in digests.items():
-            path = Path(sys.argv[2]) / f"oss-dist-{browser}-2026.11.2.zip"
-            data = path.read_bytes()
-            if sha256(data).hexdigest() != expected:
-                raise RuntimeError("Unrecognized provider ZIP")
-            (fixtures / (browser.title() + ".zip")).write_bytes(data)
+        for name in BROWSERS:
+            (fixtures / (name.title() + ".zip")).write_bytes(sample_zip(sys.argv[2], name))
+        if "--safari" in sys.argv:
+            safari_resources(sys.argv[sys.argv.index("--safari") + 1], fixtures / "Safari.app")
     else:
         package(fixtures / "Provider.zip", False)
         package(fixtures / "Unrelated.zip", True)
+        if "--app" in sys.argv:
+            app_samples(fixtures)
     subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", ident,
                     app / "Contents/Info.plist"], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements",
                     "native/Artery.entitlements", app], check=True)
+    original = {p: sha256(p.read_bytes()).digest() for p in fixtures.rglob("*") if p.is_file()}
     result = subprocess.run([app / "Contents/MacOS/ArteryBlood", "--verify-store", "manifests" if inspect else "extensions"],
                             text=True, stderr=subprocess.PIPE, timeout=50)
     if result.returncode:
@@ -147,6 +191,8 @@ def check(app, port):
     else:
         expected = ["/signin"] if inspect else ["/signin"] * 5 + ["/redirect", "/destination"] + ["/signin"] * 2
         assert requests == expected, requests
+        if "--safari" in sys.argv:
+            assert "PASS Bitwarden Safari MV2" in result.stderr
         if not inspect:
             assert len(capabilities) == 1 and capabilities[0].startswith("1"), capabilities
             names = ("secure", "create", "get", "publicKey", "platform", "conditional")
@@ -158,9 +204,12 @@ def check(app, port):
             if not f.is_file():
                 continue
             for forbidden in (b'@example.invalid', b'demo-art', b'demo-studio',
-                              b'Artery Fixture Provider', b'Provider.zip', b'Fixtures/'):
+                              b'Artery Fixture Provider', b'Provider.zip', b'Provider.app', b'.webextension', b'Fixtures/'):
                 assert forbidden not in f.read_bytes()
-        assert not list((container / "Data/tmp").glob("Artery-*.zip"))
+        assert not list((container / "Data/tmp").glob("Artery-*"))
+        assert original == {p: sha256(p.read_bytes()).digest() for p in fixtures.rglob("*") if p.is_file()}
+        if "--app" in sys.argv:
+            assert "PASS Mac app" in result.stderr and "PASS refused absent" in result.stderr
         print("PASS expected requests only, no submitted form, grant or package retained in Artery files")
     shutil.rmtree(root)
 

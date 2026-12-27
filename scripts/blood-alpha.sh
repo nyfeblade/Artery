@@ -13,7 +13,7 @@ echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/toolchain.sh \
     tests/blood_host.py tests/blood_profile.py tests/blood_files.py tests/blood_media.py tests/blood_sites.py tests/blood_bookmarks.py \
-    tests/blood_icons.py tests/toolbar.html tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/extensions/fixture \
+    tests/blood_icons.py tests/toolbar.html tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/provider_samples.py tests/extensions/fixture \
     docs/blood-host.md docs/results/blood-host \
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"
@@ -27,7 +27,7 @@ cat >Artery-Blood/README.md <<'GUIDE'
 
 See the [build guide and test results](docs/blood-host.md). This archive contains the standalone Blood host and shared core.
 
-Use test pages and synthetic accounts only. Only open extension ZIPs you trust. A granted extension can read and change matching pages and transmit data.
+Use test pages and synthetic accounts only. Choose only trusted test apps or WebExtension ZIPs. A granted extension can read and change matching pages and transmit data.
 
 Regular windows save tabs, history, bookmarks and site data locally. Press ⇧⌘N for a private window.
 

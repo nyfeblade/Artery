@@ -56,6 +56,22 @@ test "score prefers a phrase over a subsequence and handles long pasted text" {
     assert fuzzy(long,long) == 500
 }
 
+test "finding a Safari extension requires a host that imports Mac apps" {
+    let s = Chrome { page:true,addon_available:true,app_extensions:true }
+    let lib = Library {}
+    let add = build_search(s,lib,false,0)
+    for term in ["safari extension","mac app","webextension zip","password manager"] {
+        add.filter(term)
+        assert !add.order.is_empty() && add.rows[add.index(0)].command == "addExtension"
+    }
+    s.app_extensions = false
+    let zip = build_search(s,lib,false,0)
+    zip.filter("safari extension")
+    assert zip.order.is_empty()
+    zip.filter("webextension zip")
+    assert zip.rows[zip.index(0)].command == "addExtension"
+}
+
 test "extension actions follow the current tab and never leak into private search" {
     let s = Chrome { page:true,addon_available:true }
     let lib = Library {}

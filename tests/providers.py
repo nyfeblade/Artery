@@ -1,5 +1,4 @@
 """Run a logged-out WebExtension startup check in a dedicated sandbox."""
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -12,11 +11,7 @@ from threading import Thread
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-
-SAMPLES = {
-    "chrome": "cc2b928a0eb132266b60f495a672e3f3e46b5900b0033ce13546beb49004c28d",
-    "firefox": "fc4700f25796fbb08f93a64e2ed6a307453f60970e83d9de3d7a0f5242192d2b",
-}
+from provider_samples import BROWSERS, sample_zip, safari_resources
 
 
 def sample(path, name):
@@ -39,11 +34,10 @@ def sample(path, name):
                 })
             """)
         return
-    file = Path(sys.argv[1]) / f"oss-dist-{name}-2026.11.2.zip"
-    data = file.read_bytes()
-    if sha256(data).hexdigest() != SAMPLES[name]:
-        raise SystemExit(f"Refusing unrecognized {name} ZIP")
-    path.write_bytes(data)
+    if name == "safari":
+        safari_resources(sys.argv[sys.argv.index("--safari") + 1], path)
+    else:
+        path.write_bytes(sample_zip(sys.argv[1], name))
 
 
 class Reject(BaseRequestHandler):
@@ -121,6 +115,7 @@ if __name__ == "__main__":
     print("PASS isolated extension background, action popup and rendered control")
     if len(sys.argv) >= 2:
         modes = ["baseline", "timers", "identity", "navigation"] if "--matrix" in sys.argv else ["baseline"]
+        samples = ["safari"] if "--safari" in sys.argv else BROWSERS
         for mode in modes:
-            report[mode] = {key: probe(key, mode) for key in SAMPLES}
+            report[mode] = {key: probe(key, mode) for key in samples}
         Path(".build/providers.json").write_text(json.dumps(report, indent=2) + "\n")

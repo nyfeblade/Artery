@@ -1,4 +1,4 @@
-# Artery Blood 0.32.0 for macOS
+# Artery Blood 0.33.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 ## Extensions for one site
 
-Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K, search for **Open Site With Extension** and choose a WebExtension ZIP. The same command is in Browse.
+Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K and type **password manager** or **Safari extension**. Choose **Open Site With Extension**. The same command is in Browse. Select a Mac app containing one Safari web extension or a WebExtension ZIP. Selecting an app reads its web resources without launching the app. A native AutoFill plug-in alone cannot supply a web extension.
 
 1. Review the site and unverified package name. Cancel is the default. The sheet reports withheld permissions and the subset WebKit did not recognize.
 2. **Allow in New Tab** requests the address again. Your original document stays open. Artery discards the approval if the source tab or document changed.
@@ -86,7 +86,12 @@ Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, 
 
 An approved extension can read and change the site and matching frames on any port, including sign-in forms. It can send data over the network. The tab shares ordinary site cookies. Closing it cannot undo account or website changes. Buttons inside the webpage may come from the site itself. Artery grants only the host pattern and temporary extension storage if requested. It does not verify publishers, unlock vaults, index accounts or install packages persistently.
 
-The [importer](../native/extension_import.blood) opens the selected file for reading and copies up to 100 MB into a private temporary file. This limit covers compressed bytes. Expanded size is not bounded by Artery. A crash may leave temporary files. [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
+The [importer](../native/extension_import.blood) copies the selection into private temporary storage and releases access to the source before WebKit parses the copy. Closing the extension tab or canceling review removes the copy. A crash may leave temporary files.
+
+- For a Mac app, the [reader](../native/extension_resources.blood) checks plug-in metadata and copies only the selected web extension’s Resources directory. The limits are 128 entries in PlugIns, 1 MiB per metadata file, 100 MB of web resources, 4,096 resource entries and 16 subfolder levels. Linked resources and multiple matching plug-ins are refused. Native executables and native messaging handlers elsewhere in the bundle stay outside the copy.
+- For a ZIP, the 100 MB limit covers compressed bytes. Artery does not bound the expanded size.
+
+[WebKit can read a directory or ZIP](https://developer.apple.com/documentation/webkit/wkwebextension/init%28resourcebaseurl%3A%29). [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
 
 ## Downloads and uploads
 
@@ -226,6 +231,24 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.33 verification
+
+The [browser suite](results/blood-host/0.33/host.log) includes 196 checks. It runs the same local sign-in form twice, once with a ZIP and once with a Mac app. Both synthetic accounts submitted with a single WebKit click each. The Mac app includes a second, native plug-in. Only the web extension’s Resources directory reached review. The [fixture driver](../tests/blood_extensions.py) supplies the selection in place of the system picker, checks the original files after the run and looks for leftover temporary packages. Interactive selection outside the sandbox still needs testing.
+
+The [Blood checks](../native/extension_checks.blood) reject six invalid app layouts before review. They cover a missing web extension, two matches, a symbolic link, malformed plug-in metadata, a missing manifest and folders beyond the depth limit. Canceling the approval, switching away and reloading during review left the original form untouched. Duplicating the tab, changing hosts or reopening a closed tab left the destination without a grant.
+
+[Bitwarden manifest review](results/blood-host/0.33/manifests.log) reached Cancel with the Chrome and Firefox ZIPs and the Safari resources in the Mac app layout. The [sample reader](../tests/provider_samples.py) checks the original SHA-256 digests. The Safari sample uses two plug-in metadata files and 203 web assets from [desktop-v2026.11.2](https://github.com/bitwarden/clients/releases/tag/desktop-v2026.11.2). The web assets total 89,251,344 bytes. Its extension version is 2026.11.1. No third-party extension ran in the Blood review test. No vendor software ships in these archives.
+
+A [separate offline startup run](results/blood-host/0.33/safari-startup.json) used the Swift test target from the full repository and a ZIP of the same Safari web resources. The control rendered a button after a rejected network request. The Safari extension background loaded but its popup showed no sign-in controls. The fourth configuration, with navigation events enabled in the test target, timed out. No account, vault or passkey was used. The experiments did not change the Blood app’s permission grants.
+
+To run the manifest review after building, supply the two original [browser ZIPs](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2) in the first directory and the separate desktop ZIP as the last argument.
+
+```sh
+python3 tests/blood_extensions.py ".build/Artery Blood.app" "/path/to/browser-zips" --safari "/path/to/oss-Bitwarden-2026.11.2-universal-mac.zip"
+```
+
+[Core tests](results/blood-host/0.33/core.log) cover the new ⌘K aliases and their availability by host. Both runners passed 63 checks with verdict caching off. The desktop interface stayed unchanged. WebKit again emitted ten empty-path sandbox diagnostics in the download tests. File, quarantine and cleanup checks passed. [Binary details](results/blood-host/0.33/linkage.txt) describe the development build. Use the bundled SHA256SUMS for the packaged executable and archives.
 
 ## 0.32 verification
 

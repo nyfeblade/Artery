@@ -3,7 +3,7 @@ namespace artery
 // Darwin arm64 struct stat, with the timestamp and reserved fields opaque.
 // The descriptor, not a separate path lookup, establishes type and length.
 @repr(C)
-priv struct FileInfo {
+pub struct FileInfo {
     device:i32 = 0
     mode:u16 = 0
     links:u16 = 0
@@ -30,12 +30,27 @@ shareable extern service Archive {
     fn directory(@ptr path:[u8],mode:u16) -> i32 fails { std.os.Errno } = "mkdir"
     fn acquire(@ptr path:[u8],flags:i32) -> i32 fails { std.os.Errno } = "open"
     fn info(fd:i32,mut data:FileInfo) -> i32 = "fstat"
+    fn relative(fd:i32,@ptr path:[u8],flags:i32) -> i32 fails { std.os.Errno } = "openat"
+    fn entries(fd:i32,mut attrs:EntryAttributes,mut data:[u8],flags:u64) -> i32 = "getattrlistbulk"
+    fn pool() -> u64 = "objc_autoreleasePoolPush"
+    fn drain(token:u64) = "objc_autoreleasePoolPop"
+    @objc_class("NSPropertyListSerialization") fn plists() -> ObjcClass
+    @objc_class("NSString") fn strings() -> ObjcClass
+    @objc_class("NSData") fn data_class() -> ObjcClass
+    @objc_class("NSDictionary") fn dictionaries() -> ObjcClass
+    @objc("dataWithBytes:length:") fn data(cls:ObjcClass,@ptr bytes:[u8],n:u64) -> Cocoa
+    @objc("propertyListWithData:options:format:error:") fn plist(cls:ObjcClass,data:Cocoa,flags:u64,format:u64,error:u64) -> Option<Cocoa>
+    @objc("isKindOfClass:") fn kind(value:Cocoa,cls:ObjcClass) -> bool
+    @objc("objectForKey:") fn lookup(obj:Cocoa,key:Cocoa) -> Option<Cocoa>
+    @objc("stringWithUTF8String:") fn literal(cls:ObjcClass,value:std.ffi.CStr) -> Cocoa
+    @objc("isEqualToString:") fn same(value:Cocoa,other:Cocoa) -> bool
     fn lock(fd:i32,mode:i32) -> i32 = "flock"
     fn release(fd:i32) -> i32 = "close"
     fn temp(@ptr mut name:[u8]) -> i32 = "mkstemp"
     fn read_all(fd:i32,mut data:[u8]) -> i64 = "read"
     fn send(fd:i32,data:[u8]) -> i64 = "write"
     fn flush(fd:i32) -> i32 = "fsync"
+    fn publish(@ptr old:[u8],@ptr path:[u8],flags:u32) -> i32 fails { std.os.Errno } = "renamex_np"
     fn replace(@ptr old:[u8],@ptr path:[u8]) -> i32 = "rename"
     fn discard(@ptr path:[u8]) -> i32 = "unlink"
 }
@@ -71,6 +86,10 @@ pub fn snapshot(path:str,limit:u64) -> Option<Snapshot> needs { Archive } {
         }
     }
     defer { let _ = Archive.release(fd) }
+    read_regular(fd,limit)
+}
+
+pub fn read_regular(fd:i32,limit:u64) -> Option<Snapshot> needs { Archive } {
     let info = FileInfo {}
     if Archive.info(fd,mut info) != 0 || (info.mode & 0xf000) != 0x8000 ||
         info.links != 1 || info.size < 0 || info.size.to_u64() > limit { return .None }
@@ -132,12 +151,17 @@ pub fn copy_package_file(source:str,output:str) -> bool needs { Archive } {
     let info = FileInfo {}
     if Archive.info(input,mut info) != 0 || (info.mode & 0xf000) != 0x8000 ||
         info.size < 22 || info.size > 100000000 { return false }
+    let buffer = Vec.filled<u8>(262144,0)
+    copy_stream(input,output,info.size.to_u64(),mut buffer)
+}
+
+// Reuse one buffer for all the web resources in a package.
+pub fn copy_stream(input:i32,output:str,size_bytes:u64,mut buffer:Vec<u8>) -> bool needs { Archive } {
     let name = std.bytes.of_str("$output.XXXXXX\0")
     let size = name.len()
     let fd = Archive.temp(mut name.slice_mut(0,size))
     if fd < 0 { return false }
-    let buffer = Vec.filled<u8>(262144,0)
-    let remaining = info.size.to_u64()
+    let remaining = size_bytes
     while remaining > 0 {
         let n = Archive.read_all(input,mut buffer.slice_mut(0,std.num.min(remaining,buffer.len())))
         if n <= 0 { break }
@@ -152,7 +176,8 @@ pub fn copy_package_file(source:str,output:str) -> bool needs { Archive } {
     }
     let closed = Archive.release(fd) == 0
     if closed && remaining == 0 && Archive.read_all(input,mut buffer.slice_mut(0,1)) == 0 &&
-        Archive.replace(name,std.bytes.of_str("$output\0")) == 0 { return true }
+        // RENAME_EXCL also catches collisions between case variants.
+        (Archive.publish(name,std.bytes.of_str("$output\0"),4) ?? -1) == 0 { return true }
     let _ = Archive.discard(name)
     false
 }

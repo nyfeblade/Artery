@@ -6,6 +6,8 @@
 
 Artery Blood 0.21.0 introduced a [site extension workflow](blood-host.md#extensions-for-one-site). It uses Browse and ⌘K. The sandboxed Blood fixture exercised both sample accounts, a real extension popup and revocation on a host change. [Two official Bitwarden packages](results/blood-host/0.21/manifests.log) reached the native permission sheet and were canceled there. The older startup experiments below used the Swift test host. Artery Blood 0.26.0 also implements [Mac app sign-in](blood-host.md#web-links-and-app-sign-in).
 
+Artery Blood 0.33.0 adds a Mac app as a source for a single Safari web extension. On an HTTPS test page, type **Safari extension** in ⌘K and select the app. [Bitwarden distributes its Safari extension with its Mac app](https://bitwarden.com/help/install-safari-app-extension/). The importer reads the web extension’s resources and ignores the separate native AutoFill plug-in. It does not connect to the desktop vault. [The Blood tests](blood-host.md#033-verification) cover a test app with a nested script and a separate native plug-in, plus permission review of three Bitwarden builds.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.
@@ -48,7 +50,7 @@ Measured on an M1 Pro running macOS 27.2.1. A fresh test identity and local loop
 | WebAuthn | The sandboxed app reported a secure context, PublicKeyCredential and credentials.create/get. Platform authentication and conditional mediation reported false. | No registration or assertion was attempted. A capability result on the loopback origin does not establish the cause or represent every site. |
 | Apple Passwords | No passwords accessed. No managed browser entitlement on the local signature. | Test fill, save, change, multi-account and WebAuthn with approved signing on independent test domains. |
 | 1Password | Candidate paths are [system AutoFill](https://support.1password.com/macos-autofill/) and [Universal Autofill](https://support.1password.com/mac-universal-autofill/). | Artery recognition, host matching, unlock, save and passkeys are unverified. |
-| Bitwarden | Both official ZIPs loaded in the isolated startup test. Neither showed sign-in controls. See the [runtime results](#isolated-startup-results). | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
+| Bitwarden | The Chrome, Firefox and Safari extension samples reached review. None showed sign-in controls in the isolated startup test. See the [runtime results](#isolated-startup-results). | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
 | Proton Pass | [Mac setup](https://proton.me/support/set-up-proton-pass-macos) reviewed. | No verified Artery path yet. |
 
 [Apple's WebKit guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) places website authentication challenges in WebKit. The [managed browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential) covers browser access for other relying parties. A developer organization’s account holder must handle the [request](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Artery does not add this entitlement to a local signature. Passkey approval and the design of storage for a password vault are separate matters. See [the platform decisions](architecture.md).
@@ -67,18 +69,24 @@ cc2b928a0eb132266b60f495a672e3f3e46b5900b0033ce13546beb49004c28d  oss-dist-chrom
 fc4700f25796fbb08f93a64e2ed6a307453f60970e83d9de3d7a0f5242192d2b  oss-dist-firefox-2026.11.2.zip
 ```
 
+The Safari sample came from the [desktop-v2026.11.2 release](https://github.com/bitwarden/clients/releases/tag/desktop-v2026.11.2). Its own manifest reports 2026.11.1 and MV2. Artery withheld 11 named permissions and WebKit did not recognize three of the requested permissions. The [fixture helper](../tests/provider_samples.py) checks the archive digest before using the two original plug-in metadata files and 203 files from the Safari plug-in’s Resources directory. No desktop executable or native plug-in binary is used.
+
+```text
+0c0aa5435fdf15431bf1c9ec1b865b66592563ff6c9fb6ac72a5e7b63f9fe8d9  oss-Bitwarden-2026.11.2-universal-mac.zip
+```
+
 ### Isolated startup results
 
-The [driver](../tests/providers.py) copies only the two pinned, digest-matched ZIPs into a dedicated test bundle. Its sandbox permits outgoing connections because the local WebKit process terminated without that entitlement. The [test target](../tests/ProviderProbe.swift) sets a WebKit content rule list and a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener closes connections without forwarding or logging payloads. A control popup rendered a button after its canary request was rejected. That verifies the tested request path. It is not an audit of every possible network transport.
+The [driver](../tests/providers.py) uses a dedicated Swift test bundle and pinned samples. For the [Safari run](results/blood-host/0.33/safari-startup.json) it repackages the unchanged web resource files as a ZIP for that harness. Its sandbox permits outgoing connections because the local WebKit process terminated without that entitlement. The [test target](../tests/ProviderProbe.swift) sets a WebKit content rule list and a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener closes connections without forwarding or logging payloads. A control popup rendered a button after its canary request was rejected. That verifies the tested request path. It is not an audit of every possible network transport.
 
 Each sample gets a new WebKit data store, an empty document on the reserved example.invalid origin and temporary extension storage. The probe requests [background startup](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/loadbackgroundcontent%28completionhandler%3A%29), invokes the toolbar action and checks the isolated popup for visible controls. It never types or reads account data. The filtered [results](results/providers/bitwarden-2026.11.2.json) record only categories, codes and structural flags. The test builds and temporary website stores may leave test data in the dedicated sandbox.
 
-| Configuration | Chrome package | Firefox package |
-| --- | --- | --- |
-| Release permissions | Background failed, empty popup | Background loaded with errors, empty popup |
-| Add timers | Device identification failed | Device identification failed |
-| Also add an Artery WebKit compatibility label to extension views | Missing navigation API | Missing navigation API |
-| Also grant navigation events | Background loaded, popup timed out | Background loaded, popup timed out |
+| Configuration | Chrome package | Firefox package | Safari resources |
+| --- | --- | --- | --- |
+| Release permissions | Background failed, empty popup | Background loaded with errors, empty popup | Background loaded with errors, empty popup |
+| Add timers | Device identification failed | Device identification failed | Device identification failed |
+| Also add an Artery WebKit compatibility label to extension views | Missing navigation API | Missing navigation API | Missing navigation API |
+| Also grant navigation events | Background loaded, popup timed out | Background loaded, popup timed out | Popup timed out with notification and request errors |
 
 Only the first row represents release behavior. All three experiments stay in the test target. A separate experiment granting request observation in the same empty test environment removed one script error and still did not show a usable popup. The repeatable matrix omits that permission. Neither the packages nor any experimental grant ships with Artery. These findings apply to the named versions and the restricted test environment. They do not establish how the extensions would behave online. No provider account, actual password, passkey, or live vault was used.
 
@@ -97,6 +105,7 @@ The alpha checks also run the generated positive control. To repeat the isolated
 
 ```sh
 python3 tests/providers.py "/absolute/path/to/verified-packages" --matrix
+python3 tests/providers.py --safari "/absolute/path/to/oss-Bitwarden-2026.11.2-universal-mac.zip" --matrix
 ```
 
 ## Criteria for a provider recommendation

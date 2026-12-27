@@ -36,6 +36,8 @@ The 0.16 desktop alpha is the feature reference. Before changing the default bui
 
 Version 0.32.0 adds [Control–Tab](blood-host.md#switch-and-type) and a focus check for typing on a return visit. The [switching tests](blood-host.md#032-verification) distinguish repeated work on two tabs, a complete sweep of 100 tabs and returning after idle time. A fast pair does not establish that every switch meets the 50 ms goal.
 
+Version 0.33.0 lets you select a [Mac app with a Safari web extension](blood-host.md#extensions-for-one-site). The sandboxed Blood app passed the synthetic two-account workflow from both package types. The three Bitwarden packages reached review. Its [Safari startup test](sign-in.md#isolated-startup-results) still showed no sign-in controls. Check the system file picker with a separately signed test app and test provider recognition on controlled sites before any daily-use recommendation.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

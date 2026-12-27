@@ -1,0 +1,165 @@
+namespace artery
+
+// Darwin attrlist for getattrlistbulk. Only ask for the returned bitmap,
+// the relative entry name and the vnode type. No absolute child paths.
+@derive(Copy)
+@repr(C)
+pub struct EntryAttributes {
+    count:u16 = 5
+    reserved:u16 = 0
+    common:u32 = 0x80000009
+    volume:u32 = 0
+    directory:u32 = 0
+    file:u32 = 0
+    fork_set:u32 = 0
+}
+
+priv struct PackageEntry {
+    name:str
+    directory:bool
+}
+
+priv fn word(bytes:[u8],at:u64) -> u64 {
+    bytes[at].to_u64() + bytes[at+1].to_u64()*256 +
+        bytes[at+2].to_u64()*65536 + bytes[at+3].to_u64()*16777216
+}
+
+// Darwin supplies a variable-length record for each name. The offset
+// in attrreference_t is relative to the start of the reference itself.
+priv fn package_entries(fd:i32,limit:u64) -> Option<Vec<PackageEntry>> needs { Archive } {
+    let list:Vec<PackageEntry> = []
+    let data = Vec.filled<u8>(32768,0)
+    let attributes = EntryAttributes {}
+    loop {
+        let count = Archive.entries(fd,mut attributes,mut data.slice_mut(0,32768),0)
+        if count == 0 { break }
+        if count < 0 || list.len()+count.to_u64() > limit { return .None }
+        let bytes:[u8] = data
+        let start = 0u64
+        for _ in 0..count.to_u64() {
+            if start+36 > bytes.len() { return .None }
+            let size = word(bytes,start)
+            if size < 36 || start+size > bytes.len() || word(bytes,start+4) != 0x80000009 { return .None }
+            let name_at = start+24+word(bytes,start+24)
+            let length = word(bytes,start+28)
+            let kind = word(bytes,start+32)
+            if (kind != 1 && kind != 2) || name_at < start+36 || length < 2 ||
+                    name_at+length > start+size || bytes[name_at+length-1] != 0 { return .None }
+            let name = std.text.from_utf8_slice(bytes[name_at..name_at+length-1]) ?? ""
+            if name.is_empty() || name == "." || name == ".." || name.contains("/") || name.contains("\0") { return .None }
+            list.push(PackageEntry { name,directory:kind == 2 })
+            start += size
+        }
+    }
+    .Some(move list)
+}
+
+priv fn child_directory(parent:i32,path:str) -> i32 needs { Archive } {
+    // O_NOFOLLOW_ANY | O_CLOEXEC | O_DIRECTORY. This includes the
+    // intermediate Contents directory when opening a known bundle path.
+    Archive.relative(parent,std.bytes.of_str("$path\0"),0x21100000) ?? -1
+}
+
+priv fn web_plugin(fd:i32) -> bool needs { Archive } {
+    let info = Archive.relative(fd,std.bytes.of_str("Contents/Info.plist\0"),0x21000004) ?? -1
+    if info < 0 { return false }
+    defer { let _ = Archive.release(info) }
+    let .Some(file) = read_regular(info,1048576) else { return false }
+    if file.data.is_empty() { return false }
+    let pool = Archive.pool()
+    defer Archive.drain(pool)
+    let data = Archive.data(Archive.data_class(),file.data,file.data.len())
+    let .Some(root) = Archive.plist(Archive.plists(),data,0,0,0) else { return false }
+    if !Archive.kind(root,Archive.dictionaries()) { return false }
+    let key = Archive.literal(Archive.strings(),c"NSExtension")
+    let .Some(meta) = Archive.lookup(root,key) else { return false }
+    if !Archive.kind(meta,Archive.dictionaries()) { return false }
+    let point = Archive.literal(Archive.strings(),c"NSExtensionPointIdentifier")
+    let .Some(value) = Archive.lookup(meta,point) else { return false }
+    Archive.kind(value,Archive.strings()) && Archive.same(value,Archive.literal(Archive.strings(),c"com.apple.Safari.web-extension"))
+}
+
+// Keep the selected descriptor open instead of resolving a plugin name
+// again. Multiple WebExtensions require a choice, so never pick one by order.
+priv fn web_resources(app:i32) -> i32 needs { Archive } {
+    let plugins = child_directory(app,"Contents/PlugIns")
+    if plugins < 0 { return -1 }
+    defer { let _ = Archive.release(plugins) }
+    let .Some(list) = package_entries(plugins,128) else { return -1 }
+    let found = -1i32
+    for item in list {
+        if !item.directory || !item.name.ends_with(".appex") { continue }
+        let plugin = child_directory(plugins,item.name)
+        if plugin < 0 {
+            if found >= 0 { let _ = Archive.release(found) }
+            return -1
+        }
+        let web = web_plugin(plugin)
+        if !web { let _ = Archive.release(plugin); continue }
+        if found >= 0 {
+            let _ = Archive.release(plugin)
+            let _ = Archive.release(found)
+            return -1
+        }
+        found = plugin
+    }
+    if found < 0 { return -1 }
+    defer { let _ = Archive.release(found) }
+    child_directory(found,"Contents/Resources")
+}
+
+priv struct WebCopy {
+    remaining:u64 = 100000000
+    entries:u64 = 4096
+    manifest:bool = false
+    buffer:Vec<u8>
+}
+
+priv fn WebCopy.resource(mut state:WebCopy,parent:i32,name:str,destination:str) -> bool needs { Archive } {
+    // Recheck each opened file, even after enumeration. Refuse links,
+    // pipes and devices. The size budget includes all nested folders.
+    let file = Archive.relative(parent,std.bytes.of_str("$name\0"),0x21000004) ?? -1
+    if file < 0 { return false }
+    defer { let _ = Archive.release(file) }
+    let info = FileInfo {}
+    if Archive.info(file,mut info) != 0 || (info.mode & 0xf000) != 0x8000 || info.links != 1 ||
+            info.size < 0 || info.size.to_u64() > state.remaining { return false }
+    let length = info.size.to_u64()
+    state.remaining -= length
+    copy_stream(file,destination,length,mut state.buffer)
+}
+
+priv fn WebCopy.folder(mut state:WebCopy,source:i32,out:str,depth:u64) -> bool needs { Archive } {
+    if depth > 16 { return false }
+    let .Some(list) = package_entries(source,state.entries) else { return false }
+    state.entries -= list.len()
+    for item in list {
+        let name = item.name
+        let path = "$out/$name"
+        if path.len() > 1000 { return false }
+        if item.directory {
+            let child = child_directory(source,name)
+            if child < 0 { return false }
+            defer { let _ = Archive.release(child) }
+            if (Archive.directory(std.bytes.of_str("$path\0"),448) ?? -1) != 0 { return false }
+            if !state.folder(child,path,depth+1) { return false }
+        } else {
+            if !state.resource(source,name,path) { return false }
+            if depth == 0 && name == "manifest.json" { state.manifest = true }
+        }
+    }
+    true
+}
+
+// The caller owns a new private temporary directory. Never open the
+// app or load its executable, plug-in code or native messaging handler.
+pub fn copy_app_resources(source:str,output:str) -> bool needs { Archive } {
+    let app = Archive.acquire(std.bytes.of_str("$source\0"),0x01100100) ?? -1
+    if app < 0 { return false }
+    defer { let _ = Archive.release(app) }
+    let resources = web_resources(app)
+    if resources < 0 { return false }
+    defer { let _ = Archive.release(resources) }
+    let state = WebCopy { buffer:Vec.filled<u8>(262144,0) }
+    state.folder(resources,output,0) && state.manifest
+}

@@ -13,6 +13,7 @@ pub struct ExtensionImport {
     stale:bool = false
     inspect_only:bool = false
     scoped:bool = false
+    app:bool = false
     since:u64 = 0
     checking:bool = false
     archive:Option<Cocoa> = .None
@@ -24,9 +25,10 @@ pub struct PackageCopy {
     ok:bool = false
 }
 
-fn PackageCopy.copy_zip(mut job:PackageCopy) needs { Archive } {
-    if !std.text.ascii_lower_str(job.source).ends_with(".zip") { return }
-    job.ok = copy_package_file(job.source,job.output)
+fn PackageCopy.copy_package(mut job:PackageCopy) needs { Archive } {
+    let path = std.text.ascii_lower_str(job.source)
+    if path.ends_with(".app") { job.ok = copy_app_resources(job.source,job.output) }
+    else if path.ends_with(".zip") { job.ok = copy_package_file(job.source,job.output) }
 }
 
 // File providers can take time. Keep both the read and the private copy
@@ -34,7 +36,7 @@ fn PackageCopy.copy_zip(mut job:PackageCopy) needs { Archive } {
 pub fn package_worker(input:std.sync.Channel<PackageCopy>,output:std.sync.Channel<PackageCopy>) needs { Archive } {
     loop {
         let job = input.recv() catch { std.sync.ChannelClosed { .. } => { break } }
-        job.copy_zip()
+        job.copy_package()
         if output.send(move job) is .Err(_) { break }
     }
 }
@@ -98,12 +100,19 @@ pub fn NativeWindow.choose_package(mut b:NativeWindow,fixture:Option<Cocoa>) nee
         return
     }
     let picker = Apple.open_panel(Apple.open_class())
-    let zip = apple_string("zip")
-    defer Apple.release(zip)
-    if Apple.file_type(Apple.type_class(),zip) is .Some(kind) {
-        Apple.restrict_types(picker,Apple.single(Apple.list_class(),kind))
+    let types = Apple.make(Apple.array())
+    defer Apple.release(types)
+    for suffix in ["app","zip"] {
+        let text = apple_string(suffix)
+        defer Apple.release(text)
+        if Apple.file_type(Apple.type_class(),text) is .Some(kind) { Apple.push(types,kind) }
     }
-    let title = apple_string("Choose a WebExtension ZIP")
+    if Apple.count(types) > 0 { Apple.restrict_types(picker,types) }
+    Apple.choose_files(picker,true)
+    let message = apple_string("Choose a Mac app with one Safari web extension or a WebExtension ZIP. You’ll review access before it runs.")
+    Apple.panel_message(picker,message)
+    Apple.release(message)
+    let title = apple_string("Choose an Extension")
     Apple.set_title(picker,title)
     Apple.release(title)
     Apple.attach(b.window,Apple.selector(c"arteryPicker"),picker,1)
@@ -117,16 +126,21 @@ fn NativeWindow.start_copy(mut b:NativeWindow,input:std.sync.Channel<PackageCopy
     if !Apple.is_file(file) { return false }
     let .Some(path) = Apple.path(file) else { return false }
     let source = read_string(path,4096)
-    if source.is_empty() || !std.text.ascii_lower_str(source).ends_with(".zip") { return false }
+    let lower = std.text.ascii_lower_str(source)
+    let app = lower.ends_with(".app")
+    if !app && !lower.ends_with(".zip") { return false }
+    b.pending.app = app
     let manager = Apple.manager(Apple.files_class())
     let .Some(dir) = Apple.path(Apple.temporary_dir(manager)) else { return false }
     let folder = read_string(dir,4096)
     let key = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
     if folder.is_empty() || key.is_empty() { return false }
-    let output = "$folder/Artery-$key.zip"
+    let suffix = if app { "webextension" } else { "zip" }
+    let output = "$folder/Artery-$key.$suffix"
+    if app && (Archive.directory(std.bytes.of_str("$output\0"),448) ?? -1) != 0 { return false }
     let name = apple_string(output)
     defer Apple.release(name)
-    b.pending.archive = .Some(Apple.retain(Apple.file_url(Apple.url_class(),name)))
+    b.pending.archive = .Some(Apple.retain(Apple.package_url(Apple.url_class(),name,app)))
     b.pending.scoped = Apple.begin_access(file)
     let job = PackageCopy { source,output }
     b.pending.phase = .Snapshot
@@ -134,7 +148,7 @@ fn NativeWindow.start_copy(mut b:NativeWindow,input:std.sync.Channel<PackageCopy
     b.notice = ""
     b.dirty = true
     if input.is_closed() {
-        job.copy_zip()
+        job.copy_package()
         return job.ok
     }
     if input.send(move job) is .Err(_) { return false }
@@ -185,7 +199,8 @@ fn NativeWindow.ask_permission(mut b:NativeWindow,url:Cocoa,access:Access) needs
         else { "Artery withholds $withheld other permissions. WebKit doesn’t recognize $unknown of them. Some features may be unavailable." }
     let note = if access.storage { "Extension storage lasts until the tab closes." } else { "Extension storage is off." }
     let heading = apple_string("Open $site with an extension?")
-    let body = apple_string("Unverified package\n$label\n\nIt can read and change pages and matching frames on this host on any port, including sign-in forms. It may send data over the network.\n\n$note $limits Only use trusted packages and test accounts.")
+    let source = if b.pending.app { "Unverified web extension from the selected app" } else { "Unverified package" }
+    let body = apple_string("$source\n$label\n\nIt can read and change pages and matching frames on this host on any port, including sign-in forms. It may send data over the network.\n\n$note $limits Only use trusted packages and test accounts.")
     defer Apple.release(heading)
     defer Apple.release(body)
     Apple.alert_heading(alert,heading)
@@ -238,7 +253,11 @@ pub fn NativeWindow.poll_import(mut b:NativeWindow,input:std.sync.Channel<Packag
         if !input.is_closed() {
             if !quit && output.len() == 0 { return }
             let job = output.recv() catch { std.sync.ChannelClosed { .. } => { b.end_import(false,""); return } }
-            if !job.ok { b.end_import(false,"Couldn’t copy extension ZIP"); return }
+            if !job.ok {
+                let message = if b.pending.app { "Couldn’t read a single Safari web extension" } else { "Couldn’t copy extension ZIP" }
+                b.end_import(false,message)
+                return
+            }
         }
         if b.pending.stale { b.end_import(false,"Page changed"); return }
         b.read_manifest()
@@ -252,11 +271,11 @@ pub fn NativeWindow.poll_import(mut b:NativeWindow,input:std.sync.Channel<Packag
     if reply == 2 { b.end_import(false,""); return }
     let .Some(url) = b.current_source() else { b.end_import(false,"Page changed"); return }
     if b.pending.phase is .Picker {
-        if !b.start_copy(input) { b.end_import(false,"Choose a ZIP up to 100 MB") }
+        if !b.start_copy(input) { b.end_import(false,"Choose an app or ZIP with an extension up to 100 MB") }
         return
     }
     let .Some(ext) = Apple.attached(b.window,Apple.selector(c"arteryPackage")) else {
-        b.end_import(false,"Invalid extension ZIP")
+        b.end_import(false,"Invalid web extension")
         return
     }
     let .Some(access) = inspect_package(ext,url) else {
