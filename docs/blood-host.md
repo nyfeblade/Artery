@@ -1,4 +1,4 @@
-# Artery Blood 0.21.0 for macOS
+# Artery Blood 0.22.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -19,7 +19,19 @@ Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, 
 
 An approved extension can read and change the site and matching frames on any port, including sign-in forms. It can send data over the network. The tab shares ordinary site cookies. Closing it cannot undo account or website changes. Buttons inside the webpage may come from the site itself. Artery grants only the host pattern and temporary extension storage if requested. It does not verify publishers, unlock vaults, index accounts or install packages persistently.
 
-The [importer](../native/extension_import.blood) uses a read-only file selection and copies up to 100 MB into a private temporary file. This limit covers compressed bytes. Expanded size is not bounded by Artery. A crash may leave temporary files. [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
+The [importer](../native/extension_import.blood) opens the selected file for reading and copies up to 100 MB into a private temporary file. This limit covers compressed bytes. Expanded size is not bounded by Artery. A crash may leave temporary files. [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
+
+## Downloads and uploads
+
+Follow a download link in an ordinary tab. Check the source on the Mac save sheet and pick a new name. The source tab can close once the transfer is running. Each window keeps its own list of up to eight active and 32 finished downloads in memory. Files you save from a private window remain on disk.
+
+Open **Downloads** with **⌥⌘L**, Browse, ⌘K or the arrow that appears during a transfer. Tab and the up and down arrows select a file. The left and right arrows move between groups of four. Press Return to show a saved item in Finder. Delete cancels a transfer or forgets a finished item. **Clear finished** leaves saved files and active transfers alone. Closing a window or quitting with active downloads asks whether to stop them. Restart interrupted transfers from their source pages.
+
+[WebKit](https://developer.apple.com/documentation/webkit/wkdownloaddelegate) writes into a fresh [temporary directory](https://developer.apple.com/documentation/foundation/filemanager/searchpathdirectory/itemreplacementdirectory) on the selected volume. After completion, [Artery](../native/transfers.blood) uses an exclusive rename. A file created at the chosen location during transfer wins the name. Artery never opens a download automatically.
+
+For uploads, check the requesting frame’s origin on the Open sheet. A website can read and send the files you choose. A folder can include nested files. [Artery’s picker](../native/file_picker.blood) uses [WebKit’s selection parameters](https://developer.apple.com/documentation/webkit/wkopenpanelparameters) and checks the selected tab, document and page URL again on return. Switch away or reload to invalidate a pending upload. WebKit manages subframe lifetime.
+
+The sandbox allows [read and write access to user-selected files](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write). The browser has no blanket Downloads folder entitlement.
 
 ## New Tab and Appearance
 
@@ -39,7 +51,7 @@ These are Blood UI renders of the app’s own window during a private test. They
 
 ## Links and recovery
 
-A user-opened popup becomes a separate tab. WebKit handles the relationship between the two pages, including links that request `noopener`. Closing the new tab returns to its opener when available. Automatic popups are disabled. The [navigation policy](../native/policy.blood) checks page actions and responses. Unsupported app links and attachments leave the page in place. Download support is still pending in this host.
+A user-opened popup becomes a separate tab. WebKit handles the relationship between the two pages, including links that request `noopener`. Closing the new tab returns to its opener when available. Automatic popups are disabled. The [navigation policy](../native/policy.blood) checks page actions and responses. Unsupported app links leave the page in place. Top-level attachments go to the download delegate. Embedded attachments and downloads from extension tabs are blocked.
 
 After a failed GET, choose **Retry** or press **⌘R** to request the failed address. When the previous page is still visible, the toolbar keeps that page’s address. A failed form POST does not get a Retry button. Return to the form to try again. If WebKit reports a process exit, Artery clears Find and offers recovery for eligible pages. There is no guarantee that a draft inside a terminated process can be recovered.
 
@@ -97,7 +109,7 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension, file and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
@@ -110,6 +122,24 @@ python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 ```
+
+## 0.22 verification
+
+[Core tests](results/blood-host/0.22/core.log) passed in both Blood engines, 54 in each. [App checks](results/blood-host/0.22/host.log) include 68 results for the browser, transfers, extensions and profile. [Local executable linkage](results/blood-host/0.22/linkage.txt) shows the direct framework dependencies. The separately rebuilt distribution has its own checksum in SHA256SUMS.
+
+![Downloads at the minimum window size](results/blood-host/0.22/downloads.png)
+
+The [720 × 440 run](results/blood-host/0.22/minimum.log) captured the Blood UI layer in an instrumented copy of the app with two active downloads and five prior results. It omits native window buttons and the WebKit layer. The failures shown here are deliberate test cases.
+
+The [loopback driver](../tests/blood_files.py) signs a copy of the app with a test identity. It supplies test files, substitutes picker choices inside its own sandbox and records Finder requests without opening Finder. [Blood checks](../native/file_checks.blood) cover stale selections after switching tabs or reloading the same page, one and multiple uploads, cancellation, progress with and without a known size, keyboard controls, concurrent downloads and two-window quit behavior. WebKit posted the exact expected bytes. The driver compared three saved files, checked macOS quarantine metadata, verified existing and competing files remained intact, and checked that all eight staging directories were removed. It checked specific test filenames and content markers in the profile.
+
+The optional [native dialog check](results/blood-host/0.22/sheets.log) also opened and cancelled the system Open and Save sheets. Its handler always refuses a selection from those sheets. Run it separately to avoid opening system dialogs during routine tests.
+
+```sh
+python3 tests/blood_files.py ".build/Artery Blood.app" --sheets
+```
+
+Each run logged ten empty-path `sandbox_extension_issue_file` diagnostics during downloads. The cause is unresolved. Native acceptance outside the container, actual Finder reveal, nested folders, external and cloud volumes, disk exhaustion and recovery after force-quit still need testing. A crash can leave temporary data behind. The app discards download resume data.
 
 ## 0.21 verification
 
@@ -197,4 +227,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over site icons, data clearing, bookmark transfers, file dialogs, downloads, media permissions, extension access and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while bringing over site icons, data clearing, bookmark transfers, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.

@@ -39,18 +39,19 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 
 // The tab owns only the URL needed to retry an ordinary GET. Never keep
 // a request body or replay a form submission as a GET.
-priv fn decide_action(owner:Cocoa,action:Cocoa) -> bool needs { Apple } {
+priv fn decide_action(owner:Cocoa,action:Cocoa) -> i64 needs { Apple } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
     let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
-    if limited && frame.is_none() { page_event(owner.raw,9); return false }
+    if limited && frame.is_none() { page_event(owner.raw,9); return 0 }
     if !permitted_action(action) {
         if top || frame.is_none() { page_event(owner.raw,9) }
-        return false
+        return 0
     }
     if Apple.download_action(action) {
-        if top || frame.is_none() { page_event(owner.raw,10) }
-        return false
+        if (top || frame.is_none()) && !limited { return 2 }
+        page_event(owner.raw,10)
+        return 0
     }
     if top {
         let request = Apple.action_request(action)
@@ -58,26 +59,26 @@ priv fn decide_action(owner:Cocoa,action:Cocoa) -> bool needs { Apple } {
         if limited && Apple.url(request) is .Some(url) {
             if !within_grant(owner,url) {
                 if get { leave_site(owner,url) } else { page_event(owner.raw,9) }
-                return false
+                return 0
             }
         }
         Apple.associate(owner,Apple.selector(c"arteryRequestURL"),if get { Apple.url(request) } else { .None },1)
     }
-    true
+    1
 }
 
-priv fn decide_response(owner:Cocoa,response:Cocoa) -> bool needs { Apple } {
+priv fn decide_response(owner:Cocoa,response:Cocoa) -> i64 needs { Apple } {
     let top = Apple.response_main(response)
     let resource = Apple.resource(response)
-    let .Some(url) = Apple.url(resource) else { return false }
+    let .Some(url) = Apple.url(resource) else { return 0 }
     if !permits_url(url,!top,false) {
         if top { page_event(owner.raw,9) }
-        return false
+        return 0
     }
     if top && Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() && !within_grant(owner,url) {
         // The network request has already happened. Never replay the response.
         page_event(owner.raw,9)
-        return false
+        return 0
     }
     let attachment = false
     if Apple.kind(resource,Apple.http_class()) {
@@ -89,26 +90,27 @@ priv fn decide_response(owner:Cocoa,response:Cocoa) -> bool needs { Apple } {
         }
     }
     if attachment || !Apple.can_display(response) {
-        if top { page_event(owner.raw,10) }
-        return false
+        if top && Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_none() { return 2 }
+        if top || attachment { page_event(owner.raw,10) }
+        return 0
     }
-    true
+    1
 }
 
 @c_fn("artery_policy")
 pub fn policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.Ptr<PolicyBlock>) {
-    let allowed = provide { Apple } {
+    let choice = provide { Apple } {
         let owner = Cocoa { raw:receiver }
         if sel == Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw {
             decide_action(owner,Cocoa { raw:item })
         } else { decide_response(owner,Cocoa { raw:item }) }
     }
     // WKNavigationActionPolicy and WKNavigationResponsePolicy both use
-    // NSInteger with Cancel = 0 and Allow = 1.
+    // NSInteger with Cancel = 0, Allow = 1 and Download = 2.
     provide { std.Unsafe } {
         let header = decision.read()
         provide { Policy } {
-            Policy.decide(header.invoke.raw(),decision.raw(),if allowed { 1 } else { 0 })
+            Policy.decide(header.invoke.raw(),decision.raw(),choice)
         }
     }
 }

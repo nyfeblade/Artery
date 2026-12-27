@@ -1,4 +1,6 @@
-# Files in Artery 0.10
+# Files in the Artery desktop alpha
+
+For the standalone Blood build, see [Downloads and uploads](blood-host.md#downloads-and-uploads). This guide and its test results describe the earlier Swift adapter introduced in 0.10.
 
 ## Save a file
 

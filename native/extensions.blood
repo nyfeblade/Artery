@@ -1,12 +1,5 @@
 namespace artery
 
-pub fn NativeWindow.extension_notice(mut b:NativeWindow,text:str) needs { Apple } {
-    b.notice = text.clone()
-    b.notice_kind = 0
-    b.until = Apple.clock(8)+3000000000
-    b.dirty = true
-}
-
 // Neither a controller nor its grants enter a saved session or a duplicate.
 pub struct Extension {
     controller:Cocoa
@@ -39,7 +32,7 @@ pub fn Extension.stop(move e:Extension) needs { Apple } {
     Apple.closed_window(e.controller,e.target)
     Apple.associate(e.target,Apple.selector(c"arteryWebView"),.None,0)
     Apple.associate(e.target,Apple.selector(c"arteryContext"),.None,0)
-    Apple.extension_delegate(e.controller,.None)
+    Apple.set_delegate(e.controller,.None)
     let _ = Apple.unload_context(e.controller,e.context,.None)
     clear_grants(e.context)
     Apple.release(e.controller)
@@ -108,13 +101,13 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     let obj = Apple.make(Apple.class_named(c"ArteryExtensionTarget"))
     let storage = apple_string("storage")
     defer Apple.release(storage)
-    Apple.extension_delegate(controller,.Some(obj))
+    Apple.set_delegate(controller,.Some(obj))
     Apple.grant_site(context,3,pattern)
     if access.storage { Apple.grant_named(context,3,storage) }
     if !Apple.allowed_url(context,url) || Apple.all_urls(context) || Apple.private_data(context) ||
         Apple.permitted(context,storage) != access.storage || !Apple.load_context(controller,context,.None) {
         clear_grants(context)
-        Apple.extension_delegate(controller,.None)
+        Apple.set_delegate(controller,.None)
         Apple.release(controller)
         Apple.release(context)
         Apple.release(obj)
@@ -133,7 +126,7 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     Apple.attach(obj,Apple.selector(c"arteryOrigin"),full,1)
     Apple.attach(obj,Apple.selector(c"arteryWebView"),view,0)
     Apple.attach(obj,Apple.selector(c"arteryContext"),context,0)
-    set_ext_number(obj,Apple.selector(c"arterySelected"),1)
+    set_associated_number(obj,Apple.selector(c"arterySelected"),1)
     configure_page(view,observer)
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
         w.tabs_revision += 1
@@ -157,19 +150,19 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
 pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
     let target = e.target
     let flag = Apple.selector(c"arterySelected")
-    if (ext_number(target,flag) == 1) != selected {
-        set_ext_number(target,flag,if selected { 1 } else { 0 })
+    if (associated_number(target,flag) == 1) != selected {
+        set_associated_number(target,flag,if selected { 1 } else { 0 })
         if !selected { dismiss_popup(target) }
         Apple.focused_window(e.controller,if selected { .Some(target) } else { .None })
     }
     if !selected { return "" }
-    let deadline = ext_number(target,Apple.selector(c"arteryDeadline"))
+    let deadline = associated_number(target,Apple.selector(c"arteryDeadline"))
     if deadline != 0 && Apple.clock(8) >= deadline {
         dismiss_popup(target)
-        set_ext_number(target,Apple.selector(c"arteryStatus"),1)
+        set_associated_number(target,Apple.selector(c"arteryStatus"),1)
     }
     let errors = Apple.errors(e.context)
-    let status = if ext_number(target,Apple.selector(c"arteryStatus")) != 0 { "timeout" }
+    let status = if associated_number(target,Apple.selector(c"arteryStatus")) != 0 { "timeout" }
         else if Apple.count(errors) == 0 { "clear" } else { "reported" }
     for i in 0..Apple.count(errors) {
         if Apple.error_code(Apple.at_index(errors,i)) == 6 { status = "background" }
@@ -189,18 +182,18 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
         dismiss_popup(obj)
         if shown { return }
     }
-    if ext_number(obj,Apple.selector(c"arteryDeadline")) != 0 { return }
+    if associated_number(obj,Apple.selector(c"arteryDeadline")) != 0 { return }
     let action = Apple.tab_action(addon.context,obj)
     if action is .Some(item) {
         if Apple.enabled(item) {
-            set_ext_number(obj,Apple.selector(c"arteryStatus"),0)
-            set_ext_number(obj,Apple.selector(c"arterySelected"),1)
-            if Apple.presents(item) { set_ext_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000) }
+            set_associated_number(obj,Apple.selector(c"arteryStatus"),0)
+            set_associated_number(obj,Apple.selector(c"arterySelected"),1)
+            if Apple.presents(item) { set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000) }
             Apple.perform_action(addon.context,obj)
             return
         }
     }
-    b.extension_notice("Extension action unavailable")
+    b.notify("Extension action unavailable")
 }
 
 pub fn NativeWindow.has_extension(b:NativeWindow) -> bool {
@@ -241,6 +234,6 @@ pub fn NativeWindow.leave_extension(mut b:NativeWindow,i:u64,id:u64,observer:Coc
         if id == b.active && !b.covered { b.focus_page() }
     }
     let _ = Apple.navigate(view,request)
-    if b.active == id { b.extension_notice("Extension access ended") }
+    if b.active == id { b.notify("Extension access ended") }
     b.dirty = true
 }

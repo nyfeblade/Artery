@@ -1,0 +1,183 @@
+namespace artery
+
+// The AppKit completion only records a response. The next host poll checks
+// the window, selection, document and address before replying to WebKit.
+@derive(Copy)
+pub struct FileChoice {
+    target:Cocoa
+    ticket:u64
+    picker:Option<Cocoa> = .None
+    upload:bool = false
+    many:bool = false
+    folders:bool = false
+}
+
+fn FileChoice.release(choice:FileChoice) needs { Apple } {
+    Apple.release(choice.target)
+    if choice.picker is .Some(panel) { Apple.release(panel) }
+}
+
+fn FileChoice.current(choice:FileChoice,b:NativeWindow) -> bool needs { Apple } {
+    if b.covered || b.files.closing { return false }
+    let obj = choice.target
+    let .Some(owner) = Apple.attached(obj,Apple.selector(c"arteryFileOwner")) else { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    if page.observer.raw != owner.raw || page.failed { return false }
+    let .Some(window) = Apple.event_window(page.view) else { return false }
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    let doc = Apple.selector(c"arteryFileDocument")
+    if window.raw != b.window.raw || associated_number(obj,epoch) != associated_number(window,epoch) ||
+        associated_number(obj,doc) != associated_number(owner,doc) || associated_number(obj,Apple.selector(c"arteryFileDone")) != 0 { return false }
+    // Converting a response to WKDownload rolls the provisional address
+    // back to the committed document. Its own response supplies the origin.
+    // Uploads must still match the exact page address, including the query.
+    if !choice.upload { return true }
+    let old = Apple.attached(obj,Apple.selector(c"arteryFileAddress"))
+    let now = Apple.url(page.view)
+    if old is .Some(address) {
+        let .Some(url) = now else { return false }
+        if !Apple.equal(address,Apple.address(url)) { return false }
+        if !page.committed || page.provisional || !restorable_address(page.address) { return false }
+        return true
+    }
+    false
+}
+
+fn file_origin(obj:Cocoa) -> str needs { Apple } {
+    if Apple.attached(obj,Apple.selector(c"arteryFileOrigin")) is .Some(origin) {
+        let scheme = read_string(Apple.origin_scheme(origin),16)
+        if scheme != "https" && scheme != "http" { return "" }
+        let .Some(text) = Apple.host(origin) else { return "" }
+        let host = read_string(text,256)
+        if host.is_empty() { return "" }
+        let port = Apple.origin_port(origin)
+        return if port > 0 { "$scheme://$host:$port" } else { "$scheme://$host" }
+    }
+    let .Some(response) = Apple.attached(obj,Apple.selector(c"arteryResponse")) else { return "" }
+    let .Some(url) = Apple.url(response) else { return "" }
+    let address = read_string(Apple.address(url),65536)
+    if address.starts_with("blob:") { return "this page" }
+    if !restorable_address(address) || Apple.user(url).is_some() || Apple.password(url).is_some() { return "" }
+    let scheme = address.split(":")[0]
+    let host = authority(address)
+    if host.is_empty() { "" } else { "$scheme://$host" }
+}
+
+fn file_suggestion(obj:Cocoa) -> str needs { Apple } {
+    let .Some(text) = Apple.attached(obj,Apple.selector(c"arteryFilename")) else { return "Download" }
+    suggested_file(read_string(text,4096))
+}
+
+fn FileChoice.present(mut choice:FileChoice,window:Cocoa,origin:str) needs { Apple,objc.BlockRuntime } {
+    let picker = if choice.upload { Apple.open_panel(Apple.open_class()) } else { Apple.save_panel(Apple.save_class()) }
+    let message = if choice.upload {
+        Apple.allow_many(picker,choice.many)
+        Apple.choose_folders(picker,choice.folders)
+        Apple.choose_files(picker,!choice.folders)
+        if choice.folders { "Share a folder and its contents with $origin" } else { "Choose files to share with $origin" }
+    } else {
+        let name = apple_string(file_suggestion(choice.target))
+        Apple.suggest(picker,name)
+        Apple.release(name)
+        Apple.allow_dirs(picker,true)
+        "Save from $origin using a new filename"
+    }
+    let text = apple_string(message)
+    Apple.panel_message(picker,text)
+    Apple.release(text)
+    choice.picker = .Some(Apple.retain(picker))
+    let ticket = choice.ticket
+    let number = Apple.window_number(window)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryChoiceTicket")) == ticket {
+                set_associated_number(w,Apple.selector(c"arteryChoiceResult"),if code == 1 { 1 } else { 2 })
+                wake_app()
+            }
+        }
+    })
+    Apple.present_sheet(picker,window,reply)
+    objc.block_release(move reply)
+}
+
+fn accept_upload(urls:Cocoa,many:bool) -> bool needs { Apple } {
+    let count = Apple.count(urls)
+    if count == 0 || (!many && count != 1) { return false }
+    for i in 0..count {
+        if !Apple.is_file(Apple.at_index(urls,i)) { return false }
+    }
+    true
+}
+
+fn NativeWindow.finish_choice(mut b:NativeWindow,selection:Option<Cocoa>) needs { Apple,FileReply } {
+    let .Some(choice) = b.files.choice else { return }
+    b.files.choice = .None
+    set_associated_number(b.window,Apple.selector(c"arteryChoiceTicket"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryChoiceResult"),0)
+    defer choice.release()
+    let obj = choice.target
+    let .Some(value) = selection else { drop_request(obj); return }
+    if !choice.current(b) { drop_request(obj); b.notify("Page changed"); return }
+    if choice.upload {
+        if accept_upload(value,choice.many) { answer_file(obj,.Some(value)) }
+        else { answer_file(obj,.None) }
+        return
+    }
+    b.files.serial += 1
+    let file = Transfer { id:b.files.serial,label:suggested_file(read_string(Apple.nfc(Apple.leaf(value)),4096)) }
+    file.prepare(obj,value)
+    if file.target.is_none() {
+        drop_request(obj)
+        b.notify(file.detail)
+    } else {
+        b.notice = ""
+        b.until = 0
+    }
+    b.files.items.push(move file)
+    b.files.changed = true
+}
+
+pub fn NativeWindow.poll_files(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime } {
+    if b.files.choice is .Some(choice) {
+        let code = associated_number(b.window,Apple.selector(c"arteryChoiceResult"))
+        if code != 0 && choice.picker is .Some(panel) {
+            // The picker probe only exercises cancellation. Even a
+            // concurrent selection cannot grant the test page a user file.
+            if b.files.fixture && code == 2 { b.files.cancellations += 1 }
+            let selection:Option<Cocoa> = if b.files.fixture || code != 1 { .None } else if choice.upload { .Some(Apple.choices(panel)) } else { Apple.url(panel) }
+            b.finish_choice(selection)
+        }
+    }
+    let inbox = b.files.inbox
+    let i = 0u64
+    while i < Apple.count(inbox) {
+        let obj = Apple.at_index(inbox,i)
+        let choice = FileChoice { target:obj,ticket:Apple.clock(8) }
+        if Apple.attached(obj,Apple.selector(c"arteryFileParams")) is .Some(parameters) {
+            choice.upload = true
+            choice.many = Apple.multiple(parameters)
+            choice.folders = Apple.folders(parameters)
+        }
+        if !choice.current(b) || b.files.choice.is_some() || Apple.sheet(b.window).is_some() ||
+            (!choice.upload && b.files.active() >= 8) {
+            if !choice.upload { b.notify("Couldn’t start download") }
+            drop_request(obj)
+            Apple.pop(inbox,i)
+            continue
+        }
+        if Apple.attached(obj,Apple.selector(c"arteryFileReply")).is_none() { i += 1; continue }
+        let origin = file_origin(obj)
+        if origin.is_empty() {
+            drop_request(obj)
+            Apple.pop(inbox,i)
+            b.notify("File request blocked")
+            continue
+        }
+        choice.target = Apple.retain(obj)
+        Apple.pop(inbox,i)
+        set_associated_number(b.window,Apple.selector(c"arteryChoiceTicket"),choice.ticket)
+        if !b.files.fixture { choice.present(b.window,origin) }
+        b.files.choice = .Some(choice)
+    }
+}

@@ -51,7 +51,7 @@ priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
 
 priv fn supported(command:str) -> bool {
     match command {
-        "devices" | "downloads" | "sites" => false
+        "devices" | "sites" => false
         "importBookmarks" | "exportBookmarks" | "undoBookmarks" | "sessionFolder" => false
         _ => true
     }
@@ -77,6 +77,7 @@ priv fn limit_commands(mut p:Palette) {
 pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
     if visible == b.covered { return }
     b.covered = visible
+    if !visible { b.files.visible = false }
     // Blood UI puts its input-blocking Metal layer above the web views.
     // Keep both documents visible, including while filtering the palette.
     if visible { let _ = Apple.focus(b.window,b.editor) }
@@ -97,6 +98,18 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.focus_page()
         return
     }
+    if cmd == "downloads" {
+        b.overlay(true)
+        show_palette(b.slot,b.handle,7)
+        b.files.visible = true
+        b.files.changed = true
+        b.dirty = true
+        return
+    }
+    if cmd.ends_with("Download") || cmd == "clearDownloads" {
+        b.file_command(cmd,r.id)
+        return
+    }
     if cmd == "reviewExtension" || cmd == "showExtension" || cmd == "endExtension" {
         if id != b.active || !b.has_extension() { return }
         if cmd == "reviewExtension" {
@@ -109,6 +122,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     if cmd == "chooseSplit" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
         let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, _ => 5 }
+        b.files.visible = false
         b.overlay(true)
         show_palette(b.slot,b.handle,scope)
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => limit_commands(mut d.state.palette) }
@@ -127,7 +141,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.show_extension()
     } else if cmd == "endExtension" {
         tab_change(mut b,"close",id)
-        b.extension_notice("Extension tab closed")
+        b.notify("Extension tab closed")
     } else if is_find(cmd) {
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
@@ -189,12 +203,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
 
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
-priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
     if b.dirty { b.refresh() }
     b.act(item)
 }
 
-pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
     b.pane_input()
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox

@@ -53,3 +53,21 @@ test "downloads command is local in both regular and private windows" {
         assert search.rows[search.index(0)].command == "downloads"
     }
 }
+
+test "suggested file names cannot supply paths, hidden prefixes or direction overrides" {
+    assert suggested_file("../a\\b/.  .résumé:2026.pdf.. ") == "résumé2026.pdf"
+    assert suggested_file("report‮fdp.exe\n") == "reportfdp.exe"
+    assert suggested_file("/. .") == "Download"
+    assert suggested_file("dir/") == "Download"
+    assert suggested_file("   notes.txt") == "notes.txt"
+    let name = ""
+    for _ in 0..81 { name.push("語") }
+    assert suggested_file(name) == "Download"
+}
+
+test "download progress handles missing totals and large responses" {
+    assert transfer_percent(-1,44) == 0 && transfer_percent(12,0) == 101
+    assert transfer_percent(10,-1) == 101 && transfer_percent(1,3) == 33
+    assert transfer_percent(4500000000000000000,9000000000000000000) == 50
+    assert transfer_percent(88,66) == 100
+}

@@ -1,0 +1,134 @@
+namespace artery
+
+// Each transfer has its own delegate. The window inbox owns it until the
+// host takes it. No callback borrows a live Blood scene or a tab model.
+pub fn register_file_delegates(cls:ObjcClass) needs { Apple } {
+    for name in [c"webView:navigationAction:didBecomeDownload:",c"webView:navigationResponse:didBecomeDownload:"] {
+        assert Apple.add_triple(cls,Apple.selector(name),Apple.download_imp(),c"v@:@@@")
+    }
+    assert Apple.add_sheet_callback(cls,Apple.selector(c"webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"),
+        Apple.upload_imp(),c"v@:@@@@?")
+    let target = Apple.subclass(Apple.base(),c"ArteryFileTarget",0)
+    if Apple.protocol_named(c"WKDownloadDelegate") is .Some(proto) { assert Apple.add_protocol(target,proto) }
+    assert Apple.add_sheet_callback(target,Apple.selector(c"download:decideDestinationUsingResponse:suggestedFilename:completionHandler:"),
+        Apple.destination_imp(),c"v@:@@@@?")
+    assert Apple.add_event(target,Apple.selector(c"downloadDidFinish:"),Apple.saved_imp(),c"v@:@")
+    assert Apple.add_triple(target,Apple.selector(c"download:didFailWithError:resumeData:"),Apple.interrupted_imp(),c"v@:@@@")
+    Apple.register(target)
+}
+
+pub fn advance_document(observer:Cocoa) needs { Apple } {
+    let revision = Apple.selector(c"arteryFileDocument")
+    set_associated_number(observer,revision,associated_number(observer,revision)+1)
+}
+
+pub fn NativeWindow.record_selection(b:NativeWindow) needs { Apple } {
+    let key = Apple.selector(c"arteryFileTab")
+    if associated_number(b.window,key) != b.active {
+        set_associated_number(b.window,key,b.active)
+        let epoch = Apple.selector(c"arteryFileEpoch")
+        set_associated_number(b.window,epoch,associated_number(b.window,epoch)+1)
+    }
+}
+
+fn file_request(observer:Cocoa,view:Cocoa) -> Option<Cocoa> needs { Apple } {
+    let .Some(window) = Apple.event_window(view) else { return .None }
+    let .Some(inbox) = Apple.attached(window,Apple.selector(c"arteryFiles")) else { return .None }
+    if Apple.count(inbox) >= 8 || Apple.sheet(window).is_some() { return .None }
+    let obj = Apple.make(Apple.class_named(c"ArteryFileTarget"))
+    Apple.attach(obj,Apple.selector(c"arteryFileOwner"),observer,1)
+    if Apple.url(view) is .Some(url) { Apple.attach(obj,Apple.selector(c"arteryFileAddress"),Apple.address(url),1) }
+    let key = Apple.selector(c"arteryFileDocument")
+    set_associated_number(obj,key,associated_number(observer,key))
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(obj,epoch,associated_number(window,epoch))
+    Apple.push(inbox,obj)
+    Apple.release(obj)
+    wake_app()
+    .Some(obj)
+}
+
+@c_fn("artery_new_download")
+pub fn new_download(receiver:u64,_sel:u64,web:u64,_item:u64,task:u64) {
+    provide { Apple } {
+        let download = Cocoa { raw:task }
+        if file_request(Cocoa { raw:receiver },Cocoa { raw:web }) is .Some(obj) {
+            Apple.attach(obj,Apple.selector(c"arteryDownload"),download,1)
+            Apple.set_delegate(download,.Some(obj))
+        } else { Apple.stop_download(download,.None) }
+    }
+}
+
+// Both delegate completions have the same ABI, void (^)(id _Nullable).
+// Copy the block on receipt (OBJC_ASSOCIATION_COPY_NONATOMIC). Detach it
+// before invocation so a synchronous callback cannot reply twice.
+extern service FileReply {
+    @indirect fn send(fp:u64,block:u64,value:u64)
+}
+
+fn hold_file_reply(obj:Option<Cocoa>,reply:std.ffi.Ptr<PolicyBlock>) needs { Apple,std.Unsafe,FileReply } {
+    let invoke = reply.read().invoke.raw()
+    if obj is .Some(target) {
+        let key = Apple.selector(c"arteryFileReply")
+        if Apple.attached(target,key).is_none() {
+            set_associated_number(target,Apple.selector(c"arteryFileInvoke"),invoke)
+            Apple.attach(target,key,Cocoa { raw:reply.raw() },3)
+            wake_app()
+            return
+        }
+    }
+    FileReply.send(invoke,reply.raw(),0)
+}
+
+pub fn answer_file(obj:Cocoa,value:Option<Cocoa>) needs { Apple,FileReply } {
+    let key = Apple.selector(c"arteryFileReply")
+    let .Some(block) = Apple.attached(obj,key) else { return }
+    let invoke = associated_number(obj,Apple.selector(c"arteryFileInvoke"))
+    let result = if value is .Some(url) { url.raw } else { 0u64 }
+    let keep = Apple.retain(block)
+    Apple.associate(obj,key,.None,1)
+    FileReply.send(invoke,keep.raw,result)
+    Apple.release(keep)
+}
+
+@c_fn("artery_download_destination")
+pub fn file_destination(receiver:u64,_sel:u64,_task:u64,response:u64,name:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple,FileReply } {
+            let target = Cocoa { raw:receiver }
+            Apple.attach(target,Apple.selector(c"arteryResponse"),Cocoa { raw:response },1)
+            Apple.attach(target,Apple.selector(c"arteryFilename"),Cocoa { raw:name },1)
+            hold_file_reply(.Some(target),reply)
+        }
+    }
+}
+
+@c_fn("artery_upload")
+pub fn file_upload(receiver:u64,_sel:u64,web:u64,parameters:u64,frame:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple,FileReply } {
+            let request = file_request(Cocoa { raw:receiver },Cocoa { raw:web })
+            if request is .Some(obj) {
+                Apple.attach(obj,Apple.selector(c"arteryFileParams"),Cocoa { raw:parameters },1)
+                Apple.attach(obj,Apple.selector(c"arteryFileOrigin"),Apple.origin(Cocoa { raw:frame }),1)
+            }
+            hold_file_reply(request,reply)
+        }
+    }
+}
+
+@c_fn("artery_download_saved")
+pub fn file_saved(receiver:u64,_sel:u64,_task:u64) {
+    provide { Apple } {
+        set_associated_number(Cocoa { raw:receiver },Apple.selector(c"arteryFileDone"),1)
+        wake_app()
+    }
+}
+
+@c_fn("artery_interrupted")
+pub fn file_interrupted(receiver:u64,_sel:u64,_task:u64,_error:u64,_resume:u64) {
+    provide { Apple } {
+        set_associated_number(Cocoa { raw:receiver },Apple.selector(c"arteryFileDone"),2)
+        wake_app()
+    }
+}

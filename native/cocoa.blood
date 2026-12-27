@@ -17,6 +17,46 @@ pub struct Rect { x:f64, y:f64, w:f64, h:f64 }
 pub struct Point { x:f64, y:f64 }
 
 extern service Apple {
+    // WKDownload and the native Save / Open sheets.
+    @c_symbol("artery_new_download") fn download_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
+    @c_symbol("artery_download_destination") fn destination_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    @c_symbol("artery_upload") fn upload_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    @c_symbol("artery_download_saved") fn saved_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_interrupted") fn interrupted_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
+    fn unlink_payload(@ptr path:[u8]) -> i32 = "unlink"
+    fn publish(@ptr old:[u8],@ptr path:[u8],flags:u32) -> i32 fails { std.os.Errno } = "renamex_np"
+    fn remove_empty(@ptr path:[u8]) -> i32 = "rmdir"
+    @objc("progress") fn progress(task:Cocoa) -> Cocoa
+    @objc("completedUnitCount") fn completed(progress:Cocoa) -> i64
+    @objc("totalUnitCount") fn total(progress:Cocoa) -> i64
+    @objc("expectedContentLength") fn expected(response:Cocoa) -> i64
+    @objc("cancel:") fn stop_download(task:Cocoa,callback:Option<Cocoa>)
+    @objc("cancel:") fn cancel_download(task:Cocoa,callback:objc.ObjcBlock<fn(u64) -> ()>)
+    @objc_block("repeatable") fn cancel_reply(f:|u64| -> ()) -> objc.ObjcBlock<fn(u64) -> ()>
+    @objc_class("NSByteCountFormatter") fn byte_class() -> ObjcClass
+    @objc("stringFromByteCount:countStyle:") fn byte_label(cls:ObjcClass,count:i64,style:i64) -> Cocoa
+    @objc("securityOrigin") fn origin(frame:Cocoa) -> Cocoa
+    @objc("protocol") fn origin_scheme(origin:Cocoa) -> Cocoa
+    @objc("port") fn origin_port(origin:Cocoa) -> i64
+    @objc("allowsDirectories") fn folders(parameters:Cocoa) -> bool
+    @objc("allowsMultipleSelection") fn multiple(parameters:Cocoa) -> bool
+    @objc("setAllowsMultipleSelection:") fn allow_many(panel:Cocoa,on:bool)
+    @objc("setCanChooseDirectories:") fn choose_folders(panel:Cocoa,on:bool)
+    @objc("setCanChooseFiles:") fn choose_files(panel:Cocoa,on:bool)
+    @objc("URLs") fn choices(panel:Cocoa) -> Cocoa
+    @objc("cancel:") fn cancel_picker(panel:Cocoa,sender:Option<Cocoa>)
+    @objc("setMessage:") fn panel_message(panel:Cocoa,text:Cocoa)
+    @objc_class("NSSavePanel") fn save_class() -> ObjcClass
+    @objc("savePanel") fn save_panel(cls:ObjcClass) -> Cocoa
+    @objc("setCanCreateDirectories:") fn allow_dirs(panel:Cocoa,on:bool)
+    @objc("setNameFieldStringValue:") fn suggest(panel:Cocoa,text:Cocoa)
+    @objc("precomposedStringWithCanonicalMapping") fn nfc(value:Cocoa) -> Cocoa
+    @objc("lastPathComponent") fn leaf(url:Cocoa) -> Cocoa
+    @objc("URLByAppendingPathComponent:") fn append(url:Cocoa,part:Cocoa) -> Cocoa
+    @objc("fileExistsAtPath:") fn exists(manager:Cocoa,path:Cocoa) -> bool
+    @objc("activateFileViewerSelectingURLs:") fn reveal(workspace:Cocoa,urls:Cocoa)
+    @objc("setHasDestructiveAction:") fn destructive(button:Cocoa,on:bool)
+    @objc("performClose:") fn request_close(window:Cocoa,sender:Option<Cocoa>)
     // AppKit sheets, the WebKit extension controller and its one-tab delegate.
     @objc_class("NSOpenPanel") fn open_class() -> ObjcClass
     @objc_class("NSAlert") fn alert_class() -> ObjcClass
@@ -75,7 +115,7 @@ extern service Apple {
     @objc("hasAccessToURL:") fn allowed_url(context:Cocoa,url:Cocoa) -> bool
     @objc("hasAccessToAllURLs") fn all_urls(context:Cocoa) -> bool
     @objc("hasAccessToPrivateData") fn private_data(context:Cocoa) -> bool
-    @objc("setDelegate:") fn extension_delegate(controller:Cocoa,obj:Option<Cocoa>)
+    @objc("setDelegate:") fn set_delegate(controller:Cocoa,obj:Option<Cocoa>)
     @objc("loadExtensionContext:error:") fn load_context(controller:Cocoa,context:Cocoa,err:Option<Cocoa>) -> bool
     @objc("unloadExtensionContext:error:") fn unload_context(controller:Cocoa,context:Cocoa,err:Option<Cocoa>) -> bool
     @objc("setWebExtensionController:") fn enable_extension(config:Cocoa,controller:Cocoa)
@@ -103,7 +143,7 @@ extern service Apple {
     @c_symbol("artery_ext_windows") fn ext_windows_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u64>
     fn add_windows(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
     @c_symbol("artery_ext_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
-    fn add_popup(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_sheet_callback(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
 
     @objc("URLForResource:withExtension:subdirectory:")
     fn resource_file(bundle:Cocoa,name:Cocoa,ext:Cocoa,directory:Cocoa) -> Option<Cocoa>
@@ -290,7 +330,7 @@ extern service Apple {
     fn register(cls:ObjcClass) = "objc_registerClassPair"
     fn add_event(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
     @c_symbol("artery_view_failed") fn error_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
-    fn add_error(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_triple(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
     fn add_load(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
     fn attach(owner:Cocoa, key:Cocoa, value:Cocoa, policy:u64) = "objc_setAssociatedObject"
     fn attached(owner:Cocoa, key:Cocoa) -> Option<Cocoa> = "objc_getAssociatedObject"
@@ -353,4 +393,12 @@ fn read_string(s:Cocoa,limit:u64) -> str needs { Apple } {
     if !Apple.utf8(s,mut buffer.slice_mut(0,count+1),count+1,4) { return "" }
     let _ = buffer.try_remove(count)
     std.text.from_utf8(buffer) ?? ""
+}
+
+pub fn associated_number(target:Cocoa,key:Cocoa) -> u64 needs { Apple } {
+    if Apple.attached(target,key) is .Some(value) { Apple.value(value) } else { 0 }
+}
+
+pub fn set_associated_number(target:Cocoa,key:Cocoa,value:u64) needs { Apple } {
+    Apple.attach(target,key,Apple.number(Apple.number_class(),value),1)
 }

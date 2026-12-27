@@ -59,12 +59,12 @@ fn NativeWindow.current_source(b:NativeWindow) -> Option<Cocoa> needs { Apple } 
 
 fn import_window(number:u64,ticket:u64) -> Option<Cocoa> needs { Apple } {
     let .Some(w) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return .None }
-    if ticket == 0 || ext_number(w,Apple.selector(c"arteryImportTicket")) != ticket { return .None }
+    if ticket == 0 || associated_number(w,Apple.selector(c"arteryImportTicket")) != ticket { return .None }
     .Some(w)
 }
 
 fn import_reply(w:Cocoa,value:u64) needs { Apple } {
-    set_ext_number(w,Apple.selector(c"arteryImportReply"),value)
+    set_associated_number(w,Apple.selector(c"arteryImportReply"),value)
     wake_app()
 }
 
@@ -90,7 +90,7 @@ pub fn NativeWindow.choose_package(mut b:NativeWindow,fixture:Option<Cocoa>) nee
     let number = Apple.window_number(b.window)
     b.pending = ExtensionImport { phase:.Picker,ticket,tab:b.active,document:b.pages[i].commits,
         address:read_string(Apple.address(url),65536) }
-    set_ext_number(b.window,Apple.selector(c"arteryImportTicket"),ticket)
+    set_associated_number(b.window,Apple.selector(c"arteryImportTicket"),ticket)
     if fixture is .Some(file) {
         assert fixture_port() != 0
         Apple.attach(b.window,Apple.selector(c"arterySource"),file,1)
@@ -211,8 +211,8 @@ fn NativeWindow.ask_permission(mut b:NativeWindow,url:Cocoa,access:Access) needs
 
 fn NativeWindow.end_import(mut b:NativeWindow,keep:bool,notice:str) needs { Apple } {
     if b.pending.ticket == 0 { return }
-    set_ext_number(b.window,Apple.selector(c"arteryImportTicket"),0)
-    set_ext_number(b.window,Apple.selector(c"arteryImportReply"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryImportTicket"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryImportReply"),0)
     b.release_source()
     Apple.associate(b.window,Apple.selector(c"arteryPackage"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryConsent"),.None,1)
@@ -221,7 +221,7 @@ fn NativeWindow.end_import(mut b:NativeWindow,keep:bool,notice:str) needs { Appl
         Apple.release(item)
     }
     b.pending = ExtensionImport {}
-    if !notice.is_empty() { b.extension_notice(notice) }
+    if !notice.is_empty() { b.notify(notice) }
     b.dirty = true
 }
 
@@ -245,10 +245,10 @@ pub fn NativeWindow.poll_import(mut b:NativeWindow,input:std.sync.Channel<Packag
         return
     }
     let key = Apple.selector(c"arteryImportReply")
-    let reply = ext_number(b.window,key)
+    let reply = associated_number(b.window,key)
     if quit { b.end_import(false,""); return }
     if reply == 0 { return }
-    set_ext_number(b.window,key,0)
+    set_associated_number(b.window,key,0)
     if reply == 2 { b.end_import(false,""); return }
     let .Some(url) = b.current_source() else { b.end_import(false,"Page changed"); return }
     if b.pending.phase is .Picker {

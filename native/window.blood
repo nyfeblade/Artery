@@ -39,6 +39,7 @@ pub struct NativeWindow {
     peer_busy:bool = false
     peer_tint:u64 = 0
     extension_supported:bool = false
+    files:Transfers
     pending:ExtensionImport = ExtensionImport {}
     open_editor:bool = false
     find_owner:u64 = 0
@@ -65,10 +66,11 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         Apple.push(themes,value)
         Apple.release(value)
     }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary,divider:make_divider() }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
-pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple } {
+pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply } {
+    b.stop_files()
     for page in move b.pages { page.retire() }
     Apple.remove(b.divider.view)
     Apple.release(b.divider.view)
@@ -87,6 +89,7 @@ pub fn NativeWindow.web(b:NativeWindow) -> Option<Cocoa> {
 }
 
 pub fn NativeWindow.focus_page(b:NativeWindow) needs { Apple } {
+    b.record_selection()
     let _ = Apple.focus(b.window,b.web() ?? b.editor)
 }
 
@@ -102,6 +105,7 @@ pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
 // while it has no parent view. Reattach it without another request.
 pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
     if b.pending.ticket != 0 && b.active != b.pending.tab { b.pending.stale = true }
+    b.record_selection()
     b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
     let peer = b.split.other(b.active)
     if peer != 0 && b.view_for(peer).is_none() {
@@ -164,8 +168,9 @@ priv fn authority(url:str) -> str {
     url.split("/")[2].split("?")[0].split("#")[0].clone()
 }
 
-pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
     b.receive_pages()
+    b.receive_files()
     let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
     let dark = b.look.mode == 2
     if b.look.mode == 0 {
@@ -266,13 +271,14 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
     if checking { status = "Checking extension…" }
     let transient = status.is_empty() && !b.notice.is_empty()
     if transient { status = b.notice.clone() }
-    let flags = PageState { page:has_page,busy,back,forward,editor,downloading:false,
+    let flags = PageState { page:has_page,busy,back,forward,editor,downloading:b.files.downloading(),
         addon_available:b.pending.ticket == 0 && b.extension_source().is_some(),addon_active:b.has_extension(),copied:false,
         notice_kind:if checking { 0 } else if transient { b.notice_kind } else if retry { 4 } else { 3 },
         appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
     b.project_access()
+    b.project_files()
     b.prepare_art()
     if b.open_editor {
         b.open_editor = false
@@ -282,4 +288,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,
     let caption = apple_string("$title — Artery")
     Apple.set_title(b.window,caption)
     Apple.release(caption)
+}
+
+pub fn NativeWindow.notify(mut b:NativeWindow,text:str) needs { Apple } {
+    b.notice = text.clone()
+    b.notice_kind = 0
+    b.until = Apple.clock(8)+3000000000
+    b.dirty = true
 }

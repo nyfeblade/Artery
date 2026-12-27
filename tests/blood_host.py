@@ -54,7 +54,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 <a href="/blank" target="_blank" rel="noopener">Documentation</a>
                 <a href="artery-fixture:blocked">External link</a>
                 <a href="/unstable?attempt=one">Retry test</a>
-                <a href="/attachment">Attachment</a>
+                <a href="/attachment" target="embedded">Attachment</a><iframe name="embedded" hidden></iframe>
                 <textarea id="draft"></textarea>
                 <script>
                   const draft = document.querySelector('#draft')

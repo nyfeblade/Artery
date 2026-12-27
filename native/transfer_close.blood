@@ -1,0 +1,103 @@
+namespace artery
+
+// A quit event from Blood UI is consumed by poll. Read its scope once.
+// The app event can be delivered to more than one window in one pump.
+pub fn quit_requested(slot:u64) -> bool {
+    std.hot.with_box_mut<Desktop,bool>(slot) { mut d =>
+        let all = false
+        for i in 0..d.events.len() {
+            if d.events[i].kind == ui.engine.EV_QUIT {
+                if (d.events[i].mods & ui.QUIT_APP) != 0 { all = true }
+                d.events[i].kind = 0
+            }
+        }
+        all
+    }
+}
+
+fn NativeWindow.ask_stop(mut b:NativeWindow,count:u64,quit:bool) needs { Apple,objc.BlockRuntime } {
+    if b.files.closing || Apple.sheet(b.window).is_some() { return }
+    let alert = Apple.make(Apple.alert_class())
+    defer Apple.release(alert)
+    let title = apple_string(if quit { "Quit and stop downloading?" } else { "Close this window and stop downloading?" })
+    let body = apple_string(if count == 1 { "One download is in progress. You’ll need to start it again." }
+        else { "$count downloads are in progress. You’ll need to start them again." })
+    defer Apple.release(title)
+    defer Apple.release(body)
+    Apple.alert_heading(alert,title)
+    Apple.alert_body(alert,body)
+    let stay = apple_string("Keep Downloading")
+    let stop = apple_string(if quit { "Stop and Quit" } else { "Stop and Close" })
+    defer Apple.release(stay)
+    defer Apple.release(stop)
+    let keep = Apple.alert_button(alert,stay)
+    let end = Apple.alert_button(alert,stop)
+    Apple.destructive(end,true)
+    if Apple.event_window(alert) is .Some(sheet) { Apple.default_button(sheet,Apple.cell(keep)) }
+    b.files.closing = true
+    b.files.app_prompt = quit
+    let ticket = Apple.clock(8)
+    let number = Apple.window_number(b.window)
+    Apple.attach(b.window,Apple.selector(c"arteryStopAlert"),alert,1)
+    set_associated_number(b.window,Apple.selector(c"arteryStopTicket"),ticket)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryStopTicket")) == ticket {
+                set_associated_number(w,Apple.selector(c"arteryStopReply"),if code == 1001 { 1 } else { 2 })
+                wake_app()
+            }
+        }
+    })
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.confirmed_close(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    b.files.closing = true
+    b.files.draining = true
+    for i in 0..b.files.items.len() { b.files.items[i].cancel() }
+    if !b.files.downloading() { b.running = false }
+}
+
+// Resolve a whole-app quit once. A declined quit must leave even windows
+// with no transfers open. Never approve cancellation of a later download.
+pub fn process_quit(mut windows:Vec<NativeWindow>,request:bool) needs { Apple,objc.BlockRuntime } {
+    let count = 0u64
+    let first:Option<u64> = .None
+    let blocked = false
+    for i in 0..windows.len() {
+        if !request { break }
+        let b = windows[i]
+        if b.files.closing || Apple.sheet(b.window).is_some() || b.files.choice.is_some() { blocked = true }
+        if b.files.downloading() {
+            if first.is_none() { first = .Some(i) }
+            count += b.files.active()
+        }
+    }
+    if request && !blocked {
+        if first is .Some(i) {
+            windows[i].ask_stop(count,true)
+            for j in 0..windows.len() { windows[j].files.closing = true }
+        } else {
+            for i in 0..windows.len() { windows[i].running = false }
+        }
+        return
+    }
+    for i in 0..windows.len() {
+        if !windows[i].files.closing || windows[i].files.draining { continue }
+        let window = windows[i].window
+        let result = associated_number(window,Apple.selector(c"arteryStopReply"))
+        if result == 0 { continue }
+        let all = windows[i].files.app_prompt
+        set_associated_number(window,Apple.selector(c"arteryStopReply"),0)
+        set_associated_number(window,Apple.selector(c"arteryStopTicket"),0)
+        Apple.associate(window,Apple.selector(c"arteryStopAlert"),.None,1)
+        for j in 0..windows.len() {
+            if i != j && !all { continue }
+            windows[j].files.app_prompt = false
+            if result == 1 { windows[j].confirmed_close() }
+            else { windows[j].files.closing = false }
+        }
+        if all { return }
+    }
+}

@@ -1,7 +1,36 @@
 namespace artery
 
 // A window only gives the open panel display names and counters. Native
-// paths, WebKit downloads and any server resume material stay out of Blood.
+// paths and WebKit objects stay out of the scene and saved profile.
+
+// A suggested filename is untrusted, including when it comes from a
+// download attribute. Keep the last component and forbid hidden prefixes,
+// direction controls, invisible separators and path syntax.
+pub fn suggested_file(raw:str) -> str {
+    let leaf = ""
+    for c in raw.chars() {
+        if c == 47 || c == 92 { leaf = ""; continue }
+        if c <= 31 || (c >= 127 && c <= 159) || c == 58 || c == 173 || c == 1564 ||
+            (c >= 8203 && c <= 8207) || (c >= 8232 && c <= 8238) ||
+            (c >= 8288 && c <= 8303) || c == 65279 { continue }
+        leaf.push_char(c)
+    }
+    let name = leaf.trim()
+    let start = 0u64
+    let end = name.len()
+    while start < end && (name.byte(start) == 46 || name.byte(start) == 32) { start += 1 }
+    while end > start && (name.byte(end-1) == 46 || name.byte(end-1) == 32) { end -= 1 }
+    if start == end || end-start > 240 { return "Download" }
+    name[start..end].clone()
+}
+
+pub fn transfer_percent(done:i64,total:i64) -> u64 {
+    if total <= 0 { return 101 }
+    if done >= total { return 100 }
+    if done <= 0 { return 0 }
+    (done.to_f64()*100.0/total.to_f64()).to_u64()
+}
+
 @derive(std.Json)
 pub struct DownloadRow {
     id: u64
@@ -30,16 +59,19 @@ pub fn update_downloads(slot: u64, bytes: [u8]) -> bool {
     let list = std.json.decode_bytes<Downloads>(bytes) ?? Downloads {}
     if list.rows.len() > 40 { return false }
     let d = std.hot.box_take<Desktop>(slot)
-    let open = d.state.palette.panel is .Downloads
-    if open {
-        let at = d.state.palette.control
-        let id = if at < d.state.palette.files.rows.len() { d.state.palette.files.rows[at].id } else { 0 }
-        d.state.palette.control = list.selected(id,at)
-        d.state.palette.files = move list
-        d.scene.invalidate()
-    }
+    let open = d.show_files(move list)
     std.hot.box_put(slot,move d)
     open
+}
+
+pub fn Desktop.show_files(mut d:Desktop,move list:Downloads) -> bool {
+    if !(d.state.palette.panel is .Downloads) { return false }
+    let at = d.state.palette.control
+    let id = if at < d.state.palette.files.rows.len() { d.state.palette.files.rows[at].id } else { 0 }
+    d.state.palette.control = list.selected(id,at)
+    d.state.palette.files = move list
+    d.scene.invalidate()
+    true
 }
 
 @derive(Copy)
