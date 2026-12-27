@@ -1,20 +1,5 @@
 namespace artery
 
-// A short, locally maintained list of ad-serving hosts. Each entry covers
-// the named host and its subdomains. Keep shared CDNs and generic path
-// fragments out of this list. No page text or browsing history is needed.
-pub fn ad_domains() -> Vec<str> {
-    [
-        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
-        "googletagservices.com", "adservice.google.com", "amazon-adsystem.com",
-        "adnxs.com", "adsrvr.org", "pubmatic.com", "openx.net",
-        "rubiconproject.com", "casalemedia.com", "adform.net", "bidswitch.net",
-        "smartadserver.com", "serving-sys.com", "moatads.com", "criteo.net",
-        "criteo.com", "taboola.com", "outbrain.com", "teads.tv",
-        "contextual.media.net", "adroll.com"
-    ]
-}
-
 // The caller supplies parsed HTTP(S) hostnames and the resource context.
 // Never guess at domain boundaries in a complete URL, path or search term.
 pub fn ad_host(parsed:str) -> bool {
@@ -63,13 +48,26 @@ pub fn webkit_ad_rules() -> str {
 pub struct AdBlock {
     enabled:bool = false
     ticket:u64 = 0
+    unavailable:bool = false
 }
 
-pub fn AdBlock.wanted(a:AdBlock) -> bool { a.enabled || a.ticket != 0 }
+// A compiler failure changes availability, never the saved preference.
+pub fn AdBlock.wanted(a:AdBlock) -> bool { a.enabled || a.waiting() }
+
+pub fn AdBlock.waiting(a:AdBlock) -> bool { a.ticket != 0 || a.unavailable }
+
+pub fn AdBlock.deadline(a:AdBlock) -> u64 {
+    if a.ticket != 0 { a.ticket+8000000000 } else { 0 }
+}
+
+pub fn AdBlock.expired(a:AdBlock,now:u64) -> bool {
+    a.ticket != 0 && now >= a.deadline()
+}
 
 pub fn AdBlock.complete(mut a:AdBlock,ticket:u64,ok:bool) -> bool {
     if ticket == 0 || ticket != a.ticket { return false }
     a.ticket = 0
     a.enabled = ok
+    a.unavailable = !ok
     true
 }

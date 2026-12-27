@@ -1,0 +1,189 @@
+"""Exercise detached WebKit views and count strictly loopback requests."""
+import base64
+import json
+from collections import Counter
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import subprocess
+import sys
+import threading
+
+PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
+FILTERED = ("blocked", "inherited", "restored", "private", "parked", "companion")
+PAGES = FILTERED + ("before", "separate", "direct", "after", "optout")
+UNSENT = ("cancelled", "replaced")
+REDIRECTS = ("redir.js", "redir-frame", "redir.png")
+ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
+
+
+TRIP = ("draft", "detour", "deeper")
+EDITOR = """<!doctype html><meta charset=utf-8>
+<style>body {margin: 0; height: 2800px} textarea {margin-top: 520px}</style>
+<textarea></textarea>
+<script>
+const field = document.querySelector('textarea')
+let narrow = false
+function report() {
+    const intact = field.value === 'café 的 notes' && field.selectionStart === 2 &&
+        field.selectionEnd === 6 && scrollY === 400
+    const step = innerWidth < 600 ? 'narrow' : narrow ? 'back' : 'draft'
+    if (step === 'narrow') narrow = true
+    document.title = intact ? 'ready-' + step : 'changed-' + innerWidth + '-' + scrollY
+}
+addEventListener('load', () => {
+    field.value = 'café 的 notes'
+    field.setSelectionRange(2, 6)
+    scrollTo(0,400)
+    addEventListener('resize', report)
+    addEventListener('scroll', report)
+    report()
+})
+</script>""".encode()
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        port = self.server.server_port
+        host = self.headers["Host"]
+        origin = f"localhost:{port}"
+        ads = f"127.0.0.1:{port}"
+        if host not in (origin, ads):
+            return self.send_error(403)
+        if self.path == "/favicon.ico":
+            return self.send_error(404)
+        stage, _, name = self.path.lstrip("/").partition("/")
+        if stage not in PAGES + TRIP + UNSENT:
+            return self.send_error(404)
+        with self.server.lock:
+            self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
+        if name.startswith("go-") and name[3:] in REDIRECTS:
+            self.send_response(302)
+            self.send_header("Location", f"http://{ads}/{stage}/{name[3:]}")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        mime = "text/html"
+        if stage in TRIP and host == origin and not name:
+            data = EDITOR if stage == "draft" else f"<!doctype html><title>ready-{stage}</title>".encode()
+        elif not name:
+            html = f"""<!doctype html><meta charset=utf-8>
+                <script>window.controlOK=false</script>
+                <script src="/{stage}/control.js"></script>
+                <link rel=stylesheet href="http://{ads}/{stage}/sheet.css">
+                <script src="http://{ads}/{stage}/script.js"></script>
+                <img src="http://{ads}/{stage}/pixel.png">
+                <iframe src="http://{ads}/{stage}/frame"></iframe>
+                <script src="/{stage}/go-redir.js"></script>
+                <img src="/{stage}/go-redir.png">
+                <iframe src="/{stage}/go-redir-frame"></iframe>
+                <script>
+                const ready = new Promise(resolve => addEventListener('load', resolve))
+                const xhr = new Promise(resolve => {{
+                    const request = new XMLHttpRequest()
+                    request.onloadend = resolve
+                    request.open("GET", "http://{ads}/{stage}/xhr")
+                    request.send()
+                }})
+                const fromScript = fetch('http://{ads}/{stage}/fetch').catch(() => undefined)
+                Promise.all([ready, xhr, fromScript]).then(() => {{
+                    if (window.controlOK) document.title="ready-{stage}"
+                }})
+                </script>"""
+            data = html.encode()
+        elif name in ("xhr", "fetch"):
+            mime = "text/plain"
+            data = b"fixture"
+        elif name in ("control.js", "script.js", "redir.js"):
+            mime = "application/javascript"
+            data = b"window.controlOK=true" if name == "control.js" else b"window.adLoaded=true"
+        elif name in ("pixel.png", "redir.png"):
+            mime = "image/png"
+            data = PIXEL
+        elif name in ("frame", "redir-frame"):
+            data = b"<!doctype html><p>Frame</p>"
+        elif name == "sheet.css":
+            mime = "text/css"
+            data = b"body { margin: 0 }"
+        else:
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Access-Control-Allow-Origin", f"http://{origin}")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+def profiles(root, port):
+    root.mkdir(mode=0o700)
+    base = f"http://localhost:{port}/"
+    for name in ("old", "off", "on", "recover", "bad"):
+        folder = root / name
+        folder.mkdir(mode=0o700)
+        tabs = [{"id": i, "url": base + stage, "title": stage, "pinned": False}
+                for i, stage in enumerate(("restored", "parked", "companion"), 1)]
+        saved = {"version": 1, "mode": 0, "layout": 0,
+                 "session": {"version": 1, "active": 1, "next": 4, "tabs": tabs}}
+        if name != "old":
+            saved["ad_block"] = name != "off"
+        data = json.dumps(saved).encode()
+        primary = folder / "window-v1.json"
+        primary.write_bytes(b"{" if name in ("recover", "bad") else data)
+        if name == "recover":
+            (folder / "window-v1.json.recovery").write_bytes(data)
+
+
+def check_profile(root):
+    primary = root / "on/window-v1.json"
+    mirror = primary.with_suffix(".json.recovery")
+    assert primary.read_bytes() == mirror.read_bytes()
+    data = json.loads(primary.read_bytes())
+    assert data["ad_block"] is True and data["memory_saver"] is True
+    assert (root / "on/window.open").read_bytes() == b""
+    assert b"cancelled" not in primary.read_bytes() and b"replaced" not in primary.read_bytes()
+    print("PASS clean checkpoint kept the preference through rule failure in both copies")
+
+
+def main():
+    expected = Counter((stage, "site", "") for stage in TRIP)
+    for stage in PAGES:
+        top = "target" if stage == "direct" else "site"
+        for name in ("", "control.js"):
+            expected[stage, top, name] += 1
+        for item in REDIRECTS:
+            expected[stage, top, "go-" + item] += 1
+        if stage not in FILTERED:
+            for item in ITEMS:
+                expected[stage, "target", item] += 1
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        rules = Path(sys.argv[2]).resolve()
+        root = rules.parent / "profiles"
+        profiles(root, server.server_port)
+        server.lock = threading.Lock()
+        server.hits = Counter()
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            proc = subprocess.run([Path(sys.argv[1]).resolve(), rules,
+                                   str(server.server_port), root], timeout=90)
+        finally:
+            server.shutdown()
+        with server.lock:
+            hits = server.hits.copy()
+    for stage in PAGES:
+        received = sorted(name for s, kind, name in hits if stage == s and kind == "target" and name in ITEMS)
+        print(f"{stage}: {len(received)} / {len(ITEMS)} resources from the listed host", *received)
+    proc.check_returncode()
+    check_profile(root)
+    if hits != expected:
+        raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
+    print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
+    print("PASS original requested once across the Side Trip and two resizes")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,14 +1,15 @@
 namespace artery
 
 // Informational, complete, download and warning. Leave the whole page
-// interactive except for the dismiss button on actionable errors.
+// interactive except for the buttons on actionable errors.
 pub fn draw_notice(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
-    let retry = s.notice_kind == 4
+    let blocker = s.notice_kind == 5
+    let retry = s.notice_kind == 4 || blocker
     let danger = s.notice_kind == 3 || retry
     let symbol = match s.notice_kind {
         1 => "checkmark.circle.fill", 2 => "arrow.down.circle.fill",
-        3 | 4 => "exclamationmark.circle.fill", _ => "info.circle"
+        3 | 4 | 5 => "exclamationmark.circle.fill", _ => "info.circle"
     }
     let overlay = v.style(ui.Style { overlay:true,blocks_input:false })
     let card = v.style(ui.Style {
@@ -32,10 +33,20 @@ pub fn draw_notice(mut v: ui.View<Intent>, s: Chrome) {
                 v.row("retry",ui.Box { w:.Fixed(54.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:button }) { mut v =>
                     v.text("label","Retry",style)
                 }
-                v.on_click(.Action { name:"retryPage",id:s.session.active })
-                v.describe_click_label("Retry loading page")
+                if blocker {
+                    v.on_click(.Action { name:"retryAds",id:0 })
+                    v.describe_click_label("Retry ad blocker")
+                    v.row("disableAds",ui.Box { w:.Fixed(70.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:button }) { mut v =>
+                        v.text("label","Turn off",style)
+                    }
+                    v.on_click(.Action { name:"disableAds",id:0 })
+                    v.describe_click_label("Turn off ad blocker and continue")
+                } else {
+                    v.on_click(.Action { name:"retryPage",id:s.session.active })
+                    v.describe_click_label("Retry loading page")
+                }
             }
-            if danger { icon_button(mut v,t,"dismissNotice","xmark",true,0) }
+            if danger && !blocker { icon_button(mut v,t,"dismissNotice","xmark",true,0) }
         }
     }
 }

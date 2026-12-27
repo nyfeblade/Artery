@@ -1,0 +1,30 @@
+#!/bin/bash
+# Local, command-line WebKit integration check. Build a separate, non-
+# activating entry point. Never start Artery or attach a view to a window.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/toolchain.sh
+mkdir -p .build
+root=$(mktemp -d "$PWD/.build/detached-webkit.XXXXXXXX")
+trap 'rm -rf "$root"' EXIT
+mkdir "$root/app" "$root/rules"
+cp -R native/objc package.lock "$root/"
+printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$root/workspace.blood"
+# Substitute only the host list. Use the unmodified matcher and compiler.
+mkdir "$root/app/core"
+for f in core/*.blood; do
+    if [[ "$f" != core/ad_domains.blood ]]; then cp "$f" "$root/app/core/"; fi
+done
+for f in native/*.blood; do
+    if [[ "$f" != native/main.blood ]]; then cp "$f" "$root/app/"; fi
+done
+cp tests/detached_webkit.blood.in "$root/app/main.blood"
+cp tests/detached_startup.blood.in "$root/app/startup.blood"
+sed '/"@indirect"/a\
+            "activationPolicy", "storeWithURL:", "currentRunLoop", "runUntilDate:", "dateWithTimeIntervalSinceNow:",
+' native/package.blood > "$root/app/package.blood"
+(
+    cd "$root"
+    blood build artery.main --frozen -o "$root/check"
+)
+python3 tests/detached_webkit.py "$root/check" "$root/rules"

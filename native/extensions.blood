@@ -149,7 +149,8 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     Apple.opened_tab(controller,obj)
     Apple.activated_tab(controller,obj,.None)
     Apple.focused_window(controller,.Some(obj))
-    let _ = Apple.navigate(view,Apple.request(Apple.request_class(),url))
+    let index = b.pages.len()-1
+    b.pages[index].request_page(Apple.request(Apple.request_class(),url),b.ads)
     b.dirty = true
     true
 }
@@ -291,12 +292,12 @@ pub fn NativeWindow.leave_extension(mut b:NativeWindow,i:u64,id:u64,observer:Coc
     let .Some(request) = page_request(address) else { b.pages[i].leaving = false; return }
     if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
     if b.pages.try_remove(i) is .Some(old) { old.retire() }
-    let view = b.create_view(id)
+    let index = b.create_view(id)
     if b.active == id || b.split.other(b.active) == id {
         b.arrange()
         if id == b.active && !b.covered { b.focus_page() }
     }
-    let _ = Apple.navigate(view,request)
+    b.pages[index].request_page(request,b.ads)
     if b.active == id { b.notify("Extension access ended") }
     b.dirty = true
 }

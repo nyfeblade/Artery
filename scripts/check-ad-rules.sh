@@ -9,7 +9,7 @@ trap 'rm -rf "$root"' EXIT
 mkdir "$root/app" "$root/rules"
 cp -R native/objc package.lock "$root/"
 printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$root/workspace.blood"
-cp core/adblock.blood native/ad_rules.blood "$root/app/"
+cp core/{adblock,ad_domains}.blood native/ad_rules.blood "$root/app/"
 # Exclude the app delegate entry points from this command-line binary.
 sed '/@c_symbol/d; /PolicyBlock/d' native/cocoa.blood > "$root/app/cocoa.blood"
 cp tests/content_rules.blood.in "$root/app/main.blood"

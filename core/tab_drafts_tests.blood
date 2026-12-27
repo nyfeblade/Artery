@@ -158,3 +158,38 @@ test "closing or navigating a New Tab releases its parked text without crossing 
         check_draft(other,"","",false)
     }
 }
+
+test "a restored page waiting for rules keeps the location edit across completion and failure" {
+    provide { ui.WindowHost } {
+        let slot = draft_desktop(false)
+        defer end_desktop(slot)
+        let handle = std.hot.box_new(restore([]))
+        defer destroy(handle)
+        let url = std.bytes.of_str("https://note.test/work")
+        let host = std.bytes.of_str("note.test")
+        let empty = std.bytes.of_str("")
+        assert update_page(handle,1,url,host)
+        let flags = PageState {
+            page:true,busy:true,back:false,forward:false,editor:true,downloading:false,addon_available:false,
+            addon_active:false,copied:false,notice_kind:0,appearance:0,layout:0,dark:false,contrast:false,recovery:0,tint:0
+        }
+        let pane = PaneState { tint:0,https:false }
+        project_chrome(slot,handle,flags,url,host,empty,pane,empty)
+        begin_location(slot)
+        // The host presents the location field before polling its first input.
+        let d = std.hot.box_take<Desktop>(slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.scene.eph.focus == address_id(d.state)
+        std.hot.box_put(slot,move d)
+        draft_input(slot,.Commit { text:"café" })
+        assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.field.value == "café" }
+        flags.notice_kind = 5
+        project_chrome(slot,handle,flags,url,host,std.bytes.of_str("Ad blocker unavailable"),pane,empty)
+        draft_input(slot,.Commit { text:" 東京",composed:true })
+        flags.notice_kind = 0
+        flags.busy = false
+        project_chrome(slot,handle,flags,url,host,empty,pane,empty)
+        draft_input(slot,.Commit { text:"!" })
+        check_draft(slot,"","café 東京!",true)
+    }
+}

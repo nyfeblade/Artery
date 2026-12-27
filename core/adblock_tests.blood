@@ -40,11 +40,25 @@ test "cancelling or failing a blocker request cannot enable a different window" 
     a = AdBlock {}
     assert !a.complete(3,true) && !a.wanted()
     assert !other.complete(3,true) && other.ticket == 4
-    assert other.complete(4,false) && !other.wanted()
+    assert other.complete(4,false) && other.wanted() && other.unavailable && !other.enabled
     a.ticket = 5
     assert !a.complete(3,true) && !a.enabled
     assert a.complete(5,true) && a.enabled
     assert !a.complete(5,false) && a.enabled && !other.enabled
+}
+
+test "rule timeouts preserve the preference and reject late success" {
+    let a = AdBlock { ticket:42 }
+    assert a.waiting() && !a.expired(41) && !a.expired(8000000041)
+    assert wait_until(1000,7999000042,a.deadline()) == 1
+    assert a.expired(8000000042) && a.complete(42,false)
+    assert a.unavailable && a.wanted() && !a.enabled && !a.expired(9000000000)
+    assert !a.complete(42,true) && a.waiting()
+    a = AdBlock { ticket:9000000100 }
+    assert !a.complete(42,true) && a.complete(9000000100,true)
+    assert a.enabled && a.wanted() && !a.waiting()
+    a = AdBlock {}
+    assert !a.wanted() && !a.waiting() && !a.expired(10000000000)
 }
 
 test "the native ad blocker command reflects the window and host" {
@@ -58,4 +72,33 @@ test "the native ad blocker command reflects the window and host" {
     }
     let other = build_search(Chrome {},Library {},false,0)
     for row in other.rows { assert row.command != "adBlock" }
+}
+
+test "a blocker error offers retry and explicit opt out in every layout" {
+    let s = Chrome { page:true,notice_kind:5,status:"Ad blocker unavailable" }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let card = ui.key("window").child("notice").child("card")
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout,dark:layout == 0,contrast:layout == 2 }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(row) = scene.rect_of(card) else { assert false; return }
+        let .Some(retry) = scene.rect_of(card.child("retry")) else { assert false; return }
+        let .Some(off) = scene.rect_of(card.child("disableAds")) else { assert false; return }
+        assert row.x >= page_left(layout).to_f32() && row.x+row.w <= 720.0
+        assert retry.w >= 50.0 && retry.x+retry.w <= off.x && off.x+off.w <= row.x+row.w
+        assert scene.rect_of(card.child("dismissNotice")).is_none()
+        for name in ["retryAds","disableAds"] {
+            let button = if name == "retryAds" { retry } else { off }
+            let x = button.x+button.w/2.0
+            let y = button.y+button.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == name
+            s.outbox.clear()
+        }
+    }
+    scene.close()
 }

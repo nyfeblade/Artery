@@ -53,8 +53,11 @@ priv fn NativeWindow.leave_view(mut b:NativeWindow,id:u64,now:u64,keep:bool) nee
     } else { Apple.remove(view) }
 }
 
-priv fn NativeWindow.column(b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
-    let .Some(view) = b.view_for(id) else { return }
+priv fn NativeWindow.column(mut b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
+    let .Some(i) = b.index(id) else { return }
+    // A background tab may have been parked before the list was ready.
+    if !b.pages[i].deferred.is_empty() { b.pages[i].release_waiting(b.ads) }
+    let view = b.pages[i].view
     let frame = rect
     if id == b.find_owner {
         let bar = find_height().to_f64()

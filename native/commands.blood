@@ -161,6 +161,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.set_search_engine(engine)
         let name = engine_name(engine)
         b.notify(if b.temporary { "$name for this window" } else { "Search with $name" })
+    } else if cmd == "retryAds" || cmd == "disableAds" {
+        if b.ads.unavailable { b.set_ads(cmd == "retryAds",.User) }
     } else if cmd == "adBlock" {
         b.set_ads(!b.ads.wanted(),.User)
     } else if cmd == "memorySaver" {
@@ -225,8 +227,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             if cmd == "back" { let _ = Apple.back(view) }
             else if cmd == "forward" { let _ = Apple.forward(view) }
             else if cmd == "reload" {
-                if Apple.loading(view) { Apple.stop(view) }
-                else if b.index(b.active) is .Some(i) {
+                if b.index(b.active) is .Some(i) {
+                    if b.pages[i].cancel_waiting() { b.dirty = true; return }
+                    if Apple.loading(view) { Apple.stop(view); return }
                     if b.pages[i].failed { b.retry_page() } else { let _ = Apple.reload(view) }
                 }
             } else {

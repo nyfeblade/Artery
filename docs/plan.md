@@ -66,7 +66,9 @@ Version 0.46.0 adds [searchable actions and reversible palette navigation](blood
 
 Version 0.47.0 adds [Side Trips and per-tab drafts](blood-host.md#047-verification). Verify Shift-click, nested navigation, focus and Escape with the foreground fixture. Check responsive sites for scroll changes when the split resizes, and exercise both editors with real input methods.
 
-Version 0.48.0 adds an [optional ad blocker](blood-host.md#048-verification) on Blood 0.0.25. Validate actual requests on controlled web pages, the menu state, private inheritance and recovery before broadening the list. Keep the portable host matcher independent of the current WebKit integration.
+Version 0.48.0 adds an [optional ad blocker](blood-host.md#048-verification) on Blood 0.0.25. The portable host matcher remains independent of WebKit.
+
+Version 0.49.0 [holds first loads during rule preparation](blood-host.md#049-verification), preserves the preference after failure and reuses compiled rules across windows. Detached WebKit checks cover synthetic requests, private model isolation and session recovery. Verify live menu state, real focus, keyboard cancellation and cold links sent by another app before expanding the list.
 
 ## Local alpha checkpoint
 

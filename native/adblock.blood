@@ -4,12 +4,17 @@ namespace artery
 // Keep its result on the original window until the next app poll.
 priv fn ad_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
     let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
-    if associated_number(window,Apple.selector(c"arteryAdTicket")) != ticket { return }
+    if receive_ad_result(window,ticket,value,error) { wake_app() }
+}
+
+pub fn receive_ad_result(window:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
+    if ticket == 0 || associated_number(window,Apple.selector(c"arteryAdTicket")) != ticket ||
+        associated_number(window,Apple.selector(c"arteryAdDone")) == ticket { return false }
     if value != 0 && error == 0 {
         Apple.attach(window,Apple.selector(c"arteryPreparedAds"),Cocoa { raw:value },1)
     }
     set_associated_number(window,Apple.selector(c"arteryAdDone"),ticket)
-    wake_app()
+    true
 }
 
 pub fn clear_ad_request(window:Cocoa) needs { Apple } {
@@ -31,26 +36,56 @@ priv fn NativeWindow.configure_ads(b:NativeWindow,list:Option<Cocoa>) needs { Ap
     for page in b.pages { apply_ads(Apple.configuration(page.view),list) }
 }
 
+// Reuse the immutable list for this process only. Never share a content
+// controller, a website data store or a preference across windows.
+priv fn NativeWindow.activate_ads(mut b:NativeWindow,list:Cocoa) needs { Apple } {
+    b.ads = AdBlock { enabled:true }
+    b.configure_ads(.Some(list))
+    b.project_ads()
+    b.release_waiting()
+    if !b.ad_silent { b.notify("Ad blocker on") }
+}
+
+// Starting a held request must not present a tab or change the responder.
+// A parked tab stays dormant until selected, even after a successful build.
+pub fn NativeWindow.release_waiting(mut b:NativeWindow) needs { Apple } {
+    if b.ads.waiting() { return }
+    for id in [b.active,b.split.other(b.active)] {
+        if id != 0 && b.index(id) is .Some(i) { b.pages[i].release_waiting(b.ads) }
+    }
+}
+
+pub fn NativeWindow.begin_ads(mut b:NativeWindow) -> u64 needs { Apple } {
+    let ticket = Apple.clock(8)
+    b.ads = AdBlock { ticket }
+    set_associated_number(b.window,Apple.selector(c"arteryAdTicket"),ticket)
+    b.project_ads()
+    ticket
+}
+
 @derive(Copy)
 pub enum AdSource { Restore, User }
 
 pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { Apple,objc.BlockRuntime } {
     let silent = source is .Restore
-    if on == b.ads.wanted() { return }
+    if on == b.ads.wanted() && !b.ads.unavailable { return }
     clear_ad_request(b.window)
     b.ad_silent = silent
     if !on {
         b.ads = AdBlock {}
         b.configure_ads(.None)
         b.project_ads()
+        b.release_waiting()
         if !silent { b.notify("Ad blocker off") }
         return
     }
+    let app = Apple.app(Apple.application_class())
+    if Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+        b.activate_ads(list)
+        return
+    }
     let number = Apple.window_number(b.window)
-    let ticket = Apple.clock(8)
-    b.ads = AdBlock { ticket }
-    set_associated_number(b.window,Apple.selector(c"arteryAdTicket"),ticket)
-    b.project_ads()
+    let ticket = b.begin_ads()
     let reply = Apple.object_error_handler({ value,error => ad_reply(number,ticket,value,error) })
     compile_ads(Apple.rules_store(Apple.rules_class()),reply)
     objc.block_release(move reply)
@@ -58,27 +93,18 @@ pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { 
 
 pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
     let ticket = b.ads.ticket
-    if ticket != 0 {
-        let ready = associated_number(b.window,Apple.selector(c"arteryAdDone")) == ticket
-        if !ready && Apple.clock(8)-ticket < 8000000000 { return }
-        let rules = Apple.attached(b.window,Apple.selector(c"arteryPreparedAds"))
-        if b.ads.complete(ticket,ready && rules.is_some()) {
-            if b.ads.enabled {
-                b.configure_ads(rules)
-                if !b.ad_silent { b.notify("Ad blocker on") }
-            } else { b.notify("Ad blocker unavailable") }
-            b.project_ads()
-        }
-        clear_ad_request(b.window)
+    if ticket == 0 { return }
+    let ready = associated_number(b.window,Apple.selector(c"arteryAdDone")) == ticket
+    if !ready && !b.ads.expired(Apple.clock(8)) { return }
+    let rules = Apple.attached(b.window,Apple.selector(c"arteryPreparedAds"))
+    if !b.ads.complete(ticket,ready && rules.is_some()) { return }
+    if b.ads.enabled && rules is .Some(list) {
+        Apple.attach(Apple.app(Apple.application_class()),Apple.selector(c"arteryCompiledAds"),list,1)
+        b.activate_ads(list)
+    } else {
+        // Keep the preference and the pending first load. The user can
+        // retry or explicitly proceed unfiltered, even after a timeout.
+        b.project_ads()
     }
-    // Delay session restoration until the opted-in rules are ready.
-    // Don't take focus back after the user has picked a different tab.
-    if b.ad_resume != 0 {
-        if b.covered && b.active == b.ad_resume { return }
-        let id = b.ad_resume
-        b.ad_resume = 0
-        if b.active == id && !b.covered && b.web().is_none() && b.recovery == 0 {
-            b.resume_page()
-        }
-    }
+    clear_ad_request(b.window)
 }

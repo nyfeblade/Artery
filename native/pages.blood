@@ -18,6 +18,7 @@ pub struct Surface {
     message: str = ""
     interrupted: bool = false
     retry: str = ""
+    deferred: str = ""
     committed: bool = false
     provisional: bool = false
     stored: bool = false
@@ -30,6 +31,48 @@ pub struct Surface {
     icon:IconState = .Waiting
     icon_ticket:u64 = 0
     capture:PageCapture = PageCapture {}
+}
+
+// The view and its identity exist immediately. Hold only the first plain
+// browser GET while preparing rules. A new destination replaces it. Never
+// queue a request from the website, a body or a navigation delegate.
+pub fn Surface.request_page(mut page:Surface,request:Cocoa,ads:AdBlock) needs { Apple } {
+    if ads.waiting() && !page.committed && !page.provisional && !Apple.loading(page.view) {
+        let .Some(url) = Apple.url(request) else { return }
+        let .Some(method) = Apple.method(request) else { return }
+        if read_string(method,16) != "GET" { return }
+        let address = read_string(Apple.address(url),65536)
+        if !restorable_address(address) { return }
+        page.deferred = move address
+        page.failed = false
+        page.retry = ""
+        page.message = ""
+        return
+    }
+    page.deferred = ""
+    let _ = Apple.navigate(page.view,request)
+}
+
+pub fn Surface.cancel_waiting(mut page:Surface) -> bool {
+    if page.deferred.is_empty() { return false }
+    page.retry = move page.deferred
+    page.deferred = ""
+    page.failed = true
+    true
+}
+
+pub fn Surface.release_waiting(mut page:Surface,ads:AdBlock) needs { Apple } {
+    if page.deferred.is_empty() || ads.waiting() { return }
+    if ads.enabled && installed_ads(Apple.configuration(page.view)).is_none() { return }
+    let link = move page.deferred
+    page.deferred = ""
+    if page_request(link) is .Some(request) { let _ = Apple.navigate(page.view,request) }
+}
+
+pub fn Surface.visible_address(page:Surface) -> str {
+    if !page.deferred.is_empty() { return page.deferred.clone() }
+    if !page.committed && page.failed { return page.retry.clone() }
+    page.address.clone()
 }
 
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {

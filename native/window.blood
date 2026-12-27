@@ -51,7 +51,6 @@ pub struct NativeWindow {
     memory_saver:bool = false
     ads:AdBlock = AdBlock {}
     ad_silent:bool = false
-    ad_resume:u64 = 0
     search_engine:u64 = 0
     peer_busy:bool = false
     peer_tint:u64 = 0
@@ -155,8 +154,8 @@ pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
     if peer != 0 && b.view_for(peer).is_none() {
         let url = b.saved_link(peer)
         if page_request(url) is .Some(request) {
-            let view = b.create_view(peer)
-            let _ = Apple.navigate(view,request)
+            let index = b.create_view(peer)
+            b.pages[index].request_page(request,b.ads)
         }
     }
     b.arrange()
@@ -190,14 +189,14 @@ pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
     b.present()
 }
 
-fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> Cocoa needs { Apple } {
+fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
     let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
     let observer = listener(b.target)
     configure_page(view,observer)
     let page = Surface { id,view,observer }
     page.watch(true)
     b.pages.push(move page)
-    view
+    b.pages.len()-1
 }
 
 pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
@@ -207,8 +206,8 @@ pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
         let _ = b.create_view(id)
         b.present()
     }
-    if b.web() is .Some(view) {
-        let _ = Apple.navigate(view,request)
+    if b.index(b.active) is .Some(index) {
+        b.pages[index].request_page(request,b.ads)
         b.focus_page()
         b.dirty = true
     }
@@ -227,6 +226,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
     wait = wait_until(wait,now,b.warm.deadline())
     wait = wait_until(wait,now,b.titles.deadline())
+    wait = wait_until(wait,now,b.ads.deadline())
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -243,7 +243,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
-    if b.ads.ticket != 0 || b.ad_resume != 0 { b.poll_ads() }
+    if b.ads.ticket != 0 { b.poll_ads() }
     b.expire_views()
     b.receive_pages()
     b.receive_files()
@@ -275,6 +275,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     }
     let peer = b.split.other(b.active)
     let busy = false
+    let waiting = false
     let tint = 0u64
     let peer_busy = false
     let peer_tint = 0u64
@@ -292,6 +293,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
             if !b.temporary && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
         }
         if active {
+            waiting = !b.pages[i].deferred.is_empty()
             busy = Apple.loading(b.pages[i].view)
             if adaptive { tint = b.pages[i].tint() }
         } else if beside {
@@ -331,7 +333,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
                 if !name.is_empty() && name.len() < 26 { status = "Couldn’t load $name" }
             }
         }
-        url = if !page.committed && page.failed { page.retry.clone() } else { page.address.clone() }
+        url = page.visible_address()
         host = authority(url)
         title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
     } else if b.recovery != 0 { host = visit_host(b.saved_link(b.active)) }
@@ -339,12 +341,14 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let https = false
     if peer != 0 {
         if b.index(peer) is .Some(i) {
-            let address = b.pages[i].address
+            let address = b.pages[i].visible_address()
             companion = authority(address)
             https = address.starts_with("https://")
         }
     }
     Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),b.look.layout),1)
+    let unavailable = b.ads.unavailable && (status.is_empty() || waiting)
+    if unavailable { status = "Ad blocker unavailable" }
     let checking = status.is_empty() && (b.books.busy || (b.pending.checking && !b.pending.stale))
     if checking {
         status = if !b.books.busy { "Checking extension…" }
@@ -354,9 +358,9 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     }
     let transient = status.is_empty() && !b.notice.is_empty()
     if transient { status = b.notice.clone() }
-    let flags = PageState { page:has_page,busy,back,forward,editor,downloading:b.files.downloading(),
+    let flags = PageState { page:has_page,busy:busy || waiting,back,forward,editor,downloading:b.files.downloading(),
         addon_available:b.pending.ticket == 0 && b.extension_source().is_some(),addon_active:b.has_extension(),copied:false,
-        notice_kind:if checking { 0 } else if transient { b.notice_kind } else if retry { 4 } else { 3 },
+        notice_kind:if unavailable { 5 } else if checking { 0 } else if transient { b.notice_kind } else if retry { 4 } else { 3 },
         appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
