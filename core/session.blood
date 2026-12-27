@@ -43,8 +43,17 @@ pub fn Session.select(mut s: Session, id: u64) -> u64 {
 // Resolve a run in displayed order, including pinned tabs. A burst
 // should wake only the final page, even if the run wraps several times.
 pub fn Session.step_target(s:Session,ahead:u64,back:u64) -> u64 {
-    let .Some(i) = s.index(s.active) else { return 0 }
+    s.jump_target(0,ahead,back)
+}
+
+// Zero starts at the current tab. A number starts a new run in the
+// displayed order. Missing positions never fall back to a different tab.
+pub fn Session.jump_target(s:Session,number:u64,ahead:u64,back:u64) -> u64 {
     let n = s.tabs.len()
+    if n == 0 || number > 9 { return 0 }
+    let i = if number == 0 { s.index(s.active) ?? n }
+        else if number == 9 { n-1 } else { number-1 }
+    if i >= n { return 0 }
     s.tabs[(i + n + ahead%n - back%n)%n].id
 }
 

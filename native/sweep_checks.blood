@@ -107,6 +107,78 @@ pub fn Trial.sweep_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,ob
             assert b.pages.len() == 3 && b.quick_tab == 2
             assert b.pages[0].title.starts_with("amber a ") && b.pages[1].title.starts_with("basil bc ")
             std.sys.Stdio.eprintln("PASS a step from the address field followed by ⌘T typed only in New Tab")
+            // This run would load several parked pages if it were
+            // dispatched one shortcut at a time.
+            assert !Apple.hidden(b.menus.tabs_item)
+            for i in 0..9 { assert !Apple.hidden(Apple.menu_entry(b.menus.tabs,i)) }
+            press(b.window,"8",28,1048576)
+            press(b.window,"]",30,1179648)
+            press(b.window,"9",25,1048576)
+            press(b.window,"]",30,1179648)
+            press(b.window,"d",2,0)
+        }
+        11 => {
+            if b.active != 1 || !b.pages[0].title.starts_with("amber ad ") { return false }
+            assert b.pages.len() == 3 && b.quick_tab == 101
+            std.sys.Stdio.eprintln("PASS ⌘9 reset a mixed run and the next step wrapped to the pinned editor without waking tab 8 or 9")
+            Apple.activate(b.menus.tabs,1)
+        }
+        12 => {
+            if b.active != 2 { return false }
+            assert b.quick_tab == 1
+            std.sys.Stdio.eprintln("PASS Browse > Go to Tab reached the second editor")
+            press(b.window,"9",25,1048576)
+            press(b.window,"x",7,0)
+        }
+        13 => {
+            if b.active != 101 || !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                !d.state.page && d.state.field.value == "x"
+            }) { return false }
+            assert b.quick_tab == 2
+            std.sys.Stdio.eprintln("PASS ⌘9 reached the final New Tab and put the first letter in its address field")
+            b.act(Request { name:"pin",id:1 })
+            b.act(Request { name:"pin",id:2 })
+        }
+        14 => {
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.session.tabs[0].id == 2 && d.state.session.tabs[0].pinned
+            }
+            press(b.window,"k",40,1048576)
+        }
+        15 => {
+            if !b.covered { return false }
+            press(b.window,"1",18,1048576)
+            press(b.window,"e",14,0)
+        }
+        16 => {
+            if b.covered || b.active != 2 || !b.pages[1].title.starts_with("basil bce ") { return false }
+            assert b.quick_tab == 101 && b.pages[0].title.starts_with("amber ad ")
+            std.sys.Stdio.eprintln("PASS ⌘1 from the palette followed the reordered pin and sent a trusted edit to its focused field")
+            // The displayed first tab is about to move. Queue a shortcut
+            // and text, then change the model before command dispatch.
+            for text in ["1","j"] {
+                let value = apple_string(text)
+                defer Apple.release(value)
+                let jump = text == "1"
+                let event = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },
+                    if jump { 1048576 } else { 0 },Apple.clock(8).to_f64()/1000000000.0,
+                    Apple.window_number(b.window),.None,value,value,false,if jump { 18u16 } else { 38u16 })
+                Apple.send_event(Apple.app(Apple.application_class()),event)
+            }
+            let .Some(held) = Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) else { assert false; return false }
+            assert Apple.count(held) == 1
+            b.act(Request { name:"pin",id:1 })
+            b.act(Request { name:"pin",id:2 })
+        }
+        17 => {
+            assert b.active == 2 && Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_none()
+            press(b.window,"f",3,0)
+        }
+        18 => {
+            if !b.pages[1].title.starts_with("basil bcef ") { return false }
+            assert b.active == 2 && b.pages[0].title.starts_with("amber ad ") && b.pages.len() == 3
+            for page in b.pages { assert page.commits == 1 && page.finishes == 1 }
+            std.sys.Stdio.eprintln("PASS a change of pin order canceled the pending numbered shortcut and its held letter")
             t.passed = true
             return true
         }

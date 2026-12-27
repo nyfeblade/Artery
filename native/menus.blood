@@ -4,12 +4,13 @@ pub struct Shortcut {
     title: str
     command: str
     library: bool = false
+    number: u64 = 0
     key: str = ""
     mods: u64 = 1048576
 }
 
 pub fn shortcuts() -> Vec<Shortcut> {
-    [
+    let keys = [
         Shortcut { title:"Command Palette",command:"commands",key:"k" },
         Shortcut { title:"Open Location",command:"location",key:"l" },
         Shortcut { title:"New Tab",command:"new",key:"t" },
@@ -52,11 +53,16 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { library:true,title:"Export Bookmarks…",command:"exportBookmarks" },
         Shortcut { library:true,title:"Undo Last Bookmark Import…",command:"undoBookmarks" }
     ]
+    for n in 1..10 {
+        let title = if n == 9 { "Last Tab" } else { "Tab $n" }
+        keys.push(Shortcut { title,command:"numberTab",number:n,key:"$n" })
+    }
+    keys
 }
 
 // NSMenu retains the submenus and entries for the life of the app.
 @derive(Copy)
-pub struct NativeMenus { browse:Cocoa, library:Cocoa, library_item:Cocoa }
+pub struct NativeMenus { browse:Cocoa, library:Cocoa, library_item:Cocoa, tabs:Cocoa, tabs_item:Cocoa }
 
 priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
     let main = Apple.menu(Apple.app(Apple.application_class()))
@@ -75,8 +81,16 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
     let browse = make_menu("Browse",1)
     let library = make_menu("Library",2)
     let library_item = Apple.menu_entry(Apple.menu(Apple.app(Apple.application_class())),2)
+    let label = apple_string("Go to Tab")
+    defer Apple.release(label)
+    let tabs = Apple.init_menu(Apple.alloc(Apple.menu_class()),label)
+    defer Apple.release(tabs)
+    let tabs_item = Apple.make(Apple.item_class())
+    defer Apple.release(tabs_item)
+    let browse_count = 0u64
     for i in 0..keys.len() {
-        let menu = if keys[i].library { library } else { browse }
+        let menu = if keys[i].library { library } else if keys[i].number != 0 { tabs }
+            else { browse_count += 1; browse }
         let text = apple_string(keys[i].title)
         defer Apple.release(text)
         let key = apple_string(keys[i].key)
@@ -94,11 +108,18 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
         if cmd == "next" || cmd == "previous" {
             set_associated_number(item,Apple.selector(c"arteryTabDirection"),if cmd == "next" { 1 } else { 2 })
         }
+        if keys[i].number != 0 {
+            set_associated_number(item,Apple.selector(c"arteryTabNumber"),keys[i].number)
+        }
         if cmd == "commands" || cmd == "location" || cmd == "new" || step_shortcut(cmd) {
             Apple.push(navigation,item)
         }
     }
-    NativeMenus { browse,library,library_item }
+    // Append the submenu so existing Browse positions and action tags stay stable.
+    Apple.insert(browse,tabs_item,browse_count)
+    Apple.set_title(tabs_item,label)
+    Apple.sub(tabs_item,tabs)
+    NativeMenus { browse,library,library_item,tabs,tabs_item }
 }
 
 pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
@@ -110,10 +131,19 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
     if command_window() is .Some(window) {
         if window.raw == b.window.raw {
             let granted = b.has_extension()
+            let count = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.session.tabs.len() }
+            if Apple.hidden(b.menus.tabs_item) != (count < 2) { Apple.hide(b.menus.tabs_item,count < 2) }
             if Apple.hidden(b.menus.library_item) != b.temporary { Apple.hide(b.menus.library_item,b.temporary) }
             let position = 0u64
             for i in 0..b.keys.len() {
                 let cmd = b.keys[i].command
+                let number = b.keys[i].number
+                if number != 0 {
+                    let item = Apple.menu_entry(b.menus.tabs,number-1)
+                    let hide = count < 2 || (number != 9 && number > count)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    continue
+                }
                 if b.keys[i].library {
                     let item = Apple.menu_entry(b.menus.library,position)
                     let hide = b.temporary || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)

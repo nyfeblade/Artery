@@ -27,11 +27,7 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
         let group = Apple.selector(c"arteryStepping")
         if associated_number(events,group) != 0 {
             if navigation_item(window,event,navigation) is .Some(item) {
-                let direction = associated_number(item,Apple.selector(c"arteryTabDirection"))
-                if direction != 0 {
-                    if kind == 10 { count_step(events,direction) }
-                    return .None
-                }
+                if record_step(events,item,kind == 10) { return .None }
             }
             if kind == 10 { Apple.associate(events,group,.None,1) }
         }
@@ -44,10 +40,8 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     if Apple.key_mask(item) == 262144 && Apple.repeating(event) { return .None }
     let events = Apple.make(Apple.array())
     set_associated_number(events,pending,Apple.tag(item))
-    let direction = associated_number(item,Apple.selector(c"arteryTabDirection"))
-    if direction != 0 {
+    if record_step(events,item,true) {
         set_associated_number(events,Apple.selector(c"arteryStepping"),1)
-        count_step(events,direction)
     }
     Apple.attach(window,pending,events,1)
     Apple.release(events)
@@ -69,19 +63,49 @@ priv fn navigation_item(window:Cocoa,event:Cocoa,navigation:Cocoa) -> Option<Coc
     .None
 }
 
-priv fn count_step(events:Cocoa,direction:u64) needs { Apple } {
+// A new absolute jump supersedes every step before it. Only later
+// relative steps count, so skipped pages never even begin loading.
+priv fn record_step(events:Cocoa,item:Cocoa,down:bool) -> bool needs { Apple } {
+    let start = Apple.selector(c"arteryTabNumber")
+    let number = associated_number(item,start)
+    if number != 0 {
+        if down {
+            set_associated_number(events,start,number)
+            Apple.associate(events,Apple.selector(c"arteryAhead"),.None,1)
+            Apple.associate(events,Apple.selector(c"arteryBack"),.None,1)
+        }
+        return true
+    }
+    let direction = associated_number(item,Apple.selector(c"arteryTabDirection"))
+    if direction == 0 { return false }
+    if !down { return true }
     let key = if direction == 1 { Apple.selector(c"arteryAhead") } else { Apple.selector(c"arteryBack") }
     set_associated_number(events,key,associated_number(events,key)+1)
+    true
 }
 
 pub fn NativeWindow.step_destination(b:NativeWindow,code:u64) -> u64 needs { Apple } {
+    // A direct menu selection has no keyboard batch.
+    let shortcut = b.keys[code-1]
+    let number = shortcut.number
+    let ahead = if shortcut.command == "next" { 1u64 } else { 0u64 }
+    let back = if shortcut.command == "previous" { 1u64 } else { 0u64 }
     let key = Apple.selector(c"arteryPendingKeys")
-    let .Some(events) = Apple.attached(b.window,key) else { return 0 }
-    if associated_number(events,key) != code || associated_number(events,Apple.selector(c"arteryInputTab")) != 0 { return 0 }
-    let ahead = associated_number(events,Apple.selector(c"arteryAhead"))
-    let back = associated_number(events,Apple.selector(c"arteryBack"))
-    if ahead+back <= 1 { return 0 }
-    std.hot.with_box<Window,u64>(b.handle) { w => w.session.step_target(ahead,back) }
+    if Apple.attached(b.window,key) is .Some(events) {
+        if associated_number(events,key) == code && associated_number(events,Apple.selector(c"arteryInputTab")) == 0 {
+            number = associated_number(events,Apple.selector(c"arteryTabNumber"))
+            ahead = associated_number(events,Apple.selector(c"arteryAhead"))
+            back = associated_number(events,Apple.selector(c"arteryBack"))
+        }
+    }
+    let target = std.hot.with_box<Window,u64>(b.handle) { w => w.session.jump_target(number,ahead,back) }
+    if number != 0 {
+        // A close or pin may have changed the model since the last
+        // visible frame. Never bind queued text to the replacement ID.
+        let shown = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.session.jump_target(number,ahead,back) }
+        if target != shown { return 0 }
+    }
+    target
 }
 
 // Bind the held batch to the actual selection before refresh processes
@@ -108,7 +132,7 @@ pub fn NativeWindow.bind_input(mut b:NativeWindow,code:u64) needs { Apple } {
 }
 
 pub fn step_shortcut(command:str) -> bool {
-    command == "next" || command == "previous" || command == "lastTab"
+    command == "next" || command == "previous" || command == "lastTab" || command == "numberTab"
 }
 
 priv fn NativeWindow.accepts_key(b:NativeWindow,view:Cocoa) -> bool needs { Apple } {

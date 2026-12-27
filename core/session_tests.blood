@@ -26,6 +26,20 @@ test "one keyboard batch resolves only the final tab in displayed order" {
     assert s.active == 2 && s.step_target(std.u64.MAX,std.u64.MAX) == 2
 }
 
+test "number shortcuts track pin order and the final tab without selecting intermediate pages" {
+    let s = Session {}
+    assert s.jump_target(9,0,0) == 0
+    for _ in 0..3 { let _ = s.open(true) }
+    assert s.jump_target(9,0,0) == 3 && s.jump_target(8,0,1) == 0
+    for _ in 3..100 { let _ = s.open(true) }
+    s.pin(77)
+    for n in 2..9 { assert s.jump_target(n,0,0) == n-1 }
+    assert s.jump_target(1,0,0) == 77 && s.jump_target(9,0,0) == 100
+    assert s.jump_target(9,101,0) == 77 && s.jump_target(1,0,1) == 100
+    assert s.jump_target(10,0,0) == 0 && s.jump_target(std.u64.MAX,1,2) == 0
+    assert s.active == 1
+}
+
 test "one hundred tabs wrap and persist selection and pins" {
     let w = restore([])
     for i in 1..100 {

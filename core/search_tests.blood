@@ -263,6 +263,31 @@ test "last tab follows live IDs across pinning and closed entries without crossi
     for row in legacy.rows { assert row.hint != "⌃⇥" }
 }
 
+test "palette tab key hints use display position even when recency changes result order" {
+    let s = Chrome { page:true, quick_switch:true }
+    for _ in 0..100 { let _ = s.session.open(true) }
+    s.session.pin(71)
+    s.recent = [100,71,49,8,1]
+    let search = build_search(s,Library {},false,1)
+    let count = 0u64
+    for row in search.rows {
+        if row.command != "select" { continue }
+        count += 1
+        if row.id == 1 { assert row.hint == "Current" }
+        else if row.id == 8 { assert row.hint == "⌃⇥" }
+        else if row.id == 71 { assert row.hint == "⌘1" }
+        else if row.id == 100 { assert row.hint == "⌘9" }
+        else if row.id <= 7 { let n = row.id+1; assert row.hint == "⌘$n" }
+        else { assert row.hint == "Tab" }
+    }
+    assert count == 100
+    for scope in [12u64,1u64] {
+        if scope == 1 { s.quick_switch = false }
+        let other = build_search(s,Library {},false,scope)
+        for row in other.rows { if row.command == "select" { assert !row.hint.starts_with("⌘") } }
+    }
+}
+
 test "Passwords is an explicit Mac app command even beside an identically titled page" {
     let s = Chrome { mac_passwords:true }
     let id = s.session.open(false)

@@ -1,4 +1,4 @@
-# Artery Blood 0.37.0 for macOS
+# Artery Blood 0.38.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -21,6 +21,10 @@ An approved page can keep using a device in the background. Select the toolbar i
 These previews show the Blood UI layer in a test window. WebKit content and macOS window controls render separately. The [test copy](../tests/blood_media.py) has no camera or microphone entitlements. It supplies simulated frame and site information to the installed delegate and simulates device state changes. Real hardware, macOS permission prompts, WebKit reuse of earlier decisions and calling sites still need testing.
 
 ## Switch and type
+
+Use **⌘1** through **⌘8** to jump to a tab by position. Count pins first, then the remaining tabs in order. **⌘9** goes to the last tab even when you have a hundred open. **Browse → Go to Tab** lists the available shortcuts. You can keep typing in an editor after a jump.
+
+Tab results in **⌘K** show the position shortcut when available. The current tab keeps its label and the most recent one shows **⌃⇥** instead. The hints follow tab order as you filter results. Pressing a number shortcut from the palette goes to that tab and closes the palette.
 
 Press **Control–Tab** to return to the last tab you used in this window. Press it again to switch back. For example, leave a document to check another page, then press Control–Tab and continue writing. The shortcut also works from New Tab and the command palette.
 
@@ -237,6 +241,7 @@ python3 tests/blood_host.py "$exe" 100 direct.json --shuffle 36
 python3 tests/blood_host.py "$exe" palette-icons:100 command.json --shuffle 36
 python3 tests/blood_host.py "$exe" last:100 last.json
 python3 tests/blood_host.py "$exe" last-typing:100 last-edits.json
+python3 tests/blood_host.py "$exe" number-typing:100 numbered-edits.json
 python3 tests/blood_host.py "$exe" wake
 python3 tests/blood_host.py "$exe" keys:100 next-after-idle.json --settle --family
 python3 tests/blood_host.py "$exe" palette-icons:100 palette-after-idle.json --settle
@@ -248,6 +253,35 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.38 verification
+
+All 71 [core tests](results/blood-host/0.38/core.log) passed in both Blood runners with verdict caching disabled. The exported desktop interface stayed unchanged. The [Mac browser suite](results/blood-host/0.38/host.log) passed 257 checks. WebKit logged ten empty-path sandbox warnings during the download tests. File contents, quarantine and cleanup passed. The [development executable](results/blood-host/0.38/linkage.txt) links to WebKit directly. The packaged executable has a separate checksum.
+
+### Go to Tab
+
+The [keyboard test](../native/sweep_checks.blood) starts with two live editors and 98 parked addresses. After testing relative steps it opens one new tab. In a single batch it posts ⌘8, Next Tab, ⌘9, Next Tab and a letter. The second jump resets the destination, so the final step wraps from the last position to the first. The first editor receives the letter. The local server receives no requests for the skipped addresses. Two different editors are pinned during this test, so the server sees two icon requests.
+
+The test also selects a tab through Browse, types in the last tab’s address field, changes the pin order and jumps from ⌘K straight into an editor. If the tab at a numbered destination changes before dispatch, the [input handler](../native/input.blood) rejects the jump and its accompanying text. The following keystroke still works.
+
+The [100-tab editing test](results/blood-host/0.38/numbered.json) used a development build with 100 local pages, each loaded once with its own icon and draft. It cycled through ⌘1 to ⌘9 until it had posted 100 shortcuts. These keys reach nine distinct editors, positions 1 through 8 and 100. Each shortcut and its edit arrived together. The page checked focus, trusted input and the accumulated draft. The test also checked that the other 91 titles stayed unchanged. Times in milliseconds start just before the synthetic shortcut.
+
+| Observation | Median | 95th percentile | Slowest |
+| --- | ---: | ---: | ---: |
+| Browser selection | 2.80 | 4.37 | 5.33 |
+| First character | 10 | 14 | 19 |
+| Last character | 12 | 17 | 22 |
+| Page title confirming the edit | 14.94 | 21.95 | 173.54 |
+
+Three title confirmations took over 50 ms. First and last character times use page timestamps with millisecond precision. Confirmation includes delivery of the title to Artery. These measurements come from one launch on an M1 Pro with macOS 27.2.1. They cannot establish physical key latency, visible paint time or speed on live sites.
+
+### Delay after loading a large session
+
+Two separate runs used the packaged 0.37.0 app to investigate the timing of Next Tab across 100 freshly loaded pages. Both kept the draft and two animation callback checks. Only the loopback pages were changed.
+
+In the [first run](results/blood-host/0.38/tasks.json), the visible window’s focus handler scheduled a microtask and a zero-delay timer. Each recorded the elapsed milliseconds since focus using `Date.now()`. The microtask ran within 1 ms each time. The timer and visibility event arrived within 1 ms of one another on all 100 switches. Timer delay from focus reached 69 ms at p95. The title confirmation reached 85.32 ms at p95.
+
+In the [second run](results/blood-host/0.38/interval.json), each document instead started an empty 100 ms interval at load. Title confirmation reached 166.81 ms at p95. Both runs still had a 3 ms p95 for focus. The results show a gap between focus and queued page work. They do not establish a specific cause. Artery leaves inactive scheduling unchanged and adds no timers to sites. The 50 ms page confirmation target remains open.
 
 ## 0.37 verification
 

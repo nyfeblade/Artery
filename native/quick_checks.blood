@@ -24,12 +24,18 @@ pub fn Trial.quick_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,ob
         1 => {
             if !ready(b,"amber ready") { return false }
             assert b.quick_tab == 0 && Apple.hidden(quick_item(b))
+            assert Apple.hidden(b.menus.tabs_item)
             b.act(Request { name:"new" })
             b.load("$base/basil")
         }
         2 => {
             if !ready(b,"basil ready") { return false }
             assert b.quick_tab == 1 && !Apple.hidden(quick_item(b))
+            assert !Apple.hidden(b.menus.tabs_item)
+            for i in 0..9 {
+                assert Apple.hidden(Apple.menu_entry(b.menus.tabs,i)) == (i > 1 && i != 8)
+            }
+            std.sys.Stdio.eprintln("PASS a two-tab window offers ⌘1, ⌘2 and ⌘9 and hides missing positions")
             b.act(Request { name:"pinCurrent" })
             b.act(Request { name:"new" })
         }
@@ -105,6 +111,7 @@ pub fn Trial.quick_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,ob
         11 => {
             assert b.quick_tab == 0 && Apple.hidden(quick_item(b))
             assert b.active == 1 && b.pages.len() == 1 && b.pages[0].commits == 1
+            assert Apple.hidden(b.menus.tabs_item)
             std.sys.Stdio.eprintln("PASS Control-Tab kept web edits separate and retired the menu item with one tab")
             t.passed = true
             return true

@@ -102,7 +102,8 @@ pub fn Trial.set_order(mut t:Trial,text:str) {
 // document can report success only after checking its input and its DOM.
 pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let quick = t.via == "last" || t.via == "last-typing"
-    let typing = t.via == "typing" || t.via == "palette-typing" || t.via == "last-typing"
+    let numbered = t.via == "number-typing"
+    let typing = numbered || t.via == "typing" || t.via == "palette-typing" || t.via == "last-typing"
     let palette = t.via == "palette" || t.via == "palette-typing"
     assert t.live == 2 || t.live == 10 || t.live == 100
     // Optional idle interval before the first return. Run the ordinary
@@ -162,6 +163,7 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         t.stage = if t.settle { 5 } else { 2 }
     } else if t.stage == 2 {
         let id = if !t.order.is_empty() { t.order[t.checked] }
+            else if numbered { if t.checked%9 == 8 { t.live } else { 1+t.checked%9 } }
             else if quick { if t.checked%2 == 0 { t.live } else { t.live/2 } }
             else if t.via == "typing" || t.via == "keys" { 1+t.checked } else { 1+(t.checked*37)%t.live }
         assert id != b.active && !b.covered
@@ -179,6 +181,11 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
             assert b.quick_tab == id
             press(b.window,"\t",48,262144)
             if typing { type_marker(b.window,id) }
+        } else if numbered {
+            let digits = [18u16,19u16,20u16,21u16,23u16,22u16,26u16,28u16,25u16]
+            let n = 1+t.checked%9
+            press(b.window,"$n",digits[n-1],1048576)
+            type_marker(b.window,id)
         } else if typing || t.via == "keys" {
             press(b.window,"]",30,1179648)
             if typing { type_marker(b.window,id) }
@@ -234,8 +241,9 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         let begin = t.start_wall
         let parts = title.split(" ")
         if typing {
-            if quick {
-                assert parts.len() == 5 && (std.num.parse_u64(parts[4]) ?? 0) == t.checked/2+1
+            if quick || numbered {
+                let cycle = if numbered { 9u64 } else { 2u64 }
+                assert parts.len() == 5 && (std.num.parse_u64(parts[4]) ?? 0) == t.checked/cycle+1
             } else { assert parts.len() == 4 }
             let first = std.num.parse_u64(parts[2]) ?? 0
             let last = std.num.parse_u64(parts[3]) ?? 0
@@ -274,16 +282,18 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         if t.checked == t.live {
             assert b.pages.len() == t.live
             t.passed = true
-            if quick {
+            if quick || numbered {
                 for page in b.pages {
                     let n = page.id
                     assert page.commits == 1 && page.finishes == 1
                     if typing {
-                        if n == t.live || n == t.live/2 { assert page.title.starts_with("Edited $n ") }
+                        let used = if numbered { n <= 8 } else { n == t.live/2 }
+                        if n == t.live || used { assert page.title.starts_with("Edited $n ") }
                         else { assert page.title == "Draft $n ready" }
                     } else { assert page.title.starts_with("Draft $n frame ") }
                 }
-                if typing { std.sys.Stdio.eprintln("PASS every Control-Tab edit landed once in its focused draft") }
+                if numbered { std.sys.Stdio.eprintln("PASS every numbered shortcut edited only its focused draft in the expected order") }
+                else if typing { std.sys.Stdio.eprintln("PASS every Control-Tab edit landed once in its focused draft") }
                 else { std.sys.Stdio.eprintln("PASS Control-Tab alternated intact drafts with two animation callbacks") }
             } else if typing {
                 for page in b.pages {

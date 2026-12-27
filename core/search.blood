@@ -224,11 +224,18 @@ pub fn Chrome.last_used(s: Chrome) -> u64 {
     0
 }
 
-priv fn add_tab(mut search: Search, tab: Tab, boost: u64, active: bool, quick: bool) {
+priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
+    let tab = s.session.tabs[i]
+    let hint = if tab.id == s.session.active { "Current" }
+        else if quick { "⌃⇥" }
+        else if !s.quick_switch || search.scope == 12 { "Tab" }
+        else if i < 8 { let n = i+1; "⌘$n" }
+        else if i+1 == s.session.tabs.len() { "⌘9" }
+        else { "Tab" }
     let clean = search_detail(tab.url)
     let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
     search.add(Choice { title: label, symbol: if tab.pinned { "pin.fill" } else { "square.on.square" },
-        source: 1, command: "select", hint: if active { "Current" } else if quick { "⌃⇥" } else { "Tab" },
+        source: 1, command: "select", hint,
         id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
         if quick { "$clean last tab last used tab switch back" } else { clean })
 }
@@ -292,14 +299,15 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if s.session.index(id) is .Some(i) {
             if !seen.insert(id) { continue }
             let boost = if id == quick { 34u64 } else if age <= 3 { 34-age } else { 12 }
-            add_tab(mut search,s.session.tabs[i],boost,false,id == quick)
+            add_tab(mut search,s,i,boost,id == quick)
         }
     }
-    for tab in s.session.tabs {
-        if tab.id != s.session.active && seen.insert(tab.id) { add_tab(mut search,tab,11,false,false) }
+    for i in 0..s.session.tabs.len() {
+        let id = s.session.tabs[i].id
+        if id != s.session.active && seen.insert(id) { add_tab(mut search,s,i,11,false) }
     }
     if s.session.index(s.session.active) is .Some(i) {
-        add_tab(mut search,s.session.tabs[i],10,true,false)
+        add_tab(mut search,s,i,10,false)
     }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
     if s.recovery != 0 {

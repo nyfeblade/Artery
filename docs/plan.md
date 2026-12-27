@@ -46,6 +46,8 @@ Version 0.36.0 [preserves rapid tab shortcuts](blood-host.md#036-verification) w
 
 Version 0.37.0 adds [direct access to Apple Passwords](blood-host.md#open-passwords). The [isolated Dashlane popup](blood-host.md#037-verification) reached a visible sign-in control after both ⌘K and ⇧⌘E. Verify the next step on a controlled test site, identify the WebKit errors and test real provider authentication before evaluating one-click login. Verify passkeys separately.
 
+Version 0.38.0 adds [numbered tab shortcuts](blood-host.md#038-verification) to the Blood host. The local keyboard tests cover the first eight positions, the final tab, reordered pins, jumps mixed with next and previous steps, and typing into the destination. Test physical keys, non-US layouts, menu remapping and accessibility. Measure first visible response on real pages separately from the delayed timer and visibility callbacks.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -229,7 +229,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
                   }
                 })
                 requestAnimationFrame(() => field.focus())
-                </script>""".replace("REPEATED_EDITS", "true" if alternating else "false")
+                </script>""".replace("REPEATED_EDITS", "true" if alternating or numbered else "false")
         if self.path == "/deferred":
             time.sleep(0.65)
             snippets[self.path] = "<title>Deferred</title>"
@@ -288,9 +288,10 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         args.append(workload)
     via, _, size = workload.partition(":")
     alternating = via in ("last", "last-typing")
+    numbered = via == "number-typing"
     settled = "--settle" in sys.argv[3:]
-    with_icons = alternating or via in ("palette-icons", "palette-typing")
-    typing = via in ("typing", "palette-typing", "last-typing")
+    with_icons = alternating or numbered or via in ("palette-icons", "palette-typing")
+    typing = numbered or via in ("typing", "palette-typing", "last-typing")
     if with_icons:
         art = Path("native/Art/Small/Bloom Light.png").read_bytes()
         if via == "palette-icons":
@@ -305,9 +306,10 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         if workload == "wake":
             assert Pages.routes == ["/wake"], Pages.routes
         if workload == "sweep":
-            assert Pages.routes.count("/favicon.ico") == 1, Pages.routes
+            # Both editors are pinned in turn. Each can request one icon.
+            assert Pages.routes.count("/favicon.ico") == 2, Pages.routes
             assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/amber", "/basil", "/deferred"], Pages.routes
-            print("PASS 100 tabs, three page requests, one pinned icon and no requests for skipped pages")
+            print("PASS 100 restored tabs, three page requests, two pin icon requests and none for skipped pages")
         if workload == "quick":
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "handoff":
@@ -324,6 +326,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             print("PASS server counted each request, no unsolicited popup or replayed submission", file=sys.stderr)
     else:
         assert count in (2, 10, 100)
+        if numbered and count < 10:
+            raise ValueError("Use number-typing:10 or number-typing:100 to exercise all nine keys")
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
             flags = [str(count), via, "icons" if with_icons else "", "settle" if settled else ""]
@@ -403,6 +407,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert result["order"] == order
         elif alternating:
             assert result["order"] == [count, count // 2] * (count // 2)
+        elif numbered:
+            assert result["order"] == [count if i % 9 == 8 else i % 9 + 1 for i in range(count)]
         elif via in ("keys", "typing"):
             assert result["order"] == list(range(1, count + 1))
         else:
@@ -417,6 +423,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             print(f"PASS each of {count} icon URLs loaded once, including after scrolling away and back")
         if alternating:
             print(f"PASS {count} Control-Tab switches between tabs {count} and {count // 2}, one GET per page")
+        elif numbered:
+            print(f"PASS {count} numbered switches among tabs 1–8 and {count}, one GET per page")
         elif via:
             print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
         measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]
