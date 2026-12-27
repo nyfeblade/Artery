@@ -1,5 +1,5 @@
 """End-to-end file transfers in an isolated app, container and loopback origin."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,6 +8,8 @@ import tempfile
 import threading
 import time
 import unicodedata
+
+from fixture_server import fixture_server, unused_container
 
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Files</title>
 <style>body{margin:0}button,a{display:block;width:240px;height:56px;box-sizing:border-box}</style>
@@ -65,6 +67,7 @@ class Pages(BaseHTTPRequestHandler):
                 (files / "a.txt").write_bytes(b"First")
                 (files / "b.txt").write_bytes(b"Second")
                 (files / "taken.txt").write_bytes(b"Existing")
+                (files / "taken 2.txt").write_bytes(b"Also existing")
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(PAGE)))
@@ -101,11 +104,9 @@ class Pages(BaseHTTPRequestHandler):
             pass
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
-    ident = f"dev.artery.bloodhosttests.p{server.server_port}"
-    container = Path.home() / "Library/Containers" / ident
-    if container.exists():
-        raise RuntimeError("Test container already exists")
+with fixture_server(Pages) as server:
+    container = unused_container(server.server_port)
+    ident = container.name
     root = container / "Data/Library/Application Support/Artery"
     files = root / "TransferTests"
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -133,22 +134,34 @@ for row in result.stderr.splitlines():
 assert "PASS confirming Stop and Quit" in result.stderr
 assert "PASS private window" in result.stderr and "PASS declining app quit" in result.stderr
 if sheets:
-    assert result.stderr.count("PASS native ") == 2
+    assert result.stderr.count("PASS native ") == 3
 assert uploaded == [b"Second"], uploaded
 assert requests == ["/filetest", "/filetest", "POST /posted", "/save", "/marked", "/save", "/save",
-                    "/race", "/interrupted", "/slow", "/unknown", "/slow"], requests
+                    "/race", "/save", "/interrupted", "/slow", "/unknown", "/race", "/slow"], requests
 expected = {"a.txt": b"First", "b.txt": b"Second", "taken.txt": b"Existing", "race.txt": b"Competing",
+            "taken 2.txt": b"Also existing", "taken 3.txt": payload,
+            "race 2.txt": payload, "discard.txt": b"Keep this",
             "résumé.txt": payload, "report.txt": payload, "local.txt": b"Local blob"}
 assert {unicodedata.normalize("NFC",p.name): p.read_bytes() for p in files.iterdir()} == expected, list(files.iterdir())
-for name in ("résumé.txt", "report.txt", "local.txt"):
+for name in ("résumé.txt", "report.txt", "local.txt", "taken 3.txt", "race 2.txt"):
     assert subprocess.check_output(["xattr", "-p", "com.apple.quarantine", files / name]).strip(), name
-warnings = result.stderr.count("sandbox_extension_issue_file failed for :")
+assert result.stderr.count("STAGED ") == 10
+step, warnings = None, []
+for row in result.stderr.splitlines():
+    if row.startswith("Files step "):
+        step = int(row.split()[2])
+    if "sandbox_extension_issue_file failed for :" in row:
+        warnings.append(step)
+# Only two decisions return nil, one cancelled and one invalidated.
+# A warning during an approved transfer must fail this check.
+assert len(warnings) == len(set(warnings)) and set(warnings) <= {24, 53}, warnings
 if warnings:
-    print(f"WebKit emitted {warnings} empty-path sandbox diagnostics during the download checks")
-assert result.stderr.count("STAGED ") == 8
+    print(f"WebKit emitted {len(warnings)} empty-path diagnostics on declined saves at steps {warnings}")
+print("PASS ten approved downloads used private staging paths without empty-path warnings")
 for file in root.iterdir():
     if file.is_file():
-        for secret in (b"TransferTests", b"report.txt", b"race.txt", b"local.txt", b"First", b"Second"):
+        for secret in (b"TransferTests", b"report.txt", b"race.txt", b"race 2.txt", b"discard.txt",
+                       b"local.txt", b"taken", b"stale.txt", b"First", b"Second"):
             assert secret not in file.read_bytes()
 print("PASS exact bytes, quarantine, request counts, no file paths in profile and no staging directories left")
 shutil.rmtree(root)

@@ -43,6 +43,7 @@ if [[ "${1:-}" == "--test-provider" ]]; then
     exit 0
 fi
 if [[ "${1:-}" == "--test" ]]; then
+    python3 tests/test_fixture_server.py
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" wake
     python3 tests/blood_host.py "$bin" rapid

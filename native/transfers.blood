@@ -1,7 +1,8 @@
 namespace artery
 
-// A retained delegate owns the WKDownload until a terminal event. A saved
-// row keeps only its destination URL for Finder. No paths enter the profile.
+// A retained delegate owns the WKDownload until a terminal event. A name
+// collision keeps just the staged payload and its local choice state alive.
+// A saved row keeps only its destination URL for Finder.
 pub struct Transfer {
     id:u64
     target:Option<Cocoa> = .None
@@ -43,6 +44,13 @@ pub fn Transfers.active(list:Transfers) -> u64 {
 }
 
 pub fn Transfers.downloading(list:Transfers) -> bool { list.active() != 0 }
+
+// A completed payload awaiting Save As still participates in close
+// confirmation and the transfer limit. It needs no progress timer.
+pub fn Transfers.transferring(list:Transfers) -> bool {
+    for item in list.items { if item.target.is_some() && item.status != "rename" { return true } }
+    false
+}
 
 fn download_task(obj:Cocoa) -> Option<Cocoa> needs { Apple } {
     Apple.attached(obj,Apple.selector(c"arteryDownload"))
@@ -156,13 +164,19 @@ fn Transfer.prepare(mut file:Transfer,obj:Cocoa,url:Cocoa) needs { Apple,FileRep
     if Apple.attached(obj,Apple.selector(c"arteryResponse")) is .Some(response) {
         file.expected = Apple.expected(response)
     }
-    for key in [c"arteryResponse",c"arteryFilename",c"arteryFileAddress",c"arteryFileOwner"] {
+    let source = apple_string(file_origin(obj))
+    Apple.attach(obj,Apple.selector(c"arterySaveOrigin"),source,1)
+    Apple.release(source)
+    for key in [c"arteryResponse",c"arteryFilename",c"arteryFileAddress",c"arteryFileOwner",c"arteryConflictFolder"] {
         Apple.associate(obj,Apple.selector(key),.None,1)
     }
+    // The optional progress delegate can run inside the destination reply.
+    Apple.attach(obj,Apple.selector(c"arteryProgressFile"),staging,1)
     answer_file(obj,.Some(staging))
 }
 
 fn Transfer.settle(mut file:Transfer) -> bool needs { Apple } {
+    if file.status == "rename" { return false }
     let .Some(obj) = file.target else { return false }
     let signal = associated_number(obj,Apple.selector(c"arteryFileDone"))
     if signal == 0 { return false }
@@ -178,16 +192,39 @@ fn Transfer.settle(mut file:Transfer) -> bool needs { Apple } {
         return true
     }
     let .Some(url) = file.url else { file.fail("Missing location"); return true }
+    file.publish_payload(obj,url)
+    true
+}
+
+// Never request the page a second time. Move the completed payload
+// on the same volume, with exclusive creation on every attempt.
+fn Transfer.publish_payload(mut file:Transfer,obj:Cocoa,url:Cocoa) needs { Apple } {
     let path = file_path(url)
     let folder = file.folder
-    if folder.is_empty() || path.is_empty() { file.fail("Invalid location"); return true }
+    if folder.is_empty() || path.is_empty() { file.fail("Invalid location"); return }
     // RENAME_EXCL, including when a file appeared after the save sheet.
     let result = Apple.publish(std.bytes.of_str("$folder/payload\0"),std.bytes.of_str("$path\0"),4) catch {
-        std.os.Errno { code } => { if code == 17 { 17i32 } else { -1i32 } }
+        std.os.Errno { code } => { if code == 17 { 17i32 } else if code == 18 { 18i32 } else { -1i32 } }
+    }
+    if result == 17 || (result != 0 && file.status == "rename") {
+        if download_task(obj) is .Some(task) {
+            Apple.set_delegate(task,.None)
+            Apple.associate(obj,Apple.selector(c"arteryDownload"),.None,1)
+        }
+        file.status = "rename"
+        file.detail = if result == 17 { "Name in use" } else if result == 18 { "Choose a folder on the original disk" }
+            else { "Can’t save here. Choose another folder." }
+        return
     }
     if result != 0 {
-        file.fail(if result == 17 { "Name already in use. Choose another name." } else { "Can’t save here. Choose another folder." })
-        return true
+        file.fail("Can’t save here. Choose another folder.")
+        return
+    }
+    if file.status == "rename" {
+        let selected = Apple.retain(url)
+        file.release_url()
+        file.url = .Some(selected)
+        file.label = suggested_file(read_string(Apple.nfc(Apple.leaf(url)),4096))
     }
     file.status = "saved"
     file.detail = "Saved"
@@ -199,11 +236,17 @@ fn Transfer.settle(mut file:Transfer) -> bool needs { Apple } {
         }
     }
     file.end_task()
-    true
 }
 
 fn Transfer.cancel(mut file:Transfer) needs { Apple,objc.BlockRuntime } {
     let .Some(obj) = file.target else { return }
+    if file.status == "rename" {
+        file.status = "cancelled"
+        file.detail = "Discarded"
+        file.end_task()
+        file.release_url()
+        return
+    }
     let .Some(task) = download_task(obj) else { return }
     if file.status != "saving" { return }
     file.status = "stopping"
@@ -234,6 +277,7 @@ fn Transfers.prune(mut list:Transfers,keep:u64) needs { Apple } {
 pub fn NativeWindow.file_command(mut b:NativeWindow,cmd:str,id:u64) needs { Apple,objc.BlockRuntime } {
     if !b.files.visible { return }
     if cmd == "clearDownloads" { b.files.prune(0) }
+    else if cmd == "renameDownload" { b.save_as(id) }
     else {
         for i in 0..b.files.items.len() {
             if b.files.items[i].id != id { continue }
@@ -272,12 +316,14 @@ pub fn NativeWindow.project_files(mut b:NativeWindow) needs { Apple } {
 
 pub fn NativeWindow.receive_files(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime } {
     b.poll_files()
-    if b.files.downloading() {
+    if b.files.transferring() {
         for i in 0..b.files.items.len() {
             if b.files.items[i].settle() {
                 let saved = b.files.items[i].status == "saved"
                 let failed = b.files.items[i].status == "failed"
-                b.notify(if saved { "Download complete" } else if failed { "Download interrupted" } else { "Download cancelled" })
+                let rename = b.files.items[i].status == "rename"
+                b.notify(if saved { "Download complete" } else if rename { "Name in use. Choose another in Downloads." }
+                    else if failed { "Download interrupted" } else { "Download cancelled" })
                 b.notice_kind = if saved { 2 } else { 0 }
                 b.files.changed = true
             }
@@ -294,7 +340,7 @@ pub fn NativeWindow.receive_files(mut b:NativeWindow) needs { Apple,FileReply,ob
 pub fn NativeWindow.stop_files(mut b:NativeWindow) needs { Apple,FileReply } {
     Apple.associate(b.window,Apple.selector(c"arteryFiles"),.None,1)
     if b.files.choice is .Some(choice) {
-        drop_request(choice.target)
+        if choice.completed == 0 { drop_request(choice.target) }
         choice.release()
     }
     let inbox = b.files.inbox

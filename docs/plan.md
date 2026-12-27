@@ -48,6 +48,8 @@ Version 0.37.0 adds [direct access to Apple Passwords](blood-host.md#open-passwo
 
 Version 0.38.0 adds [numbered tab shortcuts](blood-host.md#038-verification) to the Blood host. The local keyboard tests cover the first eight positions, the final tab, reordered pins, jumps mixed with next and previous steps, and typing into the destination. Test physical keys, non-US layouts, menu remapping and accessibility. Measure first visible response on real pages separately from the delayed timer and visibility callbacks.
 
+Version 0.39.0 adds [download name recovery](blood-host.md#039-verification). The local tests cover conflicts before and during a download, cancellation and saving the original bytes under a new name. Verify successful native saves outside the sandbox container, external disks, file providers and recovery after a restart. Investigate the remaining WebKit diagnostics when a destination is declined.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

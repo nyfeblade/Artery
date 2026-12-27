@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.38.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.39.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -24,7 +24,7 @@ On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extens
 
 Type **password manager** in ⌘K to reach your approved site extension. If there are several, the current tab’s action comes first. With none available, the first choice is Open Passwords. In the [signed-out tests](docs/blood-host.md#037-verification), Dashlane showed a sign-in button twice. WebKit also reported errors. Real logins, saving, autofill and passkeys remain unverified.
 
-Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). Choose a new filename when saving. Return shows a saved file in Finder. Delete cancels a transfer or removes a finished row from this window.
+Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). If a file takes the name you chose while the download is running, press **Return** on that row to save the completed file under another name on the same disk. Artery won’t fetch it again.
 
 Press **⌘K**, type **site data**, and press Return to [review an individual site](docs/blood-host.md#manage-site-data). You can clear just its cache, remove visits, clear its WebKit storage, or do both. Review the affected domain and window before confirming.
 

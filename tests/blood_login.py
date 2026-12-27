@@ -9,6 +9,8 @@ import tempfile
 import threading
 import time
 
+from fixture_server import fixture_server, unused_container
+
 
 class Site(http.server.BaseHTTPRequestHandler):
     routes = []
@@ -67,10 +69,8 @@ class Site(http.server.BaseHTTPRequestHandler):
 
 
 def check(app, port):
-    ident = f"dev.artery.bloodhosttests.p{port}"
-    container = Path.home() / "Library/Containers" / ident
-    if container.exists() or container.is_symlink():
-        raise RuntimeError("Fixture identifier already used")
+    container = unused_container(port)
+    ident = container.name
     root = container / "Data/Library/Application Support/Artery"
     subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", ident,
                     app / "Contents/Info.plist"], check=True)
@@ -159,17 +159,7 @@ def check_links(app, port, root):
         raise
 
 
-def new_server():
-    for _ in range(32):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
-        path = Path.home() / "Library/Containers" / f"dev.artery.bloodhosttests.p{server.server_port}"
-        if not path.exists() and not path.is_symlink():
-            return server
-        server.server_close()
-    raise RuntimeError("Could not reserve a new fixture identifier")
-
-
-with new_server() as server:
+with fixture_server(Site) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(dir=".build") as temp:
         app = Path(temp).resolve() / "Login Test.app"

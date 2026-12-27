@@ -8,6 +8,8 @@ import sys
 import tempfile
 import threading
 
+from fixture_server import fixture_server, unused_container
+
 
 PAGES = ["/room", "/meeting", "/studio", "/other", "/group", "/second", "/timeout", "/call", "/after", "/private"]
 
@@ -39,10 +41,8 @@ def signed_permissions(app):
 
 
 def check(source, port, temp):
-    ident = f"dev.artery.bloodhosttests.p{port}"
-    container = Path.home() / "Library/Containers" / ident
-    if container.exists() or container.is_symlink():
-        raise RuntimeError("A container already exists for this port")
+    container = unused_container(port)
+    ident = container.name
     app = temp / "Media Test.app"
     subprocess.run(["ditto", source, app], check=True)
     info = app / "Contents/Info.plist"
@@ -79,7 +79,7 @@ def check(source, port, temp):
     shutil.rmtree(root)
 
 
-with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+with fixture_server(Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(dir=".build") as temp:
         check(Path(sys.argv[1]).resolve(), server.server_port, Path(temp).resolve())

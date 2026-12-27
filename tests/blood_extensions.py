@@ -1,5 +1,5 @@
 """Run the standalone host with a fixture-only identity and synthetic form."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from hashlib import sha256
 import json
 import platform
@@ -12,6 +12,7 @@ import tempfile
 import threading
 import zipfile
 
+from fixture_server import fixture_server, unused_container
 from provider_samples import BROWSERS, FIREFOX_SAMPLES, checked, sample_zip, safari_resources
 
 FORM = b"""<!doctype html><meta charset=utf-8>
@@ -154,10 +155,8 @@ def app_samples(fixtures):
 
 
 def check(app, port):
-    ident = f"dev.artery.bloodhosttests.p{port}"
-    container = Path.home() / "Library/Containers" / ident
-    if container.exists():
-        raise RuntimeError("Test container already exists")
+    container = unused_container(port)
+    ident = container.name
     fixtures = app / "Contents/Resources/Fixtures"
     fixtures.mkdir()
     inspect = len(sys.argv) > 2 and sys.argv[2] not in ("--app", "--xpi")
@@ -233,7 +232,7 @@ def check(app, port):
     shutil.rmtree(root)
 
 
-with ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+with fixture_server(Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(dir=".build") as temp:
         app = Path(temp).resolve() / "Extension Test.app"

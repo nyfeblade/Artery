@@ -24,6 +24,32 @@ pub fn suggested_file(raw:str) -> str {
     name[start..end].clone()
 }
 
+// Suggest a different name in the Save sheet. A suggestion never
+// authorizes a write or requires looking up adjacent files on disk.
+pub fn numbered_file(original:str,number:u64) -> str {
+    let name = suggested_file(original)
+    let dot = name.len()
+    while dot > 0 && name.byte(dot-1) != 46 { dot -= 1 }
+    if dot == 0 { dot = name.len() }
+    else {
+        dot -= 1
+        let lower = std.text.ascii_lower_str(name)
+        let ext = lower[dot..lower.len()]
+        if dot > 4 && lower[0..dot].ends_with(".tar") &&
+                (ext == ".gz" || ext == ".bz2" || ext == ".xz" || ext == ".zst") {
+            dot -= 4
+        }
+    }
+    let n = std.num.max(2u64,number)
+    let suffix = " $n"
+    let ext = name[dot..name.len()]
+    if ext.len()+suffix.len() >= 240 { return "Download$suffix" }
+    let end = name.floor_char_boundary(std.num.min(dot,240-suffix.len()-ext.len()))
+    if end == 0 { return "Download$suffix" }
+    let stem = name[0..end].trim()
+    "$stem$suffix$ext"
+}
+
 pub fn transfer_percent(done:i64,total:i64) -> u64 {
     if total <= 0 { return 101 }
     if done >= total { return 100 }
@@ -87,11 +113,13 @@ priv fn file_action(move event: DownloadEvent) -> Intent { .File { event:move ev
 
 pub fn DownloadRow.action(row: DownloadRow, remove: bool) -> str {
     if remove {
-        if row.status == "saving" { return "cancelDownload" }
+        if row.status == "saving" || row.status == "rename" { return "cancelDownload" }
         if row.status == "stopping" { return "" }
         return "forgetDownload"
     }
-    if row.status == "saved" { "revealDownload" } else { "" }
+    if row.status == "saved" { "revealDownload" }
+    else if row.status == "rename" { "renameDownload" }
+    else { "" }
 }
 
 pub fn download_action(mut s: Chrome, move event: DownloadEvent, mut cmds: ui.Cmds<Intent>) {
@@ -125,10 +153,11 @@ pub fn download_action(mut s: Chrome, move event: DownloadEvent, mut cmds: ui.Cm
 priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t: Look) {
     let active = row.status == "saving"
     let saved = row.status == "saved"
+    let rename = row.status == "rename"
     let stopped = row.status == "stopping"
     let failed = row.status == "failed"
     let progress = active && row.percent <= 100
-    let icon = if saved { "doc" } else if failed { "exclamationmark.circle" }
+    let icon = if saved { "doc" } else if rename { "doc.badge.ellipsis" } else if failed { "exclamationmark.circle" }
         else if active { "arrow.down.circle" } else { "minus.circle" }
     let style = v.style(ui.Style { bg:if current { .Some(t.tone(0.068)) } else { .None },radius:11.0,clip_children:true })
     let action = v.style(ui.Style { bg:.Some(t.tone(0.055)),hover_bg:.Some(t.tone(0.11)),radius:8.0 })
@@ -151,11 +180,11 @@ priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t:
         v.on_click(file_action(.Select { id:row.id }))
         v.describe_click_label(row.label)
         if !stopped {
-            let label = if saved { "Show in Finder" } else if active { "Cancel" } else { "Remove" }
+            let label = if saved { "Show in Finder" } else if rename { "Save As…" } else if active { "Cancel" } else { "Remove" }
             v.row("action",ui.Box { w:.Hug,h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),style:action }) { mut v =>
                 v.text("label",label,button)
             }
-            v.on_click(file_action(.Run { id:row.id,remove:!saved }))
+            v.on_click(file_action(.Run { id:row.id,remove:!saved && !rename }))
             v.describe_click_label("$label ${row.label}")
         }
     }
@@ -218,7 +247,7 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     if n > 0 {
                         let finished = false
                         for row in p.files.rows {
-                            if row.status != "saving" && row.status != "stopping" { finished = true }
+                            if row.status != "saving" && row.status != "stopping" && row.status != "rename" { finished = true }
                         }
                         if finished {
                             v.text("clear","Clear finished",normal)
@@ -230,6 +259,7 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     if n > 0 {
                         let status = p.files.rows[p.control].status
                         if status == "saving" { v.text("hint","⌫  Cancel",detail) }
+                        else if status == "rename" { v.text("hint","⌫  Discard     ↵  Save As…",detail) }
                         else if status == "saved" { v.text("hint","↵  Show in Finder",detail) }
                         else if status != "stopping" { v.text("hint","⌫  Remove",detail) }
                     }

@@ -27,10 +27,10 @@ priv fn Trial.cancel_panel(mut t:Trial,mut b:NativeWindow,upload:bool) -> bool n
     false
 }
 
-fn NativeWindow.test_save(mut b:NativeWindow,dir:str,name:str) -> bool needs { Apple,FileReply,std.sys.Stdio } {
+fn NativeWindow.test_save(mut b:NativeWindow,dir:str,name:str) -> bool needs { Apple,FileReply,objc.BlockRuntime,std.sys.Stdio } {
     let .Some(choice) = b.files.choice else { return false }
     assert !choice.upload && choice.picker.is_none() && b.files.fixture
-    let title = file_suggestion(choice.target)
+    let title = choice.proposal()
     assert !title.is_empty()
     if name.is_empty() {
         b.finish_choice(.None)
@@ -42,17 +42,37 @@ fn NativeWindow.test_save(mut b:NativeWindow,dir:str,name:str) -> bool needs { A
     let detail = last.detail
     std.sys.Stdio.eprintln("Selected $name as $label $detail")
     assert last.label == name
-    if name == "taken.txt" { assert last.status == "failed" && last.folder.is_empty() }
-    else {
-        assert last.status == "saving" && !last.folder.is_empty()
-        let path = last.folder
-        std.sys.Stdio.eprintln("STAGED $path")
-    }
+    assert last.status == "saving" && !last.folder.is_empty()
+    let path = last.folder
+    let .Some(target) = last.target else { assert false; return false }
+    let .Some(progress) = Apple.attached(target,Apple.selector(c"arteryProgressFile")) else { assert false; return false }
+    assert file_path(progress) == "$path/payload" && file_path(progress) != "$dir/$name"
+    std.sys.Stdio.eprintln("STAGED $path")
     true
 }
 
+priv fn NativeWindow.test_conflict(mut b:NativeWindow,dir:str,name:str,proposal:str)
+        needs { Apple,FileReply,objc.BlockRuntime } {
+    let .Some(old) = b.files.choice else { assert false; return }
+    let count = b.files.items.len()
+    let serial = b.files.serial
+    let key = Apple.selector(c"arteryFileReply")
+    let .Some(reply) = Apple.attached(old.target,key) else { assert false; return }
+    assert !old.upload && b.files.fixture && old.picker.is_none()
+    b.finish_choice(.Some(test_file(dir,name)))
+    let .Some(next) = b.files.choice else { assert false; return }
+    assert next.ticket != old.ticket && next.target.raw == old.target.raw
+    assert associated_number(b.window,Apple.selector(c"arteryChoiceTicket")) == next.ticket
+    assert associated_number(b.window,Apple.selector(c"arteryChoiceResult")) == 0
+    assert next.proposal() == proposal && b.files.serial == serial && b.files.items.len() == count
+    let .Some(folder) = Apple.attached(next.target,Apple.selector(c"arteryConflictFolder")) else { assert false; return }
+    assert file_path(folder) == dir
+    let .Some(held) = Apple.attached(next.target,key) else { assert false; return }
+    assert held.raw == reply.raw && Apple.attached(next.target,Apple.selector(c"arteryProgressFile")).is_none()
+}
+
 priv fn NativeWindow.test_upload(mut b:NativeWindow,dir:str,base:str,count:u64,many:bool,folder:bool)
-    -> bool needs { Apple,FileReply } {
+    -> bool needs { Apple,FileReply,objc.BlockRuntime } {
     let .Some(choice) = b.files.choice else { return false }
     assert choice.upload && choice.picker.is_none() && choice.folders == folder
     assert (folder || choice.many == many) && file_origin(choice.target) == base
@@ -245,6 +265,8 @@ pub fn Trial.exercise_files(mut t:Trial,mut b:NativeWindow,folder:str,windows:u6
             nav_click(b,3)
         }
         24 => {
+            let .Some(choice) = b.files.choice else { return }
+            if choice.number == 0 { b.test_conflict(dir,"taken.txt","taken 2.txt") }
             if b.files.native_check {
                 if !t.cancel_panel(mut b,false) { return }
             } else if !b.test_save(dir,"") { return }
@@ -256,20 +278,101 @@ pub fn Trial.exercise_files(mut t:Trial,mut b:NativeWindow,folder:str,windows:u6
                 std.sys.Stdio.eprintln("PASS native Save sheet cancelled without writing a file")
             }
             assert b.files.items.len() == 2
+            std.sys.Stdio.eprintln("PASS cancelling a new name released the pending choice without creating a download")
             nav_click(b,3)
         }
-        26 => { if !b.test_save(dir,"taken.txt") { return } }
-        27 => { if t.ticks < 15 { return }; nav_click(b,8) }
+        26 => {
+            if b.files.choice.is_none() { return }
+            b.test_conflict(dir,"taken.txt","taken 2.txt")
+            b.test_conflict(dir,"taken 2.txt","taken 3.txt")
+            assert !file_present(test_file(dir,"taken 3.txt"))
+            assert b.test_save(dir,"taken 3.txt")
+        }
+        27 => {
+            if !file_row(b,4,"saved") { return }
+            assert b.files.items[2].label == "taken 3.txt"
+            std.sys.Stdio.eprintln("PASS two occupied names kept one pending WebKit response until approval of the third name")
+            nav_click(b,8)
+        }
         28 => {
             if !b.test_save(dir,"race.txt") { return }
             assert !file_present(test_file(dir,"race.txt"))
             assert commit_file("$dir/race.txt",std.bytes.of_str("Competing"))
         }
         29 => {
-            if !file_row(b,5,"failed") { return }
-            assert b.files.items[3].detail.starts_with("Name already")
-            std.sys.Stdio.eprintln("PASS cancelled destination and conflicts before and after the save choice")
+            if !file_row(b,5,"rename") { return }
+            assert b.files.active() == 1 && !b.files.transferring() && !b.files.items[3].folder.is_empty()
+            assert b.files.choice.is_none() && !b.files.visible
+            press(b.window,"l",37,1572864)
+            t.stage = 55
+            t.ticks = 0
+            return
+        }
+        55 => {
+            if !b.files.visible { return }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let p = d.state.palette
+                p.panel is .Downloads && p.files.rows[p.control].id == 5 && p.files.rows[p.control].status == "rename"
+            }
+            press(b.window,"\r",36,0)
+        }
+        56 => {
+            let .Some(choice) = b.files.choice else { return }
+            assert choice.completed == 5 && choice.proposal() == "race 2.txt"
+            if b.files.native_check {
+                if !t.cancel_panel(mut b,false) { return }
+            } else { b.finish_choice(.None) }
+        }
+        57 => {
+            if b.files.choice.is_some() || Apple.sheet(b.window).is_some() { return }
+            if b.files.native_check {
+                assert b.files.cancellations == 3
+                std.sys.Stdio.eprintln("PASS native Save As sheet cancelled after download completion")
+            }
+            assert file_row(b,5,"rename") && b.files.active() == 1 && !file_present(test_file(dir,"race 2.txt"))
+            b.act(Request { name:"renameDownload",id:4 })
+            assert b.files.choice.is_none()
+            std.sys.Stdio.eprintln("PASS cancelling Save As kept the complete download available only on the blocked row")
+            press(b.window,"\r",36,0)
+        }
+        58 => {
+            if b.files.choice.is_none() { return }
+            b.finish_choice(.Some(test_file(dir,"taken.txt")))
+            let .Some(next) = b.files.choice else { assert false; return }
+            assert next.completed == 5 && next.proposal() == "taken 2.txt"
+            b.finish_choice(.Some(test_file(dir,"race 2.txt")))
+            assert file_row(b,5,"saved") && b.files.items[3].label == "race 2.txt"
+            assert b.files.active() == 0 && b.files.items[3].folder.is_empty()
+            assert file_present(test_file(dir,"race 2.txt"))
+            std.sys.Stdio.eprintln("PASS Save As published the completed payload after a late collision without replacing either existing file")
+            press(b.window,"\u{1b}",53,0)
+        }
+        59 => {
+            if b.covered { return }
+            nav_click(b,3)
+            t.stage = 53
+            t.ticks = 0
+            return
+        }
+        53 => {
+            if b.files.choice.is_none() { return }
+            b.test_conflict(dir,"taken.txt","taken 2.txt")
+            b.act(Request { name:"new" })
+            b.act(Request { name:"select",id:1 })
+            b.finish_choice(.Some(test_file(dir,"stale.txt")))
+            assert b.notice == "Page changed" && b.files.choice.is_none() && b.files.serial == 5
+            assert !file_present(test_file(dir,"stale.txt"))
+            std.sys.Stdio.eprintln("PASS switching away and back rejected a delayed replacement filename")
+            t.stage = 54
+            t.ticks = 0
+            return
+        }
+        54 => {
+            if t.ticks < 15 { return }
             nav_click(b,5)
+            t.stage = 30
+            t.ticks = 0
+            return
         }
         30 => { if !b.test_save(dir,"broken.txt") { return } }
         31 => {
@@ -312,7 +415,37 @@ pub fn Trial.exercise_files(mut t:Trial,mut b:NativeWindow,folder:str,windows:u6
         40 => {
             if b.covered { return }
             assert b.files.active() == 1
+            nav_click(b,8)
+            t.stage = 60
+            t.ticks = 0
+            return
+        }
+        60 => {
+            if !b.test_save(dir,"discard.txt") { return }
+            assert commit_file("$dir/discard.txt",std.bytes.of_str("Keep this"))
+        }
+        61 => {
+            if !file_row(b,9,"rename") { return }
+            b.act(Request { name:"downloads" })
+        }
+        62 => {
+            if !b.files.visible { return }
+            b.act(Request { name:"clearDownloads" })
+            assert b.files.items.len() == 2 && file_row(b,9,"rename")
+            press(b.window,"\u{7f}",51,0)
+        }
+        63 => {
+            if !file_row(b,9,"cancelled") { return }
+            assert b.files.items[1].folder.is_empty() && b.files.active() == 1
+            std.sys.Stdio.eprintln("PASS Clear finished kept an unsaved payload and Delete discarded only that payload")
+            press(b.window,"\u{1b}",53,0)
+        }
+        64 => {
+            if b.covered { return }
             nav_click(b,6)
+            t.stage = 41
+            t.ticks = 0
+            return
         }
         41 => { if !b.test_save(dir,"last.txt") { return } }
         42 => {
@@ -343,7 +476,7 @@ pub fn Trial.exercise_files(mut t:Trial,mut b:NativeWindow,folder:str,windows:u6
         49 => {
             if !b.files.draining { return }
             if b.files.downloading() { return }
-            assert file_row(b,7,"cancelled") && file_row(b,9,"cancelled")
+            assert file_row(b,7,"cancelled") && file_row(b,10,"cancelled")
             std.sys.Stdio.eprintln("PASS confirming Stop and Quit waited for cancellation of both remaining downloads")
             t.passed = true
         }

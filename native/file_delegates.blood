@@ -13,6 +13,7 @@ pub fn register_file_delegates(cls:ObjcClass) needs { Apple } {
     assert Apple.add_sheet_callback(target,Apple.selector(c"download:decideDestinationUsingResponse:suggestedFilename:completionHandler:"),
         Apple.destination_imp(),c"v@:@@@@?")
     assert Apple.add_event(target,Apple.selector(c"downloadDidFinish:"),Apple.saved_imp(),c"v@:@")
+    assert Apple.add_progress(target,Apple.selector(c"download:decidePlaceholderPolicy:"),Apple.progress_imp(),c"v@:@@?")
     assert Apple.add_triple(target,Apple.selector(c"download:didFailWithError:resumeData:"),Apple.interrupted_imp(),c"v@:@@@")
     Apple.register(target)
 }
@@ -59,6 +60,25 @@ pub fn new_download(receiver:u64,_sel:u64,web:u64,_item:u64,task:u64) {
 // before invocation so a synchronous callback cannot reply twice.
 extern service FileReply {
     @indirect fn send(fp:u64,block:u64,value:u64)
+    @indirect fn publish(fp:u64,block:u64,policy:i64,url:u64)
+}
+
+// WKDownloadPlaceholderPolicyDisable keeps the final name free until
+// exclusive publication. Progress can refer only to this task's private
+// payload. No progress URL is supplied when a destination was declined.
+@c_fn("artery_download_progress")
+pub fn file_progress(receiver:u64,_sel:u64,task:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple,FileReply } {
+            let obj = Cocoa { raw:receiver }
+            let owner = if download_task(obj) is .Some(item) { item.raw == task } else { false }
+            let url = 0u64
+            if owner && associated_number(obj,Apple.selector(c"arteryFileDone")) == 0 {
+                if Apple.attached(obj,Apple.selector(c"arteryProgressFile")) is .Some(file) { url = file.raw }
+            }
+            FileReply.publish(reply.read().invoke.raw(),reply.raw(),0,url)
+        }
+    }
 }
 
 fn hold_file_reply(obj:Option<Cocoa>,reply:std.ffi.Ptr<PolicyBlock>) needs { Apple,std.Unsafe,FileReply } {

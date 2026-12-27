@@ -9,9 +9,10 @@ import sys
 import tempfile
 import threading
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+from fixture_server import fixture_server, unused_container
 from provider_samples import DASHLANE_FIREFOX, checked
 
 
@@ -96,17 +97,15 @@ def control(filename, negative):
 
 
 def run(original, xpi=None, negative=False):
-    with tempfile.TemporaryDirectory(dir=".build") as temp, ThreadingHTTPServer(("127.0.0.1", 0), Offline) as server:
+    with tempfile.TemporaryDirectory(dir=".build") as temp, fixture_server(Offline) as server:
         server.rejected = server.pages = 0
         folder = Path(temp).resolve()
         app = folder / "Signed Out.app"
         subprocess.run(["ditto", original, app], check=True)
         info = app / "Contents/Info.plist"
         props = plistlib.loads(info.read_bytes())
-        ident = f"dev.artery.bloodhosttests.p{server.server_port}"
-        home = Path.home() / "Library/Containers" / ident
-        if home.exists():
-            raise RuntimeError("Test profile already exists")
+        home = unused_container(server.server_port)
+        ident = home.name
         props["CFBundleIdentifier"] = ident
         props.pop("CFBundleURLTypes", None)
         props.pop("ASWebAuthenticationSessionWebBrowserSupportCapabilities", None)

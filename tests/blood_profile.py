@@ -9,6 +9,8 @@ import sys
 import tempfile
 import threading
 
+from fixture_server import fixture_server, unused_container
+
 visits = []
 isolated = threading.Event()
 
@@ -61,10 +63,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
 
 
 def check(app, port):
-    ident = f"dev.artery.bloodhosttests.p{port}"
-    container = Path.home() / "Library/Containers" / ident
-    if container.exists():
-        raise RuntimeError("Fixture container exists. Pick another port.")
+    container = unused_container(port)
+    ident = container.name
     subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", ident,
                     app / "Contents/Info.plist"], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements",
@@ -211,7 +211,7 @@ def check(app, port):
     shutil.rmtree(root)
 
 
-with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
+with fixture_server(Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with tempfile.TemporaryDirectory(dir=".build") as temp:
         app = Path(temp).resolve() / "Profile Test.app"

@@ -21,11 +21,19 @@ test "transfer selection follows a stable id through insertion, removal and clea
     assert saving.action(false).is_empty() && saving.action(true) == "forgetDownload"
 }
 
+test "a completed download awaiting a name offers Save As or explicit discard" {
+    let row = DownloadRow { id:5,label:"report.pdf",status:"rename" }
+    assert row.action(false) == "renameDownload"
+    assert row.action(true) == "cancelDownload"
+}
+
 test "downloads fit at minimum size and draw only the selected group" {
     let state = Chrome { palette:Palette { panel:.Downloads, control:6 }, downloading:true }
     for i in 1..41 {
         state.palette.files.rows.push(DownloadRow { id:i,label:"Example.zip",status:"saving",percent:52 })
     }
+    state.palette.files.rows[6].status = "rename"
+    state.palette.files.rows[6].detail = "Name in use"
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     let shell = ui.FakeShell {}
     let panel = ui.key("window").child("downloads").child("position").child("panel")
@@ -63,6 +71,19 @@ test "suggested file names cannot supply paths, hidden prefixes or direction ove
     let name = ""
     for _ in 0..81 { name.push("語") }
     assert suggested_file(name) == "Download"
+}
+
+test "save conflicts keep the extension, Unicode and original numbers in the suggested name" {
+    assert numbered_file("Quarterly 2026.pdf",2) == "Quarterly 2026 2.pdf"
+    assert numbered_file("..//résumé.pdf",3) == "résumé 3.pdf"
+    assert numbered_file("readme",2) == "readme 2"
+    assert numbered_file("draft.v1.TAR.GZ",12) == "draft.v1 12.TAR.GZ"
+    assert numbered_file("2026.tar.xz",4) == "2026 4.tar.xz"
+    assert numbered_file("..",0) == "Download 2"
+    let stem = ""
+    for _ in 0..78 { stem.push("語") }
+    let next = numbered_file("$stem.txt",10)
+    assert next.len() <= 240 && next.ends_with(" 10.txt") && next.starts_with("語")
 }
 
 test "download progress handles missing totals and large responses" {

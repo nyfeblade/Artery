@@ -1,4 +1,4 @@
-# Artery Blood 0.38.0 for macOS
+# Artery Blood 0.39.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -112,9 +112,13 @@ The [importer](../native/extension_import.blood) copies the selection into priva
 
 ## Downloads and uploads
 
-Follow a download link in an ordinary tab. Check the source on the Mac save sheet and pick a new name. The source tab can close once the transfer is running. Each window keeps its own list of up to eight active and 32 finished downloads in memory. Files you save from a private window remain on disk.
+Follow a download link in an ordinary tab. Check the source on the Mac save sheet and choose a filename. If that name is taken, Artery suggests a numbered copy and waits for your approval. You can close the source tab once the transfer starts. Files you save from a private window remain on disk.
 
-Open **Downloads** with **⌥⌘L**, Browse, ⌘K or the arrow that appears during a transfer. Tab and the up and down arrows select a file. The left and right arrows move between groups of four. Press Return to show a saved item in Finder. Delete cancels a transfer or forgets a finished item. **Clear finished** leaves saved files and active transfers alone. Closing a window or quitting with active downloads asks whether to stop them. Restart interrupted transfers from their source pages.
+Open **Downloads** with **⌥⌘L**, Browse, ⌘K or the arrow that appears during a transfer. Tab and the up and down arrows select a file. The left and right arrows move between groups of four. Press Return to show a saved item in Finder. Delete cancels a transfer or forgets a finished item.
+
+If another file takes your chosen name during a download, select the **Name in use** row and press **Return** or click **Save As…**. Choose a new name on the same disk. The completed file is ready to save without another request. Cancelling this sheet or using **Clear finished** keeps the copy available. **Delete** discards the unsaved copy and leaves the existing file untouched.
+
+Each window keeps up to eight active and 32 finished downloads in memory. Files waiting for a name count toward the active limit. Closing a window or quitting asks before stopping transfers or discarding unsaved files. Unsaved downloads cannot be recovered after a restart or crash. Restart interrupted transfers from their source pages.
 
 [WebKit](https://developer.apple.com/documentation/webkit/wkdownloaddelegate) writes into a fresh [temporary directory](https://developer.apple.com/documentation/foundation/filemanager/searchpathdirectory/itemreplacementdirectory) on the selected volume. After completion, [Artery](../native/transfers.blood) uses an exclusive rename. A file created at the chosen location during transfer wins the name. Artery never opens a download automatically.
 
@@ -253,6 +257,22 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.39 verification
+
+All 73 [core tests](results/blood-host/0.39/core.log) passed in each Blood runner with verdict caching disabled. The [Mac browser suite](results/blood-host/0.39/host.log) passed 263 checks. The exported desktop interface stayed unchanged. The [development executable](results/blood-host/0.39/linkage.txt) links directly to WebKit. The packaged executable has a separate checksum.
+
+The [local file test](../tests/blood_files.py) first occupied two successive names. Saving the third used the original WebKit response. In a second test, another file took the chosen name while the server was sending bytes. Cancelling Save As kept the completed download available. Trying an occupied name and then saving under a free name preserved both existing files. The test checked request counts, exact bytes, quarantine metadata on all five saved files, cleanup of temporary directories and absence of test paths in the profile.
+
+The [native dialog run](results/blood-host/0.39/sheets.log) opened and cancelled Open, Save and Save As on macOS. The test supplied successful selections inside an isolated app container. Successful interactive saves to other locations and external disks remain unverified.
+
+The first archive run stopped before the media tests when macOS reused a port whose test container still existed. The [shared test server](../tests/fixture_server.py) now reserves a fresh port and checks the container again before use. Two [test runner checks](../tests/test_fixture_server.py) cover old profiles, dangling links and exhaustion of all 32 attempts. These run separately from the 263 browser checks.
+
+### Download progress
+
+With the 0.38 file test held constant, [supplying the private staging URL for progress](results/blood-host/0.39/progress.json) reduced empty-path sandbox diagnostics from ten to two. The remaining two followed declined destinations. The expanded 0.39 test saw no such diagnostics on ten approved transfers. Cancelling the first sheet and switching away from a pending replacement still each produced one diagnostic. The test rejects these warnings at other steps. The app’s entitlements are unchanged.
+
+The [download delegate](../native/file_delegates.blood) uses the [placeholder policy callback](https://developer.apple.com/documentation/webkit/wkdownloaddelegate/download%28_%3Adecideplaceholderpolicy%3A%29) to disable placeholders and associate progress with the approved temporary file. A declined [destination](https://developer.apple.com/documentation/webkit/wkdownloaddelegate/download%28_%3Adecidedestinationusing%3Asuggestedfilename%3Acompletionhandler%3A%29) still returns `nil`. Upstream WebKit handles the progress URL separately in [WKDownload.mm](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/API/Cocoa/WKDownload.mm) and [DownloadProxy.cpp](https://github.com/WebKit/WebKit/blob/main/Source/WebKit/UIProcess/Downloads/DownloadProxy.cpp). This is a possible explanation for the remaining diagnostics on the installed version.
 
 ## 0.38 verification
 
