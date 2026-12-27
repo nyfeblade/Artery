@@ -1,0 +1,108 @@
+namespace artery
+
+test "Bring Back keeps one plain quote and a browser source without query or fragment" {
+    let .Some(q) = trip_quote(9,1,"Café 的 notes","https://source.test:8443/read%20me?key=private#frag") else { assert false; return }
+    let s = Chrome { page:true,quote:move q }
+    assert s.session.open(false) == 1
+    assert s.quotation(9) == .Some("“Café 的 notes”\nhttps://source.test:8443/read%20me")
+    assert s.quotation(8).is_none()
+    assert s.session.open(false) == 2 && s.quotation(9).is_none()
+    for bad in ["javascript:alert(1)","https://name@fake.test/","file:///local","https://bad.test/\n"] {
+        assert trip_quote(8,1,"hello",bad).is_none()
+    }
+    for bad in [""," ","a\nb","https://test/\u{202e}a","\u{2066}url"] {
+        assert trip_quote(8,1,bad,"https://good.test").is_none()
+    }
+    let text = std.text.Builder.new()
+    for i in 0..4097 { text.push_str("a") }
+    assert trip_quote(8,1,text.finish(),"https://test/").is_none()
+}
+
+test "Bring Back palette actions follow the current trip and quote without indexing the text" {
+    let s = Chrome { page:true,private_mode:true }
+    let home = s.session.open(false)
+    let away = s.session.open(false)
+    s.split = TabSplit { left:home,right:away }
+    s.trip = SideTrip { home,away }
+    let before = build_search(s,Library {},false,0)
+    before.filter("bring back")
+    assert before.result(0).command == "bringBack" && before.result(0).id == away
+    s.session.active = home
+    let other = build_search(s,Library {},false,0)
+    for row in other.rows { assert row.command != "bringBack" }
+    s.split = TabSplit {}
+    s.trip = SideTrip {}
+    let .Some(q) = trip_quote(88,home,"zebra fruit","https://source.test/path") else { assert false; return }
+    s.quote = move q
+    let after = build_search(s,Library {},false,0)
+    for term in ["copy quote","dismiss quote"] {
+        after.filter(term)
+        assert after.result(0).id == 88 && after.result(0).command == (if term == "copy quote" { "copyQuote" } else { "dismissQuote" })
+    }
+    for row in after.rows {
+        for field in [row.title.clone(),row.detail.clone(),row.url.clone(),row.label.clone(),row.terms.clone()] {
+            assert !field.contains("zebra") && !field.contains("source.test")
+        }
+        if row.command == "copyQuote" || row.command == "dismissQuote" { assert row.url.is_empty() }
+    }
+}
+
+test "Bring Back is clickable at minimum width and the quote floats above the unchanged page" {
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { page:true,private_mode:true,site:"away.test",companion_site:"home.test" }
+    let home = s.session.open(false)
+    let away = s.session.open(false)
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout,dark:layout == 0,contrast:layout == 2 }
+        s.session.active = away
+        s.split = TabSplit { left:home,right:away,share:900 }
+        s.trip = SideTrip { home,away }
+        s.quote = TripQuote {}
+        s.status = ""
+        s.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let pane = page_root(layout).child("pair").index(away)
+        let .Some(quote) = scene.rect_of(pane.child("bringBack")) else { assert false;return }
+        let .Some(site) = scene.rect_of(pane.child("site")) else { assert false;return }
+        let .Some(keep) = scene.rect_of(pane.child("keepTrip")) else { assert false;return }
+        assert site.w >= 74.0 && site.x+site.w <= quote.x && quote.x+quote.w <= keep.x
+        let x = quote.x+quote.w/2.0
+        let y = quote.y+quote.h/2.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "bringBack" && s.outbox[0].id == away
+        s.outbox.clear()
+        s.split = TabSplit {}
+        s.trip = SideTrip {}
+        s.session.active = home
+        s.revision += 1
+        let .Some(q) = trip_quote(99,home,"A very long selected passage that should never move the controls outside the window.","https://away.test/page") else { assert false;return }
+        s.quote = move q
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let card = ui.key("window").child("quote").child("card")
+        let .Some(rect) = scene.rect_of(card) else { assert false;return }
+        let .Some(web) = scene.rect_of(page_root(layout).child("web")) else { assert false;return }
+        assert rect.x >= web.x && rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        assert web.y == page_top(layout).to_f32() && web.y+web.h == 440.0 && web.x+web.w == 720.0
+        for name in ["copyQuote","dismissQuote"] {
+            let .Some(btn) = scene.rect_of(card.child(name)) else { assert false;return }
+            assert btn.w >= 28.0 && btn.x+btn.w <= rect.x+rect.w
+            let cx = btn.x+btn.w/2.0
+            let cy = btn.y+btn.h/2.0
+            scene.input_with(mut s,.Down { x:cx,y:cy },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:cx,y:cy },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == name && s.outbox[0].id == 99
+            s.outbox.clear()
+        }
+        s.status = "Ad blocker unavailable"
+        s.notice_kind = 5
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(card).is_none()
+    }
+    scene.close()
+}

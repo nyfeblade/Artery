@@ -123,15 +123,19 @@ pub fn NativeWindow.receive_trip(mut b:NativeWindow,id:u64,owner:Cocoa) needs { 
 }
 
 pub fn NativeWindow.end_trip(mut b:NativeWindow,away:u64,keep:bool) needs { Apple } {
-    if away == 0 || b.split.other(away) == 0 { return }
+    if b.commit_trip(away,keep) && !keep { b.present() }
+}
+
+fn NativeWindow.commit_trip(mut b:NativeWindow,away:u64,keep:bool) -> bool needs { Apple } {
+    if away == 0 || b.split.other(away) == 0 { return false }
     let active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
         if w.finish_trip(away,keep) { w.session.active } else { 0u64 }
     }
-    if active == 0 { return }
+    if active == 0 { return false }
     b.active = active
     b.pair_dirty = true
     b.dirty = true
-    if !keep { b.present() }
+    true
 }
 
 // Leave Escape to overlays, modal sheets, text composition and full-screen

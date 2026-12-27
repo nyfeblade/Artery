@@ -31,6 +31,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
         Shortcut { title:"Split View",command:"toggleSplit",key:"\\" },
         Shortcut { title:"Focus Other Pane",command:"otherPane",key:"\\",mods:1572864 },
+        Shortcut { title:"Bring Back Selection",command:"bringBack",key:"B",mods:1179648 },
         Shortcut { title:"Return from Side Trip",command:"returnTrip" },
         Shortcut { title:"Keep Side Trip as Split View",command:"keepTrip" },
         Shortcut { title:"Swap Panes",command:"swapPanes" },
@@ -190,8 +191,9 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     } else { granted }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == visible { Apple.hide(item,!visible) }
-                } else if cmd == "returnTrip" || cmd == "keepTrip" {
-                    let hide = b.covered || b.split.left == 0 || associated_number(b.window,Apple.selector(c"arteryTripEscape")) == 0
+                } else if cmd == "returnTrip" || cmd == "keepTrip" || cmd == "bringBack" {
+                    let away = associated_number(b.window,Apple.selector(c"arteryTripEscape"))
+                    let hide = b.covered || b.split.left == 0 || away == 0 || (cmd == "bringBack" && b.active != away)
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if pane_command(cmd) || needs_page {
@@ -207,11 +209,14 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
 
 pub fn copy_link(link:str) needs { Apple } {
     if !restorable_address(link) { return }
-    let board = Apple.clipboard(Apple.clipboard_class())
-    let value = apple_string(link)
+    let _ = copy_text(Apple.clipboard(Apple.clipboard_class()),link)
+}
+
+fn copy_text(board:Cocoa,text:str) -> bool needs { Apple } {
+    let value = apple_string(text)
     defer Apple.release(value)
     let kind = apple_string("public.utf8-plain-text")
     defer Apple.release(kind)
     let _ = Apple.clear(board)
-    let _ = Apple.copy(board,value,kind)
+    Apple.copy(board,value,kind)
 }

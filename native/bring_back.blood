@@ -1,0 +1,200 @@
+namespace artery
+
+// A read is bound to both live documents and the current tab selection.
+// After the return only the home document and a one-use ticket remain.
+struct QuotePage {
+    id:u64 = 0
+    view:u64 = 0
+    revision:u64 = 0
+    address:str = ""
+}
+
+struct QuoteRead {
+    ticket:u64 = 0
+    epoch:u64 = 0
+    home:QuotePage = QuotePage {}
+    away:QuotePage = QuotePage {}
+}
+
+fn QuoteRead.deadline(q:QuoteRead) -> u64 {
+    if q.away.id == 0 { 0 } else { q.ticket+2000000000 }
+}
+
+priv fn Surface.quote_revision(p:Surface,check_url:bool) -> u64 needs { Apple } {
+    if !p.committed || p.provisional || p.failed || p.leaving || p.addon.is_some() ||
+        Apple.hidden(p.view) || Apple.loading(p.view) { return 0 }
+    // Recheck WebKit on capture, completion and Copy. While displaying
+    // the card, reuse the cached address until an observer reports a change.
+    if check_url || !(p.update is .Quiet) {
+        let .Some(url) = Apple.url(p.view) else { return 0 }
+        if read_string(Apple.address(url),65536) != p.address { return 0 }
+    }
+    associated_number(p.observer,Apple.selector(c"arteryFileDocument"))
+}
+
+priv fn NativeWindow.quote_page(b:NativeWindow,id:u64) -> Option<QuotePage> needs { Apple } {
+    let .Some(i) = b.index(id) else { return .None }
+    let p = b.pages[i]
+    let revision = p.quote_revision(true)
+    if revision == 0 || !restorable_address(p.address) { return .None }
+    .Some(QuotePage { id,view:p.view.raw,revision,address:p.address.clone() })
+}
+
+priv fn QuotePage.matches(p:QuotePage,b:NativeWindow,check_url:bool) -> bool needs { Apple } {
+    let .Some(i) = b.index(p.id) else { return false }
+    let now = b.pages[i]
+    now.view.raw == p.view && now.address == p.address && now.quote_revision(check_url) == p.revision
+}
+
+priv fn clear_quote_reply(window:Cocoa) needs { Apple } {
+    for key in [c"arteryQuoteTicket",c"arteryQuoteDone",c"arteryQuoteText"] {
+        Apple.associate(window,Apple.selector(key),.None,1)
+    }
+}
+
+fn NativeWindow.clear_quote(mut b:NativeWindow) needs { Apple } {
+    if b.quote.ticket == 0 { return }
+    clear_quote_reply(b.window)
+    b.quote = QuoteRead {}
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.quote = TripQuote {} }
+    b.dirty = true
+}
+
+// Called only on request, in the top frame's isolated world. Pass the
+// expected URL as data. Never read a form value, markup or the clipboard.
+fn read_passage(view:Cocoa,address:str,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let script = apple_string(r#"
+        if (location.href !== expected || document.designMode === 'on') return null;
+        const selection = window.getSelection();
+        if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
+        const range = selection.getRangeAt(0);
+        if (range.commonAncestorContainer.getRootNode() !== document) return null;
+        const excluded = 'input, textarea, select, option, [contenteditable], [role="textbox"], iframe, object, embed';
+        for (const node of [document.activeElement, range.startContainer, range.endContainer]) {
+            const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+            if (element?.closest(excluded) || element?.isContentEditable) return null;
+        }
+        if (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE) {
+            for (const element of range.commonAncestorContainer.querySelectorAll(excluded)) {
+                if (range.intersectsNode(element)) return null;
+            }
+        }
+        const text = selection.toString();
+        if (text.length > 4096) return null;
+        return text.replace(/\s+/gu, ' ').trim();
+    "#)
+    let name = apple_string("dev.artery.bring-back")
+    let key = apple_string("expected")
+    let value = apple_string(address)
+    defer Apple.release(value)
+    defer Apple.release(key)
+    defer Apple.release(name)
+    defer Apple.release(script)
+    let args = Apple.script_argument(Apple.dict_class(),value,key)
+    Apple.call_script(view,script,args,.None,Apple.world(Apple.world_class(),name),reply)
+}
+
+// A callback can arrive after navigation, a timeout or even window close.
+// Put the bounded NSString on its original window. No model borrows here.
+fn receive_passage(window:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
+    if ticket == 0 || associated_number(window,Apple.selector(c"arteryQuoteTicket")) != ticket ||
+        associated_number(window,Apple.selector(c"arteryQuoteDone")) != 0 { return false }
+    if value != 0 && error == 0 {
+        let result = Cocoa { raw:value }
+        if Apple.kind(result,Apple.string_class()) && Apple.length(result,4) <= 4096 {
+            Apple.attach(window,Apple.selector(c"arteryQuoteText"),result,1)
+        }
+    }
+    set_associated_number(window,Apple.selector(c"arteryQuoteDone"),ticket)
+    true
+}
+
+priv fn quote_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if receive_passage(window,ticket,value,error) { wake_app() }
+}
+
+fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple } {
+    if b.quote.ticket != 0 || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 ||
+        b.active != id || id == 0 || b.split.other(id) == 0 { return false }
+    let trip = std.hot.with_box<Window,SideTrip>(b.handle) { w => w.trip() }
+    if trip.away != id || trip.home != b.split.other(id) { return false }
+    let .Some(home) = b.quote_page(trip.home) else { return false }
+    let .Some(away) = b.quote_page(id) else { return false }
+    let ticket = Apple.clock(8)
+    let epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.quote = QuoteRead { ticket,epoch,home:move home,away:move away }
+    set_associated_number(b.window,Apple.selector(c"arteryQuoteTicket"),ticket)
+    true
+}
+
+fn NativeWindow.bring_back(mut b:NativeWindow,id:u64) needs { Apple,objc.BlockRuntime } {
+    if !foreground_window(b.window) || b.quote.ticket != 0 { return }
+    if !b.prepare_quote(id) { b.notify("Select text on a loaded Side Trip"); return }
+    let number = Apple.window_number(b.window)
+    let ticket = b.quote.ticket
+    let reply = Apple.object_error_handler({ value,error => quote_reply(number,ticket,value,error) })
+    read_passage(Cocoa { raw:b.quote.away.view },b.quote.away.address,reply)
+    objc.block_release(move reply)
+}
+
+priv fn NativeWindow.quote_current(b:NativeWindow,check_url:bool) -> bool needs { Apple } {
+    let q = b.quote
+    if q.ticket == 0 || q.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    if q.away.id == 0 {
+        return b.active == q.home.id && b.split.left == 0 && q.home.matches(b,check_url)
+    }
+    b.active == q.away.id && !b.covered && b.prompt.ticket == 0 && b.find_owner == 0 &&
+        b.split.other(q.away.id) == q.home.id && q.home.matches(b,true) && q.away.matches(b,true) &&
+        std.hot.with_box<Window,bool>(b.handle) { w =>
+            let t = w.trip()
+            w.session.active == t.away && t.home == q.home.id && t.away == q.away.id
+        }
+}
+
+// Return true only when the caller must present the original live tab.
+// A failed or empty selection never tears down the split.
+fn NativeWindow.poll_quote(mut b:NativeWindow,foreground:bool,now:u64) -> bool needs { Apple } {
+    let ticket = b.quote.ticket
+    if ticket == 0 { return false }
+    let away = b.quote.away.id
+    if !b.quote_current(false) || (away != 0 && !foreground) { b.clear_quote(); return false }
+    if away == 0 { return false }
+    if now >= b.quote.deadline() {
+        b.clear_quote()
+        b.notify("Selection timed out")
+        return false
+    }
+    if associated_number(b.window,Apple.selector(c"arteryQuoteDone")) != ticket { return false }
+    let text = if Apple.attached(b.window,Apple.selector(c"arteryQuoteText")) is .Some(value) {
+        read_string(value,4096)
+    } else { "" }
+    let .Some(q) = trip_quote(ticket,b.quote.home.id,text,b.quote.away.address) else {
+        b.clear_quote()
+        b.notify("Select a short passage outside a form")
+        return false
+    }
+    if !b.commit_trip(away,false) { b.clear_quote(); return false }
+    clear_quote_reply(b.window)
+    b.record_selection()
+    b.quote.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.quote.away = QuotePage {}
+    b.notice = ""
+    b.until = 0
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.quote = move q
+    std.hot.box_put(b.slot,move d)
+    true
+}
+
+fn NativeWindow.quote_action(mut b:NativeWindow,ticket:u64,board:Option<Cocoa>) needs { Apple } {
+    if ticket == 0 || b.quote.ticket != ticket || b.quote.away.id != 0 || b.covered { return }
+    if !b.quote_current(true) { b.clear_quote(); return }
+    if board is .Some(target) {
+        let .Some(value) = std.hot.with_box<Desktop,Option<str>>(b.slot) { d => d.state.quotation(ticket) } else { return }
+        if !copy_text(target,value) { b.notify("Couldn’t copy quote"); return }
+        b.notify("Quote and link copied")
+        b.notice_kind = 1
+    }
+    b.clear_quote()
+}

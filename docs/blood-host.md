@@ -1,4 +1,4 @@
-# Artery Blood 0.53.0 for macOS
+# Artery Blood 0.54.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -35,6 +35,16 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other page in its own tab so any edits there stay open. Click the checkmark on the right to keep both pages in Split View instead. Both choices are in the Browse menu during a trip.
 
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
+
+### Bring Back
+
+**Shift-click** a source link from the page you’re working on. Select a short passage in the new pane, then press **⇧⌘B**. You can also click the quote bubble when there’s room, choose **Browse → Bring Back Selection**, or search for `bring back` in **⌘K**.
+
+You return to your original tab. A small card previews the passage and source. Choose **Copy** for the full passage in quotation marks and a plain link on the next line. Click **×** to discard it. Both commands are also in ⌘K. The browser never pastes into your draft. The source stays open as a normal tab.
+
+The [selection reader](../native/bring_back.blood) runs only on request in an isolated WebKit world. Select ordinary text in the main document, outside editable fields. Empty or unsupported selections leave the split open. This preview accepts up to 4,096 UTF-8 bytes of text and collapses whitespace. The source comes from WebKit. Artery omits the query and fragment to limit sharing of incidental data, so the link can lose a search, section or app route. Paths can still include sensitive data. Check what you paste before sharing.
+
+The [card](../core/bring_back.blood) belongs to the original document in this window. Leaving that tab, navigating, copying or dismissing clears it. The passage stays out of the saved session, library and command index. As usual, a regular window can save the visited page’s title and address. Copying in a private window still puts the text on your Mac clipboard.
 
 ### New Tab drafts
 
@@ -355,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.54 verification
+
+The [Bring Back fixture](../tests/detached_quotes.blood.in) uses two detached WebKit views with a loopback article and an editor. Across four runs it exercised an explicit copy to a unique test pasteboard, a private dismissal, switching away and back, and a changed home document. The original text, selection and 400-pixel scroll offset survived the return. Both pages stayed live. The test also checked the real ⌘K field, command IDs and the serialized window. [Results](results/blood-host/0.54/detached.log) include empty selections, editable regions, a range crossing an input, a large selection, a page override of getSelection, stale replies, focus loss and timeout.
+
+[Both Blood runners](results/blood-host/0.54/core.log) passed 135 checks each. [UI checks](../core/bring_back_tests.blood) exercise the controls at 720 points in all three layouts, priority for error notices and the source link format. See the [arm64 build](results/blood-host/0.54/linkage.txt). These checks simulate window focus and the callback handoff. Physical shortcuts, onscreen placement, selection retention during a real toolbar click and VoiceOver still need verification.
 
 ## 0.53 verification
 

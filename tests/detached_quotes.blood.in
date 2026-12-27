@@ -1,0 +1,162 @@
+namespace artery
+
+// Real WebKit documents, an isolated pasteboard and the headless Blood
+// window model. No system clipboard, window number, key focus or gestures.
+priv fn read_test_board(board:Cocoa) -> str needs { Apple,LoadCheck } {
+    let kind = apple_string("public.utf8-plain-text")
+    defer Apple.release(kind)
+    let .Some(text) = LoadCheck.board_value(board,kind) else { return "" }
+    read_string(text,8192)
+}
+
+priv fn test_passage(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,address:str) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    assert b.prepare_quote(2)
+    let ticket = b.quote.ticket
+    let owner = b.window
+    let reply = Apple.object_error_handler({ value,error =>
+        assert receive_passage(owner,ticket,value,error)
+        assert !receive_passage(owner,ticket,value,error)
+    })
+    read_passage(b.pages[1].view,address,reply)
+    objc.block_release(move reply)
+    while associated_number(owner,Apple.selector(c"arteryQuoteDone")) != ticket {
+        assert Apple.clock(8) < b.quote.deadline()
+        tick(loop_ref,app)
+    }
+    ticket
+}
+
+// Project both ends of the trip through the host's real chrome bridge.
+priv fn quote_command(b:NativeWindow,query:str,command:str,id:u64) needs { Apple,ui.WindowHost } {
+    let flags = PageState { page:true,busy:false,back:false,forward:false,editor:false,downloading:false,
+        addon_available:false,addon_active:false,copied:false,notice_kind:0,appearance:0,layout:0,
+        dark:false,contrast:false,recovery:0,tint:0 }
+    let .Some(i) = b.index(b.active) else { assert false; return }
+    project_chrome(b.slot,b.handle,flags,std.bytes.of_str(b.pages[i].address),std.bytes.of_str("localhost"),
+        [],PaneState { tint:0,https:false },[])
+    show_palette(b.slot,b.handle,0)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Commit { text:query.clone() },draw_chrome,on_intent)
+    d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    assert !d.state.palette.visible() && d.state.outbox.len() == 2
+    assert d.state.outbox[0].name == "restoreFocus"
+    let action = d.state.outbox[1]
+    assert action.name == command && action.id == id && action.value.is_empty()
+    d.state.outbox.clear()
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    for scenario in ["copy","dismiss","switch","navigate"] {
+        let temporary = scenario == "dismiss" || scenario == "navigate"
+        assert copy_text(board,"untouched")
+        let w = restore([])
+        assert w.session.update(1,"$base/passage/draft","Editor")
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+        let narrow = Rect { x:0.0,y:0.0,w:360.0,h:480.0 }
+        b.wake_tab(1,frame)
+        let home = b.pages[0].view
+        await_title(app,loop_ref,home,"draft")
+        b.pages[0].read_events()
+        let _ = b.pages[0].refresh(b.handle)
+        b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut model =>
+            assert model.start_trip(1) == 2
+            assert model.session.update(2,"$base/passage/empty","Read")
+            model.visible_split()
+        }
+        b.active = 2
+        b.record_selection()
+        Apple.set_frame(home,narrow)
+        await_title(app,loop_ref,home,"narrow")
+        b.wake_tab(2,narrow)
+        let away = b.pages[1].view
+        let source = "$base/passage/article?token=fixture#chapter"
+        for stage in ["empty","form","editable","crossing","long","article"] {
+            let url = if stage == "article" { source.clone() } else { "$base/passage/$stage" }
+            if stage != "empty" {
+                let .Some(request) = page_request(url) else { assert false;return }
+                b.pages[1].request_page(request,b.ads)
+            }
+            await_title(app,loop_ref,away,stage)
+            b.pages[1].read_events()
+            let _ = b.pages[1].refresh(b.handle)
+            assert b.pages[1].address == url
+            if stage == "article" { break }
+            let token = test_passage(mut b,app,loop_ref,url)
+            assert !b.poll_quote(true,Apple.clock(8)) && b.quote.ticket == 0 && b.active == 2
+            assert !receive_passage(b.window,token,0,0) && b.split.left == 1
+        }
+        let _ = test_passage(mut b,app,loop_ref,"$base/passage/wrong")
+        assert !b.poll_quote(true,Apple.clock(8)) && b.active == 2
+        assert !b.prepare_quote(1)
+        for reason in ["source","home","focus","covered","expired","switch"] {
+            let ticket = test_passage(mut b,app,loop_ref,source)
+            assert !b.prepare_quote(2)
+            if reason == "source" { advance_document(b.pages[1].observer) }
+            if reason == "home" { advance_document(b.pages[0].observer) }
+            if reason == "switch" {
+                b.active = 1
+                b.record_selection()
+                b.active = 2
+                b.record_selection()
+            }
+            b.covered = reason == "covered"
+            let now = if reason == "expired" { b.quote.deadline() } else { Apple.clock(8) }
+            assert !b.poll_quote(reason != "focus",now) && b.quote.ticket == 0
+            b.covered = false
+            assert !receive_passage(b.window,ticket,0,0) && b.active == 2
+        }
+        quote_command(b,"bring back","bringBack",2)
+        let id = test_passage(mut b,app,loop_ref,source)
+        assert b.poll_quote(true,Apple.clock(8)) && b.active == 1
+        b.split = std.hot.with_box<Window,TabSplit>(b.handle) { model =>
+            assert model.session.tabs.len() == 2 && model.session.active == 1
+            let saved = SavedWindow { session:model.session.clone(),mode:0,layout:0,pairs:model.pairs.clone() }
+            assert !std.json.encode(saved).contains("café") && model.library.history.is_empty()
+            model.visible_split()
+        }
+        assert b.split.left == 0 && b.pages[0].view.raw == home.raw && b.pages[0].commits == 1
+        assert b.pages[1].view.raw == away.raw && b.pages[1].commits == 6
+        Apple.set_frame(home,frame)
+        await_title(app,loop_ref,home,"back")
+        let expected = "“The café is open. 第二章”\n$base/passage/article"
+        if scenario == "dismiss" { quote_command(b,"dismiss quote","dismissQuote",id) }
+        else { quote_command(b,"copy quote","copyQuote",id) }
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.quotation(id) == .Some(expected.clone()) }
+        assert read_test_board(board) == "untouched"
+        b.quote_action(id+1,.Some(board))
+        assert read_test_board(board) == "untouched" && b.quote.ticket == id
+        if scenario == "switch" || scenario == "navigate" {
+            if scenario == "switch" {
+                b.active = 2
+                b.record_selection()
+                b.active = 1
+                b.record_selection()
+            } else { advance_document(b.pages[0].observer) }
+            b.quote_action(id,.Some(board))
+            assert read_test_board(board) == "untouched"
+        } else if scenario == "dismiss" {
+            b.quote_action(id,.None)
+            b.quote_action(id,.Some(board))
+            assert read_test_board(board) == "untouched"
+        } else {
+            b.quote_action(id,.Some(board))
+            assert read_test_board(board) == expected
+            assert copy_text(board,"after")
+            b.quote_action(id,.Some(board))
+            assert read_test_board(board) == "after"
+        }
+        assert b.quote.ticket == 0
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.quote.text.is_empty() }
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS Bring Back preserved draft, selection and scroll, kept source live, copied once to an isolated pasteboard and dismissed privately")
+    std.sys.Stdio.eprintln("PASS palette commands preserved IDs, saved windows omitted the passage, leaving the document invalidated Copy")
+    std.sys.Stdio.eprintln("PASS empty, editable, mixed, long, wrong URL, stale document, timeout, selection change, covered and late quote replies dropped")
+}

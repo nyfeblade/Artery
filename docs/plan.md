@@ -78,6 +78,8 @@ Version 0.52.0 [handles links from other apps in batches](blood-host.md#052-veri
 
 Version 0.53.0 [keeps a later field shortcut after an unsuccessful editor handoff](blood-host.md#053-verification). Detached keyboard tests exercise pending focus, the original two-tab query, held keys, intentional second presses and changed documents. The historical extra byte remains unexplained. Next check the Mac input method boundary with accented, composed and repeated text.
 
+Version 0.54.0 adds [Bring Back](blood-host.md#bring-back) to Side Trips. The detached checks cover live selections, draft preservation, stale commands and copying to a test pasteboard. Test the physical shortcut, titlebar button, VoiceOver and long excerpts on a separate test desktop when approved.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

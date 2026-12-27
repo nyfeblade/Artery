@@ -44,6 +44,7 @@ pub struct NativeWindow {
     books:BookmarkTransfer = BookmarkTransfer {}
     pair_dirty:bool = false
     split:TabSplit = TabSplit {}
+    quote:QuoteRead = QuoteRead {}
     divider:Divider
     mounted_left:u64 = 0
     mounted_right:u64 = 0
@@ -113,6 +114,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     Apple.associate(b.window,Apple.selector(c"arteryTripView"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryLinkPeer"),.None,1)
     clear_ad_request(b.window)
+    clear_quote_reply(b.window)
     b.dismiss_sites()
     reply_capture(b.window,false)
     b.stop_files()
@@ -253,6 +255,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
     wait = wait_until(wait,now,b.warm.deadline())
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())
+    wait = wait_until(wait,now,b.quote.deadline())
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -274,6 +277,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.receive_pages()
     b.receive_files()
     b.poll_capture()
+    if b.quote.ticket != 0 && b.poll_quote(b.quote.away.id == 0 || foreground_window(b.window),Apple.clock(8)) { b.present() }
     let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
     let dark = b.look.mode == 2
     if b.look.mode == 0 {

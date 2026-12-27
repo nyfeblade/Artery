@@ -23,6 +23,28 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 TRIP = ("draft", "detour", "deeper")
+QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
+ARTICLE = """<!doctype html><meta charset=utf-8>
+<article id=story>The <em>café</em> is open.   第二章</article>
+<div contenteditable id=edit>unsent notes</div>
+<div id=cross>First <input type=password value="fixture"> second</div>
+<textarea>private form text</textarea>
+<script>
+const mode = location.pathname.split('/').pop()
+const story = document.querySelector('#story')
+if (mode === 'long') story.textContent = 'a'.repeat(5000)
+if (mode !== 'empty') {
+    getSelection().selectAllChildren(mode === 'editable' ? document.querySelector('#edit') :
+        mode === 'crossing' ? document.querySelector('#cross') : story)
+}
+if (mode === 'form') {
+    document.querySelector('textarea').focus()
+    document.querySelector('textarea').select()
+}
+// The browser should read the real selection even if the page changes this API.
+window.getSelection = () => ({ toString: () => 'page override' })
+document.title = 'ready-' + mode
+</script>""".encode()
 EDITOR = """<!doctype html><meta charset=utf-8>
 <style>body {margin: 0; height: 2800px} textarea {margin-top: 520px}</style>
 <textarea></textarea>
@@ -124,7 +146,7 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "revisit"
         elif stage == "revisit" and not name:
             return self.send_error(400)
-        if stage not in PAGES + TRIP + UNSENT + ("queued", "signin", "signin?locked", "signin?private"):
+        if stage not in PAGES + TRIP + UNSENT + ("passage", "queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -138,6 +160,8 @@ class Fixture(BaseHTTPRequestHandler):
         mime = "text/html"
         if stage.startswith("signin") and host == ads and not name:
             data = SIGNIN
+        elif stage == "passage" and host == origin and name in QUOTES:
+            data = EDITOR if name == "draft" else ARTICLE
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
@@ -242,6 +266,7 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:
         top = "target" if stage == "direct" else "site"

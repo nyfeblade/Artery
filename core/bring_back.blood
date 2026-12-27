@@ -1,0 +1,77 @@
+namespace artery
+
+// Lives in one window's chrome. Never belongs to Session, Library, the
+// search index, a tab title, or the OS pasteboard until an explicit Copy.
+pub struct TripQuote {
+    ticket:u64 = 0
+    home:u64 = 0
+    text:str = ""
+    source:str = ""
+}
+
+pub fn trip_quote(ticket:u64,home:u64,text:str,address:str) -> Option<TripQuote> {
+    if ticket == 0 || home == 0 || text.is_empty() || text.len() > 4096 || text.trim().is_empty() ||
+        address.len() > 65536 || !restorable_address(address) { return .None }
+    // Keep the quote on one line and the browser-supplied link on another.
+    // Query strings and fragments often hold account or session data.
+    for c in text.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 0x2028 && c <= 0x202e) ||
+            (c >= 0x2066 && c <= 0x2069) { return .None }
+    }
+    let end = address.len()
+    for i in 0..address.len() {
+        let c = address.byte(i)
+        if c == 63 || c == 35 { end = i; break }
+        if c >= 128 { return .None }
+    }
+    if end > 4096 { return .None }
+    .Some(TripQuote { ticket,home,text:text.clone(),source:address[0..end].clone() })
+}
+
+pub fn Chrome.has_quote(s:Chrome) -> bool {
+    s.page && s.quote.ticket != 0 && s.session.active == s.quote.home && s.split.left == 0
+}
+
+pub fn Chrome.quotation(s:Chrome,ticket:u64) -> Option<str> {
+    if !s.has_quote() || s.quote.ticket != ticket { return .None }
+    let text = s.quote.text
+    let link = s.quote.source
+    .Some("“$text”\n$link")
+}
+
+// The same non-modal layer as a notice. Keep the editor, selection and
+// viewport in place. The source has its own line, separate from page text.
+pub fn draw_quote(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:false })
+    let card = v.style(ui.Style {
+        bg:.Some(t.paper()),radius:16.0
+        border:.Some(t.tone(if t.dark { 0.16 } else { 0.09 })),border_w:1.0
+        shadow_alpha:if t.dark { 0.28 } else { 0.14 },shadow_dy:5.0,shadow_blur:18.0
+    })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let source = v.style(ui.Style { color:.Some(t.tone(if t.contrast { 1.0 } else { 0.76 })),font:ui.Font.sized(11.5,0) })
+    let action = v.style(ui.Style { radius:9.0,bg:.Some(t.tone(0.07)),hover_bg:.Some(t.tone(0.13)) })
+    let left = page_left(t.layout).to_f32()
+    let width = std.num.min(472.0,std.num.max(0.0,v.width()-left-32.0))
+    let inset = ui.Insets { left,bottom:28.0 }
+    let ticket = s.quote.ticket
+    v.col("quote",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.End,style:overlay,pad:inset }) { mut v =>
+        let pad = ui.Insets { left:15.0,right:8.0,top:10.0,bottom:10.0 }
+        v.row("card",ui.Box { w:.Fixed(width),h:.Hug,pad,gap:8.0,align:.Center,style:card }) { mut v =>
+            v.system_symbol("glyph","quote.opening",18.0,14.0,1,.Color(t.ink()))
+            v.decorative()
+            v.col("passage",ui.Box { w:.Fill,h:.Hug,gap:2.0 }) { mut v =>
+                v.text_box("text",s.quote.text,.Fill,.Fixed(18.0),text)
+                v.describe_live_polite()
+                v.text_box("source",s.quote.source,.Fill,.Fixed(16.0),source)
+            }
+            v.row("copyQuote",ui.Box { w:.Fixed(55.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:action }) { mut v =>
+                v.text("label","Copy",text)
+            }
+            v.on_click(.Action { name:"copyQuote",id:ticket })
+            v.describe_click_label("Copy quote and source link")
+            icon_button(mut v,t,"dismissQuote","xmark",true,ticket)
+        }
+    }
+}
