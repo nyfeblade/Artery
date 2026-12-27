@@ -17,6 +17,8 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Close Tab",command:"closeCurrent",key:"w" },
         Shortcut { title:"Reopen Closed Tab",command:"reopen",key:"T",mods:1179648 },
         Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
+        Shortcut { title:"Return Pin to Home",command:"pinHome" },
+        Shortcut { title:"Set Pin Home Here",command:"setPinHome" },
         Shortcut { title:"Duplicate Tab",command:"duplicateCurrent" },
         Shortcut { title:"Next Tab",command:"next",key:"]",mods:1179648 },
         Shortcut { title:"Previous Tab",command:"previous",key:"[",mods:1179648 },
@@ -199,6 +201,13 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     } else { granted }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == visible { Apple.hide(item,!visible) }
+                } else if cmd == "pinHome" || cmd == "setPinHome" {
+                    let drifted = std.hot.with_box<Window,bool>(b.handle) { w =>
+                        if w.session.index(b.active) is .Some(pos) { w.session.tabs[pos].drifted() } else { false }
+                    }
+                    let hide = !drifted
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "returnTrip" || cmd == "keepTrip" || cmd == "bringBack" {
                     let away = associated_number(b.window,Apple.selector(c"arteryTripEscape"))
                     let hide = b.covered || b.split.left == 0 || away == 0 || (cmd == "bringBack" && b.active != away)

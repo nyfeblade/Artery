@@ -1,4 +1,4 @@
-# Artery Blood 0.57.0 for macOS
+# Artery Blood 0.58.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -118,7 +118,7 @@ Wait for a loading page to finish. If the destination is loading, changes docume
 
 ## Site icons
 
-Click the pin beside a selected tab, hover over another tab to reveal its pin, or drag a tab up to **Pin here**. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
+Click the pin beside a selected tab, hover over another tab to reveal its pin, or drag a tab up to **Pin here**. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. Each pin remembers the address it was pinned at as its home URL (and existing pins from older sessions adopt their restored URL on first load). Ordinary clicks always return to the live tab without resetting your work. When a pin navigates elsewhere, a subtle dot marks the tile; hover to click the Home icon or run **Return Pin to Home** in **⌘K**, **⌘K Tab Actions** or **Browse** to open the saved home URL while keeping your live drifted page and unsaved edits in a regular tab without reloading. Choose **Set Pin Home Here** to update a pin’s saved home URL. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
 
 ![Six pinned test sites in the light sidebar](results/blood-host/0.27/sidebar-light.png)
 ![Dark sidebar and the seventh pin in the scrolling list](results/blood-host/0.27/sidebar-dark.png)
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.58 verification
+
+Pinned tabs now store a validated `home_url` alongside `url` in `window-v1.json` (defaulting to empty for older archives, which adopt their first loaded address as home). Clicking a drifted pin always returns to the live tab. Choosing **Return Pin to Home** — from the hover Home button on a drifted pin tile, overflow pin row, **Browse** menu, **⌘K** or **⌘K Tab Actions** — transfers the live drifted WebKit surface to a new regular tab without reloading it (preserving unsaved form text, selection and scroll) and loads the saved home URL in the pinned tab. **Set Pin Home Here** updates the pin’s home URL to its current page. Active extension tabs refuse home-transfer to preserve grant boundaries.
+
+[Both Blood runners](results/blood-host/0.58/core.log) passed 140 checks each, covering legacy archive decoding, home-URL validation, drift detection, `return_pin_home`, `set_pin_home`, reopen/unpin behavior, tile hit targets and ⌘K actions. In the [detached WebKit test](results/blood-host/0.58/detached.log), `transfer_pin_home` loaded `pin-home` once while transferring the live drifted `pin-draft` editor to a regular tab with zero extra server requests and verified its textarea draft, selection and 400-pixel scroll offset across two resizes. See the [arm64 build](results/blood-host/0.58/linkage.txt). Interactive hover clicks and menu validation still require an approved foreground run.
 
 ## 0.57 verification
 

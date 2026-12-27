@@ -146,3 +146,48 @@ test "drag a background tab to the pin target without changing selection or swal
     assert s.session.active == two && s.session.tile_count() == 1
     scene.close()
 }
+
+test "drifted pin tile keeps ordinary selection and offers explicit Return Home in tile and palette" {
+    let s = Chrome { page:true,url:"https://docs.test/guide/2" }
+    let one = s.session.open(false)
+    assert s.session.update(one,"https://docs.test/","Docs")
+    s.session.pin(one)
+    assert s.session.update(one,"https://docs.test/guide/2","Guide 2")
+    assert s.session.tabs[0].drifted()
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = ui.key("window").child("root").child("sidebar").child("pins").index(0).index(one)
+    let .Some(tile) = scene.rect_of(key) else { assert false; return }
+    assert scene.rect_of(key.child("drift").child("dot")).is_some()
+    let cx = tile.x+tile.w/2.0
+    let cy = tile.y+tile.h/2.0
+    scene.input_with(mut s,.Move { x:cx,y:cy },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    // Ordinary click on the drifted tile still selects without resetting.
+    scene.input_with(mut s,.Down { x:cx,y:cy },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:cx,y:cy },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "select" && s.outbox[0].id == one
+    s.outbox.clear()
+    let .Some(home) = scene.rect_of(key.child("actions").child("home")) else { assert false; return }
+    let hx = home.x+home.w/2.0
+    let hy = home.y+home.h/2.0
+    scene.input_with(mut s,.Move { x:hx,y:hy },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Down { x:hx,y:hy },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:hx,y:hy },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "pinHome" && s.outbox[0].id == one
+    // Palette offers Return Pin to Home and Set Pin Home Here both directly and in Tab Actions.
+    let search = build_search(s,Library {},false,0)
+    search.filter("return pin")
+    assert search.result(0).command == "pinHome" && search.result(0).id == one
+    search.filter("set pin home")
+    assert search.result(0).command == "setPinHome" && search.result(0).id == one
+    let p = Palette { panel:.Search,search:build_search(s,Library {},false,1) }
+    p.more()
+    p.query.set("home")
+    p.filter_actions()
+    assert p.count() >= 2 && p.action_at(0).command == "pinHome" && p.action_at(0).id == one
+    scene.close()
+}

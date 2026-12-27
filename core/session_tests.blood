@@ -113,3 +113,46 @@ test "tab projection includes new identities and pin changes without unrelated a
     let last = order_of(w.session)
     assert last.selected.id == blank && last.ids.len() == 1 && last.pinned == 0
 }
+
+test "pinned home URLs persist safely, detect drift and preserve drifted tabs" {
+    let legacy = "{\"version\":1,\"active\":1,\"next\":2,\"tabs\":[{\"id\":1,\"url\":\"https://mail.test/inbox\",\"title\":\"Inbox\",\"pinned\":true}]}"
+    let w = restore(std.bytes.of_str(legacy))
+    assert w.session.valid() && w.session.tabs[0].pinned && w.session.tabs[0].home_url.is_empty()
+    assert !w.session.tabs[0].drifted()
+    // First update on a legacy pin adopts its URL as home.
+    assert w.session.update(1,"https://mail.test/inbox","Inbox")
+    assert w.session.tabs[0].home_url == "https://mail.test/inbox" && !w.session.tabs[0].drifted()
+    // Drifting away keeps home_url intact.
+    assert w.session.update(1,"https://mail.test/thread/42","Thread 42")
+    assert w.session.tabs[0].drifted()
+    // Return home preserves the drifted page in a fresh unpinned tab.
+    let .Some(res) = w.return_pin_home(1,true) else { assert false; return }
+    assert res.pin_id == 1 && res.detour_id == 2 && res.home_url == "https://mail.test/inbox"
+    assert w.session.active == 1 && w.session.tabs.len() == 2
+    assert w.session.tabs[0].pinned && w.session.tabs[0].url == "https://mail.test/inbox" && !w.session.tabs[0].drifted()
+    assert !w.session.tabs[1].pinned && w.session.tabs[1].id == 2 && w.session.tabs[1].url == "https://mail.test/thread/42"
+    assert w.session.tabs[1].title == "Thread 42" && w.session.tabs[1].home_url.is_empty()
+    // Returning again when already home is a no-op.
+    assert w.return_pin_home(1,true).is_none()
+    // Set Pin Home Here updates the saved home address.
+    assert w.session.update(1,"https://mail.test/starred","Starred") && w.session.tabs[0].drifted()
+    assert w.set_pin_home(1) && !w.session.tabs[0].drifted() && w.session.tabs[0].home_url == "https://mail.test/starred"
+    assert !w.set_pin_home(1) && !w.set_pin_home(2)
+    // Round-trip persistence and close/reopen keep home_url; unpinning clears it.
+    assert w.session.update(1,"https://mail.test/draft/9","Draft") && w.session.tabs[0].drifted()
+    let encoded = std.json.encode(w.session)
+    let copy = restore(std.bytes.of_str(encoded))
+    assert copy.session.tabs[0].home_url == "https://mail.test/starred" && copy.session.tabs[0].drifted()
+    let _ = copy.close(1)
+    let reopened = copy.reopen()
+    assert copy.session.tabs[0].id == reopened && copy.session.tabs[0].home_url == "https://mail.test/starred"
+    copy.session.pin(reopened)
+    assert copy.session.index(reopened) is .Some(pos) && copy.session.tabs[pos].home_url.is_empty()
+    // Reject invalid or unpinned home_url in archives.
+    let bad = w.session.clone()
+    bad.tabs[1].home_url = "https://mail.test/inbox"
+    assert !bad.valid()
+    bad.tabs[1].home_url = ""
+    bad.tabs[0].home_url = "file:///tmp/bad"
+    assert !bad.valid()
+}

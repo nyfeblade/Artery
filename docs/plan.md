@@ -86,6 +86,8 @@ Version 0.56.0 [holds trailing input across Side Trip Escape](blood-host.md#056-
 
 Version 0.57.0 adds [per-site Ad Blocker exceptions](blood-host.md#057-verification) (`Allow Ads on This Site` / `Resume Blocking Ads on This Site`) in ⌘K and the Browse menu. Blood generates exact-host `if-top-url` `ignore-previous-rules` entries for WebKit subresources and checks the same host set for embedded frames, keeping exceptions temporary and isolated per window. Detached WebKit checks verified 9/9 allowed resources on an excepted host, 0/9 for non-matching hosts including subdomains and 0/9 after resuming blocking.
 
+Version 0.58.0 adds [Pinned Home URLs](blood-host.md#058-verification) (`Return Pin to Home` and `Set Pin Home Here`). Ordinary clicks on a pinned tile always return to the live tab; Return Pin to Home transfers the live drifted WebKit view to a regular tab without reloading it and opens the saved home URL in the pin. Detached WebKit checks verified one request for the home URL and zero reloads on the transferred editor, preserving draft text, selection and 400-pixel scroll.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

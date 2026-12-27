@@ -21,6 +21,7 @@ pub struct Choice {
     source: u64 = 4
     id: u64 = 0
     url: str = ""
+    home_url: str = ""
     detail: str = ""
     hint: str = ""
     pinned: bool = false
@@ -297,7 +298,7 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
     if waiting { search.queued_rows.push(search.rows.len()) }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint,
-        id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
+        id: tab.id, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
         if waiting { "$clean queued waiting background tabs" } else if quick { "$clean last tab last used tab switch back" } else { clean })
 }
 
@@ -437,8 +438,24 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Open Passwords",command:"passwords",symbol:"key.fill",detail:"Apple · Mac app",hint:"⌥⌘P" },
             "apple passwords saved passwords passkeys logins password manager")
     }
-    let pinned = if s.session.index(s.session.active) is .Some(i) { s.session.tabs[i].pinned } else { false }
+    let pinned = false
+    let drifted = false
+    let pin_home_url = ""
+    if s.session.index(s.session.active) is .Some(i) {
+        let active_tab = s.session.tabs[i]
+        pinned = active_tab.pinned
+        drifted = active_tab.drifted()
+        pin_home_url = active_tab.home_url.clone()
+    }
     search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
+    if drifted {
+        search.command(Choice { title:"Return Pin to Home",command:"pinHome",id:s.session.active,symbol:"house",
+            detail:search_detail(pin_home_url) },"pinned home reset go back return pin")
+        if !s.url.is_empty() {
+            search.command(Choice { title:"Set Pin Home Here",command:"setPinHome",id:s.session.active,symbol:"house.badge.plus",
+                detail:search_detail(s.url) },"update pin home url here")
+        }
+    }
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")
     search.command(Choice { title:"Appearance…",command:"customize",symbol:"paintbrush",hint:"⌘," },"settings theme customize preferences layout")
     if s.ad_block is .Some(on) {

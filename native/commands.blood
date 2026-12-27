@@ -45,6 +45,56 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     b.dirty = true
 }
 
+// Return a drifted pin to its saved home URL while preserving the live
+// drifted document in a fresh unpinned tab without reloading it.
+pub fn NativeWindow.transfer_pin_home(mut b:NativeWindow,id:u64,frame:Rect) -> Option<PinHomeResult> needs { Apple } {
+    let live_idx = b.index(id)
+    if live_idx is .Some(i) && b.pages[i].addon.is_some() {
+        b.notify("Close extension tab to return pin home")
+        return .None
+    }
+    let keep_detour = if live_idx is .Some(i) { b.pages[i].committed && !b.pages[i].address.is_empty() } else { true }
+    let w = std.hot.box_take<Window>(b.handle)
+    let result = w.return_pin_home(id,keep_detour)
+    std.hot.box_put(b.handle,move w)
+    let .Some(outcome) = result else { return .None }
+    if live_idx is .Some(i) {
+        b.warm.forget(id)
+        if b.mounted_left == id { b.mounted_left = 0 }
+        if b.mounted_right == id { b.mounted_right = 0 }
+        if outcome.detour_id != 0 {
+            Apple.remove(b.pages[i].view)
+            b.pages[i].id = outcome.detour_id
+            b.pages[i].opener = 0
+            b.pages[i].stored = false
+            b.live_changed = true
+        } else if b.pages.try_remove(i) is .Some(old) {
+            if old.capture.devices != 0 { b.devices_dirty = true }
+            old.retire()
+            b.live_changed = true
+        }
+    }
+    b.active = outcome.pin_id
+    b.recovery = 0
+    b.wake_tab(outcome.pin_id,frame)
+    b.dirty = true
+    .Some(outcome)
+}
+
+priv fn NativeWindow.return_pin_home(mut b:NativeWindow,id:u64) needs { Apple } {
+    let .Some(outcome) = b.transfer_pin_home(id,b.frame()) else { return }
+    b.present()
+    b.notify(if outcome.detour_id != 0 { "Returned pin to home · Kept page in tab" } else { "Returned pin to home" })
+}
+
+priv fn NativeWindow.set_pin_home(mut b:NativeWindow,id:u64) needs { Apple } {
+    let updated = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.set_pin_home(id) }
+    if updated {
+        b.dirty = true
+        b.notify("Updated pin home")
+    }
+}
+
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
@@ -214,6 +264,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
+    } else if cmd == "pinHome" {
+        b.return_pin_home(id)
+    } else if cmd == "setPinHome" {
+        b.set_pin_home(id)
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {

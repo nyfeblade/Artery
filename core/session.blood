@@ -6,6 +6,17 @@ pub struct Tab {
     url: str = ""
     title: str = ""
     pinned: bool = false
+    home_url: str = ""
+}
+
+pub fn Tab.drifted(tab: Tab) -> bool {
+    tab.pinned && !tab.home_url.is_empty() && tab.url != tab.home_url
+}
+
+pub struct PinHomeResult {
+    pin_id: u64 = 0
+    detour_id: u64 = 0
+    home_url: str = ""
 }
 
 @derive(std.Json)
@@ -74,10 +85,12 @@ pub fn Session.open(mut s: Session, background: bool) -> u64 {
 
 pub fn Session.update(mut s: Session, id: u64, url: str, title: str) -> bool {
     let .Some(i) = s.index(id) else { return false }
-    if s.tabs[i].url == url && s.tabs[i].title == title { return false }
+    let adopt_home = s.tabs[i].pinned && s.tabs[i].home_url.is_empty() && !url.is_empty() && restorable_address(url)
+    if !adopt_home && s.tabs[i].url == url && s.tabs[i].title == title { return false }
     if url.len() > 65536 || title.len() > 2048 { return false }
     s.tabs[i].url = url.clone()
     s.tabs[i].title = title.clone()
+    if adopt_home { s.tabs[i].home_url = url.clone() }
     true
 }
 
@@ -85,6 +98,11 @@ pub fn Session.pin(mut s: Session, id: u64) {
     let .Some(i) = s.index(id) else { return }
     let .Some(tab) = s.tabs.try_remove(i) else { return }
     tab.pinned = !tab.pinned
+    if tab.pinned {
+        tab.home_url = if !tab.url.is_empty() && restorable_address(tab.url) { tab.url.clone() } else { "" }
+    } else {
+        tab.home_url = ""
+    }
     let pos: u64 = 0
     while pos < s.tabs.len() && s.tabs[pos].pinned { pos += 1 }
     s.tabs.push(move tab)
@@ -93,6 +111,36 @@ pub fn Session.pin(mut s: Session, id: u64) {
         s.tabs.swap(last,last-1)
         last -= 1
     }
+}
+
+pub fn Window.return_pin_home(mut w: Window, id: u64, keep_detour: bool) -> Option<PinHomeResult> {
+    let .Some(i) = w.session.index(id) else { return .None }
+    let tab = w.session.tabs[i]
+    if !tab.drifted() || !restorable_address(tab.home_url) { return .None }
+    let home = tab.home_url.clone()
+    let drifted_url = tab.url.clone()
+    let drifted_title = tab.title.clone()
+    let detour_id = 0u64
+    if keep_detour && !drifted_url.is_empty() && restorable_address(drifted_url) {
+        detour_id = w.session.open(true)
+        let _ = w.session.update(detour_id,drifted_url,drifted_title)
+    }
+    if w.session.index(id) is .Some(pos) {
+        w.session.tabs[pos].url = home.clone()
+        w.session.tabs[pos].title = ""
+    }
+    w.session.active = id
+    w.tabs_revision += 1
+    .Some(PinHomeResult { pin_id:id,detour_id,home_url:home })
+}
+
+pub fn Window.set_pin_home(mut w: Window, id: u64) -> bool {
+    let .Some(i) = w.session.index(id) else { return false }
+    let tab = w.session.tabs[i]
+    if !tab.pinned || tab.url.is_empty() || !restorable_address(tab.url) || tab.home_url == tab.url { return false }
+    w.session.tabs[i].home_url = tab.url.clone()
+    w.tabs_revision += 1
+    true
 }
 
 pub fn Window.close(mut w: Window, id: u64) -> u64 {
@@ -115,8 +163,14 @@ pub fn Window.reopen(mut w: Window) -> u64 {
     let tab = w.closed.pop() catch { std.NotFound { .. } => { return 0 } }
     // A new ID prevents callbacks from a retired renderer touching this tab.
     let id = w.session.open(false)
+    let saved_home = tab.home_url.clone()
     let _ = w.session.update(id, tab.url, tab.title)
-    if tab.pinned { w.session.pin(id) }
+    if tab.pinned {
+        w.session.pin(id)
+        if !saved_home.is_empty() && restorable_address(saved_home) {
+            if w.session.index(id) is .Some(pos) { w.session.tabs[pos].home_url = saved_home }
+        }
+    }
     id
 }
 
@@ -129,8 +183,9 @@ pub fn Session.valid(s: Session) -> bool {
         if tab.id == 0 || tab.id >= s.next || !ids.insert(tab.id) { return false }
         if tab.pinned && unpinned { return false }
         if !tab.pinned { unpinned = true }
-        if tab.url.len() > 65536 || tab.title.len() > 2048 { return false }
+        if tab.url.len() > 65536 || tab.title.len() > 2048 || tab.home_url.len() > 65536 { return false }
         if !tab.url.is_empty() && !restorable_address(tab.url) { return false }
+        if !tab.home_url.is_empty() && (!tab.pinned || !restorable_address(tab.home_url)) { return false }
         for c in tab.title.chars() {
             if c < 32 || c == 127 { return false }
         }

@@ -125,6 +125,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: 
     let host = if icon.is_none() || tab.title.is_empty() { visit_host(tab.url) } else { "" }
     let letter = pin_letter(host)
     let id = tab.id
+    let drifted = tab.drifted()
     v.stack_ix(id,ui.Box { w:.Fixed(66.0),h:.Fixed(42.0),style:tile }) { mut v =>
         let key = v.scope_id()
         v.row("site",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
@@ -137,9 +138,24 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: 
                 v.text("initial",letter,name)
             }
         }
+        if drifted {
+            let dot = v.style(ui.Style { bg:.Some(blood_red(0.85)),radius:2.0 })
+            v.col("drift",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.End,pad:ui.Insets { bottom:4.0 } }) { mut v =>
+                v.rect("dot",ui.Box { w:.Fixed(4.0),h:.Fixed(4.0),style:dot })
+                v.decorative()
+            }
+        }
         if v.hover_within(key) {
             let control = v.style(ui.Style { radius:6.0,hover_bg:.Some(t.tone(0.12)) })
             v.row("actions",ui.Box { w:.Fill,h:.Fill,justify:.End }) { mut v =>
+                if drifted {
+                    v.row("home",ui.Box { w:.Fixed(22.0),h:.Fixed(22.0),align:.Center,justify:.Center,style:control }) { mut v =>
+                        v.system_symbol("glyph","house",13.5,10.5,1,.Color(blood_red(0.95)))
+                    }
+                    v.on_click(.Action { name:"pinHome",id })
+                    v.describe_click_label("Return pin to home")
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                }
                 v.row("unpin",ui.Box { w:.Fixed(22.0),h:.Fixed(22.0),align:.Center,justify:.Center,style:control }) { mut v =>
                     v.system_symbol("glyph","pin.slash",14.0,11.0,1,.Color(t.tone(0.86)))
                 }
@@ -150,7 +166,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: 
     }
     v.on_click(.Action { name:"select",id })
     let label = if tab.title.is_empty() { if host.is_empty() { "New tab" } else { host.clone() } } else { tab.title.clone() }
-    v.describe_click_label("Pinned tab, $label")
+    v.describe_click_label(if drifted { "Pinned tab, $label, drifted from home" } else { "Pinned tab, $label" })
 }
 
 pub fn pins(mut v: ui.View<Intent>, s: Chrome) {

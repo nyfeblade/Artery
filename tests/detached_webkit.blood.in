@@ -109,6 +109,42 @@ priv fn check_trip(app:Cocoa,loop_ref:Cocoa,home:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Side Trip returned to the edited, scrolled page and kept the second live document")
 }
 
+// Return Pin to Home must load the saved home URL once while moving the live
+// drifted WebKit document (draft, selection and scroll) to a regular tab with zero reloads.
+priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/pin-home","Pin Home")
+    w.session.pin(1)
+    assert w.session.tabs[0].home_url == "$base/pin-home"
+    let b = detached_model(std.hot.box_new(move w),false)
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    let .Some(draft_req) = page_request("$base/pin-draft") else { assert false; return }
+    assert Apple.navigate(b.pages[0].view,draft_req).is_some()
+    await_title(app,loop_ref,b.pages[0].view,"draft")
+    let _ = b.pages[0].refresh(b.handle)
+    assert b.pages[0].address == "$base/pin-draft"
+    let .Some(res) = b.transfer_pin_home(1,Rect { x:0.0,y:0.0,w:640.0,h:480.0 }) else { assert false; return }
+    assert res.pin_id == 1 && res.detour_id == 2 && res.home_url == "$base/pin-home"
+    assert b.pages.len() == 2 && b.active == 1
+    let .Some(pin_i) = b.index(1) else { assert false; return }
+    let .Some(detour_i) = b.index(res.detour_id) else { assert false; return }
+    assert b.pages[detour_i].view.raw == view.raw && b.pages[pin_i].view.raw != view.raw
+    await_title(app,loop_ref,b.pages[pin_i].view,"pin-home")
+    // Verify the preserved drifted document kept its unsaved draft, selection and scroll.
+    Apple.set_frame(b.pages[detour_i].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[detour_i].view,"narrow")
+    Apple.set_frame(b.pages[detour_i].view,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[detour_i].view,"back")
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Return Pin to Home loaded home once and kept drifted editor live with zero reloads")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -197,6 +233,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             assert installed_ads(Apple.configuration(web)).is_none()
             read_fixture(app,loop_ref,web,local,"after")
             check_trip(app,loop_ref,web,local)
+            check_pin_home(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)
