@@ -1,7 +1,6 @@
 """Run the standalone host with a fixture-only identity and synthetic form."""
 from http.server import BaseHTTPRequestHandler
 from hashlib import sha256
-import json
 import platform
 import plistlib
 from pathlib import Path
@@ -12,6 +11,7 @@ import tempfile
 import threading
 import zipfile
 
+from fixture_provider import package
 from fixture_server import fixture_server, unused_container
 from provider_samples import BROWSERS, FIREFOX_SAMPLES, checked, sample_zip, safari_resources
 
@@ -102,25 +102,6 @@ class Pages(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(page)))
         self.end_headers()
         self.wfile.write(page)
-
-
-def package(dest, unrelated):
-    template = Path("tests/extensions/fixture")
-    manifest = json.loads((template / "manifest.json").read_text())
-    manifest["commands"] = {
-        "autofill_login": {"description": "Provider fixture", "suggested_key": {"default": "Ctrl+Shift+L"}},
-        "lock": {"description": "Autofill Login with Extension"}
-    }
-    manifest["background"] = {"scripts": ["background.js"], "persistent": False}
-    if unrelated:
-        manifest["content_scripts"][0]["matches"] = ["https://example.invalid/*"]
-        manifest["host_permissions"] = ["https://example.invalid/*"]
-    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("manifest.json", json.dumps(manifest))
-        z.write(template / "fixture.js", "fixture.js")
-        z.write(template / "popup.html", "popup.html")
-        z.write(template / "popup.js", "popup.js")
-        z.write(template / "background.js", "background.js")
 
 
 def app_samples(fixtures):

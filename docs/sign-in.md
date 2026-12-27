@@ -14,6 +14,8 @@ Artery Blood 0.37.0 adds **⌥⌘P** and **Browse → Open Passwords**. The [sys
 
 Artery Blood 0.42.0 adds [Autofill Login with Extension](blood-host.md#autofill-with-a-site-extension). The toolbar key, ⇧⌘L, ⌘K and Browse ask an approved extension for its `autofill_login` action. With a [synthetic provider](blood-host.md#042-verification), all four routes filled the expected account without submitting. The extension controls account selection and all form interaction. Artery does not inspect field values or index vault items.
 
+Artery Blood 0.50.0 adds [⌘K → logins](blood-host.md#find-an-approved-site). Search the approved sites in this window by hostname or port. Choosing a result invokes the site extension. Filling still requires a separate action. The [detached test](blood-host.md#050-verification) covers two sample accounts, a locked response, private isolation and stale choices on reload. The helper sends the synthetic provider command separately because the app rejects a background fill request.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.

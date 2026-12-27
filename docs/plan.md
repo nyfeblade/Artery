@@ -70,6 +70,8 @@ Version 0.48.0 adds an [optional ad blocker](blood-host.md#048-verification) on 
 
 Version 0.49.0 [holds first loads during rule preparation](blood-host.md#049-verification), preserves the preference after failure and reuses compiled rules across windows. Detached WebKit checks cover synthetic requests, private model isolation and session recovery. Verify live menu state, real focus, keyboard cancellation and cold links sent by another app before expanding the list.
 
+Version 0.50.0 adds [local login search](blood-host.md#find-an-approved-site). In the [detached provider test](blood-host.md#050-verification), a locked sample provider left both fields empty and an old result expired on reload. Verify the foreground handoff and a real provider with disposable accounts before recommending a switch.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

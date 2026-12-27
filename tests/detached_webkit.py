@@ -1,12 +1,18 @@
 """Exercise detached WebKit views and count strictly loopback requests."""
 import base64
 import json
+import os
+import platform
+import plistlib
+import shutil
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import subprocess
 import sys
 import threading
+
+from fixture_provider import package
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "restored", "private", "parked", "companion")
@@ -41,7 +47,69 @@ addEventListener('load', () => {
 </script>""".encode()
 
 
+# Only these synthetic outcomes cross the page boundary. No field values
+# or account identifiers are sent to the browser or loopback server.
+SIGNIN = b"""<!doctype html><meta charset=utf-8>
+<meta http-equiv=Content-Security-Policy content="form-action 'none';connect-src 'none';img-src 'none'">
+<form autocomplete=off id=fixture-signin data-artery-test method=post>
+<input name=username autocomplete=off><input type=password name=password autocomplete=off></form>
+<script>
+const form = document.forms[0], fields = form.elements
+let fills = 0, submitted = false
+const empty = () => !fields.username.value && !fields.password.value
+form.onsubmit = event => {
+    event.preventDefault()
+    submitted = true
+    document.title = 'unexpected-submit'
+}
+form.addEventListener('fixture-fill', () => {
+    const name = ['art', 'studio'][fills++]
+    const ok = !submitted && !location.search && fields.username.value === name + '@example.invalid' &&
+        fields.password.value === 'demo-' + name
+    document.title = ok ? 'ready-choice' + fills : 'wrong-account'
+})
+form.addEventListener('fixture-locked', () => {
+    document.title = !submitted && empty() && !fills ? 'ready-locked' : 'unexpected-fill'
+})
+document.title = 'waiting-for-provider'
+if (location.search === '?private') {
+    setTimeout(() => {
+        const clean = !document.documentElement.dataset.arteryExtension && empty() && !submitted
+        document.title = clean ? 'ready-signin?private' : 'unexpected-provider'
+    }, 400)
+}
+const poll = setInterval(() => {
+    const state = document.documentElement.dataset.fixtureStorage
+    if (!state) return
+    clearInterval(poll)
+    document.title = empty() && !submitted ? 'ready-' + state : 'unexpected-input'
+}, 10)
+</script>"""
+
+
+def helper(source, root, port):
+    # Use the existing test-only loopback identity. Start only the detached
+    # command via subprocess, with no activation or Launch Services request.
+    contents = root / "Detached.app/Contents"
+    binary = contents / "MacOS/check"
+    binary.parent.mkdir(parents=True)
+    shutil.copy2(source, binary)
+    (contents / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleExecutable": "check",
+        "CFBundleIdentifier": f"dev.artery.bloodhosttests.p{port}",
+        "CFBundlePackageType": "APPL",
+        "LSBackgroundOnly": True,
+    }))
+    package(root / "Provider.zip", False)
+    return binary
+
+
 class Fixture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        with self.server.lock:
+            self.server.hits[("unexpected", "submit", "")] += 1
+        self.send_error(405)
+
     def do_GET(self):
         port = self.server.server_port
         host = self.headers["Host"]
@@ -52,7 +120,7 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == "/favicon.ico":
             return self.send_error(404)
         stage, _, name = self.path.lstrip("/").partition("/")
-        if stage not in PAGES + TRIP + UNSENT:
+        if stage not in PAGES + TRIP + UNSENT + ("signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -64,7 +132,9 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         mime = "text/html"
-        if stage in TRIP and host == origin and not name:
+        if stage.startswith("signin") and host == ads and not name:
+            data = SIGNIN
+        elif stage in TRIP and host == origin and not name:
             data = EDITOR if stage == "draft" else f"<!doctype html><title>ready-{stage}</title>".encode()
         elif not name:
             html = f"""<!doctype html><meta charset=utf-8>
@@ -164,12 +234,19 @@ def main():
         rules = Path(sys.argv[2]).resolve()
         root = rules.parent / "profiles"
         profiles(root, server.server_port)
+        binary = helper(Path(sys.argv[1]).resolve(), root, server.server_port)
+        if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
+            expected["signin", "target", ""] = 2
+            expected["signin?locked", "target", ""] = 1
+            expected["signin?private", "target", ""] = 1
         server.lock = threading.Lock()
         server.hits = Counter()
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            proc = subprocess.run([Path(sys.argv[1]).resolve(), rules,
-                                   str(server.server_port), root], timeout=90)
+            home = root / "home"
+            home.mkdir(mode=0o700)
+            proc = subprocess.run([binary, rules, str(server.server_port), root], timeout=90,
+                                  env={**os.environ, "CFFIXED_USER_HOME": str(home), "HOME": str(home)})
         finally:
             server.shutdown()
         with server.lock:
@@ -183,6 +260,9 @@ def main():
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS original requested once across the Side Trip and two resizes")
+    if ("signin", "target", "") in expected:
+        assert not (root / "Provider.zip").exists()
+        print("PASS synthetic provider made no form submissions and retired its archive")
 
 
 if __name__ == "__main__":

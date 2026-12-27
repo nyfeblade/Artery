@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.49.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.50.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -46,7 +46,7 @@ Press **⌥⌘P** or type **passwords** in ⌘K to [open Apple Passwords](docs/b
 
 On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extensions-for-one-site) in ⌘K on a regular HTTPS test page. Choose a trusted ZIP, Firefox XPI or Mac app with one Safari web extension. Review the site and permissions before allowing access in a new tab. **⇧⌘E** opens the extension in that tab.
 
-Type **password manager** in ⌘K to reach your approved site extension. If there are several, the current tab’s action comes first. With none available, the first choice is Open Passwords.
+Type **logins** in ⌘K for [approved sites in this window](docs/blood-host.md#find-an-approved-site). Type `logins example.org` to narrow by site. Press Tab to cycle and Return to open the selected extension. This list searches site names only. **⌥⌘P** opens Apple Passwords.
 
 When the approved extension provides a login command, click the **key** beside the address or press **⇧⌘L** to [request autofill](docs/blood-host.md#autofill-with-a-site-extension). The [local tests](docs/blood-host.md#042-verification) filled two synthetic accounts. Dashlane reached an email field and the Bitwarden packages exposed their login command. WebKit also reported errors. Real vault sign-in, filling, saving and passkeys remain unverified.
 

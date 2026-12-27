@@ -1,4 +1,4 @@
-# Artery Blood 0.49.0 for macOS
+# Artery Blood 0.50.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -138,6 +138,14 @@ In a regular window, use the **Library** menu or search for these commands in **
 The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmark_html.blood) accept UTF-8 Netscape-style lists and HTTP or HTTPS links without user information. The first occurrence of an address wins. Existing titles stay. Artery normalizes whitespace and removes directional controls from labels. Empty folders, toolbar placement, icon metadata and descriptions do not round-trip.
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
+
+## Find an approved site
+
+In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app and extension setup appear below the sites when available.
+
+Type `logins example.org` to filter by host, or include a port as in `logins example.org:8443`. Exact matches take priority over partial matches. Check the full site and tab number before pressing Return. **Tab** and **Shift-Tab** cycle through results. **Return** opens the selected extension action. Use [autofill](#autofill-with-a-site-extension) separately. A reload, closed tab or changed selection can invalidate the choice.
+
+The [local filter](../core/extension_access.blood) reads a small list of approved origins. It does not search page titles, paths, forms, passwords or usernames. It omits abbreviated origins, entries still loading and private extension results. Use **⌥⌘P** to open Apple Passwords directly. Artery receives no account or passkey data from that command.
 
 ## Autofill with a site extension
 
@@ -333,6 +341,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.50 verification
+
+[Both Blood test runners](results/blood-host/0.50/core.log) passed 119 checks. A headless Blood UI test exercised Tab, Shift-Tab, filtering and Return with 100 tabs. It checked the selected tab and document revision and rejected shortcuts that would open an address or split a tab. Other cases cover exact hosts, distinct ports, duplicate names, stale tabs, private mode and conflicting page titles.
+
+On macOS 15.4 or later the [detached provider test](../tests/detached_provider.blood.in) loads a synthetic WebExtension on loopback. It uses a fresh, uniquely identified WebKit store for a regular page and removes the store on completion. A separate private model rejects the grant. The [recorded run](results/blood-host/0.50/detached.log) checked two sample accounts, empty fields when locked, no form submission and retirement of the extension archive. Reloading the same URL invalidated the previous command choice and fill ticket.
+
+The browser declined the background fill. The test sent the synthetic command directly to WebKit to check the provider separately. No browser window opened. This run cannot establish foreground focus, popup behavior, real vault support or passkey compatibility. The [binary details](results/blood-host/0.50/linkage.txt) cover the local arm64 build.
 
 ## 0.49 verification
 

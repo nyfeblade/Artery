@@ -7,5 +7,8 @@ browser.commands.onCommand.addListener(async name => {
   const tab = tabs[0]
   const site = new URL(tab.url)
   if (site.protocol !== 'http:' || site.hostname !== '127.0.0.1' || site.pathname !== '/signin') return
-  await browser.tabs.sendMessage(tab.id, {fixtureFill: true, fixtureURL: tab.url}, {frameId: 0})
+  const locked = site.search === '?locked'
+  await browser.tabs.sendMessage(tab.id, {
+    fixtureFill: !locked, fixtureLocked: locked, fixtureURL: tab.url
+  }, {frameId: 0})
 })

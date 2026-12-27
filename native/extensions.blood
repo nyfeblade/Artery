@@ -86,8 +86,17 @@ pub fn inspect_package(ext:Cocoa,url:Cocoa) -> Option<Access> needs { Apple } {
 // This is the sole path to loadExtensionContext. Access is granted only
 // after revalidating the source document at the end of the native sheet.
 fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Cocoa,move access:Access) -> bool needs { Apple } {
+    if !b.attach_extension(ext,archive,url,move access,b.frame()) { return false }
+    b.present()
+    b.start_extension(url)
+    true
+}
+
+// The controller and its grants belong to a single new surface. A view
+// must be configured before it can be presented or start navigating.
+fn NativeWindow.attach_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Cocoa,move access:Access,frame:Rect) -> bool needs { Apple } {
     let origin = grant_origin(url)
-    if origin.is_empty() || b.temporary { return false }
+    if origin.is_empty() || b.temporary || !b.extension_supported || access.origin != extension_summary(origin) { return false }
     let full = apple_string(origin)
     defer Apple.release(full)
     let host = visit_host(origin)
@@ -123,7 +132,7 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     Apple.use_store(config,Apple.store(b.config))
     apply_ads(config,installed_ads(b.config))
     Apple.enable_extension(config,controller)
-    let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),config)
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,config)
     let observer = listener(b.target)
     Apple.attach(observer,Apple.selector(c"arteryOrigin"),full,1)
     Apple.attach(obj,Apple.selector(c"arteryOrigin"),full,1)
@@ -144,15 +153,20 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     page.watch(true)
     b.pages.push(move page)
     b.active = id
-    b.present()
+    true
+}
+
+fn NativeWindow.start_extension(mut b:NativeWindow,url:Cocoa) needs { Apple } {
+    let index = b.pages.len()-1
+    let .Some(addon) = b.pages[index].addon else { return }
+    let controller = addon.controller
+    let obj = addon.target
     Apple.opened_window(controller,obj)
     Apple.opened_tab(controller,obj)
     Apple.activated_tab(controller,obj,.None)
     Apple.focused_window(controller,.Some(obj))
-    let index = b.pages.len()-1
     b.pages[index].request_page(Apple.request(Apple.request_class(),url),b.ads)
     b.dirty = true
-    true
 }
 
 pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
@@ -233,32 +247,38 @@ fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
 // and a same-address reload still changes the document revision.
 pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
     if b.temporary || !b.extension_supported { return }
+    let current = ""
+    if b.index(b.active) is .Some(i) {
+        if Apple.url(b.pages[i].view) is .Some(url) { current = grant_origin(url) }
+    }
     let d = std.hot.box_take<Desktop>(b.slot)
     d.state.extension_tabs.clear()
     for page in b.pages {
-        if page.id == b.active { continue }
         let .Some(addon) = page.addon else { continue }
         let document = page.extension_document()
         if document != 0 {
-            d.state.extension_tabs.push(ExtensionShortcut { id:page.id,document,origin:addon.access.origin.clone() })
+            d.state.extension_tabs.push(ExtensionShortcut { id:page.id,document,origin:addon.access.origin.clone(),
+                same_origin:!current.is_empty() && current == addon.access.origin })
         }
     }
     std.hot.box_put(b.slot,move d)
 }
 
-pub fn NativeWindow.switch_extension(mut b:NativeWindow,id:u64,value:str) needs { Apple } {
+fn NativeWindow.matches_extension(b:NativeWindow,id:u64,document:u64,current:bool) -> bool needs { Apple } {
+    if b.temporary || b.recovery != 0 || document == 0 || (id == b.active) != current { return false }
+    let .Some(i) = b.index(id) else { return false }
+    b.pages[i].extension_document() == document
+}
+
+pub fn NativeWindow.switch_extension(mut b:NativeWindow,id:u64,value:str,current:bool) needs { Apple } {
     let document = std.num.parse_u64(value) ?? 0
     let owner = if command_window() is .Some(w) { w.raw } else { 0u64 }
-    let allowed = !b.temporary && b.recovery == 0 && document != 0 && id != b.active &&
-        owner == b.window.raw && Apple.sheet(b.window).is_none() && Apple.modal(Apple.app(Apple.application_class())).is_none()
-    if allowed && b.index(id) is .Some(i) {
-        if b.pages[i].extension_document() == document {
-            tab_change(mut b,"select",id)
-            b.overlay(false)
-            if b.active == id && b.pages[i].extension_document() == document {
-                b.show_extension()
-                return
-            }
+    if owner == b.window.raw && foreground_window(b.window) && b.matches_extension(id,document,current) {
+        if !current { tab_change(mut b,"select",id) }
+        b.overlay(false)
+        if b.matches_extension(id,document,true) {
+            b.show_extension()
+            return
         }
     }
     b.overlay(false)

@@ -4,18 +4,24 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/toolchain.sh
+mkdir -p .build
+stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
 if [[ "${1:-}" == "--no-windows" ]]; then
     echo "Background checks only. No browser windows will open."
-    blood test --frozen
-    blood test --frozen --engine native
+    # Keep unrelated local files outside the package loader's input.
+    mkdir "$stage/check"
+    cp -R core package.blood package.lock "$stage/check/"
+    (
+        cd "$stage/check"
+        blood test --frozen
+        blood test --frozen --engine native
+    )
     python3 tests/test_fixture_server.py
     python3 tests/test_window_frames.py
     scripts/check-ad-rules.sh
     scripts/check-webkit.sh
 fi
-mkdir -p .build
-stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")
-trap 'rm -rf "$stage"' EXIT
 app="$stage/Artery Blood.app"
 bin="$app/Contents/MacOS/ArteryBlood"
 mkdir -p "$app/Contents/"{MacOS,Resources/Licenses} "$stage/src"

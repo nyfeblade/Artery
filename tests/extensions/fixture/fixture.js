@@ -20,6 +20,12 @@ if (form && location.hostname === '127.0.0.1' && location.pathname === '/signin'
   }
   let fills = 0
   browser.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.fixtureLocked === true && window === top && sender.id === browser.runtime.id &&
+        message.fixtureURL === location.href && location.search === '?locked') {
+      form.dispatchEvent(new Event('fixture-locked'))
+      reply(true)
+      return
+    }
     if (message?.fixtureFill === true && window === top && sender.id === browser.runtime.id &&
         message.fixtureURL === location.href && form.isConnected && document.forms.length === 1) {
       const name = ['art', 'studio'][fills++ % 2]

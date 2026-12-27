@@ -266,3 +266,46 @@ test "repeated drill down keeps a single saved index and private searches retain
     assert s.saved_cache.rows.is_empty() && result.saved.rows.is_empty()
     for row in result.rows { assert row.source != 2 && row.source != 3 }
 }
+
+test "logins cycles approved sites and sends the selected revision without navigating or filling" {
+    let s = draft_window(100)
+    s.app_extensions = true
+    s.addon_active = true
+    s.mac_passwords = true
+    s.fill_ticket = 70001
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for current in [false,true] {
+        s.extension_tabs = [
+            ExtensionShortcut { id:32,document:203,origin:"https://studio.example" },
+            ExtensionShortcut { id:100,document:204,origin:"https://art.example",same_origin:true }
+        ]
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"logins" },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 3 && s.palette.row(0).id == 100
+        scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+        assert s.palette.cursor() == 1 && s.palette.search.scope == 0
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        assert s.palette.actions.is_empty() && s.outbox.is_empty()
+        if current {
+            scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+            assert s.palette.cursor() == 0
+        } else {
+            scene.input_with(mut s,.Commit { text:" studio" },draw_chrome,on_intent)
+            assert s.palette.count() == 1 && s.palette.row(0).id == 32
+        }
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        let cmd = s.outbox[1]
+        if current { assert cmd.name == "showExtension" && cmd.id == 100 && cmd.value == "204" }
+        else { assert cmd.name == "switchExtension" && cmd.id == 32 && cmd.value == "203" }
+        s.outbox.clear()
+    }
+    scene.close()
+}

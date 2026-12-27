@@ -23,7 +23,10 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
     }
     v.on_click(pick(.Click { position }))
     let name = item.title
-    v.describe_click_label(if item.source != 7 { name }
+    let site = item.detail
+    let hint = item.hint
+    let approved = (item.command == "showExtension" || item.command == "switchExtension") && !site.is_empty()
+    v.describe_click_label(if approved { "$name, $site, $hint" } else if item.source != 7 { name }
         else if item.command == "go" { "Search with $name" }
         else if !item.hint.is_empty() { "$name, default search engine" } else { "Set $name as default" })
     if current { v.describe_live_polite() }
@@ -57,12 +60,12 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Tab,ui.Mods { shift:true },pick(.Source { reverse:true }))
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
-            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else { scope_name(p.search.scope) },hint)
+            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else { scope_name(p.search.scope) },hint)
             if !actions && p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
         if !actions && p.search.scope < 6 {
             v.on_click(pick(.Source {}))
-            v.describe_click_label(if p.search.web { "Next search engine" } else { "Change search category" })
+            v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else { "Change search category" })
         }
     }
 }
@@ -150,6 +153,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if !p.site_message.is_empty() && p.search.scope == 6 { p.site_message }
                         else if p.search.web && p.query.value.trim() == "?" { "Type a search after ?" }
                         else if p.search.web { "Use a short search phrase or enter an address without ?" }
+                        else if p.search.logins { "No matching sites with an approved extension" }
                         else if !p.query.value.is_empty() { "No matching results" }
                         else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }

@@ -456,3 +456,74 @@ test "a long escaped query cannot skip the default engine" {
     search.filter("? cat")
     assert search.order.len() == 3 && search.result(0).title == "Startpage"
 }
+
+test "logins prefers the current document, exact origin and most recent approved tabs" {
+    let s = Chrome { app_extensions:true,page:true,mac_passwords:true,addon_active:true,fill_ticket:70001 }
+    let old = s.session.open(false)
+    let same = s.session.open(false)
+    let recent = s.session.open(false)
+    let active = s.session.open(false)
+    s.recent = [same,old,recent,active]
+    assert s.session.update(old,"https://example.org/secret/path","Logins")
+    s.extension_tabs = [
+        ExtensionShortcut { id:old,document:11,origin:"https://example.org" },
+        ExtensionShortcut { id:recent,document:12,origin:"https://example.org.test" },
+        ExtensionShortcut { id:active,document:13,origin:"https://example.org:8443",same_origin:true },
+        ExtensionShortcut { id:same,document:14,origin:"https://example.org:8443",same_origin:true }
+    ]
+    let search = build_search(s,Library {},false,0)
+    search.filter("  LoGiNs  ")
+    assert search.logins && search.order.len() == 5
+    assert search.result(0).command == "showExtension" && search.result(0).id == active && search.result(0).url == "13"
+    assert search.result(1).id == same && search.result(1).hint == "Tab 2"
+    assert search.result(2).id == recent && search.result(3).id == old
+    assert search.result(4).command == "passwords"
+    search.filter("logins   EXAMPLE.ORG")
+    assert search.order.len() == 4 && search.result(0).id == old
+    search.filter("logins example.org:8443")
+    assert search.order.len() == 2 && search.result(0).id == active && search.result(1).id == same
+    search.filter("logins https://example.org")
+    assert search.order.len() == 1 && search.result(0).id == old
+    for term in ["secret","path","passwords","autofill","no-match.example"] {
+        search.filter("logins $term")
+        assert search.logins && search.order.is_empty()
+    }
+    search.filter("logins.example.org")
+    assert !search.logins && search.result(0).command == "go"
+    search.filter("autofill")
+    assert search.result(0).command == "autofillExtension"
+    search.scope = 1
+    search.filter("logins")
+    assert !search.logins && search.result(0).id == old
+}
+
+test "logins offers only live complete origins and explicit setup or Passwords commands" {
+    let s = Chrome { app_extensions:true,page:true,mac_passwords:true,addon_available:true,search_engine:.Some(0) }
+    let first = s.session.open(false)
+    let second = s.session.open(false)
+    let _ = s.session.open(false)
+    s.extension_tabs = [
+        ExtensionShortcut { id:first,document:1,origin:"https://sure…example.org" },
+        ExtensionShortcut { id:second,document:0,origin:"https://example.org" },
+        ExtensionShortcut { id:909,document:23,origin:"https://example.org" }
+    ]
+    let search = build_search(s,Library {},false,4)
+    search.filter("logins")
+    assert search.order.len() == 2 && search.result(0).command == "passwords"
+    assert search.result(1).command == "addExtension"
+    search.filter("logins example")
+    assert search.order.is_empty()
+    search.scope = 0
+    search.filter("? logins")
+    assert !search.logins && search.web && search.result(0).command == "go"
+    s.extension_tabs[1].document = 10
+    for private_mode in [true,false] {
+        s.private_mode = private_mode
+        s.recovery = if private_mode { 0 } else { 2 }
+        let hidden = build_search(s,Library {},false,0)
+        hidden.filter("logins")
+        assert hidden.order.len() == 1 && hidden.result(0).command == "passwords"
+        hidden.filter("logins example")
+        assert hidden.order.is_empty()
+    }
+}

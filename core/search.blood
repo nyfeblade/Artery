@@ -50,6 +50,8 @@ pub struct Search {
     scope: u64 = 0
     engine: Option<u64> = .None
     web: bool = false
+    login_rows: Vec<LoginRow> = []
+    logins: bool = false
 }
 
 pub fn Search.add(mut search: Search, move row: Choice, aliases: str) {
@@ -192,6 +194,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         if source != 5 && source != 7 { break }
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
+    search.logins = false
     search.web = search.scope == 0 && search.engine.is_some() && input.starts_with("?")
     if search.web || search.scope == 14 {
         search.previous = ""
@@ -199,6 +202,12 @@ pub fn Search.filter(mut search: Search, value: str) {
         return
     }
     let q = std.text.ascii_lower_str(input)
+    if (search.scope == 0 || search.scope == 4) && (q == "logins" || q.starts_with("logins ")) {
+        search.previous = ""
+        search.logins = true
+        search.filter_logins(q)
+        return
+    }
     let candidates = search.rows.len()+search.saved.rows.len()
     if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
@@ -379,7 +388,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                     search.command(Choice { title:"Autofill Login with Extension",command:"autofillExtension",
                         symbol:"key.fill",id:s.fill_ticket,detail:s.access.origin.clone(),hint:"⇧⌘L" },"")
                 }
-                search.command(Choice { title:"Show Extension",command:"showExtension",symbol:"puzzlepiece.extension.fill",hint:"⇧⌘E" },"password manager popup")
+                search.active_extension(s)
                 search.command(Choice { title:"Extension Access…",command:"reviewExtension",symbol:"slider.horizontal.3",hint:"" },"review permissions extension status troubleshoot")
                 search.command(Choice { title:"Close Extension Tab",command:"endExtension",symbol:"xmark",hint:"" },"remove addon")
             }
@@ -387,6 +396,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             if !s.addon_active && s.addon_available {
                 let aliases = if s.app_extensions { "password manager addon install safari extension mac app webextension zip firefox extension xpi" }
                     else { "password manager addon install webextension zip" }
+                if s.app_extensions && s.recovery == 0 { search.login_row(400) }
                 search.command(Choice { title:"Open Site With Extension…",command:"addExtension",symbol:"puzzlepiece.extension",hint:"" },aliases)
             }
             search.command(Choice { title:if stored { "Remove Bookmark" } else { "Save Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite")
@@ -403,6 +413,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if !s.page { search.add_extensions(s) }
     if s.mac_passwords {
+        search.login_row(300)
         search.command(Choice { title:"Open Passwords",command:"passwords",symbol:"key.fill",detail:"Apple · Mac app",hint:"⌥⌘P" },
             "apple passwords saved passwords passkeys logins password manager")
     }
