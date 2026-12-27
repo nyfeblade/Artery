@@ -10,6 +10,7 @@ test "navigate without searching" {
 
 test "search encodes unicode and reserved delimiters" {
     assert destination("café #1&+",0) == "https://duckduckgo.com/?q=caf%C3%A9%20%231%26%2B"
+    assert destination("#topic",0) == "https://duckduckgo.com/?q=%23topic"
     assert destination("a b",1) == "https://www.google.com/search?q=a%20b"
 }
 
@@ -17,4 +18,17 @@ test "reject unsafe or ambiguous pastes" {
     for v in ["", "javascript:alert(1)", "file:///tmp", "data:text/html,b", "user:secret@host", "a\nb", "test.com:65536"] {
         assert destination(v,0) == ""
     }
+}
+
+test "recognize addresses in the palette without promoting commands or unsafe links" {
+    for text in ["https://", "http:///bad", "http://u:p@example.com/", "https://no host", "file:///tmp", "javascript:alert(1)", "data:text/html,x", "localhost:70000", "a.test:80x", "test.org:abc", "https://test.site:99999", "https://t.test/\nx"] {
+        assert target(text) is .Invalid
+        assert destination(text,0) == ""
+    }
+    for text in ["rct", "m", "go back", "two words.test"] {
+        assert target(text) is .Query
+    }
+    assert destination("example.com/Hello?X=Case#Part",0) == "https://example.com/Hello?X=Case#Part"
+    assert destination(" HTTPS://Site.org/A#Case ",2) == "HTTPS://Site.org/A#Case"
+    assert destination("http://localhost:8123/p?q=https://a.test",2) == "http://localhost:8123/p?q=https://a.test"
 }

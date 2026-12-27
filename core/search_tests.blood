@@ -71,3 +71,34 @@ test "extension actions follow the current tab and never leak into private searc
     hidden.filter("extension")
     assert hidden.order.is_empty()
 }
+
+test "typed URL takes priority over matching tabs, then leaves the snapshot" {
+    let s = Chrome {}
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://example.org","example.org")
+    let p = Palette { open:true, search:build_search(s,Library {},false,0) }
+    let original = p.search.rows.len()
+    p.search.filter("  example.org  ")
+    assert p.count() == 2
+    assert p.row(0).command == "go"
+    assert p.row(0).url == "https://example.org"
+    assert p.row(1).id == id
+    p.search.filter("http://127.0.0.1:54321/second?q=a%20b&n=2#section")
+    assert p.count() == 1
+    assert p.row(0).url == "http://127.0.0.1:54321/second?q=a%20b&n=2#section"
+    assert p.row(0).title == "http://127.0.0.1:54321/second"
+    assert p.search.rows.len() == original+1
+    p.more()
+    assert p.count() == 3
+    assert p.row(0).command == "go" && p.row(1).command == "visit" && p.row(2).command == "copy"
+    p.more()
+    p.search.scope = 1
+    p.search.filter("example.org")
+    assert p.count() == 1 && p.row(0).command == "select"
+    assert p.search.rows.len() == original
+    p.search.scope = 0
+    p.search.filter("name.test")
+    p.search.filter("New Tab")
+    assert p.row(0).command == "new"
+    assert p.search.rows.len() == original
+}

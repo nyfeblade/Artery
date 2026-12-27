@@ -110,7 +110,9 @@ extension Application {
     // chain reaches our browser commands. Give just these menus priority
     // inside Artery page views. Leave editing, sheets and popups to AppKit.
     if let pageShortcuts { NSEvent.removeMonitor(pageShortcuts) }
-    let browserMenus = [go, library, tabs, file, extensions, view]
+    // Appearance lives in the app menu. A focused page can otherwise
+    // delay or consume ⌘, just as it can ⌘K in the Go menu.
+    let browserMenus = [app, go, library, tabs, file, extensions, view]
     pageShortcuts = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
       guard
         event.modifierFlags.contains(.command)

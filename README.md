@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.7.0**
+**Local alpha 0.8.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -8,7 +8,7 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 
 | Task | Shortcut |
 | --- | --- |
-| Open the command palette | ⌘K |
+| Open a URL or run a command | ⌘K, type, then Return |
 | Open Appearance | ⌘, |
 | Enter or leave Compact mode | ⌃⌘S |
 | Search open tabs | ⇧⌘A |
@@ -35,7 +35,11 @@ In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to retur
 
 ## Find your work
 
-Press **⌘K** and type part of a page title, address or command. Move with ↑ and ↓, then press Return. Use Tab or Shift-Tab to cycle categories. On a tab, bookmark or visit, press ⌘K again for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. A click outside dismisses the palette. To search the web, use ⌘L. Palette input stays local.
+Press **⌘K**, type `example.com/docs` and press **Return** to open it in the current tab. The first result shows the destination with HTTPS added. Artery also accepts explicit HTTP and HTTPS links and local addresses such as `localhost:8080`. To keep the current page, press **⌘K** again on the URL and choose **Open in New Tab**.
+
+In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
+
+Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches.
 
 ## Large sessions
 

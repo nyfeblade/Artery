@@ -48,11 +48,17 @@ enum CommandTests {
     }
     func escape() { key("\u{1b}", 53) }
     func enter() { key("\r", 36) }
+    // Opt in to phase profiling on a separate run. Store only durations.
+    let tracing = ProcessInfo.processInfo.environment["ARTERY_PHASES"] == "1"
+    let phases = PumpPhases()
+    if tracing { b.onPhase = phases.mark }
     draw(4)
     verify(b.pages.isEmpty && b.session.tabs.count == 100)
+    phases.group = "first"
     let first = Bench.now()
     open()
     let cold = Bench.now() - first
+    phases.group = nil
     b.captureUI("PaletteHome")
     key("\t", 48)
     for _ in 0..<9 { key("\u{f701}", 125) }
@@ -155,9 +161,11 @@ enum CommandTests {
     var filtering = [Double]()
     var firstPumps = [Double]()
     for _ in 0..<25 {
+      phases.group = "open"
       let t = Bench.now()
       open()
       opening.append(Bench.now() - t)
+      phases.group = "key"
       for ch in "work 42" {
         let next = Bench.now()
         b.simulate(String(ch), code: 0)
@@ -166,6 +174,7 @@ enum CommandTests {
         draw()
         filtering.append(Bench.now() - next)
       }
+      phases.group = nil
       escape()
       verify(!b.paletteVisible && b.page?.title == "Fixture 97")
     }
@@ -183,7 +192,53 @@ enum CommandTests {
     try JSONSerialization.data(
       withJSONObject: measurements, options: [.prettyPrinted, .sortedKeys]
     ).write(to: URL(fileURLWithPath: ".build/commands.json"))
+    if tracing { try phases.save() }
+
+    // The open tab, a saved page and history all match this host. A more
+    // specific URL still wins, including when the query arrives in one poll.
+    let active = b.session.active
+    let here = b.page
+    let exact = base + "second?case=Keep#End"
+    b.simulate("k", code: 40, mods: .command)
+    for ch in exact { b.simulate(String(ch), code: 0) }
+    b.simulate("\r", code: 36)
+    draw(4)
+    until("Exact URL in a regular window") {
+      b.page?.title == "Page Two" && b.page?.busy == false
+    }
+    verify(b.session.active == active && b.page === here && b.page?.url?.absoluteString == exact)
+    verify(!b.paletteVisible)
+    print("PASS regular window ⌘K URL opens in place with 101 tabs and a populated library")
     b.shutdown()
     app.browser = nil
+  }
+}
+
+@MainActor
+private final class PumpPhases {
+  var group: String?
+  private var samples = [String: [[String: Double]]]()
+  private var row = [String: Double]()
+  private var wall = 0.0
+  private var cpu = 0.0
+
+  func mark(_ name: String) {
+    guard let group else { return }
+    let now = Bench.now()
+    let thread = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
+    if name == "start" {
+      row = [:]
+    } else {
+      row[name + "Ms"] = now - wall
+      row[name + "ThreadMs"] = thread - cpu
+      if name == "actions" { samples[group, default: []].append(row) }
+    }
+    wall = now
+    cpu = thread
+  }
+
+  func save() throws {
+    try JSONSerialization.data(withJSONObject: samples, options: [.sortedKeys])
+      .write(to: URL(fileURLWithPath: ".build/command-phases.json"))
   }
 }

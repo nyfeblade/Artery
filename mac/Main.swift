@@ -1,5 +1,55 @@
 import AppKit
 
+// The Blood window host drains the shared AppKit queue before dispatching
+// its field edits. Yield at a focus-changing menu command so the next key
+// stays queued until the intended window has installed its new editor.
+@objc(ArteryApplication)
+class ArteryApplication: NSApplication {
+  private var polling = false
+  weak var requestedEditor: Browser?
+
+  // Blood UI 0.0.24 buffers 16 text commits per window. Stop well
+  // before that limit, including when another window is doing the poll.
+  private weak var fullEditor: Browser?
+
+  func poll(_ browser: Browser, wait: UInt64) -> Bool {
+    polling = true
+    defer { polling = false }
+    var delay = wait
+    for _ in 0..<8 {
+      guard artery_poll(browser.slot, delay) else { return false }
+      browser.queuedKeys = 0
+      if fullEditor !== browser { break }
+      fullEditor = nil
+      if requestedEditor != nil { break }
+      delay = 0
+    }
+    return true
+  }
+
+  func forget(_ browser: Browser) {
+    if requestedEditor === browser { requestedEditor = nil }
+    if fullEditor === browser { fullEditor = nil }
+  }
+
+  override func nextEvent(
+    matching mask: NSEvent.EventTypeMask, until expiration: Date?,
+    inMode mode: RunLoop.Mode, dequeue flag: Bool
+  ) -> NSEvent? {
+    let draining = polling && flag && mode == .default && mask == .any
+    if draining && (requestedEditor != nil || fullEditor != nil) { return nil }
+    let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
+    if draining, event?.type == .keyDown, let window = event?.window,
+      let browser = window.windowController as? Browser,
+      window.firstResponder === browser.editorView
+    {
+      browser.queuedKeys += 1
+      if browser.queuedKeys >= 8 { fullEditor = browser }
+    }
+    return event
+  }
+}
+
 @main
 @MainActor
 final class Application: NSObject, NSApplicationDelegate {
@@ -17,7 +67,7 @@ final class Application: NSObject, NSApplicationDelegate {
     #if TESTING
       let app = FixtureApplication.shared
     #else
-      let app = NSApplication.shared
+      let app = ArteryApplication.shared
     #endif
     app.setActivationPolicy(.regular)
     NSWindow.allowsAutomaticWindowTabbing = false
@@ -41,6 +91,10 @@ final class Application: NSObject, NSApplicationDelegate {
         }
         if let size = ProcessInfo.processInfo.environment["ARTERY_SCALE"], let count = Int(size) {
           try! Scale.run(url, count)
+          return
+        }
+        if ProcessInfo.processInfo.environment["ARTERY_URLS"] == "1" {
+          PaletteURLTests.run(url)
           return
         }
         if ProcessInfo.processInfo.environment["ARTERY_COMMANDS"] == "1" {

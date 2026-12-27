@@ -127,26 +127,33 @@ pub fn location(slot: u64) {
     std.hot.box_put(slot,move d)
 }
 
-@export("artery_tick")
-pub fn tick(slot: u64, wait_ms: u64) -> bool {
+// Return ownership between input and presentation. A native shortcut may
+// request a new focused field during polling. Draw it in this same frame.
+@export("artery_poll")
+pub fn poll(slot: u64, wait_ms: u64) -> bool {
     let d = std.hot.box_take<Desktop>(slot)
     let alive = provide { ui.WindowHost } {
         let delay = if d.scene.wants_frame() { std.num.min(16u64,wait_ms) } else { wait_ms }
-        let ok = d.shell.poll_inputs_with(delay,mut d.events,mut d.scene,mut d.state,ui.OutlineText {},draw_chrome,on_intent)
-        if ok {
-            update_tab_window(mut d)
-            if d.state.palette.open && !d.state.palette.design { scroll_palette(mut d) }
-            let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
-            let active = d.scene.wants_frame_now()
-            if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {
-                let _ = d.shell.present(mut d.scene,kind,active)
-                d.display_active = active
-            }
-        }
-        ok
+        d.shell.poll_inputs_with(delay,mut d.events,mut d.scene,mut d.state,ui.OutlineText {},draw_chrome,on_intent)
     }
     std.hot.box_put(slot,move d)
     alive
+}
+
+@export("artery_render")
+pub fn render(slot: u64) {
+    let d = std.hot.box_take<Desktop>(slot)
+    provide { ui.WindowHost } {
+        update_tab_window(mut d)
+        if d.state.palette.open && !d.state.palette.design { scroll_palette(mut d) }
+        let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
+        let active = d.scene.wants_frame_now()
+        if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {
+            let _ = d.shell.present(mut d.scene,kind,active)
+            d.display_active = active
+        }
+    }
+    std.hot.box_put(slot,move d)
 }
 
 @export("artery_actions")

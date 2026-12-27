@@ -29,6 +29,7 @@ final class Browser: NSWindowController {
   #if TESTING
     var onChromeTick: ((UInt64) -> Void)?
     var onPumpFinished: (() -> Void)?
+    var onPhase: ((String) -> Void)?
   #endif
   weak var originalResponder: NSResponder?
   var paletteTab: UInt64 = 0
@@ -41,8 +42,13 @@ final class Browser: NSWindowController {
     didSet { if dirty && !oldValue { wake() } }
   }
   private(set) var selectionRevision: UInt64 = 0
-  var focusPending = false {
-    didSet { if focusPending && !oldValue { wake() } }
+  var focusPending = false
+  var queuedKeys = 0
+  private var host: ArteryApplication { NSApp as! ArteryApplication }
+
+  func requestEditor() {
+    host.requestedEditor = self
+    wake()
   }
 
   // WebKit can change state while the Blood host is waiting in nextEvent.
@@ -123,6 +129,7 @@ final class Browser: NSWindowController {
   func shutdown() {
     guard !ended else { return }
     ended = true
+    host.forget(self)
     AppearancePreferences.shared.unregister(self)
     library.flush()
     session.finish()
@@ -173,12 +180,28 @@ final class Browser: NSWindowController {
   func pump(wait: UInt64) -> Bool {
     guard !ended else { return false }
     #if TESTING
+      onPhase?("start")
       let projected = dirty ? session.active : nil
     #endif
     if dirty { sendState() }
     if paletteVisible && paletteTab != session.active {
       originalResponder = nil
       paletteVisible = false
+    }
+    #if TESTING
+      onPhase?("state")
+    #endif
+    let wasEditing = window?.firstResponder === editorView
+    if !focusPending && pendingPalette == nil && !host.poll(self, wait: wait) {
+      if blood_last_trap_code() != 0 { print("Blood UI halted", blood_last_trap_code()) }
+      return false
+    }
+    #if TESTING
+      onPhase?("input")
+    #endif
+    if focusPending || pendingPalette != nil {
+      if host.requestedEditor === self { host.requestedEditor = nil }
+      if dirty { sendState() }
     }
     if focusPending {
       paletteVisible = false
@@ -188,12 +211,16 @@ final class Browser: NSWindowController {
       artery_location(slot)
     }
     preparePalette()
-    let wasEditing = window?.firstResponder === editorView
-    guard artery_tick(slot, wait) else {
-      if blood_last_trap_code() != 0 { print("Blood UI halted", blood_last_trap_code()) }
+    #if TESTING
+      onPhase?("focus")
+    #endif
+    artery_render(slot)
+    guard blood_last_trap_code() == 0 else {
+      print("Blood UI halted", blood_last_trap_code())
       return false
     }
     #if TESTING
+      onPhase?("render")
       if let projected { onChromeTick?(projected) }
     #endif
     if wasEditing && window?.firstResponder !== editorView { dirty = true }
@@ -207,6 +234,7 @@ final class Browser: NSWindowController {
     }
     #if TESTING
       onPumpFinished?()
+      onPhase?("actions")
     #endif
     return true
   }
@@ -288,7 +316,10 @@ final class Browser: NSWindowController {
     p.closeWindow = { [weak self] in self?.close(id) }
     return p
   }
-  @objc func focus() { focusPending = true }
+  @objc func focus() {
+    focusPending = true
+    requestEditor()
+  }
   func navigate(_ input: String) {
     guard let url = Bridge.destination(input, provider: searchProvider) else {
       notify("Check the address. Use HTTP or HTTPS.")

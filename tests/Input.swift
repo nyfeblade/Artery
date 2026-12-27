@@ -49,7 +49,7 @@ extension Browser {
 
 /// Keep the fixture in the background. Blood's normal macOS host requests
 /// activation when showing a window. These overrides apply only to tests.
-final class FixtureApplication: NSApplication {
+final class FixtureApplication: ArteryApplication {
   override func activate(ignoringOtherApps flag: Bool) {}
   override func activate() {}
   override var keyWindow: NSWindow? {

@@ -26,7 +26,7 @@ extension Browser {
       return
     }
     pendingPalette = scope
-    dirty = true
+    requestEditor()
   }
 
   func preparePalette() {

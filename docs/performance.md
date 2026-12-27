@@ -2,6 +2,25 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.8.0
+
+⌘K now opens in the first input and drawing pass. The [URL fixture](../tests/PaletteURLTests.swift) verifies that the shortcut can arrive in the same queue as the whole address and Return, even with a focused WebKit text area. Before the fix, the page received some of the keys. A separate limit in the pinned UI host could drop the end of a long burst. We now deliver those keys to the correct field in bounded batches.
+
+The [command benchmark](../tests/CommandTests.swift) still measures **two** passes for each interaction, starting just before posting the event. These timings include the native event loop and rendering. They do not measure when the screen lights up. Both builds used the same fixture with 100 initial restored tabs, then 101 during the repeated workload. There were three runs per build, in old, new, new, old, old, new order. The table pools 75 warm opens and 525 keys per build. Times are in ms.
+
+| Build and raw runs | First open median | Warm open median | Warm open p95 | Key p95 | Worst key |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.7 [1](results/alpha-080/old1.json) [2](results/alpha-080/old2.json) [3](results/alpha-080/old3.json) | 43.90 | 17.54 | 19.90 | 17.68 | 41.10 |
+| 0.8 [1](results/alpha-080/new1.json) [2](results/alpha-080/new2.json) [3](results/alpha-080/new3.json) | 41.67 | 18.66 | 21.64 | 17.76 | 41.29 |
+
+Warm opens cost an extra 1.74 ms at p95. First-open samples still exceed the 30 ms target. The previous one-second outlier did not recur in this comparison. Its cause remains open.
+
+The [separate trace](results/alpha-080/commands-traced.json) recorded [individual phases](results/alpha-080/command-phases.json) in pairs of passes per event. During the first pass of a typical key, the median input time was 0.28 ms and rendering took 15.08 ms, of which the main thread used 0.64 ms of CPU at the median. The [Metal trace](results/alpha-080/metal-trace.txt) shows 14.69 ms median drawable acquisition in the second set of 60 frames. During the first ⌘K, preparing focus and the snapshot took 0.16 ms, drawing took 16.99 ms and the following pass spent 17.73 ms polling. The next investigation should isolate presentation waits and AppKit polling during first use.
+
+Run `scripts/build.sh --release --test` and `ARTERY_COMMANDS=1 python3 tests/web.py`. For the reference comparison, place the release test bundle built from revision `4913a47` at `.build/v070.app` and set `ARTERY_PALETTE_REFERENCE=1` for those runs. For a separate instrumented run on the current build, enable `ARTERY_PHASES=1 BLOOD_UI_METAL_TRACE=60`. The phase trace stores durations only. The instrumentation is compiled out of the shipping build.
+
+[Release checks](results/alpha-080/checks.txt) cover URL selection in regular and private windows, restoring a draft with Escape, and the broader suite. The [packaged test run](results/alpha-080/commands.json) took 41.32 ms for the first open, 21.16 ms at p95 for repeated opens, and 17.69 ms at p95 for keys. The slowest key took 37.86 ms. With [1,000 restored records](results/alpha-080/packaged-1000.json), three live pages, 1,000 bookmarks and 512 history entries, the key p95 was 17.52 ms and the open p95 was 35.49 ms. The latter is the maximum of just 13 samples, including first use.
+
 ## Alpha 0.7.0
 
 [Session recovery](recovery.md) now sends autosave file I/O to a serial background queue. Blood still prepares the snapshot on the main thread. The [release workload](results/alpha-070/packaged-1000.json) with 1,000 restored tab records and three live pages took 16.67 ms median and 16.85 ms p95 for a tab selection through one Blood update. This workload exercises memory-backed sessions. It cannot measure disk overhead or establish time to visible page content.

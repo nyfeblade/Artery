@@ -1,32 +1,48 @@
 namespace artery
 
-// An explicit scheme never falls through to a search. This also keeps
-// accidental pastes of unsupported URLs out of the search provider.
-pub fn destination(input: str, provider: u64) -> str {
+// Both fields recognize the same addresses. Only the location field turns
+// ordinary text into a web search. Never send rejected URLs to a provider.
+pub enum Target {
+    Address { url: str }
+    Query
+    Invalid
+}
+
+pub fn target(input: str) -> Target {
     let s = input.trim()
-    if s.is_empty() || s.len() > 32768 { return "" }
+    if s.is_empty() || s.len() > 32768 { return .Invalid }
     for c in s.chars() {
-        if c < 32 || c == 127 { return "" }
+        if c < 32 || c == 127 { return .Invalid }
     }
     let lower = std.text.ascii_lower_str(s)
-    if lower.starts_with("https://") || lower.starts_with("http://") {
-        return s
-    }
-    let host = lower.split("/")[0].split("?")[0].split("#")[0].clone()
+    let explicit = lower.starts_with("https://") || lower.starts_with("http://")
+    let rest = if explicit { lower.split("://")[1].clone() } else { lower.clone() }
+    let host = rest.split("/")[0].split("?")[0].split("#")[0].clone()
+    if host.is_empty() || host.contains(" ") { return if explicit { .Invalid } else { .Query } }
+    if host.contains("@") || host.contains("\\") { return .Invalid }
     let local = host == "localhost" || host.starts_with("localhost:") ||
         host.starts_with("127.0.0.1:") || host == "127.0.0.1" ||
         host == "[::1]" || host.starts_with("[::1]:")
-    if !host.contains(" ") {
-        if host.contains("@") || host.contains("\\") { return "" }
-        if local { return "http://$s" }
-        if host.contains(":") {
-            let parts = host.split(":")
-            if parts.len() != 2 || !parts[0].contains(".") { return "" }
-            let port = std.num.parse_u64(parts[1]) ?? 65536
-            if port > 65535 { return "" }
-        }
-        if host.contains(".") && !host.starts_with(".") { return "https://$s" }
+    if host.contains(":") && !host.starts_with("[") {
+        let parts = host.split(":")
+        if parts.len() != 2 || parts[0].is_empty() { return .Invalid }
+        if !explicit && !local && !parts[0].contains(".") { return .Invalid }
+        let port = std.num.parse_u64(parts[1]) ?? 65536
+        if port > 65535 { return .Invalid }
     }
+    if explicit { return .Address { url:s } }
+    if local { return .Address { url:"http://$s" } }
+    if host.contains(".") && !host.starts_with(".") { return .Address { url:"https://$s" } }
+    .Query
+}
+
+pub fn destination(input: str, provider: u64) -> str {
+    match target(input) {
+        .Invalid => return ""
+        .Address { url } => return url
+        .Query => {}
+    }
+    let s = input.trim()
     let url = match provider {
         1 => "https://www.google.com/search?q=",
         2 => "https://www.startpage.com/sp/search?query=",

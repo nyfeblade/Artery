@@ -67,6 +67,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
     Thread(target=server.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{server.server_port}/'
     app = Path('.build/ArteryTests.app')
+    if os.environ.get('ARTERY_COMMANDS') and os.environ.get('ARTERY_PALETTE_REFERENCE') == '1':
+        app = Path('.build/v070.app')
     if os.environ.get('ARTERY_SCALE') and os.environ.get('ARTERY_REFERENCE') == '1':
         app = Path('.build/ReferenceTests.app')
     if os.environ.get('ARTERY_EXTENSIONS') == '1':

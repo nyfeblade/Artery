@@ -49,7 +49,10 @@ pub fn Palette.more(mut p: Palette) {
     let item = p.row(p.cursor())
     if item.source == 4 { return }
     p.action_cursor = 0
-    if item.source == 1 {
+    if item.source == 5 {
+        p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
+        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
+    } else if item.source == 1 {
         p.actions.push(Choice { title:"Switch to Tab", symbol:"square.on.square", command:"select", id:item.id })
         p.actions.push(Choice { title:if item.pinned { "Unpin Tab" } else { "Pin Tab" }, symbol:"pin", command:"pin", id:item.id })
         p.actions.push(Choice { title:"Duplicate Tab", symbol:"plus.square.on.square", command:"duplicate", id:item.id })
@@ -64,7 +67,7 @@ pub fn Palette.more(mut p: Palette) {
         p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
     } else if item.source == 2 {
         p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", url:item.url.clone() })
-    } else {
+    } else if item.source == 3 {
         p.actions.push(Choice { title:"Remove from History", symbol:"trash", command:"forget", url:item.url.clone() })
     }
 }
@@ -155,9 +158,9 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     } else if d.state.palette.open && !d.state.palette.design && scope == 0 {
         d.state.palette.more()
     } else {
-        let lib = std.hot.with_box<Window,Library>(handle) { w => w.library.clone() }
-        let can_reopen = std.hot.with_box<Window,bool>(handle) { w => !w.closed.is_empty() }
-        let search = build_search(d.state,lib,can_reopen,scope)
+        let search = std.hot.with_box<Window,Search>(handle) { w =>
+            build_search(d.state,w.library,!w.closed.is_empty(),scope)
+        }
         d.state.palette = Palette { open:true, search:move search }
     }
     let focus = if scope == 5 { Intent.FocusDesign } else { Intent.FocusPalette }

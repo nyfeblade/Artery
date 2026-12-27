@@ -119,6 +119,13 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
   }
   func load(_ url: URL) {
     guard let url = Bridge.safe(url) else { return }
+    #if TESTING
+      if let fixture = ProcessInfo.processInfo.environment["ARTERY_TEST"],
+        ProcessInfo.processInfo.environment["ARTERY_URLS"] == "1"
+      {
+        verify(url.absoluteString.hasPrefix(fixture))
+      }
+    #endif
     revision &+= 1
     checkExtensionScope(url)
     requested = url

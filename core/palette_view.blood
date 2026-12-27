@@ -32,7 +32,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
     v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
-        let placeholder = if actions { "Actions" } else if p.search.scope == 0 { "Search tabs, pages and commands" } else { "Filter results" }
+        let placeholder = if actions { "Actions" } else if p.search.scope == 0 { "Enter a URL or search tabs and commands" } else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
         v.on_key(.Enter,ui.Mods {},pick(.Choose))
         v.on_key(.Escape,ui.Mods {},pick(.Escape))
@@ -77,7 +77,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         if total > 0 {
             let selected = p.row(at-1)
             let verb = match selected.source {
-                1 => "Switch", 2 => "Open", 3 => "Open", _ => "Run"
+                1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", _ => "Run"
             }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
@@ -101,12 +101,15 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
     })
     let divider = v.style(ui.Style { bg:.Some(t.tone(0.10)) })
     let muted = v.style(ui.Style { color:.Some(t.tone(0.61)),font:ui.Font.sized(14.0,1) })
+    // Keep the input and first row anchored when a URL narrows the list.
+    let rows_h = std.num.max(1u64,std.num.min(6u64,p.count())).to_f32()*48.0
+    let inset = ui.Insets { top:0.0, right:0.0, bottom:288.0-rows_h, left:0.0 }
     v.stack("palette",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
         v.on_click(pick(.Dismiss))
         v.decorative()
-        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
-            v.col("panel",ui.Box { w:.Fixed(612.0),h:.Fixed(410.0),style:card,pad:ui.Insets.xy(10.0,4.0) }) { mut v =>
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center,pad:inset }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(612.0),h:.Fixed(122.0+rows_h),style:card,pad:ui.Insets.xy(10.0,4.0) }) { mut v =>
                 v.describe_pane_title("Command Palette")
                 palette_input(mut v,p,t)
                 v.rect("topLine",ui.Box { w:.Fill,h:.Fixed(1.0),style:divider })
@@ -114,13 +117,13 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.spacer("topPad",.Fixed(1.0),.Fixed(8.0))
                 if n == 0 {
                     let message = if p.query.value.is_empty() { "Nothing here yet" } else { "No matching results" }
-                    v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(288.0) }) { mut v => v.text("none",message,muted) }
+                    v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(rows_h) }) { mut v => v.text("none",message,muted) }
                 } else {
                     // Fixed-height spacers preserve the full scroll range. Only
                     // declare one screen of rows and two spare rows per side.
                     let start = if p.first > 2 { std.num.min(n,p.first-2) } else { 0 }
                     let end = std.num.min(start+11,n)
-                    v.scroll("results",ui.Box { h:.Fixed(288.0) }) { mut v =>
+                    v.scroll("results",ui.Box { h:.Fixed(rows_h) }) { mut v =>
                         if start > 0 { v.spacer("before",.Fill,.Fixed(start.to_f32()*48.0)) }
                         for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor(),t) }
                         if n > end { v.spacer("after",.Fill,.Fixed((n-end).to_f32()*48.0)) }

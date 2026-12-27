@@ -23,12 +23,13 @@ Blood selects a neighbor on close and keeps a bounded undo list in memory. Reope
 
 ## Follow a command
 
-1. macOS routes ⌘K to [Commands.swift](../mac/Commands.swift). The host saves the current responder and opens the palette at the next safe event boundary.
+1. macOS routes ⌘K to [Commands.swift](../mac/Commands.swift). [Main.swift](../mac/Main.swift) ends the current input batch while leaving subsequent keys in the AppKit queue. The window saves the responder and opens the palette between `artery_poll` and `artery_render`. That keeps the focus change in the first frame without reentering a borrowed Blood desktop. The pinned UI host queues 16 text commits per window. While a Blood field has focus, Artery drains at most eight key downs per batch, with up to eight batches per frame.
 2. [search.blood](../core/search.blood) builds a local list of tabs, actions and entries from [library.blood](../core/library.blood). It computes searchable labels once at opening. Query strings and fragments are absent from address matching. A private window includes only its own tabs and available commands.
 3. [palette.blood](../core/palette.blood) maintains the query, selection, scope and nested actions. [palette_view.blood](../core/palette_view.blood) draws the overlay and its visible rows. Input never needs to enter the underlying page.
-4. Return emits an action. Tab actions carry a stable ID that the host checks again before dispatch. Escape restores the previous focus. The scene reuses unchanged sidebar rows across query edits.
+4. In All, [navigation.blood](../core/navigation.blood) recognizes an address using the same rules as the location field. A temporary first result carries the complete URL, while its label omits the query and fragment. Each change removes the prior temporary result before ranking. Ordinary text stays in local search.
+5. Return emits an action. Tab actions carry a stable ID that the host checks again before dispatch. Escape restores the previous focus. The scene reuses unchanged sidebar rows across query edits.
 
-[CommandTests.swift](../tests/CommandTests.swift) posts events into a test window with synthetic addresses and an isolated WebKit store. It exercises menus, keyboard, pointer, disk and page behavior.
+[CommandTests.swift](../tests/CommandTests.swift) posts events into a test window with synthetic addresses and an isolated WebKit store. It exercises menus, keyboard, pointer, disk and page behavior. [PaletteURLTests.swift](../tests/PaletteURLTests.swift) queues a shortcut, the entire address and Return before drawing. It also checks that a focused WebKit text area receives no text from the shortcut burst. Run `ARTERY_URLS=1 python3 tests/web.py` after building the test app.
 
 ## What the boundary buys us
 
