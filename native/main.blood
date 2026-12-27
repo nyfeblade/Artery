@@ -1,0 +1,35 @@
+namespace artery
+
+// Only the main thread owns the Blood UI scene and WebKit objects.
+pub fn main() needs { std.sys.Stdio,std.sys.Env } {
+    let check = std.sys.Env.arg(0) ?? ""
+    let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
+    if check == "--verify" { assert port > 0 && port < 65536 }
+    provide { Apple, Mac, ui.WindowHost } {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let slot = desktop(true)
+        assert slot != 0
+        defer end_desktop(slot)
+        let handle = create([])
+        defer destroy(handle)
+        let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) })
+        let count = std.num.parse_u64(std.sys.Env.arg(2) ?? "") ?? 0
+        let trial = Trial { base:"http://127.0.0.1:$port",live:count }
+        browser.refresh()
+        render(slot)
+        while browser.running {
+            let frame = Apple.pool()
+            defer Apple.drain(frame)
+            let wait = if port != 0 { 6u64 } else if browser.busy { 16 } else { 150 }
+            if !poll(slot,wait) { break }
+            browser.commands()
+            if !browser.running { break }
+            browser.refresh()
+            render(slot)
+            if port != 0 && trial.step(mut browser) { break }
+        }
+        browser.finish()
+        if port != 0 { assert trial.passed }
+    }
+}

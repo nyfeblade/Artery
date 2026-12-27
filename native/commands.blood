@@ -1,0 +1,142 @@
+namespace artery
+
+priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
+    let previous = b.active
+    let w = std.hot.box_take<Window>(b.handle)
+    let close = command == "close" || command == "closeCurrent"
+    if close && w.session.tabs.len() == 1 && b.web().is_none() {
+        b.running = false
+        std.hot.box_put(b.handle,move w)
+        return
+    }
+    if command == "select" { let _ = w.session.select(id) }
+    else if command == "next" || command == "previous" { let _ = w.session.step(command == "next") }
+    else {
+        if close { let _ = w.close(id) }
+        else if command == "reopen" { let _ = w.reopen() }
+        else if command == "new" { let _ = w.session.open(false) }
+        else if command == "pin" || command == "pinCurrent" { w.session.pin(id) }
+        w.tabs_revision += 1
+    }
+    b.active = w.session.active
+    let url = w.session.tabs[w.session.index(b.active) ?? 0].url.clone()
+    std.hot.box_put(b.handle,move w)
+    if previous != b.active {
+        if b.index(previous) is .Some(i) { Apple.remove(b.pages[i].view) }
+        if b.web().is_none() && !url.is_empty() { b.load(url) } else { b.present() }
+    }
+    if close {
+        if b.index(id) is .Some(i) {
+            if b.pages.try_remove(i) is .Some(old) { old.retire() }
+        }
+    }
+    b.dirty = true
+}
+
+priv fn supported(command:str) -> bool {
+    match command {
+        "chooseSplit" | "find" | "devices" | "private" | "downloads" | "sites" => false
+        _ => true
+    }
+}
+
+priv fn limit_commands(mut p:Palette) {
+    if p.panel is .Options {
+        let i = p.actions.len()
+        while i > 0 {
+            i -= 1
+            if !supported(p.actions[i].command) { let _ = p.actions.try_remove(i) }
+        }
+    } else if p.panel is .Search {
+        p.search.beside = 0
+        let i = p.search.rows.len()
+        while i > 0 {
+            i -= 1
+            if !supported(p.search.rows[i].command) { let _ = p.search.rows.try_remove(i) }
+        }
+        p.search.filter(p.query.value)
+    }
+}
+
+pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
+    if visible == b.covered { return }
+    b.covered = visible
+    if b.web() is .Some(view) { Apple.hide(view,visible) }
+    if visible { let _ = Apple.focus(b.window,b.editor) }
+    else { b.focus_page() }
+    b.dirty = true
+}
+
+pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
+    let cmd = r.name
+    let id = if r.id == 0 { b.active } else { r.id }
+    if cmd == "restoreFocus" || cmd == "page" {
+        b.overlay(false)
+        b.focus_page()
+        return
+    }
+    if cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" {
+        let scope = if cmd == "commands" { 0u64 } else if cmd == "tabs" { 1 } else if cmd == "options" { 9 } else { 5 }
+        b.overlay(true)
+        show_palette(b.slot,b.handle,scope)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => limit_commands(mut d.state.palette) }
+        return
+    }
+    let design = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Design }
+    let keep = design && (cmd == "appearance" || cmd == "layout" || cmd == "resetLook")
+    if b.covered && !keep {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
+        b.overlay(false)
+    }
+    if cmd == "location" {
+        let _ = Apple.focus(b.window,b.editor)
+        begin_location(b.slot)
+    } else if cmd == "visit" || cmd == "go" {
+        if cmd == "visit" { tab_change(mut b,"new",0) }
+        b.load(r.value)
+    } else if cmd == "duplicate" || cmd == "duplicateCurrent" {
+        let link = std.hot.with_box<Window,str>(b.handle) { w =>
+            if w.session.index(id) is .Some(i) { w.session.tabs[i].url.clone() } else { "" }
+        }
+        tab_change(mut b,"new",0)
+        if !link.is_empty() { b.load(link) }
+    } else if cmd == "layout" || cmd == "appearance" || cmd == "compact" || cmd == "resetLook" {
+        let value = std.num.parse_u64(r.value) ?? 0
+        if cmd == "compact" { b.look.layout = if b.look.layout == 2 { 0 } else { 2 } }
+        else if cmd == "layout" { b.look.layout = value }
+        else if cmd == "resetLook" { b.look = Look {} }
+        else { b.look.mode = value; b.look.dark = value == 2 }
+    } else if cmd == "copy" { copy_link(r.value) }
+    else if cmd == "copyCurrent" {
+        if b.index(b.active) is .Some(i) { copy_link(b.pages[i].address) }
+    } else if cmd == "back" || cmd == "forward" || cmd == "reload" || cmd.starts_with("zoom") {
+        if b.web() is .Some(view) {
+            if cmd == "back" { let _ = Apple.back(view) }
+            else if cmd == "forward" { let _ = Apple.forward(view) }
+            else if cmd == "reload" {
+                if Apple.loading(view) { Apple.stop(view) } else { let _ = Apple.reload(view) }
+            } else {
+                let old = (Apple.zoom(view)*100.0+0.5).to_u64()
+                let level = if cmd == "zoomReset" { 100u64 } else { next_zoom(old,cmd == "zoomIn") }
+                Apple.set_zoom(view,level.to_f64()/100.0)
+            }
+        }
+    } else { tab_change(mut b,cmd,id) }
+    b.dirty = true
+}
+
+pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple } {
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let items = move d.state.outbox
+    d.state.outbox = []
+    std.hot.box_put(b.slot,move d)
+    for item in items { b.act(item) }
+    loop {
+        let code = next_event(b.receiver)
+        if code == 0 { break }
+        if code <= b.keys.len() {
+            let command = b.keys[code-1].command.clone()
+            b.act(Request { name:command })
+        }
+    }
+}

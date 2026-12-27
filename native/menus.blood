@@ -1,0 +1,65 @@
+namespace artery
+
+pub struct Shortcut {
+    title: str
+    command: str
+    key: str = ""
+    mods: u64 = 1048576
+}
+
+pub fn shortcuts() -> Vec<Shortcut> {
+    [
+        Shortcut { title:"Command Palette",command:"commands",key:"k" },
+        Shortcut { title:"Open Location",command:"location",key:"l" },
+        Shortcut { title:"New Tab",command:"new",key:"t" },
+        Shortcut { title:"Close Tab",command:"closeCurrent",key:"w" },
+        Shortcut { title:"Reopen Closed Tab",command:"reopen",key:"T",mods:1179648 },
+        Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
+        Shortcut { title:"Duplicate Tab",command:"duplicateCurrent" },
+        Shortcut { title:"Next Tab",command:"next",key:"]",mods:1179648 },
+        Shortcut { title:"Previous Tab",command:"previous",key:"[",mods:1179648 },
+        Shortcut { title:"Back",command:"back",key:"[" },
+        Shortcut { title:"Forward",command:"forward",key:"]" },
+        Shortcut { title:"Reload or Stop",command:"reload",key:"r" },
+        Shortcut { title:"Zoom In",command:"zoomIn",key:"=" },
+        Shortcut { title:"Zoom Out",command:"zoomOut",key:"-" },
+        Shortcut { title:"Actual Size",command:"zoomReset",key:"0" },
+        Shortcut { title:"Appearance…",command:"customize",key:"," }
+    ]
+}
+
+// Blood UI installs the app, Edit, View and Window menus. Keep them and add
+// one native menu so shortcuts work while WebKit owns the first responder.
+pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
+    let main = Apple.menu(Apple.app(Apple.application_class()))
+    let label = apple_string("Browse")
+    defer Apple.release(label)
+    let menu = Apple.init_menu(Apple.alloc(Apple.menu_class()),label)
+    defer Apple.release(menu)
+    let entry = Apple.make(Apple.item_class())
+    defer Apple.release(entry)
+    Apple.insert(main,entry,1)
+    Apple.sub(entry,menu)
+    for i in 0..keys.len() {
+        let text = apple_string(keys[i].title)
+        defer Apple.release(text)
+        let key = apple_string(keys[i].key)
+        defer Apple.release(key)
+        let item = Apple.item(menu,text,Apple.selector(c"arteryCommand:"),key)
+        Apple.set_tag(item,i+1)
+        Apple.target(item,target)
+        Apple.modifiers(item,keys[i].mods)
+    }
+    menu
+}
+
+pub fn copy_link(link:str) needs { Apple } {
+    if !restorable_address(link) { return }
+    let board = Apple.clipboard(Apple.clipboard_class())
+    let value = apple_string(link)
+    defer Apple.release(value)
+    let kind = apple_string("public.utf8-plain-text")
+    defer Apple.release(kind)
+    let _ = Apple.clear(board)
+    let _ = Apple.copy(board,value,kind)
+}

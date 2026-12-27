@@ -4,6 +4,8 @@
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
+There is also a [standalone Blood host for macOS](docs/blood-host.md). It builds and runs without compiling any Swift. Use it for temporary test sessions. It has a separate app identity, a smaller feature set and no profile persistence.
+
 ## Build and run
 
 Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.24 on your path.

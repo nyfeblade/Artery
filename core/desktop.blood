@@ -68,15 +68,17 @@ pub struct PaneState {
 
 @export("artery_sync")
 pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], status: [u8], pane: PaneState, companion: [u8]) {
+    provide { ui.WindowHost } { project_chrome(slot,handle,flags,url,host,status,pane,companion) }
+}
+
+pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], status: [u8], pane: PaneState, companion: [u8]) needs { ui.WindowHost } {
     let d = std.hot.box_take<Desktop>(slot)
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let look = Look { mode:flags.appearance, layout:flags.layout, dark:flags.dark, contrast:flags.contrast }
     let relayout = d.state.look.layout != look.layout
     if d.state.look.dark != look.dark {
-        provide { ui.WindowHost } {
-            let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
-        }
+        let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
     }
     if d.state.look != look { d.state.revision += 1 }
     d.state.look = look
@@ -162,6 +164,10 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
 
 @export("artery_location")
 pub fn location(slot: u64) {
+    begin_location(slot)
+}
+
+pub fn begin_location(slot: u64) {
     let d = std.hot.box_take<Desktop>(slot)
     ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusAddress,draw_chrome,on_intent)
     d.scene.invalidate()

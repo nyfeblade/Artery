@@ -1,0 +1,53 @@
+namespace artery
+
+// Each native target gets its own FIFO. Only drain it after Blood UI
+// returns from the AppKit pump. A callback cannot borrow a live scene.
+pub fn native_class() -> ObjcClass needs { Apple } {
+    let cls = Apple.subclass(Apple.base(), c"ArteryBloodTarget", 0)
+    assert Apple.add_event(cls,Apple.selector(c"arteryCommand:"), Apple.menu_imp(), c"v@:@")
+    assert Apple.add_load(cls,Apple.selector(c"webView:didCommitNavigation:"),Apple.load_imp(),c"v@:@@")
+    assert Apple.add_load(cls,Apple.selector(c"webView:didFinishNavigation:"),Apple.load_imp(),c"v@:@@")
+    assert Apple.add_error(cls,Apple.selector(c"webView:didFailNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
+    assert Apple.add_error(cls,Apple.selector(c"webView:didFailProvisionalNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
+    Apple.register(cls)
+    cls
+}
+
+pub fn listener(cls: ObjcClass) -> Cocoa needs { Apple } {
+    let target = Apple.make(cls)
+    let queue = Apple.make(Apple.array())
+    Apple.attach(target,Apple.selector(c"arteryCommand:"),queue,1)
+    Apple.release(queue)
+    target
+}
+
+pub fn next_event(target:Cocoa) -> u64 needs { Apple } {
+    let .Some(queue) = Apple.attached(target,Apple.selector(c"arteryCommand:")) else { return 0 }
+    let .Some(number) = Apple.first(queue) else { return 0 }
+    let code = Apple.value(number)
+    Apple.pop(queue,0)
+    code
+}
+
+priv fn enqueue(receiver:u64, code:u64) needs { Apple } {
+    if Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) is .Some(queue) {
+        Apple.push(queue,Apple.number(Apple.number_class(),code))
+    }
+}
+
+@c_fn("artery_menu_callback")
+pub fn menu_callback(receiver:u64, _sel:u64, sender:u64) {
+    provide { Apple } { enqueue(receiver,Apple.tag(Cocoa {raw:sender})) }
+}
+
+@c_fn("artery_view_callback")
+pub fn load_callback(receiver:u64, sel:u64, _web:u64, _navigation:u64) {
+    provide { Apple } {
+        enqueue(receiver,if sel == Apple.selector(c"webView:didCommitNavigation:").raw { 1 } else { 2 })
+    }
+}
+
+@c_fn("artery_view_failed")
+pub fn fail_callback(receiver:u64, _sel:u64, _web:u64, _navigation:u64, _error:u64) {
+    provide { Apple } { enqueue(receiver,3) }
+}

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Build the standalone macOS host with Blood. Use the same core and locked
+# dependencies as the desktop alpha, with separate FFI declarations.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/toolchain.sh
+mkdir -p .build
+stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+app="$stage/Artery Blood.app"
+bin="$app/Contents/MacOS/ArteryBlood"
+mkdir -p "$app/Contents/"{MacOS,Resources/Licenses} "$stage/src"
+cp -R core "$stage/src/"
+cp native/*.blood package.lock "$stage/src/"
+cp native/Info.plist "$app/Contents/"
+cp native/Artery.icns "$app/Contents/Resources/"
+cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
+cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
+(
+    cd "$stage/src"
+    blood check --frozen
+    blood lint --frozen
+    blood build artery.main --frozen --release -o "$bin"
+)
+if otool -L "$bin" | grep -Eq 'libswift|libArtery'; then
+    echo "Unexpected desktop runtime dependency" >&2
+    exit 1
+fi
+codesign --force --sign - --entitlements native/Artery.entitlements "$app"
+codesign --verify --deep --strict --verbose "$app"
+if [[ "${1:-}" == "--test" ]]; then
+    python3 tests/blood_host.py "$bin"
+fi
+dest="$PWD/.build/Artery Blood.app"
+if [[ -e "$dest" ]]; then
+    [[ ! -L "$dest" && $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") == dev.artery.bloodhost ]]
+    mv "$dest" "$stage/previous.app"
+fi
+mv "$app" "$dest"
+echo "$dest"

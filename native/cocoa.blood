@@ -1,0 +1,140 @@
+namespace artery
+
+@derive(Copy)
+@repr(transparent)
+pub struct Cocoa { priv raw: u64 }
+
+@derive(Copy)
+@repr(transparent)
+pub struct ObjcClass { priv raw: u64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Rect { x:f64, y:f64, w:f64, h:f64 }
+
+@derive(Copy)
+@repr(C)
+pub struct Point { x:f64, y:f64 }
+
+extern service Apple {
+    @objc_class("NSEvent") fn event_class() -> ObjcClass
+    @objc("windowNumber") fn window_number(window:Cocoa) -> u64
+    @objc("postEvent:atStart:") fn post(app:Cocoa,event:Cocoa,first:bool)
+    @objc("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:")
+    fn key_event(cls:ObjcClass,kind:u64,move point:Point,mods:u64,time:f64,window:u64,context:Option<Cocoa>,text:Cocoa,plain:Cocoa,repeat_key:bool,code:u16) -> Cocoa
+    @objc_class("NSWorkspace") fn workspace_class() -> ObjcClass
+    @objc("sharedWorkspace") fn workspace(cls:ObjcClass) -> Cocoa
+    @objc("accessibilityDisplayShouldIncreaseContrast") fn contrast(workspace:Cocoa) -> bool
+    @objc("effectiveAppearance") fn appearance(app:Cocoa) -> Cocoa
+    @objc("bestMatchFromAppearancesWithNames:") fn best(appearance:Cocoa,options:Cocoa) -> Option<Cocoa>
+    @objc("isEqualToString:") fn equal(a:Cocoa,b:Cocoa) -> bool
+    @objc_class("NSApplication") fn application_class() -> ObjcClass
+    @objc_class("NSMenu") fn menu_class() -> ObjcClass
+    @objc_class("NSMenuItem") fn item_class() -> ObjcClass
+    @objc_class("NSURL") fn url_class() -> ObjcClass
+    @objc_class("NSURLRequest") fn request_class() -> ObjcClass
+    @objc_class("NSPasteboard") fn clipboard_class() -> ObjcClass
+    @objc_class("NSColorSpace") fn space_class() -> ObjcClass
+    @objc("sharedApplication") fn app(cls:ObjcClass) -> Cocoa
+    @objc("mainMenu") fn menu(app:Cocoa) -> Cocoa
+    @objc("initWithTitle:") fn init_menu(menu:Cocoa,title:Cocoa) -> Cocoa
+    @objc("setSubmenu:") fn sub(item:Cocoa,menu:Cocoa)
+    @objc("insertItem:atIndex:") fn insert(menu:Cocoa,item:Cocoa,index:u64)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn item(menu:Cocoa,title:Cocoa,sel:Cocoa,key:Cocoa) -> Cocoa
+    @objc("setKeyEquivalentModifierMask:") fn modifiers(item:Cocoa,bits:u64)
+    @objc("setTarget:") fn target(item:Cocoa,receiver:Cocoa)
+    @objc("setTag:") fn set_tag(item:Cocoa,n:u64)
+    @objc("performActionForItemAtIndex:") fn activate(menu:Cocoa,index:u64)
+    @objc("subviews") fn children(parent:Cocoa) -> Cocoa
+    @objc("lastObject") fn last(array:Cocoa) -> Cocoa
+    @objc("isFlipped") fn flipped(view:Cocoa) -> bool
+    @objc("setFrame:") fn set_frame(view:Cocoa,move rect:Rect)
+    @objc("setHidden:") fn hide(view:Cocoa,hidden:bool)
+    @objc("isHidden") fn hidden(view:Cocoa) -> bool
+    @objc("makeFirstResponder:") fn focus(window:Cocoa,view:Cocoa) -> bool
+    @objc("firstResponder") fn responder(window:Cocoa) -> Option<Cocoa>
+    @objc("setTitle:") fn set_title(window:Cocoa,title:Cocoa)
+    @objc("lengthOfBytesUsingEncoding:") fn length(s:Cocoa,encoding:u64) -> u64
+    @objc("getCString:maxLength:encoding:") fn utf8(s:Cocoa,@ptr mut out:[u8],count:u64,encoding:u64) -> bool
+    @objc("URLWithString:") fn parse(cls:ObjcClass,text:Cocoa) -> Option<Cocoa>
+    @objc("absoluteString") fn address(url:Cocoa) -> Cocoa
+    @objc("requestWithURL:") fn request(cls:ObjcClass,url:Cocoa) -> Cocoa
+    @objc("loadRequest:") fn navigate(page:Cocoa,request:Cocoa) -> Option<Cocoa>
+    @objc("URL") fn url(page:Cocoa) -> Option<Cocoa>
+    @objc("canGoBack") fn has_back(page:Cocoa) -> bool
+    @objc("canGoForward") fn has_forward(page:Cocoa) -> bool
+    @objc("goBack") fn back(page:Cocoa) -> Option<Cocoa>
+    @objc("goForward") fn forward(page:Cocoa) -> Option<Cocoa>
+    @objc("reload") fn reload(page:Cocoa) -> Option<Cocoa>
+    @objc("pageZoom") fn zoom(page:Cocoa) -> f64
+    @objc("setPageZoom:") fn set_zoom(page:Cocoa,amount:f64)
+    @objc("setAllowsBackForwardNavigationGestures:") fn gestures(page:Cocoa,on:bool)
+    @objc("generalPasteboard") fn clipboard(cls:ObjcClass) -> Cocoa
+    @objc("clearContents") fn clear(board:Cocoa) -> u64
+    @objc("setString:forType:") fn copy(board:Cocoa,text:Cocoa,kind:Cocoa) -> bool
+    @objc("themeColor") fn theme(page:Cocoa) -> Option<Cocoa>
+    @objc("underPageBackgroundColor") fn background(page:Cocoa) -> Option<Cocoa>
+    @objc("sRGBColorSpace") fn srgb(cls:ObjcClass) -> Cocoa
+    @objc("colorUsingColorSpace:") fn convert(color:Cocoa,space:Cocoa) -> Option<Cocoa>
+    @objc("redComponent") fn red(color:Cocoa) -> f64
+    @objc("greenComponent") fn green(color:Cocoa) -> f64
+    @objc("blueComponent") fn blue(color:Cocoa) -> f64
+    @objc("alphaComponent") fn alpha(color:Cocoa) -> f64
+    fn clock(code:u32) -> u64 = "clock_gettime_nsec_np"
+    fn pow(base:f64, exponent:f64) -> f64 = "pow"
+    fn selector(key: std.ffi.CStr) -> Cocoa = "sel_registerName"
+    fn subclass(parent:ObjcClass, name:std.ffi.CStr, extra:u64) -> ObjcClass = "objc_allocateClassPair"
+    fn register(cls:ObjcClass) = "objc_registerClassPair"
+    fn add_event(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("artery_view_failed") fn error_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
+    fn add_error(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn add_load(cls:ObjcClass, sel:Cocoa, method:std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>, types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn attach(owner:Cocoa, key:Cocoa, value:Cocoa, policy:u64) = "objc_setAssociatedObject"
+    fn attached(owner:Cocoa, key:Cocoa) -> Option<Cocoa> = "objc_getAssociatedObject"
+    @c_symbol("artery_menu_callback") fn menu_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_view_callback") fn load_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @objc_class("NSObject") fn base() -> ObjcClass
+    @objc_class("NSMutableArray") fn array() -> ObjcClass
+    @objc_class("NSNumber") fn number_class() -> ObjcClass
+    @objc("numberWithUnsignedLongLong:") fn number(cls:ObjcClass, code:u64) -> Cocoa
+    @objc("unsignedLongLongValue") fn value(number:Cocoa) -> u64
+    @objc("firstObject") fn first(array:Cocoa) -> Option<Cocoa>
+    @objc("removeObjectAtIndex:") fn pop(array:Cocoa, index:u64)
+    @objc("addObject:") fn push(array:Cocoa, item:Cocoa)
+    @objc("tag") fn tag(item:Cocoa) -> u64
+    @objc("setNavigationDelegate:") fn delegate(view:Cocoa, obj:Option<Cocoa>)
+    fn pool() -> u64 = "objc_autoreleasePoolPush"
+    fn drain(pool:u64) = "objc_autoreleasePoolPop"
+    @objc_class("WKWebView") fn web_class() -> ObjcClass
+    @objc_class("WKWebViewConfiguration") fn config_class() -> ObjcClass
+    @objc_class("WKWebsiteDataStore") fn store_class() -> ObjcClass
+    @objc_class("NSString") fn string_class() -> ObjcClass
+    @objc("new") fn make(cls: ObjcClass) -> Cocoa
+    @objc("alloc") fn alloc(cls: ObjcClass) -> Cocoa
+    @objc("release") fn release(item: Cocoa)
+    @objc("nonPersistentDataStore") fn ephemeral(cls: ObjcClass) -> Cocoa
+    @objc("setWebsiteDataStore:") fn use_store(config: Cocoa, store: Cocoa)
+    @objc("initWithFrame:configuration:") fn web(raw: Cocoa, move rect: Rect, config: Cocoa) -> Cocoa
+    @objc("contentView") fn content(window: Cocoa) -> Cocoa
+    @objc("bounds") fn bounds(view: Cocoa) -> Rect
+    @objc("addSubview:") fn add(root: Cocoa, view: Cocoa)
+    @objc("removeFromSuperview") fn remove(view: Cocoa)
+    @objc("initWithBytes:length:encoding:") fn text(raw: Cocoa, @ptr bytes: [u8], length: u64, encoding: u64) -> Cocoa
+    @objc("title") fn title(page: Cocoa) -> Option<Cocoa>
+    @objc("isLoading") fn loading(view: Cocoa) -> bool
+    @objc("stopLoading") fn stop(view: Cocoa)
+}
+
+fn apple_string(text: str) -> Cocoa needs { Apple } {
+    Apple.text(Apple.alloc(Apple.string_class()),std.bytes.of_str(text),text.len(),4)
+}
+
+
+fn read_string(s:Cocoa,limit:u64) -> str needs { Apple } {
+    let count = Apple.length(s,4)
+    if count > limit || count == 0 { return "" }
+    let buffer = Vec.filled<u8>(count+1,0)
+    if !Apple.utf8(s,mut buffer.slice_mut(0,count+1),count+1,4) { return "" }
+    let _ = buffer.try_remove(count)
+    std.text.from_utf8(buffer) ?? ""
+}

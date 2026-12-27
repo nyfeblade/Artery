@@ -1,0 +1,168 @@
+namespace artery
+
+// Tab IDs belong to the same Blood session as the reference host. Native
+// objects stay on the main thread, outside the serializable session.
+pub struct NativeWindow {
+    slot:u64
+    handle:u64
+    window:Cocoa
+    root:Cocoa
+    editor:Cocoa
+    config:Cocoa
+    themes:Cocoa
+    target:ObjcClass
+    keys:Vec<Shortcut>
+    receiver:Cocoa
+    menu:Cocoa
+    pages:Vec<Surface> = []
+    active:u64
+    look:Look = Look {}
+    dirty:bool = true
+    running:bool = true
+    bounds:Rect = Rect { x:0.0,y:0.0,w:0.0,h:0.0 }
+    busy:bool = false
+    editor_focus:bool = false
+    tint:u64 = 0
+    covered:bool = false
+}
+
+pub fn start_native(slot:u64,handle:u64,window:Cocoa) -> NativeWindow needs { Apple } {
+    let root = Apple.content(window)
+    let config = Apple.make(Apple.config_class())
+    Apple.use_store(config,Apple.ephemeral(Apple.store_class()))
+    let target = native_class()
+    let receiver = listener(target)
+    let keys = shortcuts()
+    let menu = install_menu(receiver,keys)
+    let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
+    let editor = Apple.last(Apple.children(root))
+    let _ = Apple.focus(window,editor)
+    let themes = Apple.make(Apple.array())
+    for name in ["NSAppearanceNameDarkAqua","NSAppearanceNameAqua"] {
+        let value = apple_string(name)
+        Apple.push(themes,value)
+        Apple.release(value)
+    }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,receiver,menu,active }
+}
+
+pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple } {
+    for page in move b.pages { page.retire() }
+    Apple.release(b.themes)
+    Apple.release(b.config)
+    Apple.release(b.receiver)
+}
+
+pub fn NativeWindow.index(b:NativeWindow, id:u64) -> Option<u64> {
+    for i in 0..b.pages.len() { if b.pages[i].id == id { return .Some(i) } }
+    .None
+}
+
+pub fn NativeWindow.web(b:NativeWindow) -> Option<Cocoa> {
+    let .Some(i) = b.index(b.active) else { return .None }
+    .Some(b.pages[i].view)
+}
+
+pub fn NativeWindow.focus_page(b:NativeWindow) needs { Apple } {
+    let _ = Apple.focus(b.window,b.web() ?? b.editor)
+}
+
+pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
+    let bounds = Apple.bounds(b.root)
+    let x = page_left(b.look.layout).to_f64()
+    let top = page_top(b.look.layout).to_f64()
+    Rect { x, y:if Apple.flipped(b.root) { top } else { 0.0 },
+        w:std.num.max(1.0,bounds.w-x),h:std.num.max(1.0,bounds.h-top) }
+}
+
+// Keep detached pages alive for back lists, scripts and unsaved text.
+// Only the selected page can intercept clicks inside the window.
+pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
+    if b.web() is .Some(view) {
+        Apple.set_frame(view,b.frame())
+        Apple.hide(view,b.covered)
+        Apple.add(b.root,view)
+    }
+    if !b.covered { b.focus_page() }
+    b.dirty = true
+}
+
+pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
+    let .Some(request) = request_for(input) else { return }
+    if b.web().is_none() {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
+        let observer = listener(b.target)
+        Apple.delegate(view,.Some(observer))
+        Apple.gestures(view,true)
+        b.pages.push(Surface { id:b.active,view,observer })
+        b.present()
+    }
+    if b.web() is .Some(view) {
+        let _ = Apple.navigate(view,request)
+        b.focus_page()
+        b.dirty = true
+    }
+}
+
+pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
+    let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
+    let dark = b.look.mode == 2
+    if b.look.mode == 0 {
+        let system = Apple.appearance(Apple.app(Apple.application_class()))
+        if Apple.best(system,b.themes) is .Some(match_name) {
+            if Apple.first(b.themes) is .Some(night) { dark = Apple.equal(match_name,night) }
+        }
+    }
+    if dark != b.look.dark || contrast != b.look.contrast {
+        b.look.dark = dark
+        b.look.contrast = contrast
+        b.dirty = true
+    }
+    let rect = b.frame()
+    let editor = if Apple.responder(b.window) is .Some(focus) { focus.raw == b.editor.raw } else { false }
+    if b.editor_focus != editor { b.editor_focus = editor; b.dirty = true }
+    let url = ""
+    let host = ""
+    let title = "New Tab"
+    let status = ""
+    let has_page = false
+    let busy = false
+    let back = false
+    let forward = false
+    let tint = 0u64
+    for i in 0..b.pages.len() {
+        let active = b.pages[i].id == b.active
+        if !active && !b.pages[i].read_events() { continue }
+        if b.pages[i].refresh(b.handle) { b.dirty = true }
+        if !active { continue }
+        let page = b.pages[i]
+        has_page = true
+        if rect.w != b.bounds.w || rect.h != b.bounds.h || rect.x != b.bounds.x || rect.y != b.bounds.y {
+            Apple.set_frame(page.view,rect)
+        }
+        busy = Apple.loading(page.view)
+        back = Apple.has_back(page.view)
+        forward = Apple.has_forward(page.view)
+        if b.look.layout == 0 && !contrast { tint = page.tint() }
+        if page.failed && !busy { status = "Couldn’t open this page" }
+        if b.dirty || busy != b.busy || tint != b.tint {
+            url = page.address.clone()
+            if restorable_address(url) {
+                host = url.split("/")[2].split("?")[0].split("#")[0].clone()
+            }
+            title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
+        }
+    }
+    b.bounds = rect
+    if busy != b.busy || b.tint != tint { b.dirty = true; b.busy = busy; b.tint = tint }
+    if !b.dirty { return }
+    b.dirty = false
+    let flags = PageState { page:has_page,busy,back,forward,editor,downloading:false,
+        addon_available:false,addon_active:false,copied:false,notice_kind:3,
+        appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:0,tint }
+    project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
+        PaneState { tint:0,https:false },[])
+    let caption = apple_string("$title — Artery")
+    Apple.set_title(b.window,caption)
+    Apple.release(caption)
+}

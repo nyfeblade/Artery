@@ -4,6 +4,8 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 [The build](../scripts/build.sh) compiles the Blood package into a native arm64 library inside the app at `Contents/Frameworks/libArtery.dylib`. A generated C header describes the calls from Swift. The local build signs the library and the bundle separately. There is no interpreter or server to start.
 
+The [separate Blood executable](blood-host.md) takes over from the Swift layer for a temporary browsing session. It links the core into the executable and registers its own menu and navigation callbacks. The descriptions below refer to the desktop alpha unless otherwise specified.
+
 ## Follow a keystroke
 
 1. [desktop.blood](../core/desktop.blood) opens a standard macOS window with Blood’s `ui.Window`. It polls input, updates a typed scene and presents the Metal drawing. [home.blood](../core/home.blood) draws the new-tab artwork and search field. [chrome.blood](../core/chrome.blood) lays out the sidebar, tabs, toolbar buttons and location editor.
