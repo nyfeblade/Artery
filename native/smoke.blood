@@ -1,7 +1,7 @@
 namespace artery
 
 // Only the local app queue receives these test events.
-priv fn press(window:Cocoa,key:str,code:u16,mods:u64) needs { Apple } {
+pub fn press(window:Cocoa,key:str,code:u16,mods:u64) needs { Apple } {
     let app = Apple.app(Apple.application_class())
     let text = apple_string(key)
     defer Apple.release(text)
@@ -12,6 +12,22 @@ priv fn press(window:Cocoa,key:str,code:u16,mods:u64) needs { Apple } {
     }
 }
 
+// Blood UI suppresses Cmd-W sent to an inactive tabbed window. Exercise
+// the same key equivalent directly on the test menu in that case, without
+// stealing focus or asking AppKit to close another window.
+pub fn press_close(b:NativeWindow) needs { Apple,std.sys.Stdio } {
+    if Apple.key(b.window) {
+        press(b.window,"w",13,1048576)
+        return
+    }
+    let key = apple_string("w")
+    defer Apple.release(key)
+    let event = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },1048576,0.0,
+        Apple.window_number(b.window),.None,key,key,false,13)
+    assert Apple.perform_key(b.menu,event)
+    std.sys.Stdio.eprintln("Inactive window, routed ⌘W through Browse")
+}
+
 pub struct Trial {
     base:str
     stage:u64 = 0
@@ -20,22 +36,23 @@ pub struct Trial {
     first:u64 = 0
     passed:bool = false
     live:u64 = 0
+    split_check:bool = false
     loaded:u64 = 0
     checked:u64 = 0
     began:u64 = 0
     selection:u64 = 0
+    previous:str = ""
 }
 
 // Wait until the field shows the previous ASCII byte before posting the
 // next one. The test never edits a Blood model to simulate a key.
-priv fn Trial.submit(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple } {
+pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple } {
     let value = std.hot.with_box<Desktop,str>(b.slot) { d =>
         if palette { d.state.palette.query.value.clone() } else { d.state.field.value.clone() }
     }
     if value.len() < t.typed { return false }
     assert text.starts_with(value) && value.len() == t.typed
     if value == text {
-        press(b.window,"\r",36,0)
         t.typed = 0
         return true
     }
@@ -45,7 +62,13 @@ priv fn Trial.submit(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool n
     false
 }
 
-priv fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
+pub fn Trial.submit(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple } {
+    if !t.type_in(b,text,palette) { return false }
+    press(b.window,"\r",36,0)
+    true
+}
+
+pub fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
     let .Some(i) = b.index(b.active) else { return false }
     let item = b.pages[i]
     item.title == text && item.finishes > 0 && item.commits > 0 && !Apple.loading(item.view)
@@ -54,6 +77,7 @@ priv fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
 pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
     let base = t.base
     t.ticks += 1
+    if t.split_check { return t.exercise_panes(mut b) }
     if t.live != 0 { return t.exercise_tabs(mut b) }
     let at = t.stage
     if t.ticks == 1150 {
@@ -77,11 +101,7 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
             assert !b.covered && b.pages.len() == 1
             assert b.pages[0].address == "$base/one"
             t.first = b.pages[0].view.raw
-            if !b.look.contrast && b.tint != 0x213141b {
-                let word = b.tint
-                if t.ticks == 60 { std.sys.Stdio.eprintln("Observed tint $word") }
-                return false
-            }
+            if !b.look.contrast && b.tint != 0x213141b { return false }
             std.sys.Stdio.eprintln("PASS native menu, Blood command field, URL, WebKit callbacks, JavaScript title and page tint")
             press(b.window,"t",17,1048576)
         }
@@ -101,7 +121,8 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
         }
         6 => {
             if !b.covered { return false }
-            assert Apple.hidden(b.pages[1].view)
+            assert !Apple.hidden(b.pages[1].view)
+            assert Apple.last(Apple.children(b.root)).raw != b.pages[1].view.raw
             if !t.submit(b,"field notes",true) { return false }
         }
         7 => {
@@ -116,6 +137,9 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
             assert Apple.zoom(b.pages[0].view) > 1.0
             let pinned = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs[0].pinned }
             assert pinned
+            if b.pages[1].title != "Draft saved" || b.pages[1].address != "$base/two#saved" { return false }
+            assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].commits == 1
+            std.sys.Stdio.eprintln("PASS title and URL updates from a detached tab without reloading")
             b.load("$base/three")
         }
         9 => {
@@ -130,11 +154,12 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
         }
         11 => {
             if !ready(b,"Paper") { return false }
-            press(b.window,"w",13,1048576)
+            press_close(b)
         }
         12 => {
             if b.pages.len() > 1 { return false }
-            assert b.pages.len() == 1 && ready(b,"Café — 東京")
+            assert b.pages.len() == 1
+            if !ready(b,"Café — 東京") { return false }
             press(b.window,"T",17,1179648)
         }
         13 => {
@@ -174,12 +199,15 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
 // document can report success only after checking its input and its DOM.
 priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
     assert t.live == 2 || t.live == 10 || t.live == 100
-    if t.ticks > 1600 {
+    if t.ticks == 100 || t.ticks == 300 {
         let id = b.active
         let stage = t.stage
-        std.sys.Stdio.eprintln("No live page confirmation at stage $stage for tab $id")
-        assert false
+        let seen = t.checked
+        let title = if b.index(id) is .Some(i) { b.pages[i].title.clone() } else { "" }
+        let visible = (Apple.visibility(b.window) & 2) != 0
+        std.sys.Stdio.eprintln("Waiting at stage $stage, tab $id, title '$title', window visible $visible, $seen switches")
     }
+    assert t.ticks < 500
     if t.stage == 0 {
         if t.loaded != 0 { b.act(Request { name:"new" }) }
         let id = b.active
@@ -188,7 +216,8 @@ priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Appl
         t.stage = 1
     } else if t.stage == 1 {
         let id = b.active
-        if !ready(b,"Draft $id") { return false }
+        let title = b.pages[id-1].title
+        if !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
         t.loaded += 1
         if t.loaded%10 == 0 { std.sys.Stdio.eprintln("Loaded $id temporary pages") }
         t.stage = if t.loaded < t.live { 0 } else { 2 }
@@ -196,6 +225,7 @@ priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Appl
         // This permutation reaches every ID and does not start on the last one.
         let id = 1+(t.checked*37)%t.live
         assert id != b.active
+        t.previous = b.pages[id-1].title.clone()
         t.began = Apple.clock(8)
         b.act(Request { name:"select",id })
         t.selection = Apple.clock(8)-t.began
@@ -203,11 +233,18 @@ priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Appl
         t.stage = 3
     } else {
         let id = b.active
-        if !ready(b,"Restored $id") { return false }
+        let title = b.pages[id-1].title
+        if title == t.previous || !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
         let total = Apple.clock(8)-t.began
         let selection = t.selection
         assert b.pages[id-1].commits == 1 && b.pages[id-1].finishes == 1
-        std.sys.Stdio.eprintln("TIMING $id $selection $total")
+        // WebKit reports the frame intervals independently. Do not mix
+        // its clock with the host's clock or subtract them from total.
+        let parts = title.split(" ")
+        assert parts.len() == 6
+        let first = (std.num.parse_u64(parts[4]) ?? 0)*1000
+        let second = (std.num.parse_u64(parts[5]) ?? 0)*1000
+        std.sys.Stdio.eprintln("TIMING $id $selection $total $first $second")
         t.checked += 1
         if t.checked == t.live {
             assert b.pages.len() == t.live
@@ -297,6 +334,35 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
         }
         t.passed = true
         return true
+    } else if scenario == "makePair" || scenario == "restorePair" {
+        if stage == 0 && scenario == "makePair" {
+            assert b.active == 42 && b.pages.len() == 1
+            if !ready(b,"Second") { return false }
+            b.act(Request { name:"pairTab",id:85 })
+            b.act(Request { name:"swapPanes" })
+            b.resize_pair(620)
+        } else {
+            assert b.active == 85 && b.pages.len() == 2
+            assert b.split == TabSplit { left:85,right:42,share:620 }
+            let .Some(i) = b.index(42) else { assert false; return false }
+            if !ready(b,"First") || b.pages[i].title != "Second" || b.pages[i].finishes == 0 { return false }
+            geometry(b)
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs.len() == 100 }
+            if scenario == "restorePair" { b.resize_pair(575) }
+            t.passed = true
+            return true
+        }
+    } else if scenario == "pausedPair" {
+        if stage == 0 {
+            assert b.active == 85 && b.recovery == 1 && b.pages.is_empty()
+            if t.ticks < 15 { return false }
+            press(b.window,"\r",36,0)
+        } else {
+            if !ready(b,"First") { return false }
+            assert b.pages.len() == 1 && b.split.left == 0
+            t.passed = true
+            return true
+        }
     } else if scenario == "inflight" {
         if stage == 0 {
             b.act(Request { name:"new" })

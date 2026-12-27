@@ -1,0 +1,30 @@
+namespace artery
+
+// The local AppKit monitor receives left mouse presses only in this
+// process. It never borrows a session or Blood UI scene during a poll.
+pub fn toolbar_click(event:Cocoa) -> Option<Cocoa> needs { Apple } {
+    let .Some(window) = Apple.event_window(event) else { return .Some(event) }
+    let .Some(editor) = Apple.attached(window,Apple.selector(c"makeFirstResponder:")) else { return .Some(event) }
+    if Apple.sheet(window).is_some() { return .Some(event) }
+    let .Some(number) = Apple.attached(window,Apple.selector(c"arteryLayout")) else { return .Some(event) }
+    let root = Apple.content(window)
+    let area = Apple.bounds(root)
+    let point = Apple.relative(root,Apple.position(event),.None)
+    let y = if Apple.flipped(root) { point.y } else { area.h-point.y }
+    let side = Apple.value(number) == 0
+    let left = if side { page_left(0).to_f64()+8.0 } else { 86.0 }
+    let top = if side { 3.0 } else { 8.0 }
+    let bottom = if side { page_top(0).to_f64()-3.0 } else { 48.0 }
+    if y < top || y >= bottom || point.x < left || point.x >= area.w-8.0 { return .Some(event) }
+    let .Some(parent) = Apple.parent(root) else { return .Some(event) }
+    let .Some(hit) = Apple.hit(root,Apple.relative(parent,Apple.position(event),.None)) else { return .Some(event) }
+    if hit.raw != editor.raw { return .Some(event) }
+    // Blood UI already handles the drag and release. Record exactly one
+    // press in the editor without also starting an AppKit titlebar drag.
+    if !Apple.key(window) { Apple.front(window,.None) }
+    let movable = Apple.movable(window)
+    Apple.allow_move(window,false)
+    defer Apple.allow_move(window,movable)
+    Apple.down(editor,event)
+    .None
+}

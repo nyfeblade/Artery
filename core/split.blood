@@ -2,7 +2,7 @@ namespace artery
 
 // A pair belongs to a window, never to a renderer or a saved URL. Selecting
 // an unrelated tab parks the pair. Closing either member retires the link.
-@derive(Copy, Eq)
+@derive(Copy, Eq, std.Json)
 pub struct TabSplit {
     left: u64 = 0
     right: u64 = 0
@@ -11,6 +11,27 @@ pub struct TabSplit {
 
 pub fn TabSplit.other(p: TabSplit, id: u64) -> u64 {
     if p.left == id { p.right } else if p.right == id { p.left } else { 0 }
+}
+
+// A saved pair must point at two distinct, navigable tabs. Pending loads
+// can lack a committed URL, so omit those pairs without losing either tab.
+pub fn Session.restorable_pairs(s:Session, pairs:Vec<TabSplit>) -> Vec<TabSplit> {
+    if pairs.is_empty() || pairs.len() > s.tabs.len()/2 { return [] }
+    let valid = Set.new<u64>()
+    for tab in s.tabs {
+        if !tab.url.is_empty() && restorable_address(tab.url) { let _ = valid.insert(tab.id) }
+    }
+    let used = Set.new<u64>()
+    let kept:Vec<TabSplit> = []
+    for p in pairs {
+        if p.left != p.right && p.share >= 100 && p.share <= 900 &&
+            valid.contains(p.left) && valid.contains(p.right) && !used.contains(p.left) && !used.contains(p.right) {
+            let _ = used.insert(p.left)
+            let _ = used.insert(p.right)
+            kept.push(p)
+        }
+    }
+    move kept
 }
 
 pub fn Window.pair_index(w: Window, id: u64) -> Option<u64> {

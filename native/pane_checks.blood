@@ -1,0 +1,327 @@
+namespace artery
+
+// Send events only to this test window. Local fixture titles report clicks,
+// unsubmitted text and invalidated documents back through WebKit.
+priv fn mouse(b:NativeWindow,point:Point,change:f64,count:i64) needs { Apple,std.sys.Stdio } {
+    let window = b.window
+    // An inactive window can consume the first press for activation.
+    // Resolve the native target once so an off-window drag stays with it.
+    let .Some(parent) = Apple.parent(b.root) else { assert false; return }
+    let .Some(hit) = Apple.hit(b.root,Apple.relative(parent,point,.None)) else { assert false; return }
+    let divider = hit.raw == b.divider.view.raw
+    let web = b.pages.len() > 0 && Apple.inside(hit,b.pages[0].view)
+    let direct = !Apple.key(window) && (divider || web)
+    if direct {
+        // AppKit normally makes the hit page first responder before
+        // delivering mouseDown. Reproduce both inputs for inactive tests.
+        if web { assert Apple.focus(window,b.pages[0].view) }
+        let target = if divider { "divider" } else { "WebKit and its first responder" }
+        std.sys.Stdio.eprintln("Inactive window, routed mouse events directly to $target")
+    }
+    let app = Apple.app(Apple.application_class())
+    for kind in [1u64,6u64,2u64] {
+        if kind == 6 && change == 0.0 { continue }
+        let x = if kind == 1 { point.x } else { point.x+change }
+        let time = Apple.clock(8).to_f64()/1000000000.0
+        let event = Apple.mouse_event(Apple.event_class(),kind,Point { x,y:point.y },0,time,
+            Apple.window_number(window),.None,1,count,1.0)
+        if !direct { Apple.post(app,event,false) }
+        else if kind == 1 { Apple.down(hit,event) }
+        else if kind == 6 { Apple.dragged(hit,event) }
+        else { Apple.up(hit,event) }
+    }
+}
+
+pub fn geometry(b:NativeWindow) needs { Apple } {
+    let .Some(first) = b.view_for(b.split.left) else { assert false; return }
+    let .Some(second) = b.view_for(b.split.right) else { assert false; return }
+    let left = Apple.frame(first)
+    let right = Apple.frame(second)
+    let bar = Apple.frame(b.divider.view)
+    for view in [first,second,b.divider.view] {
+        let .Some(parent) = Apple.parent(view) else { assert false; return }
+        assert parent.raw == b.root.raw && !Apple.hidden(view)
+    }
+    assert left.x == page_left(b.look.layout).to_f64()
+    assert left.x+left.w == bar.x && bar.w == 6.0 && bar.x+bar.w == right.x
+    assert right.x+right.w == Apple.bounds(b.root).w
+    assert left.h == bar.h && bar.h == right.h && left.h+page_top(b.look.layout).to_f64() == Apple.bounds(b.root).h
+    assert left.w >= 232.0 && right.w >= 232.0
+    let aligned = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let headers = page_root(d.state.look.layout).child("pair")
+        let .Some(a) = d.scene.rect_of(headers.index(d.state.split.left)) else { return false }
+        let .Some(c) = d.scene.rect_of(headers.index(d.state.split.right)) else { return false }
+        a.x == left.x.to_f32() && a.w == left.w.to_f32() && c.x == right.x.to_f32() && c.w == right.w.to_f32()
+    }
+    assert aligned
+}
+
+priv fn split_picker(b:NativeWindow) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.search.scope == 12 && d.state.palette.visible() }
+}
+
+pub fn Trial.exercise_panes(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
+    let base = t.base
+    let stage = t.stage
+    if t.ticks == 1000 {
+        let active = b.active
+        let typed = t.typed
+        let covered = b.covered
+        let tint = b.tint
+        let peer = b.peer_tint
+        let share = b.split.share
+        let key = Apple.key(b.window)
+        let caption = if b.pages.is_empty() { "" } else { b.pages[0].title.clone() }
+        std.sys.Stdio.eprintln("Split step $stage, active $active, typed $typed, palette $covered, colors $tint $peer, share $share, key $key, first $caption")
+    }
+    assert t.ticks < 1050
+    if b.covered {
+        let current = b.active
+        let aligned = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.palette.visible() && d.state.session.active == current
+        }
+        assert aligned
+    }
+    match stage {
+        0 => b.load("$base/west")
+        1 => {
+            if !ready(b,"West 0") { return false }
+            t.first = b.pages[0].view.raw
+            b.act(Request { name:"new" })
+            let other = base.replace("127.0.0.1","localhost")
+            b.load("$other/east")
+        }
+        2 => {
+            if !ready(b,"East 0") { return false }
+            // Enqueue the palette shortcut before the selected page is projected.
+            b.act(Request { name:"select",id:1 })
+            Apple.activate(b.menu,0)
+        }
+        3 => {
+            if !b.covered || !t.submit(b,"split view",true) { return false }
+        }
+        4 => {
+            if !split_picker(b) { return false }
+            press(b.window,"\u{1b}",53,0)
+        }
+        5 => {
+            if split_picker(b) { return false }
+            assert b.covered
+            press(b.window,"\r",36,0)
+        }
+        6 => {
+            if !split_picker(b) || !t.submit(b,"east",true) { return false }
+        }
+        7 => {
+            if b.active != 2 || b.covered { return false }
+            if !b.look.contrast && (b.tint != 0x1f5f5f5 || b.peer_tint != 0x213141b) { return false }
+            assert b.split == TabSplit { left:1,right:2 }
+            geometry(b)
+            let origins = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.site.starts_with("localhost:") && d.state.companion_site.starts_with("127.0.0.1:")
+            }
+            assert origins
+            // A palette can still own the hit area during its exit animation.
+            // Wait until the click lands on WebKit before posting it once.
+            let page = b.pages[0].view
+            let point = Apple.absolute(page,Point { x:125.0,y:190.0 },.None)
+            let .Some(parent) = Apple.parent(b.root) else { return false }
+            let .Some(hit) = Apple.hit(b.root,Apple.relative(parent,point,.None)) else { return false }
+            if hit.raw != page.raw && !Apple.inside(hit,page) { return false }
+            std.sys.Stdio.eprintln("PASS nested ⌘K picker, Escape, different origins, independent site colors and aligned headers")
+            mouse(b,point,0.0,1)
+        }
+        8 => {
+            if b.active != 1 || !ready(b,"West 1") { return false }
+            if !b.look.contrast && (b.tint & 0xffffff) != 0xdc1f3a { return false }
+            assert b.pages[1].title == "East 0"
+            b.act(Request { name:"zoomIn" })
+            assert Apple.zoom(b.pages[0].view) > 1.0 && Apple.zoom(b.pages[1].view) == 1.0
+            press(b.window,"\\",42,1572864)
+        }
+        9 => {
+            if b.active != 2 { return false }
+            let left = Apple.frame(b.pages[0].view)
+            let y = if Apple.flipped(b.root) { 22.0 } else { Apple.bounds(b.root).h-22.0 }
+            mouse(b,Apple.absolute(b.root,Point { x:left.x+left.w/2.0,y },.None),0.0,1)
+        }
+        10 => {
+            let correct = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing && d.state.field.value == "$base/west" }
+            if !correct || b.active != 1 || !b.editor_focus { return false }
+            press(b.window,"\u{1b}",53,0)
+        }
+        11 => {
+            if b.editor_focus { return false }
+            geometry(b)
+            std.sys.Stdio.eprintln("PASS exact single WebKit click, focused zoom, ⌥⌘\\ and editing the other origin")
+            t.checked = Apple.frame(b.pages[0].view).w.to_u64()
+            mouse(b,Apple.absolute(b.divider.view,Point { x:3.0,y:100.0 },.None),108.0,1)
+        }
+        12 => {
+            if b.split.share == 500 { return false }
+            geometry(b)
+            let wide = Apple.frame(b.pages[0].view).w.to_u64()
+            assert wide >= t.checked+107 && wide <= t.checked+109
+            mouse(b,Apple.absolute(b.divider.view,Point { x:3.0,y:100.0 },.None),0.0,2)
+        }
+        13 => {
+            if b.split.share != 500 { return false }
+            assert Apple.increment(b.divider.view)
+        }
+        14 => {
+            if b.split.share != 600 { return false }
+            assert Apple.decrement(b.divider.view)
+        }
+        15 => {
+            if b.split.share != 500 { return false }
+            b.act(Request { name:"widenPane" })
+            press(b.window,"k",40,1048576)
+        }
+        16 => {
+            if !b.covered { return false }
+            let overlay = Apple.last(Apple.children(b.root))
+            for view in [b.pages[0].view,b.pages[1].view,b.divider.view] {
+                assert !Apple.hidden(view) && overlay.raw != view.raw
+            }
+            if !t.submit(b,"swap panes",true) { return false }
+        }
+        17 => {
+            if b.covered || b.split.left != 2 { return false }
+            assert b.active == 1 && b.split.share == 400
+            geometry(b)
+            Apple.size(b.window,Point { x:720.0,y:440.0 })
+        }
+        18 | 19 | 20 => {
+            if b.bounds.h != 440.0-page_top(b.look.layout).to_f64() { return false }
+            geometry(b)
+            assert b.split.share == 400
+            if stage == 18 { b.act(Request { name:"layout",value:"1" }) }
+            else if stage == 19 { b.act(Request { name:"layout",value:"2" }) }
+            else {
+                b.act(Request { name:"layout",value:"0" })
+                Apple.size(b.window,Point { x:1180.0,y:760.0 })
+            }
+        }
+        21 => {
+            if b.bounds.h != 716.0 { return false }
+            geometry(b)
+            assert Apple.frame(b.pages[0].view).w > Apple.frame(b.pages[1].view).w
+            std.sys.Stdio.eprintln("PASS drag, double-click, accessibility adjustments, swap and three minimum-width layouts")
+            b.act(Request { name:"pinCurrent" })
+            b.act(Request { name:"new" })
+        }
+        22 => {
+            assert b.active == 3 && b.split.left == 0
+            assert Apple.parent(b.pages[0].view).is_none() && Apple.parent(b.pages[1].view).is_none()
+            b.act(Request { name:"select",id:2 })
+        }
+        23 => {
+            geometry(b)
+            assert b.pages[0].view.raw == t.first && b.pages[0].title == "West 1" && b.pages[1].title == "East 0"
+            assert b.pages[0].commits == 1 && b.pages[1].commits == 1 && b.split.share == 400
+            press(b.window,"\\",42,1048576)
+        }
+        24 => {
+            if b.split.left != 0 { return false }
+            assert Apple.parent(b.pages[0].view).is_none() && Apple.frame(b.pages[1].view).w == b.frame().w
+            press(b.window,"\\",42,1048576)
+        }
+        25 => {
+            if !split_picker(b) || !t.submit(b,"$base/three",true) { return false }
+        }
+        26 => {
+            if !ready(b,"Paper") { return false }
+            assert b.active == 4 && b.split.other(4) == 2 && b.pages.len() == 3
+            geometry(b)
+            press(b.window,"l",37,1048576)
+        }
+        27 => {
+            if !b.editor_focus { return false }
+            // The existing location is selected. Replace its text with
+            // the first character before typing the rest of the URL.
+            press(b.window,"h",4,0)
+            t.typed = 1
+        }
+        28 => {
+            if !t.submit(b,"$base/one",false) { return false }
+        }
+        29 => {
+            if !ready(b,"Field Notes 42") { return false }
+            assert b.pages[1].title == "East 0"
+            b.act(Request { name:"back" })
+        }
+        30 => {
+            if !ready(b,"Paper") { return false }
+            press_close(b)
+        }
+        31 => {
+            if b.active != 2 { return false }
+            assert b.split.left == 0 && b.pages.len() == 2 && Apple.frame(b.pages[1].view).w == b.frame().w
+            assert ready(b,"East 0")
+            std.sys.Stdio.eprintln("PASS parked drafts, ⌘\\ URL, per-pane navigation, Back and closing to the partner")
+            press(b.window,"k",40,1048576)
+        }
+        32 => {
+            if !b.covered || !t.type_in(b,"west",true) { return false }
+            press(b.window,"k",40,1048576)
+        }
+        33 => {
+            let action = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.actions.len() > 3 && d.state.palette.actions[3].command == "pairTab"
+            }
+            if !action { return false }
+            for _ in 0..3 { press(b.window,"\u{f701}",125,0) }
+            press(b.window,"\r",36,0)
+        }
+        34 => {
+            if b.active != 1 || b.covered { return false }
+            assert b.split.other(1) == 2
+            geometry(b)
+            press(b.window,"k",40,1048576)
+        }
+        35 => {
+            if !b.covered { return false }
+            b.act(Request { name:"swapPanes" })
+        }
+        36 => {
+            assert b.covered && b.editor_focus && b.split.left == 1
+            // A click outside the command panel should dismiss it and
+            // never reach a live document under it.
+            let at = Apple.absolute(b.pages[1].view,Point { x:360.0,y:620.0 },.None)
+            mouse(b,at,0.0,1)
+        }
+        37 => {
+            if b.covered || t.ticks < 10 { return false }
+            assert b.active == 1 && b.pages[1].title == "East 0" && b.pages[0].title == "West 1"
+            b.act(Request { name:"close",id:2 })
+            assert b.active == 1 && b.split.left == 0 && b.pages.len() == 1
+            std.sys.Stdio.eprintln("PASS ⌘K secondary action, unobscured documents, overlay click isolation and closing the other pane")
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+                while w.session.tabs.len() < 1000 {
+                    let n = w.session.tabs.len()+1
+                    let id = w.session.open(true)
+                    let _ = w.session.update(id,"$base/one","Article $n")
+                }
+                w.tabs_revision += 1
+            }
+            b.dirty = true
+        }
+        38 => press(b.window,"\\",42,1048576)
+        39 => {
+            if !split_picker(b) || !t.submit(b,"article 1000",true) { return false }
+        }
+        40 => {
+            if !ready(b,"Field Notes 42") { return false }
+            geometry(b)
+            assert b.active == 1002 && b.split.other(b.active) == 1 && b.pages.len() == 2
+            assert b.pages[0].view.raw == t.first && b.pages[0].title == "West 1"
+            std.sys.Stdio.eprintln("PASS private picker found tab 1,000 with only two web views")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

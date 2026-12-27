@@ -30,6 +30,14 @@ pub struct NativeWindow {
     notice:str = ""
     until:u64 = 0
     library_dirty:bool = false
+    pair_dirty:bool = false
+    split:TabSplit = TabSplit {}
+    divider:Divider
+    mounted_left:u64 = 0
+    mounted_right:u64 = 0
+    peer_busy:bool = false
+    peer_tint:u64 = 0
+    open_editor:bool = false
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
@@ -42,6 +50,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     let keys = shortcuts()
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let editor = Apple.last(Apple.children(root))
+    Apple.attach(window,Apple.selector(c"makeFirstResponder:"),editor,1)
     let _ = Apple.focus(window,editor)
     let themes = Apple.make(Apple.array())
     for name in ["NSAppearanceNameDarkAqua","NSAppearanceNameAqua"] {
@@ -49,11 +58,13 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         Apple.push(themes,value)
         Apple.release(value)
     }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary,divider:make_divider() }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple } {
     for page in move b.pages { page.retire() }
+    Apple.remove(b.divider.view)
+    Apple.release(b.divider.view)
     Apple.release(b.themes)
     Apple.release(b.config)
 }
@@ -80,16 +91,26 @@ pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
         w:std.num.max(1.0,bounds.w-x),h:std.num.max(1.0,bounds.h-top) }
 }
 
-// Keep detached pages alive for back lists, scripts and unsaved text.
-// Only the selected page can intercept clicks inside the window.
+// Restore a parked pair together. A page can own a live document even
+// while it has no parent view. Reattach it without another request.
 pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
-    if b.web() is .Some(view) {
-        Apple.set_frame(view,b.frame())
-        Apple.hide(view,b.covered)
-        Apple.add(b.root,view)
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    let peer = b.split.other(b.active)
+    if peer != 0 && b.view_for(peer).is_none() {
+        let url = b.saved_link(peer)
+        if page_request(url) is .Some(request) {
+            let view = b.create_view(peer)
+            let _ = Apple.navigate(view,request)
+        }
     }
+    b.arrange()
     if !b.covered { b.focus_page() }
-    b.dirty = true
+}
+
+priv fn NativeWindow.saved_link(b:NativeWindow,id:u64) -> str {
+    std.hot.with_box<Window,str>(b.handle) { w =>
+        if w.session.index(id) is .Some(i) { w.session.tabs[i].url.clone() } else { "" }
+    }
 }
 
 pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
@@ -98,25 +119,30 @@ pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
 }
 
 pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
-    let url = std.hot.with_box<Window,str>(b.handle) { w =>
-        w.session.tabs[w.session.index(w.session.active) ?? 0].url.clone()
+    b.recovery = 0
+    if b.web().is_none() {
+        let url = b.saved_link(b.active)
+        if page_request(url) is .Some(request) { b.navigate(request); return }
     }
-    if b.web().is_none() && !url.is_empty() {
-        if page_request(url) is .Some(request) { b.navigate(request) }
-    } else {
-        b.recovery = 0
-        b.present()
-    }
+    b.present()
+}
+
+priv fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> Cocoa needs { Apple } {
+    let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
+    let observer = listener(b.target)
+    Apple.delegate(view,.Some(observer))
+    Apple.gestures(view,true)
+    let page = Surface { id,view,observer }
+    page.watch(true)
+    b.pages.push(move page)
+    view
 }
 
 pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
     b.recovery = 0
     if b.web().is_none() {
-        let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
-        let observer = listener(b.target)
-        Apple.delegate(view,.Some(observer))
-        Apple.gestures(view,true)
-        b.pages.push(Surface { id:b.active,view,observer })
+        let id = b.active
+        let _ = b.create_view(id)
         b.present()
     }
     if b.web() is .Some(view) {
@@ -124,6 +150,11 @@ pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
         b.focus_page()
         b.dirty = true
     }
+}
+
+priv fn authority(url:str) -> str {
+    if !restorable_address(url) { return "" }
+    url.split("/")[2].split("?")[0].split("#")[0].clone()
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
@@ -138,69 +169,92 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
     if dark != b.look.dark || contrast != b.look.contrast {
         b.look.dark = dark
         b.look.contrast = contrast
+        if b.split.left != 0 { b.arrange() }
         b.dirty = true
     }
     let rect = b.frame()
     let editor = if Apple.responder(b.window) is .Some(focus) { focus.raw == b.editor.raw } else { false }
     if b.editor_focus != editor { b.editor_focus = editor; b.dirty = true }
-    let url = ""
-    let host = ""
-    let title = "New Tab"
-    let status = b.warning.clone()
+    if rect.w != b.bounds.w || rect.h != b.bounds.h || rect.x != b.bounds.x || rect.y != b.bounds.y {
+        b.arrange()
+    }
     if b.until != 0 && Apple.clock(8) >= b.until {
         b.until = 0
         b.notice = ""
         b.dirty = true
     }
-    if b.recovery != 0 {
-        host = std.hot.with_box<Window,str>(b.handle) { w =>
-            visit_host(w.session.tabs[w.session.index(w.session.active) ?? 0].url)
-        }
-    }
-    let has_page = false
+    let peer = b.split.other(b.active)
     let busy = false
-    let back = false
-    let forward = false
     let tint = 0u64
+    let peer_busy = false
+    let peer_tint = 0u64
+    let adaptive = !contrast && (b.look.layout == 0 || peer != 0)
     for i in 0..b.pages.len() {
         let active = b.pages[i].id == b.active
+        let beside = b.pages[i].id == peer
         let finished = b.pages[i].finishes
         let events = b.pages[i].read_events()
-        if !active && !events { continue }
+        if !active && !beside && !events { continue }
         if b.pages[i].refresh(b.handle) || events { b.dirty = true }
         if !b.temporary && finished != b.pages[i].finishes && b.pages[i].remember(b.handle) {
             b.library_dirty = true
         }
-        if !active { continue }
-        let page = b.pages[i]
-        has_page = true
-        if rect.w != b.bounds.w || rect.h != b.bounds.h || rect.x != b.bounds.x || rect.y != b.bounds.y {
-            Apple.set_frame(page.view,rect)
-        }
-        busy = Apple.loading(page.view)
-        back = Apple.has_back(page.view)
-        forward = Apple.has_forward(page.view)
-        if b.look.layout == 0 && !contrast { tint = page.tint() }
-        if page.failed && !busy { status = "Couldn’t open this page" }
-        if b.dirty || busy != b.busy || tint != b.tint {
-            url = page.address.clone()
-            if restorable_address(url) {
-                host = url.split("/")[2].split("?")[0].split("#")[0].clone()
-            }
-            title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
+        if active {
+            busy = Apple.loading(b.pages[i].view)
+            if adaptive { tint = b.pages[i].tint() }
+        } else if beside {
+            peer_busy = Apple.loading(b.pages[i].view)
+            if adaptive { peer_tint = b.pages[i].tint() }
         }
     }
-    b.bounds = rect
-    if busy != b.busy || b.tint != tint { b.dirty = true; b.busy = busy; b.tint = tint }
+    if busy != b.busy || b.tint != tint || peer_busy != b.peer_busy || b.peer_tint != peer_tint {
+        b.dirty = true
+        b.busy = busy
+        b.tint = tint
+        b.peer_busy = peer_busy
+        b.peer_tint = peer_tint
+    }
     if !b.dirty { return }
     b.dirty = false
+    let host = ""
+    let url = ""
+    let title = "New Tab"
+    let status = b.warning.clone()
+    let back = false
+    let forward = false
+    let has_page = false
+    if b.index(b.active) is .Some(i) {
+        let page = b.pages[i]
+        has_page = true
+        back = Apple.has_back(page.view)
+        forward = Apple.has_forward(page.view)
+        if page.failed && !busy { status = "Couldn’t open this page" }
+        url = page.address.clone()
+        host = authority(url)
+        title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
+    } else if b.recovery != 0 { host = visit_host(b.saved_link(b.active)) }
+    let companion = ""
+    let https = false
+    if peer != 0 {
+        if b.index(peer) is .Some(i) {
+            let address = b.pages[i].address
+            companion = authority(address)
+            https = address.starts_with("https://")
+        }
+    }
+    Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),b.look.layout),1)
     let transient = status.is_empty() && !b.notice.is_empty()
     if transient { status = b.notice.clone() }
     let flags = PageState { page:has_page,busy,back,forward,editor,downloading:false,
         addon_available:false,addon_active:false,copied:false,notice_kind:if transient { 1 } else { 3 },
         appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
-        PaneState { tint:0,https:false },[])
+        PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
+    if b.open_editor {
+        b.open_editor = false
+        let _ = Apple.focus(b.window,b.editor)
+        begin_location(b.slot)
+    }
     let caption = apple_string("$title — Artery")
     Apple.set_title(b.window,caption)
     Apple.release(caption)

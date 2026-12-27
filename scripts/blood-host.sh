@@ -10,8 +10,11 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/Artery Blood.app"
 bin="$app/Contents/MacOS/ArteryBlood"
 mkdir -p "$app/Contents/"{MacOS,Resources/Licenses} "$stage/src"
-cp -R core "$stage/src/"
-cp native/*.blood package.lock "$stage/src/"
+mkdir "$stage/src/app"
+cp -R core "$stage/src/app/"
+cp native/*.blood "$stage/src/app/"
+cp -R native/objc package.lock "$stage/src/"
+printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$stage/src/workspace.blood"
 cp native/Info.plist "$app/Contents/"
 cp native/Artery.icns "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
@@ -30,6 +33,7 @@ codesign --force --sign - --entitlements native/Artery.entitlements "$app"
 codesign --verify --deep --strict --verbose "$app"
 if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin"
+    python3 tests/blood_host.py "$bin" split
     python3 tests/blood_profile.py "$app"
 fi
 dest="$PWD/.build/Artery Blood.app"

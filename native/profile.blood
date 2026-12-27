@@ -17,6 +17,7 @@ pub struct SavedWindow {
     session:Session
     mode:u64
     layout:u64
+    pairs:Vec<TabSplit> = []
 }
 
 priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
@@ -115,6 +116,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     let chosen = if main.is_some() { move main } else { move alt }
     if chosen is .Some(saved) {
         p.look = Look { mode:saved.mode,layout:saved.layout }
+        w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
         p.active = w.session.active
     } else if p.tabs.bad_primary || p.tabs.bad_mirror {
@@ -133,6 +135,9 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.warning = "Some session files are read-only"
         if p.tabs.blocked { p.recovery = 3 }
     }
+    // Recovery promises to open just the chosen page. A parked companion
+    // could be the page that caused the interruption.
+    if p.recovery != 0 { w.pairs.clear() }
     if w.session.tabs[w.session.index(w.session.active) ?? 0].url.is_empty() { p.recovery = 0 }
     move p
 }
@@ -147,13 +152,19 @@ pub struct SaveJob {
 }
 
 priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
-    if job.window is .Some(saved) {
-        if saved.session.valid() { let _ = job.tabs.replace(std.json.encode(saved)) }
+    match move job.window {
+        .Some(saved) => {
+            if saved.session.valid() {
+                saved.pairs = saved.session.restorable_pairs(saved.pairs)
+                let _ = job.tabs.replace(std.json.encode(saved))
+            }
+        }
+        .None => {}
     }
+    job.window = .None
     if job.library is .Some(lib) {
         if lib.valid() { let _ = job.links.replace(std.json.encode(lib)) }
     }
-    job.window = .None
     job.library = .None
 }
 
@@ -185,7 +196,8 @@ priv fn Profile.capture(mut p:Profile,handle:u64) -> SaveJob {
     p.due = 0
     if job.tabs.dirty && !job.tabs.blocked {
         let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
-        job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout })
+        let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
+        job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,pairs:move pairs })
     }
     if job.links.dirty && !job.links.blocked {
         job.library = .Some(std.hot.with_box<Window,Library>(handle) { w => w.library.clone() })
@@ -200,12 +212,14 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     let handle = b.handle
     let look = b.look
     let library_changed = b.library_dirty
+    let pair_changed = b.pair_dirty
+    b.pair_dirty = false
     b.library_dirty = false
     p.recovery = b.recovery
     if p.fd < 0 { return false }
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
-    if revision != p.revision || active != p.active || p.look.mode != look.mode || p.look.layout != look.layout {
+    if pair_changed || revision != p.revision || active != p.active || p.look.mode != look.mode || p.look.layout != look.layout {
         p.revision = revision
         p.active = active
         p.look = look

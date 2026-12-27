@@ -16,9 +16,40 @@ class Pages(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         snippets = {
             "/one": "<script>document.title='Field Notes '+(6*7)</script>",
-            "/two": "<title>Café — 東京</title>",
+            "/two": """<title>Café — 東京</title><script>
+                document.addEventListener('visibilitychange', () => {
+                  if (document.hidden) {
+                    history.replaceState(null, '', '#saved')
+                    document.title = 'Draft saved'
+                  } else document.title = 'Café — 東京'
+                })
+                </script>""",
             "/three": "<title>Paper</title>",
         }
+        color = "#13141b"
+        if self.path in ("/west", "/east"):
+            if self.path == "/east":
+                color = "#f5f5f5"
+            snippets[self.path] = """
+                <style>body{background:var(--bg)!important}</style>
+                <textarea id="note"></textarea>
+                <script>
+                const name = location.pathname === '/west' ? 'West' : 'East'
+                document.documentElement.style.setProperty('--bg',document.querySelector('meta[name=theme-color]').content)
+                const note = document.getElementById('note')
+                note.value = 'Unsubmitted '+name
+                let clicks = 0
+                function update() {
+                  document.title = note.value === 'Unsubmitted '+name ? name+' '+clicks : 'Draft lost'
+                }
+                document.addEventListener('click', () => {
+                  clicks++
+                  if (name === 'West') document.querySelector('meta[name=theme-color]').content = '#dc1f3a'
+                  update()
+                })
+                document.addEventListener('visibilitychange', update)
+                update()
+                </script>"""
         if re.fullmatch(r"/live/[1-9]\d{0,2}", self.path):
             snippets[self.path] = """
                 <textarea></textarea><script>
@@ -26,15 +57,24 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 const input = document.querySelector('textarea')
                 input.value = 'Draft ' + id
                 input.dataset.marker = 'Page ' + id
-                let left = false
+                let generation = 0
                 function showed() {
-                  if (document.hidden) { left = true; return }
-                  requestAnimationFrame(() => requestAnimationFrame(() => {
-                    if (input.isConnected && input.value === 'Draft ' + id &&
-                        input.dataset.marker === 'Page ' + id) {
-                      document.title = (left ? 'Restored ' : 'Draft ') + id
-                    }
-                  }))
+                  const frame = ++generation
+                  if (document.hidden) return
+                  const shown = performance.now()
+                  requestAnimationFrame(() => {
+                    const first = performance.now()
+                    requestAnimationFrame(() => {
+                      const second = performance.now()
+                      if (frame !== generation || document.hidden) return
+                      if (input.isConnected && input.value === 'Draft ' + id &&
+                          input.dataset.marker === 'Page ' + id) {
+                        document.title = ['Draft', id, 'frame', frame,
+                          Math.round((first - shown) * 1000),
+                          Math.round((second - first) * 1000)].join(' ')
+                      }
+                    })
+                  })
                 }
                 document.addEventListener('visibilitychange', showed)
                 showed()
@@ -42,7 +82,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
         if self.path not in snippets:
             self.send_error(404)
             return
-        body = ("<!doctype html><meta charset=utf-8><meta name=theme-color content=#13141b>"
+        body = (f"<!doctype html><meta charset=utf-8><meta name=theme-color content={color}>"
                 + snippets[self.path] + "<body style='background:#13141b;color:white'>"
                 + "<h1>Test page</h1><input name=note>").encode()
         self.send_response(200)
@@ -58,7 +98,10 @@ class Pages(http.server.BaseHTTPRequestHandler):
 with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
-    count = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+    split = len(sys.argv) > 2 and sys.argv[2] == "split"
+    if split:
+        args.append("split")
+    count = int(sys.argv[2]) if len(sys.argv) > 2 and not split else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
     else:
@@ -71,8 +114,10 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                     level = subprocess.check_output(
                         ["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], text=True
                     )
-                    if level.strip() != "1" or time.monotonic() > deadline:
-                        raise RuntimeError("Live test stopped for memory pressure or timeout")
+                    if level.strip() != "1":
+                        raise RuntimeError("Live test stopped for memory pressure")
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("Live test timed out after 150 seconds")
                     time.sleep(0.25)
             finally:
                 if process.poll() is None:
@@ -80,6 +125,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                     process.wait()
                 log.seek(0)
                 lines = log.readlines()
+                if process.returncode:
+                    print("Confirmed switches before exit", sum(row.startswith("TIMING ") for row in lines))
                 for line in lines:
                     if not line.startswith("TIMING "):
                         print(line.rstrip())
@@ -87,7 +134,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         records = [list(map(int, row.split()[1:])) for row in lines if row.startswith("TIMING ")]
         assert sorted(r[0] for r in records) == list(range(1, count + 1))
         result = {"order": [r[0] for r in records]}
-        for index, name in enumerate(["selectionMs", "throughPageTitleMs"], 1):
+        measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs"]
+        assert all(len(record) == 1 + len(measures) for record in records)
+        for index, name in enumerate(measures, 1):
             values = [row[index] / 1e6 for row in records]
             result[name] = values
             pct = sorted(values)[math.ceil(count * 0.95) - 1]

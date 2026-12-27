@@ -97,3 +97,20 @@ test "each pane header matches the WebKit column at narrow and wide sizes" {
         scene.close()
     }
 }
+
+test "only complete disjoint pairs return from a session archive" {
+    let s = Session {}
+    for _ in 0..12 {
+        let id = s.open(true)
+        if id < 12 { assert s.update(id,"https://pair.test/$id","Page") }
+    }
+    let first = TabSplit { left:2,right:7,share:620 }
+    let last = TabSplit { left:6,right:1,share:100 }
+    let kept = s.restorable_pairs([
+        first,TabSplit { left:7,right:6 },TabSplit { left:3,right:3 },
+        TabSplit { left:1,right:12 },TabSplit { left:5,right:4,share:901 },last
+    ])
+    assert kept.len() == 2 && kept[0] == first && kept[1] == last
+    assert s.restorable_pairs([TabSplit { left:13,right:1 }]).is_empty()
+    assert s.restorable_pairs([first,first,first,first,first,first,first]).is_empty()
+}

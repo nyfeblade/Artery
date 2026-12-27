@@ -12,7 +12,7 @@
 
 ## Blood host migration
 
-The [standalone Blood app](blood-host.md) is the target for replacing the Swift host. Its 0.17.0 release adds background saves, lazy session restore, crash recovery, private windows and a searchable library. The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation and file handling, website permissions and data controls, split panes, provider integration and sign-in. Keep the two profiles separate during development.
+The [standalone Blood app](blood-host.md) is the target for replacing the Swift host. Version 0.17.0 added background saves, lazy session restore, crash recovery, private windows and a searchable library. Version 0.18.0 adds live Split View, persistent pairs and an input layer that keeps the sites visible under ⌘K. The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation and file handling, website permissions and data controls, provider integration and sign-in. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint
 

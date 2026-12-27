@@ -1,0 +1,130 @@
+namespace artery
+
+pub fn NativeWindow.view_for(b:NativeWindow,id:u64) -> Option<Cocoa> {
+    if id == 0 { return .None }
+    let .Some(i) = b.index(id) else { return .None }
+    .Some(b.pages[i].view)
+}
+
+priv fn NativeWindow.column(b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
+    let .Some(view) = b.view_for(id) else { return }
+    Apple.set_frame(view,rect)
+    if Apple.parent(view).is_none() { Apple.add(b.root,view) }
+}
+
+// The same width calculation positions both the native views and the
+// Blood UI origins. Focus changes within the pair leave both views attached.
+pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
+    let rect = b.frame()
+    let pair = b.split
+    let other = pair.other(b.active)
+    let left = if other == 0 { b.active } else { pair.left }
+    let right = if other == 0 { 0u64 } else { pair.right }
+    for old in [b.mounted_left,b.mounted_right] {
+        if old != 0 && old != left && old != right {
+            if b.view_for(old) is .Some(view) { Apple.remove(view) }
+        }
+    }
+    if right == 0 {
+        if b.mounted_right != 0 {
+            Apple.remove(b.divider.view)
+            b.divider.offset = .None
+        }
+        b.column(left,rect)
+    } else {
+        let width = split_width(rect.w.to_u64(),pair.share).to_f64()
+        let gap = split_gap().to_f64()
+        let x = rect.x+width
+        b.column(left,Rect { x:rect.x,y:rect.y,w:width,h:rect.h })
+        b.column(right,Rect { x:x+gap,y:rect.y,w:std.num.max(0.0,rect.w-width-gap),h:rect.h })
+        if b.mounted_right == 0 { Apple.add(b.root,b.divider.view) }
+        b.divider.place(Rect { x,y:rect.y,w:gap,h:rect.h },pair.share,b.look)
+    }
+    b.mounted_left = left
+    b.mounted_right = right
+    b.bounds = rect
+    b.dirty = true
+}
+
+pub fn NativeWindow.resize_pair(mut b:NativeWindow,share:u64) needs { Apple } {
+    if b.split.left == 0 || share == b.split.share { return }
+    b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut w =>
+        w.resize_panes(share)
+        w.visible_split()
+    }
+    b.pair_dirty = true
+    b.arrange()
+}
+
+pub fn NativeWindow.pane_action(mut b:NativeWindow,cmd:str,id:u64,value:str) needs { Apple } {
+    if b.web().is_none() { return }
+    let other = b.split.other(b.active)
+    if cmd == "pairTab" || cmd == "pairURL" {
+        let request:Option<Cocoa> = if cmd == "pairURL" { page_request(value) } else { .None }
+        if cmd == "pairURL" && request.is_none() { return }
+        let w = std.hot.box_take<Window>(b.handle)
+        let next = id
+        if cmd == "pairURL" {
+            next = w.session.open(true)
+            w.tabs_revision += 1
+        } else {
+            let valid = if w.session.index(id) is .Some(i) {
+                b.view_for(id).is_some() || page_request(w.session.tabs[i].url).is_some()
+            } else { false }
+            if !valid { std.hot.box_put(b.handle,move w); return }
+        }
+        if !w.pair_with(next) { std.hot.box_put(b.handle,move w); return }
+        b.active = w.session.select(next)
+        std.hot.box_put(b.handle,move w)
+        b.pair_dirty = true
+        if request is .Some(link) { b.navigate(link) } else { b.resume_page() }
+        return
+    }
+    if other == 0 { return }
+    if cmd == "paneLocation" || cmd == "otherPane" {
+        let next = if cmd == "paneLocation" { id } else { other }
+        if next != other && next != b.active { return }
+        b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(next) }
+        b.focus_page()
+        b.open_editor = cmd == "paneLocation"
+    } else if cmd == "swapPanes" || cmd == "exitSplit" {
+        b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut w =>
+            if cmd == "swapPanes" { w.swap_panes() }
+            else {
+                let current = w.session.active
+                let _ = w.separate(current)
+            }
+            w.visible_split()
+        }
+        b.pair_dirty = true
+        b.arrange()
+        if !b.covered { b.focus_page() }
+    } else if cmd == "equalPanes" { b.resize_pair(500) }
+    else if cmd == "widenPane" || cmd == "narrowPane" {
+        let grow_left = (b.active == b.split.left) == (cmd == "widenPane")
+        b.resize_pair(if grow_left { b.split.share+100 } else { b.split.share-100 })
+    }
+}
+
+// Read AppKit's actual text responder after the event pump. Forwarding
+// the click a second time would trigger controls and links twice.
+pub fn NativeWindow.pane_input(mut b:NativeWindow) needs { Apple } {
+    if b.covered || b.split.left == 0 { return }
+    let share = b.divider.drag(b.bounds,b.split.share)
+    b.resize_pair(share)
+    let other = b.split.other(b.active)
+    let .Some(peer) = b.view_for(other) else { return }
+    let .Some(focus) = Apple.responder(b.window) else { return }
+    if focus.raw == peer.raw || (Apple.kind(focus,Apple.view_class()) && Apple.inside(focus,peer)) {
+        b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(other) }
+        b.dirty = true
+    }
+}
+
+pub fn pane_command(cmd:str) -> bool {
+    match cmd {
+        "pairURL" | "pairTab" | "paneLocation" | "otherPane" | "swapPanes" | "exitSplit" |
+        "equalPanes" | "widenPane" | "narrowPane" => true
+        _ => false
+    }
+}

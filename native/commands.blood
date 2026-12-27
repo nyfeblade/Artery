@@ -21,12 +21,12 @@ priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     b.active = w.session.active
     std.hot.box_put(b.handle,move w)
     if previous != b.active {
-        if b.index(previous) is .Some(i) { Apple.remove(b.pages[i].view) }
         b.resume_page()
     } else if b.recovery != 0 && command == "select" && id == b.active {
         b.resume_page()
     }
     if close {
+        if b.split.other(b.active) == id { b.present() }
         if b.index(id) is .Some(i) {
             if b.pages.try_remove(i) is .Some(old) { old.retire() }
         }
@@ -36,7 +36,7 @@ priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
 
 priv fn supported(command:str) -> bool {
     match command {
-        "chooseSplit" | "find" | "devices" | "downloads" | "sites" => false
+        "find" | "devices" | "downloads" | "sites" => false
         "importBookmarks" | "exportBookmarks" | "undoBookmarks" | "sessionFolder" => false
         _ => true
     }
@@ -50,7 +50,6 @@ priv fn limit_commands(mut p:Palette) {
             if !supported(p.actions[i].command) { let _ = p.actions.try_remove(i) }
         }
     } else if p.panel is .Search {
-        p.search.beside = 0
         let i = p.search.rows.len()
         while i > 0 {
             i -= 1
@@ -63,35 +62,42 @@ priv fn limit_commands(mut p:Palette) {
 pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
     if visible == b.covered { return }
     b.covered = visible
-    if b.web() is .Some(view) { Apple.hide(view,visible) }
+    // Blood UI puts its input-blocking Metal layer above the web views.
+    // Keep both documents visible, including while filtering the palette.
     if visible { let _ = Apple.focus(b.window,b.editor) }
     else { b.focus_page() }
     b.dirty = true
 }
 
 pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
-    let cmd = r.name
+    let cmd = if r.name == "toggleSplit" {
+        if b.split.left == 0 { "chooseSplit" } else { "exitSplit" }
+    } else { r.name.clone() }
     let id = if r.id == 0 { b.active } else { r.id }
     if cmd == "restoreFocus" || cmd == "page" {
         b.overlay(false)
         b.focus_page()
         return
     }
-    if cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
+    if cmd == "chooseSplit" && b.web().is_none() { return }
+    if cmd == "chooseSplit" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
-        let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, _ => 5 }
+        let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, _ => 5 }
         b.overlay(true)
         show_palette(b.slot,b.handle,scope)
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => limit_commands(mut d.state.palette) }
         return
     }
     let design = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Design }
-    let keep = design && (cmd == "appearance" || cmd == "layout" || cmd == "resetLook")
+    let resize = cmd == "widenPane" || cmd == "narrowPane" || cmd == "equalPanes" || cmd == "swapPanes"
+    let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "resetLook"))
     if b.covered && !keep {
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
         b.overlay(false)
     }
-    if cmd == "resume" {
+    if pane_command(cmd) {
+        b.pane_action(cmd,id,r.value)
+    } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {
         b.new_private = true
@@ -100,8 +106,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
     } else if cmd == "dismissNotice" {
         b.warning = ""
     } else if cmd == "location" {
-        let _ = Apple.focus(b.window,b.editor)
-        begin_location(b.slot)
+        b.open_editor = true
     } else if cmd == "visit" || cmd == "go" {
         if cmd == "visit" { tab_change(mut b,"new",0) }
         b.load(r.value)
@@ -136,18 +141,26 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
     b.dirty = true
 }
 
-pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple } {
+// Selection and a shortcut can arrive in one poll. Project any pending
+// change before the next command reads the active tab or opens a palette.
+priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,ui.WindowHost } {
+    if b.dirty { b.refresh() }
+    b.act(item)
+}
+
+pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
+    b.pane_input()
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox
     d.state.outbox = []
     std.hot.box_put(b.slot,move d)
-    for item in items { b.act(item) }
+    for item in items { b.dispatch(item) }
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
         if code <= b.keys.len() {
             let command = b.keys[code-1].command.clone()
-            b.act(Request { name:command })
+            b.dispatch(Request { name:command })
         }
     }
 }

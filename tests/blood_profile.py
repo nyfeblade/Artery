@@ -168,6 +168,9 @@ def check(app, port):
              url=f"http://127.0.0.1:{port}/" + ("second" if i == 42 else f"inactive/{i}"))
         for i in range(1, 101)
     ])
+    # Version 0.17 had no pairs field. Preserve the entire 100-tab window.
+    saved.pop("pairs", None)
+    saved["session"]["tabs"][84]["url"] = f"http://127.0.0.1:{port}/first?token=test#part"
     path.write_bytes(json.dumps(saved).encode())
     alt.write_bytes(path.read_bytes())
     visits.clear()
@@ -175,6 +178,19 @@ def check(app, port):
     assert visits == ["/second"], visits
     assert len(json.loads(path.read_bytes())["session"]["tabs"]) == 100
     print("PASS 100 restored tabs, six pins, one live web view and one page request", flush=True)
+    for phase, fraction in (("makePair", 620), ("restorePair", 575)):
+        visits.clear()
+        run(phase)
+        assert sorted(visits) == ["/first?token=test", "/second"], visits
+        current = json.loads(path.read_bytes())
+        assert current["pairs"] == [dict(left=85, right=42, share=fraction)]
+        assert current["session"]["active"] == 85 and not marker.read_bytes()
+        assert path.read_bytes() == alt.read_bytes()
+    visits.clear()
+    marker.write_bytes(b"\1")
+    run("pausedPair")
+    assert visits == ["/first?token=test"] and not marker.read_bytes()
+    print("PASS 0.17 profile, restored pair and proportions, 98 dormant pages, single-page crash recovery", flush=True)
     shutil.rmtree(root)
 
 

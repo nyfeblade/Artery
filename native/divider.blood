@@ -1,0 +1,116 @@
+namespace artery
+
+// A real AppKit sibling owns the drag. Neither of the page processes gets
+// pointer events while a drag crosses its bounds.
+pub fn register_divider() needs { Apple } {
+    let cls = Apple.subclass(Apple.view_class(),c"ArteryPageDivider",0)
+    assert Apple.add_event(cls,Apple.selector(c"mouseDown:"),Apple.mouse_imp(),c"v@:@")
+    assert Apple.add_event(cls,Apple.selector(c"mouseDragged:"),Apple.mouse_imp(),c"v@:@")
+    assert Apple.add_event(cls,Apple.selector(c"mouseUp:"),Apple.mouse_imp(),c"v@:@")
+    assert Apple.add_reset(cls,Apple.selector(c"resetCursorRects"),Apple.cursor_imp(),c"v@:")
+    assert Apple.add_action(cls,Apple.selector(c"accessibilityPerformIncrement"),Apple.adjust_imp(),c"B@:")
+    assert Apple.add_action(cls,Apple.selector(c"accessibilityPerformDecrement"),Apple.adjust_imp(),c"B@:")
+    Apple.register(cls)
+}
+
+@c_fn("artery_divider_reset")
+pub fn divider_cursor(raw:u64,_sel:u64) {
+    provide { Apple } {
+        let view = Cocoa { raw }
+        Apple.add_cursor(view,Apple.bounds(view),Apple.columns(Apple.cursor_class(),3))
+    }
+}
+
+@c_fn("artery_divider_access")
+pub fn divider_step(raw:u64,sel:u64) -> bool {
+    provide { Apple } {
+        let increase = sel == Apple.selector(c"accessibilityPerformIncrement").raw
+        enqueue(raw,if increase { 2 } else { 3 })
+    }
+    true
+}
+
+// Mouse events enter the same per-view queue as accessibility changes.
+// Codes 1–3 are equalize, increment and decrement, 4 ends a drag.
+// 10–16 encode the grab offset. Values >= 100 are content-view positions.
+@c_fn("artery_divider_mouse")
+pub fn divider_mouse(raw:u64,sel:u64,event:u64) {
+    provide { Apple } {
+        let view = Cocoa { raw }
+        let e = Cocoa { raw:event }
+        if sel == Apple.selector(c"mouseUp:").raw { enqueue(raw,4) }
+        else if sel == Apple.selector(c"mouseDown:").raw {
+            if Apple.clicks(e) == 2 { enqueue(raw,1) }
+            else {
+                let at = Apple.relative(view,Apple.position(e),.None)
+                enqueue(raw,10+std.num.min(6.0,std.num.max(0.0,at.x+0.5)).to_u64())
+            }
+        } else if Apple.parent(view) is .Some(root) {
+            let at = Apple.relative(root,Apple.position(e),.None)
+            enqueue(raw,100+std.num.min(1000000.0,std.num.max(0.0,at.x+0.5)).to_u64())
+        }
+    }
+}
+
+@derive(Copy)
+pub struct Divider {
+    view:Cocoa
+    grip:Cocoa
+    offset:Option<u64> = .None
+}
+
+pub fn make_divider() -> Divider needs { Apple } {
+    let view = listener(Apple.class_named(c"ArteryPageDivider"))
+    Apple.want_layer(view,true)
+    let grip = Apple.make(Apple.layer_class())
+    Apple.radius(grip,1.0)
+    Apple.sublayer(Apple.layer(view),grip)
+    Apple.release(grip)
+    let role = apple_string("AXSplitter")
+    let label = apple_string("Page divider")
+    let tip = apple_string("Drag to resize. Double-click for equal widths.")
+    Apple.accessible(view,true)
+    Apple.role(view,role)
+    Apple.label(view,label)
+    Apple.orientation(view,1)
+    Apple.low(view,Apple.number(Apple.number_class(),10))
+    Apple.high(view,Apple.number(Apple.number_class(),90))
+    Apple.tip(view,tip)
+    Apple.release(role)
+    Apple.release(label)
+    Apple.release(tip)
+    Divider { view,grip }
+}
+
+pub fn Divider.place(d:Divider,rect:Rect,share:u64,look:Look) needs { Apple } {
+    Apple.set_frame(d.view,rect)
+    let x = (rect.w-2.0)/2.0
+    let y = (rect.h-32.0)/2.0
+    Apple.set_frame(d.grip,Rect { x,y,w:2.0,h:32.0 })
+    let fill = if look.dark { 0.0 } else { 231.0/255.0 }
+    let ink = if look.dark { 245.0/255.0 } else { 0.0 }
+    Apple.paint(Apple.layer(d.view),Apple.cg(Apple.gray(Apple.color_class(),fill,1.0)))
+    Apple.paint(d.grip,Apple.cg(Apple.gray(Apple.color_class(),ink,if look.contrast { 0.72 } else { 0.29 })))
+    Apple.reading(d.view,Apple.number(Apple.number_class(),(share+5)/10))
+}
+
+pub fn Divider.drag(mut d:Divider,box:Rect,start:u64) -> u64 needs { Apple } {
+    let share = start
+    let width = std.num.max(1.0,box.w-split_gap().to_f64())
+    loop {
+        let event = next_event(d.view)
+        if event == 0 { break }
+        if event == 1 { d.offset = .None; share = 500 }
+        else if event == 2 { share = std.num.min(900u64,share+100) }
+        else if event == 3 { share = std.num.max(100u64,share-100) }
+        else if event == 4 { d.offset = .None }
+        else if event >= 100 {
+            if d.offset is .Some(offset) {
+                let x = (event-100).to_f64()-box.x-offset.to_f64()
+                let ratio = std.num.min(0.90,std.num.max(0.10,x/width))
+                share = (1000.0*ratio+0.5).to_u64()
+            }
+        } else if event >= 10 { d.offset = .Some(event-10) }
+    }
+    share
+}

@@ -10,6 +10,7 @@ pub fn native_class() -> ObjcClass needs { Apple } {
     assert Apple.add_load(cls,Apple.selector(c"webView:didFinishNavigation:"),Apple.load_imp(),c"v@:@@")
     assert Apple.add_error(cls,Apple.selector(c"webView:didFailNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
     assert Apple.add_error(cls,Apple.selector(c"webView:didFailProvisionalNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
+    assert Apple.add_change(cls,Apple.selector(c"observeValueForKeyPath:ofObject:change:context:"),Apple.change_imp(),c"v@:@@@^v")
     Apple.register(cls)
     cls
 }
@@ -30,7 +31,7 @@ pub fn next_event(target:Cocoa) -> u64 needs { Apple } {
     code
 }
 
-priv fn enqueue(receiver:u64, code:u64) needs { Apple } {
+pub fn enqueue(receiver:u64, code:u64) needs { Apple } {
     if Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) is .Some(queue) {
         Apple.push(queue,Apple.number(Apple.number_class(),code))
     }
@@ -77,16 +78,36 @@ pub fn command_window() -> Option<Cocoa> needs { Apple } {
     only
 }
 
+// WKWebView can change title, URL or colors between navigations, even
+// while detached. Wake the AppKit pump once for each batch. A pending
+// navigation event already causes the same metadata refresh.
+priv fn page_event(receiver:u64,code:u64) needs { Apple } {
+    let .Some(queue) = Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) else { return }
+    let pending = Apple.count(queue) != 0
+    if pending && code == 5 { return }
+    Apple.push(queue,Apple.number(Apple.number_class(),code))
+    if pending { return }
+    let time = Apple.clock(8).to_f64()/1000000000.0
+    if Apple.wake_event(Apple.event_class(),15,Point { x:0.0,y:0.0 },0,time,0,.None,0,0,0) is .Some(wake) {
+        Apple.post(Apple.app(Apple.application_class()),wake,false)
+    }
+}
+
+@c_fn("artery_property_changed")
+pub fn changed_callback(receiver:u64,_sel:u64,_key:u64,_view:u64,_change:u64,_context:u64) {
+    provide { Apple } { page_event(receiver,5) }
+}
+
 @c_fn("artery_view_callback")
 pub fn load_callback(receiver:u64, sel:u64, _web:u64, _navigation:u64) {
     provide { Apple } {
         let event = if sel == Apple.selector(c"webView:didCommitNavigation:").raw { 1u64 }
             else if sel == Apple.selector(c"webView:didFinishNavigation:").raw { 2 } else { 4 }
-        enqueue(receiver,event)
+        page_event(receiver,event)
     }
 }
 
 @c_fn("artery_view_failed")
 pub fn fail_callback(receiver:u64, _sel:u64, _web:u64, _navigation:u64, _error:u64) {
-    provide { Apple } { enqueue(receiver,3) }
+    provide { Apple } { page_event(receiver,3) }
 }

@@ -6,7 +6,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let check = std.sys.Env.arg(0) ?? ""
     let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
     if check == "--verify" { assert port > 0 && port < 65536 }
-    provide { Apple, Mac, Archive, ui.WindowHost, std.tasks.PoolTasks } {
+    provide { Apple, Mac, Archive, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime } {
         let pool = Apple.pool()
         defer Apple.drain(pool)
         let temporary = check == "--private" || check == "--verify"
@@ -18,9 +18,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         let slot = desktop(temporary)
         assert slot != 0
         let target = native_class()
+        register_divider()
         let receiver = listener(target)
         defer Apple.release(receiver)
         let menu = install_menu(receiver,shortcuts())
+        let handler = Apple.event_handler({ event => toolbar_click(event) })
+        let monitor = Apple.monitor(Apple.event_class(),2,handler)
+        objc.block_release(move handler)
+        defer { if monitor is .Some(token) { Apple.unmonitor(Apple.event_class(),token) } }
         let w = restore([])
         let profile = if temporary { Profile {} } else { open_profile(support_folder(),mut w) }
         let handle = std.hot.box_new(move w)
@@ -33,9 +38,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         browser.refresh()
         render(slot)
 
-        let count = std.num.parse_u64(std.sys.Env.arg(2) ?? "") ?? 0
+        let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
         let test_port = if fixture == 0 { port } else { fixture }
-        let trial = Trial { base:"http://127.0.0.1:$test_port",live:count }
+        let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split" }
         let child = Trial { base:trial.base.clone() }
         if fixture != 0 {
             let folder = profile.folder
@@ -52,9 +57,13 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let frame = Apple.pool()
                 defer Apple.drain(frame)
                 let add_private = false
-                let fast = false
-                for view in windows { if view.busy { fast = true } }
-                let wait = if test_port != 0 { 6u64 } else if fast { 16 } else { 150 }
+                let wait = if test_port != 0 && trial.live == 0 { 6u64 } else { 150u64 }
+                for view in windows {
+                    if view.busy || view.peer_busy { wait = std.num.min(16u64,wait) }
+                }
+                // A queued fixture command is ready input. While waiting for
+                // a page confirmation, use the regular app's wait policy.
+                if trial.live != 0 && (trial.stage == 0 || trial.stage == 2) { wait = 0 }
                 let i = windows.len()
                 while i > 0 {
                     i -= 1
@@ -84,6 +93,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         }
                     }
                     if !windows[i].running {
+                        if port != 0 && !trial.passed {
+                            let stage = trial.stage
+                            let pages = windows[i].pages.len()
+                            std.sys.Stdio.eprintln("Unexpected close in step $stage with $pages pages")
+                        }
                         if windows.try_remove(i) is .Some(old) {
                             if !old.temporary { let _ = profile.checkpoint(mut old,Apple.clock(8),true,input,output) }
                             let model = old.handle

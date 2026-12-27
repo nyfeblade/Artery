@@ -1,10 +1,12 @@
 # Artery
 
-**macOS · Apple Silicon · Alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.18.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
-A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
+Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
-The [standalone Blood host for macOS](docs/blood-host.md) is now at **0.17.0**. It builds without Swift and runs in its own sandbox. Regular windows retain tabs, pins, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window. The older Swift host remains available for features still being moved to Blood.
+The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
+
+The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including downloads, find on page and extension access. The feature guide below describes that alpha.
 
 ## Build and run
 
@@ -14,6 +16,18 @@ Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.24](https://githu
 git clone https://github.com/nyfeblade/Artery.git
 cd Artery
 blood pkg fetch
+```
+
+Build and test the Blood host from a checkout containing `native/`.
+
+```sh
+scripts/blood-host.sh --test
+open ".build/Artery Blood.app"
+```
+
+To build the desktop alpha, run
+
+```sh
 scripts/build.sh --release
 open .build/Artery.app
 ```
@@ -71,7 +85,7 @@ In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to retur
 
 Switch to another tab and the pair waits for you. Select either member to bring them back together. A window can hold several pairs. Each tab can belong to one pair at a time. **Change Split View** replaces the other side and leaves the previous partner open. You can also select a result in ⌘K, press ⌘K again and choose **Open Beside Current Tab**.
 
-Pairing and divider positions last for the window’s lifetime. After relaunch, the normal session restores the individual tabs. Each private window has its own pairs.
+The desktop alpha restores the individual tabs after relaunch. The standalone Blood build also restores the pairs and divider positions after a clean quit. Each private window has its own temporary pairs.
 
 ## Sign in from a Mac app
 

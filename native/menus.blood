@@ -28,7 +28,13 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
         Shortcut { title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
-        Shortcut { title:"Show History",command:"history",key:"y" }
+        Shortcut { title:"Show History",command:"history",key:"y" },
+        Shortcut { title:"Split View",command:"toggleSplit",key:"\\" },
+        Shortcut { title:"Focus Other Pane",command:"otherPane",key:"\\",mods:1572864 },
+        Shortcut { title:"Swap Panes",command:"swapPanes" },
+        Shortcut { title:"Equalize Panes",command:"equalPanes" },
+        Shortcut { title:"Widen Current Pane",command:"widenPane" },
+        Shortcut { title:"Narrow Current Pane",command:"narrowPane" }
     ]
 }
 
@@ -62,9 +68,12 @@ pub fn NativeWindow.update_menu(b:NativeWindow) needs { Apple } {
         if window.raw == b.window.raw {
             for i in 0..b.keys.len() {
                 let cmd = b.keys[i].command
-                if cmd == "bookmark" || cmd == "saved" || cmd == "history" {
+                let needs_profile = cmd == "bookmark" || cmd == "saved" || cmd == "history"
+                if needs_profile || pane_command(cmd) || cmd == "toggleSplit" {
+                    let hide = if needs_profile { b.temporary } else if cmd == "toggleSplit" { b.web().is_none() }
+                        else { b.split.left == 0 }
                     let item = Apple.menu_entry(b.menu,i)
-                    if Apple.hidden(item) != b.temporary { Apple.hide(item,b.temporary) }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 }
             }
         }
