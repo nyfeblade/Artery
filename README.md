@@ -1,10 +1,24 @@
 # Artery
 
-**Local alpha 0.12.0**
+**macOS · Apple Silicon · Alpha 0.12.0 · [MIT](LICENSE)**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
-The window uses off-white, black and Blood red. Open **Artery.app** beside this folder. Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries go to DuckDuckGo on Return. Choose Google or Startpage in **Go → Search Engine**. The browser does not call an AI service.
+## Build and run
+
+Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.24 on your path.
+
+```sh
+git clone https://github.com/nyfeblade/Artery.git
+cd Artery
+blood pkg fetch
+scripts/build.sh --release
+open .build/Artery.app
+```
+
+## Browse
+
+Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries go to DuckDuckGo on Return. Choose Google or Startpage in **Go → Search Engine**. The browser does not call an AI service.
 
 | Task | Shortcut |
 | --- | --- |
@@ -89,7 +103,7 @@ The regular window keeps the last 512 unique visited addresses and up to 1,000 s
 
 The normal window saves URLs, titles, order, pins and selection in two local JSON files in the app's Application Support container. URLs may include sensitive query strings. WebKit maintains site data separately. A normal restart loads the active page first. Other tabs load when selected. Unsaved edits, back lists, login state and live media are not guaranteed to survive quitting. A private window has its own nonpersistent WebKit store and no session file. This does not make network traffic anonymous.
 
-## Build and verify
+## Tests and packaging
 
 Use Blood 0.0.24, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
 
@@ -97,7 +111,7 @@ Use Blood 0.0.24, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and 
 scripts/alpha.sh
 ```
 
-The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
+Run this in a dedicated checkout. The script writes `Artery.app` and `Artery-mac-arm64.zip` in the parent directory and may replace an earlier build of Artery there. The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
 
 The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages, or `scripts/live.sh --commands` to switch between them using ⌘K. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with a full local library. Do not interpret host memory as total browser memory.
 
@@ -113,3 +127,7 @@ The Mac app has a single regular window plus private windows. There is no passwo
 - [Competitive tests and a possible independent engine](docs/competition.md)
 - [Architecture and platform constraints](docs/architecture.md)
 - [Performance measurements and limitations](docs/performance.md)
+
+## License
+
+Artery uses the [MIT License](LICENSE). The pinned [Blood and Blood UI sources](https://github.com/anomalyco/blood/tree/41b020de0f8213cccfbd1d538d937ca0eb4b9c1a) carry [Anomaly’s MIT notice](licenses/Blood.txt). Both notices are included in the app bundle under `Contents/Resources/Licenses`.

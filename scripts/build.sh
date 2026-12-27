@@ -7,6 +7,9 @@ app=.build/Artery.app
 if [[ "$*" == *--test* ]]; then app=.build/ArteryTests.app; fi
 mkdir -p "$app/Contents/"{MacOS,Resources,Frameworks}
 cp mac/Info.plist "$app/Contents/"
+mkdir -p "$app/Contents/Resources/Licenses"
+cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
+cp licenses/Blood.txt "$app/Contents/Resources/Licenses/Blood.txt"
 if [[ ! -f .build/Artery.icns || scripts/icon.swift -nt .build/Artery.icns ]]; then
     mkdir -p .build/Artery.iconset
     swift scripts/icon.swift
