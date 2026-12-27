@@ -136,6 +136,26 @@ pub fn NativeWindow.bind_input(mut b:NativeWindow,code:u64) needs { Apple } {
     }
 }
 
+// Bind keys held after Escape in a Side Trip to the restored home document.
+pub fn NativeWindow.bind_trip_input(mut b:NativeWindow,away:u64,returned:bool) needs { Apple } {
+    let key = Apple.selector(c"arteryPendingKeys")
+    let .Some(events) = Apple.attached(b.window,key) else { return }
+    if away == 0 || associated_number(events,Apple.selector(c"arteryTripChoice")) != away { return }
+    if !returned || b.split.left != 0 || b.active == away {
+        Apple.associate(b.window,key,.None,1)
+        return
+    }
+    if b.next_shortcut(events,false) { return }
+    set_associated_number(events,Apple.selector(c"arteryInputTab"),b.active)
+    if b.index(b.active) is .Some(i) {
+        let doc = Apple.selector(c"arteryFileDocument")
+        set_associated_number(events,doc,associated_number(b.pages[i].observer,doc))
+        b.defer_keys = true
+    } else {
+        Apple.associate(b.window,key,.None,1)
+    }
+}
+
 pub fn step_shortcut(command:str) -> bool {
     command == "next" || command == "previous" || command == "lastTab" || command == "numberTab"
 }
@@ -264,8 +284,10 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime
     if count == 0 || b.active != associated_number(events,Apple.selector(c"arteryInputTab")) { return }
     let code = associated_number(events,pending)
     if code > b.keys.len() { return }
-    // Code zero is reserved for a tab chosen in the palette.
-    if code == 0 && Apple.attached(events,Apple.selector(c"arteryPaletteChoice")).is_none() { return }
+    // Code zero is reserved for a tab chosen in the palette or returning
+    // from a Side Trip via Escape.
+    let trip = associated_number(events,Apple.selector(c"arteryTripChoice")) != 0
+    if code == 0 && !trip && Apple.attached(events,Apple.selector(c"arteryPaletteChoice")).is_none() { return }
     let command = if code == 0 { "select" } else { b.keys[code-1].command.clone() }
     let step = step_shortcut(command) || command == "select"
     let app = Apple.app(Apple.application_class())
@@ -288,9 +310,13 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime
                 return
             }
             for j in 0..count {
+                let ev = Apple.at_index(events,j)
+                // Escape keyDown was consumed by the Side Trip return. Never
+                // deliver its orphan keyUp to the restored home document.
+                if trip && j == 0 && Apple.event_type(ev) == 11 && Apple.input_code(ev) == 53 { continue }
                 if !b.accepts_key(page.view) || Apple.loading(page.view) ||
                     revision != associated_number(page.observer,doc) { return }
-                Apple.send_event(app,Apple.at_index(events,j))
+                Apple.send_event(app,ev)
             }
             return
         }

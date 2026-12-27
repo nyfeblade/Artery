@@ -286,4 +286,100 @@ priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,PaletteInput,LoadCheck,ui
     check_background(app)
     std.sys.Stdio.eprintln("PASS loading, stale and refused page input yielded only the later explicit browser field shortcut")
     std.sys.Stdio.eprintln("PASS pending focus kept its batch, unsafe or repeated shortcuts did not redirect any held text")
+    check_trip_escape_handoff(app,cls,menu)
+}
+
+priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
+    needs { Apple,InputCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let pending = Apple.selector(c"arteryPendingKeys")
+    let ret = Apple.selector(c"arteryTripReturn")
+    let esc_key = Apple.selector(c"arteryTripEscape")
+    let first = Apple.selector(c"firstResponder")
+    let doc = Apple.selector(c"arteryFileDocument")
+    // 1. Escape in a focused Side Trip web view holds trailing keys, skips the
+    //    orphan Escape keyUp and prepares a home-document focus check on return.
+    let b = keyboard_model(cls,1)
+    let home = 1u64
+    let i_home = b.make_view(home,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    b.pages[i_home].address = "https://notes.test/live/1"
+    b.pages[i_home].committed = true
+    set_associated_number(b.pages[i_home].observer,doc,7)
+    let away = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(home) }
+    assert away == 2
+    b.active = away
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    let i_away = b.make_view(away,Rect { x:326.0,y:0.0,w:314.0,h:480.0 })
+    b.pages[i_away].address = "https://notes.test/away"
+    b.pages[i_away].committed = true
+    set_associated_number(b.pages[i_away].observer,doc,9)
+    set_associated_number(b.window,esc_key,away)
+    Apple.attach(b.window,first,b.pages[i_away].view,1)
+    // Repeated Escape and modified Escape are ignored.
+    let rep_esc = fixture_key(cls,b.window,10,"\u{1b}",53,0,true)
+    assert !trip_escape_for(b.window,rep_esc,true)
+    Apple.release(rep_esc)
+    let mod_esc = fixture_key(cls,b.window,10,"\u{1b}",53,1048576,false)
+    assert !trip_escape_for(b.window,mod_esc,true)
+    Apple.release(mod_esc)
+    // Background window refuses Escape.
+    let bg_esc = fixture_key(cls,b.window,10,"\u{1b}",53,0,false)
+    assert !trip_escape_for(b.window,bg_esc,false)
+    Apple.release(bg_esc)
+    // Real foreground Escape creates a pending batch and holds keyUp + typed text.
+    let esc_down = fixture_key(cls,b.window,10,"\u{1b}",53,0,false)
+    assert trip_escape_for(b.window,esc_down,true)
+    Apple.release(esc_down)
+    assert associated_number(b.window,ret) == away
+    let esc_up = fixture_key(cls,b.window,11,"\u{1b}",53,0,false)
+    assert window_input(esc_up,menu).is_none()
+    Apple.release(esc_up)
+    hold_key(cls,b.window,menu,"a",0,0)
+    assert b.commit_trip(away,false) && b.active == home
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    assert b.split.left == 0
+    b.bind_trip_input(away,true)
+    assert b.defer_keys
+    let .Some(held) = Apple.attached(b.window,pending) else { assert false; return }
+    assert Apple.count(held) == 3 && associated_number(held,Apple.selector(c"arteryInputTab")) == home
+    assert associated_number(held,doc) == 7
+    // Changing the home document before delivery discards the held batch.
+    Apple.attach(b.window,first,b.pages[i_home].view,1)
+    set_associated_number(b.pages[i_home].observer,doc,8)
+    b.finish_input()
+    assert Apple.attached(b.window,pending).is_none()
+    // 2. Escape followed immediately by ⌘K and "d" yields the palette shortcut
+    //    directly without waiting for the home document focus check.
+    let away2 = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(home) }
+    b.active = away2
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    let i_away2 = b.make_view(away2,Rect { x:326.0,y:0.0,w:314.0,h:480.0 })
+    set_associated_number(b.window,esc_key,away2)
+    Apple.attach(b.window,first,b.pages[i_away2].view,1)
+    let esc2 = fixture_key(cls,b.window,10,"\u{1b}",53,0,false)
+    assert trip_escape_for(b.window,esc2,true)
+    Apple.release(esc2)
+    let esc2_up = fixture_key(cls,b.window,11,"\u{1b}",53,0,false)
+    assert window_input(esc2_up,menu).is_none()
+    Apple.release(esc2_up)
+    hold_key(cls,b.window,menu,"k",40,1048576)
+    hold_key(cls,b.window,menu,"d",2,0)
+    assert b.commit_trip(away2,false) && b.active == home
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    b.bind_trip_input(away2,true)
+    replay_palette(mut b,app,"d")
+    // 3. A refused Side Trip return clears its pending batch cleanly.
+    let away3 = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(home) }
+    b.active = away3
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    let i_away3 = b.make_view(away3,Rect { x:326.0,y:0.0,w:314.0,h:480.0 })
+    set_associated_number(b.window,esc_key,away3)
+    Apple.attach(b.window,first,b.pages[i_away3].view,1)
+    let esc3 = fixture_key(cls,b.window,10,"\u{1b}",53,0,false)
+    assert trip_escape_for(b.window,esc3,true)
+    Apple.release(esc3)
+    b.bind_trip_input(away3,false)
+    assert Apple.attached(b.window,pending).is_none()
+    close_keyboard(move b)
+    check_background(app)
+    std.sys.Stdio.eprintln("PASS Side Trip Escape held trailing input for the home page, yielded immediate ⌘K and cleared stale or refused returns")
 }

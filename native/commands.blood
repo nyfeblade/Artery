@@ -294,9 +294,10 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     if Apple.attached(b.window,back) is .Some(target) {
         let away = Apple.value(target)
         Apple.associate(b.window,back,.None,1)
-        if !b.covered && b.find_owner == 0 && b.prompt.ticket == 0 && foreground_window(b.window) {
-            b.end_trip(away,false)
-        }
+        let returned = !b.covered && b.find_owner == 0 && b.prompt.ticket == 0 && foreground_window(b.window) &&
+            b.commit_trip(away,false)
+        if returned { b.present() }
+        b.bind_trip_input(away,returned)
     }
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox

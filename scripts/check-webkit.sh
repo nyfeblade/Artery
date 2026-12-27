@@ -27,7 +27,7 @@ cp tests/detached_keys.blood.in "$root/app/keys.blood"
 cp tests/detached_quotes.blood.in "$root/app/quotes.blood"
 cp tests/detached_ime.blood.in "$root/app/ime.blood"
 sed '/"@indirect"/a\
-            "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
+            "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "interpretKeyEvents:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
             "pasteboardWithUniqueName", "releaseGlobally", "stringForType:",\
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "characters", "artery_test_key_flag", "artery_test_key_object", "artery_test_key_forward",\
             "arteryWebLink:reply:", "NSAppleEventDescriptor", "appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:", "descriptorWithString:", "setParamDescriptor:forKeyword:",\

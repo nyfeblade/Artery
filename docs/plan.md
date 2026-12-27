@@ -82,6 +82,8 @@ Version 0.54.0 adds [Bring Back](blood-host.md#bring-back) to Side Trips. The de
 
 Version 0.55.0 [keeps address drafts and selections](blood-host.md#055-verification) across repeated ⌘L and palette dismissal. The offscreen Mac text client accepted repeated accents and Japanese composition after an emoji. Trace the older typing discrepancy using synthetic event counts and field revisions. A real input source and foreground focus still need an approved interactive test.
 
+Version 0.56.0 [holds trailing input across Side Trip Escape](blood-host.md#056-verification), clears all window associated objects on close and replays the two-tab `draft 1 f` query through Blood UI’s `interpretKeyEvents:` offscreen. Every synthetic key produced one byte and one field revision for both `keyCode = 0` and physical key codes. The historical 0.45 extra-byte failure did not recur offscreen and still awaits an approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

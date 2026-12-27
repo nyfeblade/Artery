@@ -11,6 +11,7 @@ extern service ImeCheck {
     fn add_focus(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,u64) -> bool>,types:std.ffi.CStr) -> bool = "class_addMethod"
     @objc("initWithFrame:") fn view(raw:Cocoa,move frame:Rect) -> Cocoa
     @objc("setShellHandle:") fn attach(view:Cocoa,handle:u64)
+    @objc("interpretKeyEvents:") fn interpret(view:Cocoa,events:Cocoa)
     @objc("setMarkedText:selectedRange:replacementRange:") fn mark(view:Cocoa,text:Cocoa,move sel:ImeSpan,move replace:ImeSpan)
     @objc("insertText:replacementRange:") fn insert(view:Cocoa,text:Cocoa,move replace:ImeSpan)
     @objc("unmarkText") fn unmark(view:Cocoa)
@@ -164,8 +165,70 @@ priv fn check_ime(app:Cocoa) needs { Apple,LoadCheck,ImeCheck,InputCheck,ui.Wind
     assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.field.value == "café東京" }
     b.act(Request { name:"page" })
     assert Apple.responder(b.window) is .Some(page) && page.raw == b.pages[0].view.raw
+    // Replay the exact two-tab palette first-query sequence through the real
+    // UiMetalView -interpretKeyEvents: path with both keyCode=0 (Trial.type_in)
+    // and physical keyCodes, verifying revisions and byte counts at every step.
+    let _ = std.hot.with_box_mut<Window,u64>(handle) { mut w =>
+        assert w.session.update(1,"https://notes.test/live/1","Draft 1 frame 1")
+        let second = w.session.open(false)
+        assert second == 3 && w.session.update(second,"https://notes.test/live/2","Draft 2 frame 1")
+        w.tabs_revision += 1
+        second
+    }
+    b.active = 3
+    let _ = b.make_view(3,Rect { x:0.0,y:0.0,w:800.0,h:440.0 })
+    b.pages[0].address = "https://notes.test/live/1"
+    b.pages[0].committed = true
+    b.pages[1].address = "https://notes.test/live/2"
+    b.pages[1].committed = true
+    set_associated_number(b.pages[0].observer,Apple.selector(c"arteryFileDocument"),1)
+    set_associated_number(b.pages[1].observer,Apple.selector(c"arteryFileDocument"),1)
+    project_external_tab(b,"https://notes.test/live/2")
+    let rev_before = std.hot.with_box<Desktop,u64>(slot) { d => d.state.palette.query.rev }
+    b.act(Request { name:"commands" })
+    render_desktop(slot)
+    b.palette_choice()
+    let query = "draft 1 f"
+    let codes = [2u16,15u16,0u16,3u16,17u16,49u16,18u16,49u16,3u16]
+    for mode in [0u64,1u64] {
+        if mode == 1 {
+            ime_key(slot,.Escape,ui.Mods {})
+            std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.outbox.clear() }
+            b.covered = false
+            b.act(Request { name:"commands" })
+            render_desktop(slot)
+            b.palette_choice()
+        }
+        let prev_rev = std.hot.with_box<Desktop,u64>(slot) { d => d.state.palette.query.rev }
+        assert mode == 0 || prev_rev == 0
+        for i in 0..query.len() {
+            let part = query[i..i+1]
+            let s = apple_string(part)
+            let code = if mode == 0 { 0u16 } else { codes[i] }
+            let ev = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },0,
+                Apple.clock(8).to_f64()/1000000000.0,0,.None,s,s,false,code)
+            let list = Apple.single(Apple.list_class(),ev)
+            ImeCheck.interpret(view,list)
+            Apple.release(s)
+            ime_pump(slot)
+            let (len,rev,top_id) = std.hot.with_box<Desktop,(u64,u64,u64)>(slot) { d =>
+                let id = if d.state.palette.count() != 0 { d.state.palette.row(0).id } else { 0 }
+                (d.state.palette.query.value.len(),d.state.palette.query.rev,id)
+            }
+            if len != i+1 {
+                std.sys.Stdio.eprintln("DIAG mode=$mode step=$i code=$code expected=${i+1} got=$len rev=$rev prev=$prev_rev")
+                assert false
+            }
+            assert rev == prev_rev+1
+            prev_rev = rev
+            if i+1 == query.len() { assert top_id == 1 }
+        }
+        assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.palette.query.value == query }
+    }
+    let _ = rev_before
     check_background(app)
     ImeCheck.attach(view,0)
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS Escape from the palette restored the address responder and selected emoji, repeated Open Location preserved Undo")
+    std.sys.Stdio.eprintln("PASS offscreen interpretKeyEvents matched exact byte counts and revisions for two-tab palette query (keyCode 0 and physical codes)")
 }

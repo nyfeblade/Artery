@@ -139,12 +139,17 @@ fn NativeWindow.commit_trip(mut b:NativeWindow,away:u64,keep:bool) -> bool needs
 }
 
 // Leave Escape to overlays, modal sheets, text composition and full-screen
-// video. A repeated key must never affect a second page.
+// video. A repeated key must never affect a second page. Hold following keys
+// from the same batch until the split dissolves and the home page has focus.
 pub fn trip_escape(window:Cocoa,event:Cocoa) -> bool needs { Apple } {
+    trip_escape_for(window,event,foreground_window(window))
+}
+
+pub fn trip_escape_for(window:Cocoa,event:Cocoa,foreground:bool) -> bool needs { Apple } {
     if Apple.input_code(event) != 53 || (Apple.event_flags(event) & 0xfffe0000) != 0 ||
         Apple.repeating(event) { return false }
     let away = associated_number(window,Apple.selector(c"arteryTripEscape"))
-    if away == 0 || !foreground_window(window) { return false }
+    if away == 0 || !foreground { return false }
     let .Some(focus) = Apple.responder(window) else { return false }
     if !Apple.kind(focus,Apple.view_class()) { return false }
     let web = focus
@@ -154,6 +159,10 @@ pub fn trip_escape(window:Cocoa,event:Cocoa) -> bool needs { Apple } {
     }
     if Apple.fullscreen_state(web) != 0 { return false }
     if Apple.responds(focus,Apple.selector(c"hasMarkedText")) && Apple.composing(focus) { return false }
+    let events = Apple.make(Apple.array())
+    set_associated_number(events,Apple.selector(c"arteryTripChoice"),away)
+    Apple.attach(window,Apple.selector(c"arteryPendingKeys"),events,1)
+    Apple.release(events)
     set_associated_number(window,Apple.selector(c"arteryTripReturn"),away)
     true
 }

@@ -89,16 +89,17 @@ pub struct Trial {
 // Wait until the field shows the previous ASCII byte before posting the
 // next one. The test never edits a Blood model to simulate a key.
 pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple,std.sys.Stdio } {
-    let value = std.hot.with_box<Desktop,str>(b.slot) { d =>
-        if palette { d.state.palette.query.value.clone() }
-        else if !d.state.page && !d.state.editing { d.state.home_field.value.clone() }
-        else { d.state.field.value.clone() }
+    let (value,rev) = std.hot.with_box<Desktop,(str,u64)>(b.slot) { d =>
+        if palette { (d.state.palette.query.value.clone(),d.state.palette.query.rev) }
+        else if !d.state.page && !d.state.editing { (d.state.home_field.value.clone(),d.state.home_field.rev) }
+        else { (d.state.field.value.clone(),d.state.field.rev) }
     }
     if value.len() < t.typed { return false }
     if !text.starts_with(value) || value.len() != t.typed {
         let stage = t.stage
         let typed = t.typed
         let count = value.len()
+        let tab = b.active
         // Classify an unexpected input without logging the user's text.
         let field = if palette { "palette" } else { "address" }
         let reason = if count == typed+1 && typed > 0 && typed <= text.len() && value.starts_with(text[0..typed]) &&
@@ -106,7 +107,7 @@ pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool n
             else if text.starts_with(value) { "ahead of posted input" }
             else if count > typed && typed <= text.len() && value.starts_with(text[0..typed]) { "additional input" }
             else { "different prefix" }
-        std.sys.Stdio.eprintln("Unexpected $field at step $stage, expected $typed bytes and received $count ($reason)")
+        std.sys.Stdio.eprintln("Unexpected $field at step $stage (tab $tab, rev $rev), expected $typed bytes and received $count ($reason)")
         assert false
     }
     if value == text {

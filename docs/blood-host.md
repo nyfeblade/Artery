@@ -1,4 +1,4 @@
-# Artery Blood 0.55.0 for macOS
+# Artery Blood 0.56.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -32,7 +32,7 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 
 ## Side Trips
 
-With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other page in its own tab so any edits there stay open. Click the checkmark on the right to keep both pages in Split View instead. Both choices are in the Browse menu during a trip.
+With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other page in its own tab so any edits there stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. Both choices are in the Browse menu during a trip.
 
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
 
@@ -365,6 +365,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.56 verification
+
+Pressing **Escape** to leave a Side Trip now holds trailing keystrokes in the same AppKit event batch rather than letting them reach the departing page. When the return lands on the original document, Artery delivers the held input to the home page after checking its document revision, skips the trailing Escape key-up event, or yields directly to a following **⌘K**, **⌘L** or **⌘T**. Stale documents and refused returns clear the held batch. Closing a window now also clears all window associated objects in [window.blood](../native/window.blood).
+
+As part of tracing the [0.45 typing discrepancy](#045-verification), the [Mac text test](../tests/detached_ime.blood.in) now drives Blood UI’s `UiMetalView -interpretKeyEvents:` directly with the exact two-tab `draft 1 f` query using both `keyCode = 0` and physical key codes. Every step produced exactly one byte and incremented the field revision by one. [Trial.type_in](../native/smoke.blood) now records the tab ID and field revision on byte-count mismatches without logging typed text. The [keyboard handoff test](../tests/detached_keys.blood.in) exercises Side Trip Escape handoff, trailing typing, immediate **⌘K**, stale home documents and refused returns.
+
+[Both Blood runners](results/blood-host/0.56/core.log) passed 137 checks each, and the seven Python helper unit tests, 24 ad-rule checks and all [detached WebKit and text checks](results/blood-host/0.56/detached.log) passed. See the [arm64 build](results/blood-host/0.56/linkage.txt). The historical 0.45 two-byte failure did not reproduce offscreen; physical keyboards, system input sources and foreground focus transitions still require an approved foreground run.
 
 ## 0.55 verification
 
