@@ -50,12 +50,25 @@ TOOLBAR = """
         }"""
 
 
+def interval(options):
+    values = [arg for arg in options if arg.startswith("--interval-ms=")]
+    if not values:
+        return None
+    raw = values[0].split("=", 1)[1]
+    if len(values) != 1 or not (raw.isascii() and raw.isdecimal() and len(raw) <= 3 and 16 <= int(raw) <= 500):
+        raise SystemExit("Supply one --interval-ms=16 through --interval-ms=500")
+    return int(raw)
+
+
 def validate(args):
+    period = interval(args[2:])
+    flags = {arg for arg in args[2:] if not arg.startswith("--interval-ms=")}
     if (not __debug__ or len(args) < 2 or args[0] not in ("keys:100", "palette-icons:100")
             or args[1].startswith("-") or not args[1].endswith(".json")
-            or {"--detach", "--saver"}.issubset(args[2:])
-            or set(args[2:]) - {"--detach", "--burst", "--settle", "--saver", "--toolbar"}):
-        raise SystemExit("Use scripts/blood-host.sh --test-frames keys:100 output.json [--toolbar] [--detach | --saver] [--burst] [--settle]")
+            or (period and (args[0] != "keys:100" or "--toolbar" not in flags or "--burst" in flags))
+            or {"--detach", "--saver"}.issubset(flags)
+            or flags - {"--detach", "--burst", "--settle", "--saver", "--toolbar"}):
+        raise SystemExit("Use scripts/blood-host.sh --test-frames keys:100 output.json [--toolbar] [--detach | --saver] [--burst | --interval-ms=33] [--settle]")
 
 
 def stage(root, options):
@@ -105,6 +118,28 @@ def stage(root, options):
         t.stage = 2
     }
     if t.stage == 5 {""")
+    period = interval(options)
+    if period:
+        # In this mode issue the next shortcut on a timer after dispatch,
+        # independently of a document's animation or title callbacks. Count
+        # only confirmed selections. The final dwell lets late frames arrive.
+        hook = "        if t.chrome == 0 { t.chrome = Apple.clock(8)-t.began }"
+        patch("shortcut_checks", hook, hook + """
+        if t.via == "keys" {
+            assert b.pages[id-1].commits == 1 && b.pages[id-1].finishes == 1
+            let stamp = t.began
+            let selection = t.selection
+            let submitted = t.chrome
+            std.sys.Stdio.eprintln("JUMP $id $stamp")
+            std.sys.Stdio.eprintln("TIMING $id $selection $submitted")
+            t.checked += 1
+            t.passed = t.checked == t.live
+            t.stage = 7
+            t.began = if t.passed { Apple.clock(8)+200000000 } else { stamp+PERIOD }
+            t.ticks = 0
+            return false
+        }""".replace("PERIOD", str(period * 1_000_000)))
+        return
     patch("shortcut_checks", "            return true\n        }\n        t.stage = 2\n    }\n    t.ticks = 0",
           """        }
         t.stage = 7
@@ -162,18 +197,36 @@ def analyze(lines, order, options):
         result["previousBefore"].append(sum(w > 0 for w in before))
     for key in ("firstMs", "updatedMs"):
         durations = sorted(t for t in result[key] if t is not None)
+        if not durations and key == "updatedMs" and interval(options):
+            print("No page repaint observed during timed switches")
+            continue
         assert durations, "No valid marker observations"
         print(key, "observed", len(durations), "of", len(order), "p95 among observations",
               round(durations[math.ceil(.95*len(durations))-1], 2),
               "over 50 ms", sum(t > 50 for t in durations))
     if "--toolbar" in options:
         result["toolbar"] = compare_frames(jumps, pixels)
+    gaps = [(b[1]-a[1])/1e6 for a, b in zip(jumps, jumps[1:])]
+    result["gapsMs"] = gaps
+    if period := interval(options):
+        assert min(gaps) >= period
+        result["intervalMs"] = period
+        print("Shortcut spacing in ms, requested/min/median/max", period, min(gaps), sorted(gaps)[49], max(gaps))
     return result
 
 
 def compare_frames(jumps, pixels):
     paired, toolbar, mismatch, covered, unreadable = [], [], [], [], []
     timeline = []
+    # The order visits each destination once. A late pair still represents
+    # a displayed tab, but never qualifies as a match before the next key.
+    starts = dict(jumps)
+    assert len(starts) == len(jumps)
+    seen = {}
+    for at, _, word, address in pixels:
+        if address in starts and word > 0 and (word & 127) == address and at >= starts[address]:
+            seen.setdefault(address, (at-starts[address])/1e6)
+    eventual = [seen.get(tab) for tab, _ in jumps]
     for n, (tab, begin) in enumerate(jumps):
         end = jumps[n+1][1] if n+1 < len(jumps) else pixels[-1][0] + 1
         both = bar = None
@@ -203,8 +256,9 @@ def compare_frames(jumps, pixels):
     print("Matched toolbar and page", len(paired)-paired.count(None), "of", len(jumps),
           "before next switch, mismatched frames", sum(mismatch), "covered", sum(covered),
           "unreadable", sum(unreadable))
-    assert any(t is not None for t in paired), "No paired markers observed"
-    return dict(addressMs=toolbar, pairedMs=paired, mismatch=mismatch, covered=covered,
+    print("Distinct destinations matched including late frames", len(seen))
+    assert seen, "No paired markers observed"
+    return dict(addressMs=toolbar, pairedMs=paired, eventualMs=eventual, mismatch=mismatch, covered=covered,
                 unreadable=unreadable, frames=timeline)
 
 

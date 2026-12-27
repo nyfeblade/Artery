@@ -8,6 +8,71 @@ pub fn wait_until(limit:u64,now:u64,deadline:u64) -> u64 {
     std.num.min(limit,(deadline-now-1)/1000000+1)
 }
 
+// Keep a newly selected page and its toolbar together. A title callback
+// can arrive while the switch is still reaching the display. Record the
+// title immediately, but let the next selection include it in its frame.
+// Nothing else waits, and repeated title changes never extend the timer.
+@derive(Copy)
+pub enum PageUpdate { Quiet, Title, Immediate }
+
+@derive(Copy)
+pub struct TitlePaint {
+    until:u64 = 0
+    rapid:bool = false
+    pending:bool = false
+}
+
+pub fn TitlePaint.switched(mut t:TitlePaint,now:u64) {
+    // One ordinary selection never delays paint. Coalesce only when
+    // switches are closer together than the time to display one tab.
+    t.rapid = now < t.until
+    t.until = now+22000000
+    t.pending = false
+}
+
+pub fn TitlePaint.deadline(t:TitlePaint) -> u64 {
+    if t.pending { t.until } else { 0 }
+}
+
+pub fn TitlePaint.request(mut t:TitlePaint,update:PageUpdate,now:u64) -> bool {
+    if update is .Immediate { return true }
+    if update is .Title {
+        if !t.rapid || now >= t.until { return true }
+        t.pending = true
+    }
+    t.pending && now >= t.until
+}
+
+test "only rapid switches hold title paint and only until the original deadline" {
+    let t = TitlePaint {}
+    let start = 70000000u64
+    assert t.request(.Title,start)
+    t.switched(start-16000000)
+    assert t.request(.Title,start-6000000)
+    t.switched(start)
+    assert t.deadline() == 0
+    assert !t.request(.Title,start+5000000)
+    let due = t.deadline()
+    assert due > start && due <= start+25000000
+    assert wait_until(1000,due-1,t.deadline()) == 1
+    assert !t.request(.Title,due-1) && t.deadline() == due
+    assert t.request(.Quiet,due)
+    assert t.request(.Title,due+1)
+    t.switched(due+100000)
+    assert t.request(.Title,due+200000)
+}
+
+test "other changes publish pending titles immediately and the next tab starts clean" {
+    let t = TitlePaint {}
+    t.switched(50)
+    t.switched(100)
+    assert !t.request(.Title,101) && t.pending
+    assert t.request(.Immediate,102)
+    t.switched(103)
+    assert t.deadline() == 0 && !t.request(.Quiet,104)
+    assert t.request(.Immediate,105)
+}
+
 test "event waits round up once and respect the earliest window or save" {
     let now = 8015000000u64
     assert wait_until(1000,now,0) == 1000

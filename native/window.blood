@@ -47,6 +47,7 @@ pub struct NativeWindow {
     mounted_left:u64 = 0
     mounted_right:u64 = 0
     warm:WarmViews = WarmViews {}
+    titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
     peer_busy:bool = false
     peer_tint:u64 = 0
@@ -210,6 +211,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
     if b.dirty || b.defer_keys || b.has_commands() { return 0 }
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
     wait = wait_until(wait,now,b.warm.deadline())
+    wait = wait_until(wait,now,b.titles.deadline())
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -261,14 +263,14 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let peer_busy = false
     let peer_tint = 0u64
     let adaptive = !contrast && (b.look.layout == 0 || peer != 0)
+    let now = Apple.clock(8)
     for i in 0..b.pages.len() {
         let active = b.pages[i].id == b.active
         let beside = b.pages[i].id == peer
-        let events = b.pages[i].changed
-        b.pages[i].changed = false
-        if !active && !beside && !events { continue }
-        if b.pages[i].refresh(b.handle) || events {
-            b.dirty = true
+        if !active && !beside && b.pages[i].update is .Quiet { continue }
+        let update = b.pages[i].refresh(b.handle)
+        if !(update is .Quiet) {
+            if b.titles.request(update,now) { b.dirty = true }
             let arrived = b.pages[i].visit
             b.pages[i].visit = false
             if !b.temporary && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
@@ -289,7 +291,8 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         b.peer_busy = peer_busy
         b.peer_tint = peer_tint
     }
-    if !b.dirty { b.project_icons(false); return }
+    if !b.dirty && !b.titles.request(.Quiet,now) { b.project_icons(false); return }
+    b.titles.pending = false
     b.dirty = false
     let host = ""
     let url = ""

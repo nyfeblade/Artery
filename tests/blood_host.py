@@ -449,6 +449,16 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             print(f"PASS {count} numbered switches among tabs 1–8 and {count}, one GET per page")
         elif via:
             print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
+        if marker and window_frames.interval(sys.argv[4:]):
+            # Timed repeats advance after the browser submits a frame. Only
+            # the display observer can tell which destinations were shown.
+            assert all(len(row) == 3 and 0 < row[1] <= row[2] for row in records)
+            result["selectionMs"] = [row[1] / 1e6 for row in records]
+            result["chromeMs"] = [row[2] / 1e6 for row in records]
+            result["windowFrames"] = window_frames.analyze(lines, result["order"], sys.argv[4:])
+            Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")
+            server.shutdown()
+            sys.exit(0)
         measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]
         if typing:
             measures = ["selectionMs", "throughEditTitleMs", "chromeMs"]

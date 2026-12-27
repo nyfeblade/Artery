@@ -1,5 +1,25 @@
 namespace artery
 
+// Title changes can share the next frame. In either delivery order,
+// another notification in the same batch must still get a full refresh.
+priv fn check_title_events(mut page:Surface,handle:u64) needs { Apple,std.sys.Stdio } {
+    let target = page.observer.raw
+    assert page.update is .Quiet
+    for code in [TITLE_EVENT,5u64,TITLE_EVENT] { page_event(target,code) }
+    page.read_events()
+    assert page.refresh(handle) is .Immediate
+    page_event(target,5)
+    page_event(target,TITLE_EVENT)
+    page.read_events()
+    assert page.refresh(handle) is .Immediate
+    page_event(target,TITLE_EVENT)
+    page_event(target,TITLE_EVENT)
+    page.read_events()
+    assert page.refresh(handle) is .Title && page.update is .Quiet
+    assert page.refresh(handle) is .Quiet
+    std.sys.Stdio.eprintln("PASS mixed title and page notifications publish immediately in either order")
+}
+
 // Run these checks with normal app waits. The page title is changed by a
 // timer in WebKit. A separate AppKit timer delivers the browser shortcut.
 pub fn Trial.wake_checks(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
@@ -10,6 +30,7 @@ pub fn Trial.wake_checks(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,s
         0 => b.load("$base/wake")
         1 => {
             if !ready(b,"Quiet") { return false }
+            check_title_events(mut b.pages[0],b.handle)
             t.began = now
         }
         2 => {
@@ -22,6 +43,8 @@ pub fn Trial.wake_checks(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,s
             let ms = wall-sent
             std.sys.Stdio.eprintln("Wake title delay $ms ms")
             std.sys.Stdio.eprintln("PASS a WebKit title callback interrupted the ordinary idle wait")
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.page_title == title }
+            std.sys.Stdio.eprintln("PASS one ordinary title change reached the toolbar on the same turn")
             let text = apple_string("k")
             defer Apple.release(text)
             let app = Apple.app(Apple.application_class())

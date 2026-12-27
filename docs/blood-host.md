@@ -1,4 +1,4 @@
-# Artery Blood 0.43.0 for macOS
+# Artery Blood 0.44.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -281,6 +281,55 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.44 verification
+
+### Rapid tab changes
+
+With a 16 ms minimum between shortcuts, the window showed conflicting page and address markers during **77 of 200 switches in 0.43 and 21 of 200 in 0.44**. The test saw 24 correct destinations before the next key in 0.43 and 26 in 0.44. Including late frames, that count rose from 197 to 200 out of 200. Six intervals in 0.44 had no captured frame. A timer can send the next key before the display shows the last selection.
+
+With a 33 ms minimum, both builds showed conflicting markers in 9 of 200 intervals. All 200 destinations in each build matched before the next key. These tests cover one Mac and one local origin. A missing observation cannot establish whether the tab appeared.
+
+When consecutive single-page selections are less than 22 ms apart, Artery can include a title repaint in the next switch. It updates the page, session and history immediately. If there is no more input, the window asks to redraw by 22 ms after the last switch. Title events cannot extend the deadline. The 22 ms window covers the typical fastest repeats on this test Mac and ends before the slower series. A busy event loop can still present a later frame.
+
+[The callback queue](../native/events.blood) distinguishes titles from URL, color and capture changes. [Page updates](../native/pages.blood) check for an actual address change even when the notification only mentions the title. A mixed batch, another change that redraws the window, or the next tab selection includes any pending title. The [deadline](../core/event_wait.blood) only shortens the normal wait when there is a title to show. Artery does not wait for a page callback before accepting input.
+
+### Measuring missed and late frames
+
+The [frame tests](../tests/window_frames.py) used fresh copies of 0.43 (eccd8f1) and 0.44 with the same 0.44 test harness. Each row represents one launch with 100 loopback pages, 100 shortcuts, one GET per page and no reloads. Each linked file contains the measurements. The timed runs started with 0.43 at 16 ms and 0.44 at 33 ms. The repeats reversed the order. For the two runs without a timer, 0.44 ran first with no pause and 0.43 first with the pause.
+
+**Gap** is the median interval between actual keypresses, in milliseconds. **Mismatch** counts intervals containing at least one disagreement. **Frames** counts the conflicting frames themselves. **Empty** counts intervals without a readable pair of markers. **Before next** counts destinations seen with both markers matching before the next shortcut. **Seen** includes matches recorded after subsequent shortcuts. **Match p95** is the 95th percentile in milliseconds from the requested shortcut to the first correct pair, among observed destinations. The final interval ends at the end of recording.
+
+| Test | Build | Gap | Mismatch | Frames | Empty | Before next | Seen | Match p95 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 ms | [0.43](results/blood-host/0.44/rapid-old.json) | 17.72 | 34 | 37 | 0 | 13 | 98 | 27.50 |
+| 16 ms | [0.44](results/blood-host/0.44/rapid-new.json) | 17.14 | 8 | 8 | 3 | 11 | 100 | 25.02 |
+| 16 ms repeat | [0.43](results/blood-host/0.44/rapid2-old.json) | 17.73 | 43 | 46 | 0 | 11 | 99 | 26.78 |
+| 16 ms repeat | [0.44](results/blood-host/0.44/rapid2-new.json) | 16.87 | 13 | 13 | 3 | 15 | 100 | 25.14 |
+| 33 ms | [0.43](results/blood-host/0.44/regular-old.json) | 35.57 | 7 | 7 | 0 | 100 | 100 | 25.30 |
+| 33 ms | [0.44](results/blood-host/0.44/regular-new.json) | 35.65 | 3 | 3 | 0 | 100 | 100 | 25.25 |
+| 33 ms repeat | [0.43](results/blood-host/0.44/regular2-old.json) | 35.65 | 2 | 2 | 0 | 100 | 100 | 25.48 |
+| 33 ms repeat | [0.44](results/blood-host/0.44/regular2-new.json) | 35.71 | 6 | 6 | 0 | 100 | 100 | 25.83 |
+| No pause | [0.43](results/blood-host/0.44/burst-old.json) | 33.67 | 47 | 50 | 0 | 52 | 100 | 32.93 |
+| No pause | [0.44](results/blood-host/0.44/burst-new.json) | 79.21 | 22 | 23 | 5 | 63 | 99 | 36.46 |
+| 50 ms pause | [0.43](results/blood-host/0.44/pace-old.json) | 67.07 | 3 | 3 | 0 | 100 | 100 | 30.30 |
+| 50 ms pause | [0.44](results/blood-host/0.44/pace-new.json) | 66.98 | 1 | 1 | 0 | 100 | 100 | 30.47 |
+
+The no-pause test in 0.44 did not capture a matching frame for tab 4. It recorded page 4 with address 3, then page 5 with address 4. Both builds confirmed every draft in that test. Their median gaps differed by over 45 ms, so they do not constitute a fixed-rate comparison.
+
+A conflicting frame belongs to the interval in which it appears. For example, if tab 2 appears with tab 1’s address just after the user requests tab 3, that conflict counts in the third interval. Eventual matches are assigned to the requested destination, once per tab. In total 0 frames were unreadable or covered. An interval with no captured frame is distinct from a captured frame in which the markers are unreadable.
+
+The timed test posts the next key after both the timer and the preceding browser submission. It does not require a response from WebKit. The other two tests wait for two page animation callbacks, a draft and DOM check and a title update. One proceeds directly to the next key. The other adds 50 ms. As in [0.43](#043-verification), the markers measure the address model and page within one captured window. The test cannot verify cross-site address text, physical display latency, unrecorded frames or a speed ranking.
+
+```sh
+scripts/blood-host.sh --test-frames keys:100 .build/rapid.json --toolbar --interval-ms=16
+scripts/blood-host.sh --test-frames keys:100 .build/regular.json --toolbar --interval-ms=33
+scripts/blood-host.sh --test-frames keys:100 .build/burst.json --toolbar --burst
+scripts/blood-host.sh --test-frames keys:100 .build/pace.json --toolbar
+python3 tests/test_window_frames.py
+```
+
+Both [Blood runners](results/blood-host/0.44/core.log) passed 84 tests. The [host run](results/blood-host/0.44/host.log) passed 286 browser checks, including both orders for title and other metadata notifications and a real WebKit title update with the normal idle wait. WebKit logged two empty-path diagnostics on declined saves. Ten approved downloads passed without those warnings. Five [frame analysis tests](../tests/test_window_frames.py) cover mismatches, unreadable frames, interval selection and late observations. The [development binary](results/blood-host/0.44/linkage.txt) excludes the marker and observer.
 
 ## 0.43 verification
 

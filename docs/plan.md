@@ -58,6 +58,8 @@ Version 0.42.0 adds [login autofill commands](blood-host.md#042-verification) sc
 
 Version 0.43.0 gives the displayed pages a [distinct surface in Blood UI](blood-host.md#043-verification) when switching tabs. Keep measuring address and page alignment, including during back-to-back shortcuts, split changes and delayed page updates. Exercise cross-site navigation and real monitors at different refresh rates before treating alignment as verified across sites.
 
+Version 0.44.0 [combines title repaints during rapid tab changes](blood-host.md#044-verification). The new tests separate conflicts, late matches and missing observations. Repeat with changing origins, pages that update their title continuously, other refresh rates and real key repeat. Reduce the remaining mismatch and page reactivation delays without dropping frames or delaying input.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

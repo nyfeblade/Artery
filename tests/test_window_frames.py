@@ -3,7 +3,7 @@ import contextlib
 import io
 import unittest
 
-from window_frames import compare_frames
+from window_frames import compare_frames, interval, validate
 
 
 class TestWindowFrames(unittest.TestCase):
@@ -34,6 +34,7 @@ class TestWindowFrames(unittest.TestCase):
             (108, 110, 2, 2),
         ])
         self.assertEqual(result["pairedMs"], [None, 8/1e6])
+        self.assertEqual(result["eventualMs"], [101/1e6, 8/1e6])
         self.assertEqual(result["covered"], [1, 0])
         self.assertEqual(result["unreadable"], [2, 0])
         self.assertEqual(result["mismatch"], [0, 0])
@@ -41,6 +42,27 @@ class TestWindowFrames(unittest.TestCase):
     def test_no_usable_samples_cannot_pass(self):
         with self.assertRaisesRegex(AssertionError, "No paired markers"):
             self.compare([(5, 20)], [(23, 27, 0, 0)])
+
+    def test_late_pairs_require_the_actual_destination(self):
+        result = self.compare([(3, 100), (1, 200), (2, 300)], [
+            (106, 110, 2, 2),    # Already visible before tab 2 was requested.
+            (305, 310, 131, 3),  # Tab 3 appears two commands late.
+            (314, 320, 129, 129),
+            (315, 321, -1, 1),
+            (319, 329, 2, 2),
+        ])
+        self.assertEqual(result["eventualMs"], [205/1e6, None, 19/1e6])
+        self.assertEqual(result["pairedMs"], [None, None, 19/1e6])
+
+    def test_interval_requires_toolbar_and_next_tab(self):
+        args = ["keys:100", "result.json", "--toolbar", "--interval-ms=16"]
+        validate(args)
+        self.assertEqual(interval(args), 16)
+        for invalid in [args[:2]+args[3:], ["palette-icons:100"]+args[1:], args+["--burst"],
+                        args+["--interval-ms=16"], args[:-1]+["--interval-ms=x"],
+                        args[:-1]+["--interval-ms=15"], args[:-1]+["--interval-ms=501"]]:
+            with self.assertRaises(SystemExit):
+                validate(invalid)
 
 
 if __name__ == "__main__":

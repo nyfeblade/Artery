@@ -123,7 +123,12 @@ pub fn command_window() -> Option<Cocoa> needs { Apple } {
 fn page_event(receiver:u64,code:u64) needs { Apple } {
     let .Some(queue) = Apple.attached(Cocoa {raw:receiver},Apple.selector(c"arteryCommand:")) else { return }
     let pending = Apple.count(queue) != 0
-    if pending && code == 5 { return }
+    if pending {
+        // A title change is the only observation that can wait to paint.
+        // Keep a later URL, capture or color notification in the batch.
+        if code == TITLE_EVENT { return }
+        if code == 5 && Apple.value(Apple.last(queue)) != TITLE_EVENT { return }
+    }
     Apple.push(queue,Apple.number(Apple.number_class(),code))
     if pending { return }
     wake_app()
@@ -136,9 +141,11 @@ pub fn wake_app() needs { Apple } {
     }
 }
 
+pub const TITLE_EVENT:u64 = 13
+
 @c_fn("artery_property_changed")
-pub fn changed_callback(receiver:u64,_sel:u64,_key:u64,_view:u64,_change:u64,_context:u64) {
-    provide { Apple } { page_event(receiver,5) }
+pub fn changed_callback(receiver:u64,_sel:u64,_key:u64,_view:u64,_change:u64,context:u64) {
+    provide { Apple } { page_event(receiver,if context == Apple.selector(c"title").raw { TITLE_EVENT } else { 5 }) }
 }
 
 // WebKit can report cancellation for the previous request after starting

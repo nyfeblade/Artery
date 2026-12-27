@@ -12,7 +12,7 @@ pub struct Surface {
     opener: u64 = 0
     open_child: bool = false
     close_child: bool = false
-    changed: bool = true
+    update: PageUpdate = .Immediate
     visit: bool = false
     message: str = ""
     interrupted: bool = false
@@ -34,8 +34,9 @@ pub struct Surface {
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
     for name in ["title","URL","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
         let key = apple_string(name)
-        if start { Apple.observe(page.view,page.observer,key,0,0) }
-        else { Apple.unobserve(page.view,page.observer,key,0) }
+        let context = if name == "title" { Apple.selector(c"title").raw } else { 0u64 }
+        if start { Apple.observe(page.view,page.observer,key,0,context) }
+        else { Apple.unobserve(page.view,page.observer,key,context) }
         Apple.release(key)
     }
 }
@@ -59,7 +60,11 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
     loop {
         let event = next_event(page.observer)
         if event == 0 { break }
-        page.changed = true
+        if event == TITLE_EVENT {
+            if page.update is .Quiet { page.update = .Title }
+            continue
+        }
+        page.update = .Immediate
         if event == 5 { continue }
         if event == 12 { page.leaving = true; continue }
         if event == 7 { page.open_child = true; continue }
@@ -136,17 +141,22 @@ pub fn Surface.tint(page:Surface) -> u64 needs { Apple } {
     if theme != 0 { theme } else { color_word(Apple.background(page.view)) }
 }
 
-pub fn Surface.refresh(mut page:Surface, session:u64) -> bool needs { Apple } {
+pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Apple } {
+    let update = page.update
+    page.update = .Quiet
     let changed = false
     // A provisional failure can leave the previous document on screen.
     // Keep its identity separate from the new address used for Retry.
-    if page.failed || page.provisional { return false }
-    let .Some(url) = Apple.url(page.view) else { return false }
+    if page.failed || page.provisional { return update }
+    let .Some(url) = Apple.url(page.view) else { return update }
     let address = read_string(Apple.address(url),65536)
     let title = if Apple.title(page.view) is .Some(label) { read_string(label,2048) } else { "" }
     if address != page.address || title != page.title {
         changed = true
-        if address != page.address { page.awaiting_title = false }
+        if address != page.address {
+            update = .Immediate
+            page.awaiting_title = false
+        } else if update is .Quiet { update = .Title }
         let valid = restorable_address(address)
         let safe_title = for c in title.chars() { if c < 32 || c == 127 { break false } } else { true }
         page.address = if valid { address.clone() } else { "" }
@@ -158,7 +168,7 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> bool needs { Apple } {
         }
         page.stored = true
     }
-    changed
+    update
 }
 
 pub fn Surface.caption(page:Surface) -> str {
