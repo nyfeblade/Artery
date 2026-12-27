@@ -4,6 +4,10 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     let previous = b.active
     let w = std.hot.box_take<Window>(b.handle)
     let close = command == "close" || command == "closeCurrent"
+    if close && w.session.index(id).is_none() {
+        std.hot.box_put(b.handle,move w)
+        return
+    }
     if close && w.session.tabs.len() == 1 && b.web().is_none() && b.recovery == 0 {
         b.running = false
         std.hot.box_put(b.handle,move w)
@@ -35,7 +39,7 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
         b.warm.forget(id)
         if b.index(id) is .Some(i) {
             if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
-            if b.pages.try_remove(i) is .Some(old) { old.retire() }
+            if b.pages.try_remove(i) is .Some(old) { old.retire(); b.live_changed = true }
         }
     }
     b.dirty = true
@@ -201,6 +205,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if id == b.active { b.retry_page() }
     } else if cmd == "location" {
         b.open_editor = true
+    } else if cmd == "queueLink" {
+        if r.id == b.active && b.queue_link(r.id,r.value) { b.notify("Opened in background") }
+        else { b.notify("Couldn’t open background tab") }
     } else if cmd == "visit" || cmd == "go" {
         if cmd == "visit" { tab_change(mut b,"new",0) }
         b.load(r.value)

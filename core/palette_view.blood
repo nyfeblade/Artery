@@ -49,8 +49,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
         v.on_key(.Enter,ui.Mods {},pick(.Choose))
-        v.on_key(.Enter,ui.Mods { cmd:true },pick(.Quick { beside:false }))
-        v.on_key(.Enter,ui.Mods { opt:true },pick(.Quick { beside:true }))
+        v.on_key(.Enter,ui.Mods { cmd:true },pick(.Quick { destination:.NewTab }))
+        v.on_key(.Enter,ui.Mods { cmd:true,shift:true },pick(.Quick { destination:.Background }))
+        v.on_key(.Enter,ui.Mods { opt:true },pick(.Quick { destination:.Beside }))
         v.on_key(.Escape,ui.Mods {},pick(.Escape))
         v.on_key(.Down,ui.Mods {},pick(.Step { next:true }))
         v.on_key(.Up,ui.Mods {},pick(.Step { next:false }))
@@ -60,12 +61,12 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Tab,ui.Mods { shift:true },pick(.Source { reverse:true }))
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
-            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else { scope_name(p.search.scope) },hint)
+            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else if p.search.queued { "Queued" } else { scope_name(p.search.scope) },hint)
             if !actions && p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
         if !actions && p.search.scope < 6 {
             v.on_click(pick(.Source {}))
-            v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else { "Change search category" })
+            v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else if p.search.queued { "Next queued tab" } else { "Change search category" })
         }
     }
 }
@@ -102,13 +103,18 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
             } }
             if !nested && p.search.scope < 6 {
+                if p.search.can_queue(selected) {
+                    v.text("background","Background  ⇧⌘↵",muted)
+                    v.on_click(pick(.Quick { destination:.Background }))
+                    v.describe_click_label("Open in Background Tab")
+                }
                 if selected.source == 5 || p.search.web {
                     v.text("visit","New Tab  ⌘↵",muted)
-                    v.on_click(pick(.Quick { beside:false }))
+                    v.on_click(pick(.Quick { destination:.NewTab }))
                     v.describe_click_label("Open in New Tab")
                 } else if selected.source == 1 && selected.can_pair(p.search.beside) {
                     v.text("pair","Split  ⌥↵",muted)
-                    v.on_click(pick(.Quick { beside:true }))
+                    v.on_click(pick(.Quick { destination:.Beside }))
                     v.describe_click_label("Open Beside Current Tab")
                 }
             }
@@ -154,6 +160,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.web && p.query.value.trim() == "?" { "Type a search after ?" }
                         else if p.search.web { "Use a short search phrase or enter an address without ?" }
                         else if p.search.logins { "No matching sites with an approved extension" }
+                        else if p.search.queued && p.search.queued_rows.is_empty() { "⌘-click a link to load it later" }
+                        else if p.search.queued { "No matching queued tabs" }
                         else if !p.query.value.is_empty() { "No matching results" }
                         else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }

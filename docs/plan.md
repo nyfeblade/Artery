@@ -72,6 +72,8 @@ Version 0.49.0 [holds first loads during rule preparation](blood-host.md#049-ver
 
 Version 0.50.0 adds [local login search](blood-host.md#find-an-approved-site). In the [detached provider test](blood-host.md#050-verification), a locked sample provider left both fields empty and an old result expired on reload. Verify the foreground handoff and a real provider with disposable accounts before recommending a switch.
 
+Version 0.51.0 adds [on-demand background tabs](blood-host.md#background-tabs) and immediate removal of hidden warm views at the next refresh under memory pressure. The [detached test](blood-host.md#051-verification) checks requests and document preservation. Verify physical ⌘-click, tab selection and actual process-family memory with the foreground suite before making performance claims.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

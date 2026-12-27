@@ -1,4 +1,4 @@
-# Artery Blood 0.50.0 for macOS
+# Artery Blood 0.51.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -19,6 +19,16 @@ When blocking is requested, a fresh web view can show the destination while it w
 The [Blood policy](../core/adblock.blood) covers 24 ad-serving domains and their subdomains. It checks embedded frames with a different hostname from the top page. For images, scripts, stylesheets, fonts, media, raw requests and SVG documents, Blood generates [content rules](../native/ad_rules.blood) that WebKit evaluates for third-party requests. The list lives in the source tree. There are no list subscriptions, page scripts, remote classification calls or ad logs.
 
 Expect gaps in coverage. The blocker leaves top-level visits alone, skips first-party resources and does no cosmetic filtering. Empty slots can remain. Ads served from a video stream or an unlisted host can still appear. If a site breaks, turn blocking off and reload.
+
+## Background tabs
+
+**⌘-click** a regular web link to keep reading the current page. The link appears in the tab list with a clock. Artery waits until the tab is selected or displayed in a split before creating its WebKit view and requesting the page. No extension permission or opener goes with it. The same behavior applies in private windows. A regular session saves the URL, including its query and fragment, even if the page has never loaded.
+
+In **⌘K**, select an address, saved page, history entry or explicit `?` search and press **⇧⌘Return**. You can also click **Background** or press ⌘K again and choose **Open in Background Tab**. Use **⌘Return** for an immediate visit in a new tab.
+
+Type `queued` in ⌘K to see waiting pages, including unvisited tabs restored from a previous regular session. Add a term such as `queued journal` to narrow the list. Press Return to load one, or use ⌘K again for actions such as pin, split or close. In the sidebar, hover over a queued row and click its close button to remove it without loading it.
+
+The [link gesture](../native/trips.blood) requires a recent Command-click on the same visible document and a main-frame HTTP or HTTPS link. Forms, downloads, subframes and extension pages do not enter this path. A site can handle clicks itself. **Shift-click** still opens a Side Trip. Already open pages stay live when new links are queued.
 
 ## Side Trips
 
@@ -62,7 +72,7 @@ Open **Browse → Memory Saver** or press **⌘K**, type **memory saver** and pr
 
 By default Artery keeps several recent tabs ready to display while you switch quickly. With Memory Saver on, it keeps up to one extra view when you alternate between two live pages. Opening a blank tab or moving on to a third tab releases the extra view. Returning to another tab may take longer. This setting leaves the documents open. It never reloads a page to save memory. An unsaved draft can still be lost if WebKit stops or the browser quits.
 
-Either way, Low Power Mode disables retention. When macOS reports elevated memory pressure, Artery stops keeping additional views until the system reports normal. The checkmark reflects your own preference.
+Either way, Low Power Mode disables retention. When macOS reports elevated memory pressure, Artery detaches hidden views at the next refresh and stops keeping additional views attached until the system reports normal. The checkmark reflects your own preference.
 
 ## Camera and microphone
 
@@ -341,6 +351,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.51 verification
+
+The [100-tab fixture](../tests/detached_background.blood.in) loads one editor in a detached WebKit view and queues 99 addresses through the native handoff. It rejects a stale document and a covered page, closes an unvisited tab, opens one destination directly and shows a second in a split. The [server results](results/blood-host/0.51/detached.log) recorded exactly one request for each selected destination and none for the other 97. The original editor loaded once and kept its text, selection and 400-pixel scroll position across a simulated memory signal, detachment and two resizes.
+
+The [core checks](results/blood-host/0.51/core.log) cover the keyboard and pointer controls, tab identity, restoring the queue, private search and Side Trip preservation. See also the [arm64 build](results/blood-host/0.51/linkage.txt).
+
+This test measures requests for 100 tab records with up to three live pages. It does not measure memory savings, battery life or switching among 100 live documents. The detached test begins after gesture recognition. The [foreground fixture](../native/trip_checks.blood) for physical Command-click and Command-3 was prepared but not run. Native input, real memory pressure and foreground focus still need verification.
 
 ## 0.50 verification
 

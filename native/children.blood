@@ -14,7 +14,7 @@ pub fn child_callback(receiver:u64,_sel:u64,web:u64,configuration:u64,action:u64
         if Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return 0 }
         if Apple.hidden(source) || Apple.event_window(source).is_none() || Apple.attached(owner,child_key).is_some() ||
             Apple.target_frame(link).is_some() || Apple.download_action(link) || !permitted_action(link) { return 0 }
-        if offer_trip(owner,source,link) { return 0 }
+        if offer_link(owner,source,link) { return 0 }
         if Apple.store(config).raw != Apple.store(Apple.configuration(source)).raw { return 0 }
         apply_ads(config,installed_ads(Apple.configuration(source)))
         let view = Apple.web(Apple.alloc(Apple.web_class()),Apple.bounds(source),config)
@@ -57,6 +57,7 @@ priv fn NativeWindow.adopt(mut b:NativeWindow,opener:u64,owner:Cocoa) needs { Ap
     Apple.associate(child,observer_key,.None,1)
     page.watch(true)
     b.pages.push(move page)
+    b.live_changed = true
     if foreground {
         b.end_find(false)
         b.active = id
@@ -87,6 +88,10 @@ pub fn NativeWindow.receive_pages(mut b:NativeWindow) needs { Apple,objc.BlockRu
                 b.pages[i].extension_state = move status
                 b.dirty = true
             }
+        }
+        if b.pages[i].links_pending {
+            b.pages[i].links_pending = false
+            b.receive_links(id,observer)
         }
         if b.pages[i].trip_pending {
             b.pages[i].trip_pending = false

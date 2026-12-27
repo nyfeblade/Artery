@@ -120,7 +120,7 @@ class Fixture(BaseHTTPRequestHandler):
         if self.path == "/favicon.ico":
             return self.send_error(404)
         stage, _, name = self.path.lstrip("/").partition("/")
-        if stage not in PAGES + TRIP + UNSENT + ("signin", "signin?locked", "signin?private"):
+        if stage not in PAGES + TRIP + UNSENT + ("queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -134,6 +134,8 @@ class Fixture(BaseHTTPRequestHandler):
         mime = "text/html"
         if stage.startswith("signin") and host == ads and not name:
             data = SIGNIN
+        elif stage == "queued" and host == origin:
+            data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
             data = EDITOR if stage == "draft" else f"<!doctype html><title>ready-{stage}</title>".encode()
         elif not name:
@@ -221,6 +223,7 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:
         top = "target" if stage == "direct" else "site"
         for name in ("", "control.js"):
@@ -260,6 +263,7 @@ def main():
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS original requested once across the Side Trip and two resizes")
+    print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")
     if ("signin", "target", "") in expected:
         assert not (root / "Provider.zip").exists()
         print("PASS synthetic provider made no form submissions and retired its archive")

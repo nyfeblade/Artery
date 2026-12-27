@@ -1,0 +1,212 @@
+namespace artery
+
+test "99 queued links retain order and full targets without visits, selection, or grants" {
+    let w = restore([])
+    let home = w.session.active
+    let before = w.tabs_revision
+    for n in 1..100 {
+        let id = w.queue_link(home,"https://reading.test/article/$n?private=q#anchor")
+        assert id == n+1 && w.session.active == home
+        let row = w.session.tabs[n]
+        assert row.title == "reading.test/article/$n" && !row.pinned
+        assert row.url.ends_with("?private=q#anchor")
+    }
+    assert w.tabs_revision == before+99 && w.session.valid()
+    assert w.library.history.is_empty() && w.closed.is_empty() && w.pairs.is_empty()
+    let json = std.json.encode(w.session)
+    let restored = restore(std.bytes.of_str(json))
+    assert restored.session.tabs.len() == 100 && restored.session.active == home
+    assert restored.session.tabs[98].url == w.session.tabs[98].url
+    assert w.session.step_target(97,0) == 98 && w.session.active == home
+    w.session.pin(98)
+    assert w.session.tabs[0].id == 98 && w.session.tabs[0].pinned
+    assert w.close(98) == home && w.session.tabs.len() == 99
+    assert w.reopen() == 101 && w.session.tabs[0].url == "https://reading.test/article/97?private=q#anchor"
+}
+
+test "background choices preserve a Side Trip and reject stale sources, credentials and unsafe addresses" {
+    let w = restore([])
+    let home = w.session.active
+    assert w.session.update(home,"https://source.test/post","Editor")
+    let away = w.start_trip(home)
+    assert w.session.update(away,"https://away.test/","Trip")
+    let first = w.queue_link(home,"https://home.test/next")
+    let other = w.queue_link(away,"https://away.test/next")
+    assert first != 0 && other != 0 && w.session.active == away
+    assert w.trip().home == home && w.trip().away == away
+    let revision = w.tabs_revision
+    assert w.queue_link(first,"https://outside.test/") == 0
+    assert w.queue_link(0,"https://outside.test/") == 0
+    for url in ["","word","file:///tmp/test","javascript:void(0)","about:blank","data:,abc",
+        "https://name@host.test","https:///incomplete","https://site.test/line\nbreak","https://%65vil.test"] {
+        assert w.queue_link(away,url) == 0
+    }
+    assert w.tabs_revision == revision && w.session.tabs.len() == 4
+    assert w.finish_trip(away,false) && w.session.active == home
+    assert w.queue_link(away,"https://stale.test/") == 0
+    assert w.session.valid()
+}
+
+test "only a matching recent Command-click queues a link and Shift-click remains separate" {
+    let cmd = 0x100000u64
+    let shift = 0x20000u64
+    assert background_modifiers(cmd) && !trip_modifiers(cmd)
+    assert link_gesture(cmd|0x10002,cmd,100,101,12,12)
+    assert link_gesture(shift,shift,100,101,12,12)
+    for mods in [0u64,0x80000u64,0x40000u64,shift,shift|cmd,cmd|0x80000] {
+        assert !link_gesture(cmd,mods,100,101,12,12)
+        assert !link_gesture(mods,cmd,100,101,12,12)
+    }
+    assert !link_gesture(cmd,cmd,0,101,12,12)
+    assert !link_gesture(cmd,cmd,100,101,12,13)
+    assert !link_gesture(cmd,cmd,100,1500000101,12,12)
+}
+
+test "parked tabs in the native host are searchable and show a clock until live" {
+    let w = restore([])
+    let id = w.queue_link(1,"https://example.test/read?hidden=1")
+    let s = Chrome { session:move w.session,live_tabs:.Some(Set.new<u64>()) }
+    assert s.waiting_tab(s.session.tabs[1]) && !s.waiting_tab(s.session.tabs[0])
+    let search = build_search(s,Library {},false,1)
+    search.filter("waiting")
+    assert search.order.len() == 1 && search.result(0).id == id && search.result(0).symbol == "clock"
+    search.filter("hidden")
+    assert search.order.is_empty()
+    let live = Set.new<u64>()
+    assert live.insert(id)
+    s.live_tabs = .Some(move live)
+    assert !s.waiting_tab(s.session.tabs[1])
+    let awake = build_search(s,Library {},false,1)
+    awake.filter("waiting")
+    assert awake.order.is_empty()
+}
+
+test "Shift Command Return queues an address, a saved page, a visit or an explicit search" {
+    let lib = Library {}
+    assert lib.bookmark(Link { title:"Project",url:"https://project.test/page?full=yes" })
+    lib.history.push(Link { title:"Manual",url:"https://docs.test/manual" })
+    for scope in [0u64,2u64,3u64,7u64] {
+        let s = Chrome { live_tabs:.Some(Set.new<u64>()),search_engine:.Some(0),private_mode:scope==7 }
+        let _ = s.session.open(false)
+        let source = s.session.open(false)
+        s.palette = Palette { panel:.Search,search:build_search(s,lib,false,if scope==7 { 0 } else { scope }) }
+        let scene = ui.Scene.open<Intent>(512,900.0,600.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let input = match scope { 0 => "example.org/a?b=c#d",2 => "project",3 => "manual",_ => "? web terms" }
+        scene.input_with(mut s,.Commit { text:input },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let row = s.palette.row(0)
+        assert row.source == (if scope == 0 { 5u64 } else { scope })
+        if scope == 2 {
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Commit { text:"background" },draw_chrome,on_intent)
+            assert s.palette.count() == 1 && s.palette.row(0).command == "queueLink"
+            scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        } else {
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true,shift:true } },draw_chrome,on_intent)
+        }
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        let cmd = s.outbox[1]
+        assert cmd.name == "queueLink" && cmd.id == source && cmd.value == row.url
+        assert s.session.active == source && s.session.tabs.len() == 2
+        scene.close()
+    }
+}
+
+test "background shortcut cannot open commands, tab records, filtered actions or recovery results" {
+    let s = Chrome { live_tabs:.Some(Set.new<u64>()),mac_passwords:true }
+    let a = s.session.open(false)
+    let _ = s.session.open(false)
+    assert s.session.update(a,"https://example.org/","Display")
+    let p = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    for text in ["logins","Display","New Tab"] {
+        p.search.filter(text)
+        assert !p.quick_action(.Background) && p.actions.is_empty()
+    }
+    p.search.filter("example.org")
+    p.more()
+    p.query.set("copy")
+    p.filter_actions()
+    assert !p.quick_action(.Background) && p.count() == 1 && p.row(0).command == "copy"
+    s.recovery = 2
+    let cautious = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    cautious.search.filter("example.org")
+    assert !cautious.quick_action(.Background)
+}
+
+test "queued filter isolates dormant pages and preserves secondary actions in a 100-tab session" {
+    let w = restore([])
+    assert w.session.update(1,"https://live.test/","Queued")
+    for n in 2..101 { assert w.queue_link(1,"https://journal.test/$n?q=private") == n }
+    let live = Set.new<u64>()
+    assert live.insert(1) && live.insert(9)
+    let s = Chrome { page:true,session:move w.session,live_tabs:.Some(move live),search_engine:.Some(0) }
+    let lib = Library {}
+    assert lib.bookmark(Link { title:"Queued",url:"https://saved.test/" })
+    let p = Palette { panel:.Search,search:build_search(s,lib,false,0) }
+    p.search.filter("QUEUED")
+    assert p.search.queued && p.count() == 98 && p.row(0).id == 2
+    for i in 0..p.count() {
+        assert p.row(i).source == 1 && p.row(i).id != 1 && p.row(i).id != 9
+    }
+    p.search.filter("queued private")
+    assert p.count() == 0 && !p.quick_action(.Background)
+    p.search.filter("queued journal.test/97")
+    assert p.row(0).id == 97 && !p.quick_action(.Background)
+    assert p.quick_action(.Beside) && p.row(p.cursor()).command == "pairTab" && p.row(p.cursor()).id == 97
+    p.close_actions()
+    p.more()
+    p.query.set("close")
+    p.filter_actions()
+    assert p.count() == 1 && p.row(0).command == "close" && p.row(0).id == 97
+    p.close_actions()
+    p.search.filter("queued.example.org")
+    assert !p.search.queued && p.row(0).command == "go"
+    p.search.filter("? queued")
+    assert p.search.web && !p.search.queued && p.row(0).source == 7
+    p.search.scope = 2
+    p.search.filter("queued")
+    assert !p.search.queued && p.row(0).source == 2
+}
+
+test "a parked sidebar tab can be closed without selection and the palette footer queues once" {
+    let w = restore([])
+    let id = w.queue_link(1,"https://read.test/article")
+    let s = Chrome { session:move w.session,live_tabs:.Some(Set.new<u64>()) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = tab_scroll_id().index(id)
+    let .Some(row) = scene.rect_of(key) else { assert false; return }
+    scene.input_with(mut s,.Move { x:row.x+30.0,y:row.y+14.0 },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(close) = scene.rect_of(key.child("tools").child("close")) else { assert false; return }
+    let x = close.x+close.w/2.0
+    let y = close.y+close.h/2.0
+    scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "close" && s.outbox[0].id == id
+    s.outbox.clear()
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"https://later.test/" },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let footer = ui.key("window").child("palette").child("position").child("panel").child("footer")
+    let .Some(link) = scene.rect_of(footer.child("background")) else { assert false; return }
+    let .Some(more) = scene.rect_of(footer.child("more")) else { assert false; return }
+    assert link.x > 54.0 && link.w > 64.0 && link.x+link.w < more.x && more.x+more.w <= 666.0
+    let px = link.x+link.w/2.0
+    let py = link.y+link.h/2.0
+    scene.input_with(mut s,.Down { x:px,y:py },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:px,y:py },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "queueLink" && s.outbox[1].id == 1
+    scene.close()
+}

@@ -345,7 +345,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert Pages.routes == ["/one"], Pages.routes
             print("PASS search checks sent exactly one direct page request to the loopback server")
         if workload == "trip":
-            assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/trip", "/trip-away", "/trip-deeper"], Pages.routes
+            assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/trip", "/trip-away", "/trip-deeper", "/trip-away"], Pages.routes
             print("PASS Side Trip without requesting the original page twice")
         if workload == "navigation":
             expected = {"/nav": 1, "/unsolicited": 0, "/child": 1, "/blank": 1,

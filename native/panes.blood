@@ -17,7 +17,7 @@ pub fn NativeWindow.set_saver(mut b:NativeWindow,enabled:bool) needs { Apple } {
 // Keep the last displayed surface available while stepping rapidly between
 // tabs. WebKit still receives visibility changes. No page image is copied.
 priv fn NativeWindow.view_limit(b:NativeWindow,rect:Rect) -> u64 needs { Apple } {
-    if !Apple.key(b.window) || Apple.minimized(b.window) { return 0 }
+    if memory_pressure() || !Apple.key(b.window) || Apple.minimized(b.window) { return 0 }
     let info = Apple.process_info(Apple.process_class())
     let scale = Apple.pixel_scale(b.window)
     let pixels = (rect.w*rect.h*scale*scale).to_u64()
@@ -37,7 +37,7 @@ priv fn NativeWindow.trim_views(mut b:NativeWindow,now:u64,limit:u64) needs { Ap
 pub fn NativeWindow.expire_views(mut b:NativeWindow) needs { Apple } {
     if b.warm.rows.is_empty() { return }
     let now = Apple.clock(8)
-    if !Apple.key(b.window) || Apple.minimized(b.window) { b.trim_views(now,0) }
+    if memory_pressure() || !Apple.key(b.window) || Apple.minimized(b.window) { b.trim_views(now,0) }
     else if now >= b.warm.deadline() { b.trim_views(now,b.view_limit(b.bounds)) }
 }
 
@@ -92,7 +92,7 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
     b.trim_views(now,limit)
     for old in [b.mounted_left,b.mounted_right] {
         if old != 0 && old != left && old != right {
-            b.leave_view(old,now,limit != 0 && !memory_pressure())
+            b.leave_view(old,now,limit != 0)
         }
     }
     b.trim_views(now,limit)

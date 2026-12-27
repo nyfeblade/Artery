@@ -1,5 +1,8 @@
 namespace artery
 
+@derive(Copy)
+pub enum TabDestination { NewTab, Beside, Background }
+
 pub enum PickerEvent {
     Type { edit: ui.FieldChange }
     Step { next: bool, amount: u64 = 1 }
@@ -7,7 +10,7 @@ pub enum PickerEvent {
     Choose
     Click { position: u64 }
     More
-    Quick { beside: bool }
+    Quick { destination: TabDestination }
     Escape
     Dismiss
 }
@@ -81,6 +84,10 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
     } else {
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
+    }
+    if p.search.can_queue(item) {
+        p.actions.push(Choice { title:"Open in Background Tab",symbol:"clock",command:"queueLink",
+            id:p.search.queue_from,url:item.url.clone(),detail:"Loads when selected",hint:"⇧⌘↵" })
     }
     if !item.url.is_empty() {
         if item.can_pair(p.search.beside) {
@@ -174,7 +181,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Source { reverse } => {
             let scope = s.palette.search.scope
-            if !s.palette.actions.is_empty() || scope == 6 || scope == 12 || scope == 14 || s.palette.search.web || s.palette.search.logins {
+            if !s.palette.actions.is_empty() || scope == 6 || scope == 12 || scope == 14 || s.palette.search.web || s.palette.search.logins || s.palette.search.queued {
                 let n = s.palette.count()
                 if n > 0 {
                     let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n
@@ -191,8 +198,8 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             }
             s.palette.search.filter(s.palette.query.value)
         }
-        .Quick { beside } => {
-            if !s.palette.quick_action(beside) { return }
+        .Quick { destination } => {
+            if !s.palette.quick_action(destination) { return }
             choose(mut s,mut cmds)
         }
         .Choose => choose(mut s,mut cmds)

@@ -43,6 +43,9 @@ pub struct Search {
     missed: Vec<bool> = []
     rows: Vec<Choice> = []
     beside: u64 = 0
+    queue_from: u64 = 0
+    queued_rows: Vec<u64> = []
+    queued: bool = false
     previous: str = ""
     previous_scope: u64 = 0
     order: Vec<u64> = []
@@ -195,6 +198,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
     search.logins = false
+    search.queued = false
     search.web = search.scope == 0 && search.engine.is_some() && input.starts_with("?")
     if search.web || search.scope == 14 {
         search.previous = ""
@@ -202,6 +206,12 @@ pub fn Search.filter(mut search: Search, value: str) {
         return
     }
     let q = std.text.ascii_lower_str(input)
+    if search.queue_from != 0 && (search.scope == 0 || search.scope == 1) && (q == "queued" || q.starts_with("queued ")) {
+        search.previous = ""
+        search.queued = true
+        search.filter_queued(q)
+        return
+    }
     if (search.scope == 0 || search.scope == 4) && (q == "logins" || q.starts_with("logins ")) {
         search.previous = ""
         search.logins = true
@@ -283,10 +293,12 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
         else { "Tab" }
     let clean = search_detail(tab.url)
     let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
-    search.add(Choice { title: label, symbol: if tab.pinned { "pin.fill" } else { "square.on.square" },
+    let waiting = s.waiting_tab(tab)
+    if waiting { search.queued_rows.push(search.rows.len()) }
+    search.add(Choice { title: label, symbol: if waiting { "clock" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint,
         id: tab.id, url: tab.url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
-        if quick { "$clean last tab last used tab switch back" } else { clean })
+        if waiting { "$clean queued waiting background tabs" } else if quick { "$clean last tab last used tab switch back" } else { clean })
 }
 
 priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
@@ -340,6 +352,7 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
     let search = Search { scope,engine:s.search_engine,beside:if s.page { s.session.active } else { 0 } }
+    if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     let seen = Set.new<u64>()
     let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
     for age in 0..s.recent.len() {

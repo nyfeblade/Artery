@@ -1,0 +1,78 @@
+namespace artery
+
+// Rebuild only on view creation or retirement, never on a warm switch.
+// Command search and both tab strips can then recognize a dormant URL.
+fn NativeWindow.project_live_tabs(mut b:NativeWindow) {
+    if !b.live_changed { return }
+    b.live_changed = false
+    let ids = Set.new<u64>()
+    for page in b.pages { let _ = ids.insert(page.id) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.live_tabs = .Some(move ids)
+    d.state.revision += 1
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+}
+
+fn NativeWindow.queue_link(mut b:NativeWindow,source:u64,address:str) -> bool needs { Apple } {
+    if !b.running || b.covered || b.recovery != 0 || b.prompt.ticket != 0 || source == 0 ||
+        (source != b.active && source != b.split.other(b.active)) || address.len() > 65536 { return false }
+    let .Some(request) = page_request(address) else { return false }
+    let .Some(url) = Apple.url(request) else { return false }
+    let canonical = read_string(Apple.address(url),65536)
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.queue_link(source,canonical) }
+    if id == 0 { return false }
+    b.dirty = true
+    true
+}
+
+// WebKit can report more than one Command-click during an AppKit poll.
+// Hold one bounded FIFO per source document. Never touch a borrowed model
+// in a delegate callback. Keep only validated URLs until the next poll.
+fn hold_background_link(owner:Cocoa,document:u64,url:Cocoa) -> bool needs { Apple } {
+    if document == 0 { return false }
+    let key = Apple.selector(c"arteryBackgroundLinks")
+    let revision = Apple.selector(c"arteryBackgroundDocument")
+    if Apple.attached(owner,key) is .Some(batch) {
+        if associated_number(batch,revision) == document {
+            if Apple.count(batch) < 128 { Apple.push(batch,url) }
+            return true
+        }
+    }
+    let batch = Apple.make(Apple.array())
+    defer Apple.release(batch)
+    set_associated_number(batch,revision,document)
+    Apple.push(batch,url)
+    Apple.attach(owner,key,batch,1)
+    page_event(owner.raw,15)
+    true
+}
+
+fn NativeWindow.drain_links(mut b:NativeWindow,id:u64,owner:Cocoa) -> u64 needs { Apple } {
+    let key = Apple.selector(c"arteryBackgroundLinks")
+    let .Some(batch) = Apple.attached(owner,key) else { return 0 }
+    defer Apple.associate(owner,key,.None,1)
+    let .Some(i) = b.index(id) else { return 0 }
+    let page = b.pages[i]
+    if page.observer.raw != owner.raw || page.addon.is_some() || !page.committed || page.provisional ||
+        page.failed || page.leaving || Apple.hidden(page.view) || b.find_owner != 0 { return 0 }
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    if doc == 0 || doc != associated_number(batch,Apple.selector(c"arteryBackgroundDocument")) { return 0 }
+    let queued = 0u64
+    for j in 0..Apple.count(batch) {
+        let url = Apple.at_index(batch,j)
+        if b.queue_link(id,read_string(Apple.address(url),65536)) { queued += 1 }
+    }
+    queued
+}
+
+fn NativeWindow.receive_links(mut b:NativeWindow,id:u64,owner:Cocoa) needs { Apple } {
+    if !foreground_window(b.window) {
+        Apple.associate(owner,Apple.selector(c"arteryBackgroundLinks"),.None,1)
+        return
+    }
+    let count = b.drain_links(id,owner)
+    if count > 0 {
+        b.notify(if count == 1 { "Opened in background" } else { "$count tabs in background" })
+    }
+}

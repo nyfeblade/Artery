@@ -15,15 +15,18 @@ extern service MemoryEvents {
     fn merge(source:u64,flags:u64) = "dispatch_source_merge_data"
 }
 
-// Both the callback and the window code run on the main queue. Only change
-// admissions here. Let the normal timeout release previously hidden views.
+// The callback and window refresh run on the main queue. On pressure, wake
+// the loop once and let each window detach its hidden views on refresh.
 pub fn memory_pressure() -> bool needs { Apple } {
     associated_number(Apple.app(Apple.application_class()),Apple.selector(c"arteryMemoryPressure")) != 0
 }
 
 pub fn set_pressure(flags:u64) needs { Apple } {
-    let elevated = pressure_state(memory_pressure(),flags)
+    let was = memory_pressure()
+    let elevated = pressure_state(was,flags)
+    if was == elevated { return }
     set_associated_number(Apple.app(Apple.application_class()),Apple.selector(c"arteryMemoryPressure"),if elevated { 1 } else { 0 })
+    if elevated { wake_app() }
 }
 
 @c_fn("artery_memory_event")

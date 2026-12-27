@@ -1,0 +1,91 @@
+namespace artery
+
+// Test the handoff after gesture validation. This entry point has no
+// NSWindow, key event monitor or native clicks. Only loopback URLs enter.
+priv fn check_background_tabs(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/source","Editor")
+    let b = detached_model(std.hot.box_new(move w),true)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    assert b.pages.len() == 1
+    let home = b.pages[0].view
+    let owner = b.pages[0].observer
+    await_title(app,loop_ref,home,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    assert doc != 0 && b.pages[0].commits == 1
+    assert hold_background_link(owner,doc+1,mock_url("$base/queued/stale"))
+    assert b.drain_links(1,owner) == 0
+    assert hold_background_link(owner,doc,mock_url("$base/queued/dismissed"))
+    b.covered = true
+    assert b.drain_links(1,owner) == 0
+    b.covered = false
+    for n in 1..100 {
+        assert hold_background_link(owner,doc,mock_url("$base/queued/$n"))
+    }
+    b.pages[0].read_events()
+    assert b.pages[0].links_pending && !b.pages[0].trip_pending
+    b.pages[0].links_pending = false
+    assert b.drain_links(1,owner) == 99 && b.drain_links(1,owner) == 0
+    b.project_live_tabs()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        if d.state.live_tabs is .Some(ids) { ids.contains(1) && !ids.contains(74) } else { false }
+    }
+    for i in 2..101 { b.wake_tab(i,frame) }
+    assert b.pages.len() == 1 && b.active == 1
+    std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+        assert model.session.tabs.len() == 100 && model.session.active == 1
+        assert model.session.tabs[73].url == "$base/queued/73" && model.library.history.is_empty()
+        assert model.close(2) == 1 && model.session.select(74) == 74
+    }
+    std.sys.Stdio.eprintln("PASS 99 queued links kept only the original WebKit view, stale and covered requests dropped")
+    b.active = 74
+    b.wake_tab(74,frame)
+    b.wake_tab(74,frame)
+    assert b.pages.len() == 2
+    await_title(app,loop_ref,b.pages[1].view,"queued-73")
+
+    // A hidden warm view can be detached without retiring the document.
+    // A standalone NSView is sufficient to verify removal from a parent.
+    let parent = Apple.make(Apple.view_class())
+    Apple.set_frame(parent,frame)
+    Apple.add(parent,home)
+    assert Apple.event_window(home).is_none() && Apple.parent(home).is_some()
+    Apple.hide(home,true)
+    b.warm.keep(1,Apple.clock(8))
+    set_pressure(2)
+    assert memory_pressure()
+    b.expire_views()
+    assert b.warm.rows.is_empty() && Apple.parent(home).is_none() && b.pages.len() == 2
+    set_pressure(1)
+    assert !memory_pressure()
+    Apple.hide(home,false)
+    Apple.release(parent)
+    Apple.set_frame(home,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
+    await_title(app,loop_ref,home,"narrow")
+    Apple.set_frame(home,frame)
+    await_title(app,loop_ref,home,"back")
+    std.sys.Stdio.eprintln("PASS simulated pressure detached a hidden view and preserved its draft, selection and scroll")
+
+    b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut model =>
+        assert model.pair_with(37)
+        model.visible_split()
+    }
+    b.wake_tab(37,frame)
+    b.wake_tab(37,frame)
+    assert b.pages.len() == 3 && b.pages[2].id == 37
+    await_title(app,loop_ref,b.pages[2].view,"queued-36")
+    b.project_live_tabs()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        if d.state.live_tabs is .Some(ids) { ids.contains(74) && ids.contains(37) && !ids.contains(100) } else { false }
+    }
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(1) }
+    b.split = TabSplit {}
+    b.wake_tab(1,frame)
+    assert b.pages.len() == 3 && b.pages[0].view.raw == home.raw && b.pages[0].commits == 1
+    std.sys.Stdio.eprintln("PASS direct selection and a split each woke one queued page and kept the original live")
+    close_model(move b)
+}

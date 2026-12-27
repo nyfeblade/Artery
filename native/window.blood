@@ -16,6 +16,7 @@ pub struct NativeWindow {
     menus:NativeMenus
     new_private:bool = false
     pages:Vec<Surface> = []
+    live_changed:bool = true
     icon_jobs:Cocoa
     icon_first:u64 = 0
     active:u64
@@ -110,6 +111,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     Apple.associate(b.window,Apple.selector(c"arteryPendingKeys"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryIconJobs"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryTripView"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryLinkPeer"),.None,1)
     clear_ad_request(b.window)
     b.dismiss_sites()
     reply_capture(b.window,false)
@@ -151,13 +153,7 @@ pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
     b.record_selection()
     b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
     let peer = b.split.other(b.active)
-    if peer != 0 && b.view_for(peer).is_none() {
-        let url = b.saved_link(peer)
-        if page_request(url) is .Some(request) {
-            let index = b.create_view(peer)
-            b.pages[index].request_page(request,b.ads)
-        }
-    }
+    if peer != 0 && b.view_for(peer).is_none() { b.wake_tab(peer,b.frame()) }
     b.arrange()
     if !b.covered { b.focus_page() }
 }
@@ -182,20 +178,33 @@ pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
 
 pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
     b.recovery = 0
-    if b.web().is_none() {
-        let url = b.saved_link(b.active)
-        if page_request(url) is .Some(request) { b.navigate(request); return }
-    }
+    if b.web().is_none() { b.wake_tab(b.active,b.frame()) }
     b.present()
 }
 
+// Address-only tabs stay cold until actually shown. Selection, split
+// restoration and a queued link all use the same first-load gate.
+fn NativeWindow.wake_tab(mut b:NativeWindow,id:u64,frame:Rect) needs { Apple } {
+    if id == 0 || b.recovery != 0 || (id != b.active && id != b.split.other(b.active)) ||
+        b.index(id).is_some() { return }
+    let .Some(request) = page_request(b.saved_link(id)) else { return }
+    let i = b.make_view(id,frame)
+    b.pages[i].request_page(request,b.ads)
+    b.dirty = true
+}
+
 fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
-    let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
+    b.make_view(id,b.frame())
+}
+
+fn NativeWindow.make_view(mut b:NativeWindow,id:u64,frame:Rect) -> u64 needs { Apple } {
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
     let observer = listener(b.target)
     configure_page(view,observer)
     let page = Surface { id,view,observer }
     page.watch(true)
     b.pages.push(move page)
+    b.live_changed = true
     b.pages.len()-1
 }
 
@@ -365,6 +374,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
     b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
+    b.project_live_tabs()
     b.project_trip()
     b.project_access()
     b.project_fill()

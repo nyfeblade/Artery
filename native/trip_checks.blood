@@ -37,6 +37,23 @@ pub fn Trial.exercise_trip(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
             if !ready(b,"Verified unsent 400") { return false }
             assert b.active == 1 && b.pages[0].commits == 1 && b.pages[0].finishes == 1
             std.sys.Stdio.eprintln("PASS Shift-click, follow another link and Escape back to the same draft and scroll position")
+            let .Some(view) = b.web() else { assert false; return false }
+            let point = Point { x:72.0,y:if Apple.flipped(view) { 27.0 } else { Apple.bounds(view).h-27.0 } }
+            mouse_with_mods(b,Apple.absolute(view,point,.None),0.0,1,0x100000)
+        }
+        6 => {
+            if (std.hot.with_box<Window,u64>(b.handle) { w => w.session.tabs.len() }) < 3 { return false }
+            assert b.active == 1 && b.pages.len() == 2 && b.split.left == 0
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.session.tabs.len() == 3 && d.state.waiting_tab(d.state.session.tabs[2]) &&
+                d.state.session.tabs[2].url == "$base/trip-away"
+            }
+            press(b.window,"3",20,1048576)
+        }
+        7 => {
+            if b.active != 3 || !ready(b,"Trip away") { return false }
+            assert b.pages.len() == 3 && b.pages[0].commits == 1 && b.pages[0].view.raw == t.first
+            std.sys.Stdio.eprintln("PASS Command-click queued the link and Command-3 woke its tab")
             t.passed = true
             return true
         }

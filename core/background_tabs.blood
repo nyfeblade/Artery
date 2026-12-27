@@ -1,0 +1,58 @@
+namespace artery
+
+// Background links use the same lazy path as restored tabs. The session
+// owns only an address and a short label. No opener, form or page state
+// crosses into the new tab, and the visit starts only on first selection.
+pub fn Window.queue_link(mut w:Window,source:u64,url:str) -> u64 {
+    if source == 0 || (source != w.session.active && source != w.visible_split().other(w.session.active)) ||
+        w.session.tabs.len() >= 20000 ||
+        w.session.next >= std.u64.MAX/2 || url.len() > 65536 || !restorable_address(url) { return 0 }
+    let host = visit_host(url)
+    if host.is_empty() || host.len() > 255 { return 0 }
+    let detail = search_detail(url)
+    let title = if detail.len() > 256 { host.clone() } else { detail.clone() }
+    let id = w.session.open(true)
+    let i = w.session.tabs.len()-1
+    w.session.tabs[i].url = url.clone()
+    w.session.tabs[i].title = move title
+    w.tabs_revision += 1
+    id
+}
+
+// The native host projects just live IDs, never WebKit objects. A missing
+// snapshot disables background commands on hosts without lazy loading.
+pub fn Chrome.waiting_tab(s:Chrome,tab:Tab) -> bool {
+    if tab.url.is_empty() || tab.id == s.session.active || s.split.other(s.session.active) == tab.id { return false }
+    if s.live_tabs is .Some(live) { !live.contains(tab.id) } else { false }
+}
+
+pub fn Search.can_queue(search:Search,row:Choice) -> bool {
+    search.queue_from != 0 && (row.source == 2 || row.source == 3 || row.source == 5 ||
+        (row.source == 7 && search.web)) && !row.url.is_empty()
+}
+
+// The queue is a filtered view of ordinary tab rows. Share their normal
+// switch, split, pin and close actions and keep URLs out of a second index.
+fn Search.filter_queued(mut search:Search,q:str) {
+    let term = q[6..q.len()].trim()
+    let stride = search.rows.len()+search.saved.rows.len()+1
+    for index in search.queued_rows {
+        let row = search.rows[index]
+        let score = if term.is_empty() { 1u64 } else {
+            std.num.max(fuzzy(row.label,term),fuzzy(std.text.ascii_lower_str(row.detail),term))
+        }
+        if score > 0 { search.order.push((500-score)*stride+index) }
+    }
+    search.order.sort()
+}
+
+pub fn background_modifiers(flags:u64) -> bool {
+    // Command alone, ignoring Caps Lock and device bits.
+    (flags & 0xfffe0000) == 0x100000
+}
+
+pub fn link_gesture(down:u64,action:u64,pressed:u64,now:u64,document:u64,current:u64) -> bool {
+    let matches = (background_modifiers(down) && background_modifiers(action)) ||
+        (trip_modifiers(down) && trip_modifiers(action))
+    matches && trip_gesture(pressed,now,document,current)
+}
