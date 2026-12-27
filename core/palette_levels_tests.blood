@@ -1,0 +1,268 @@
+namespace artery
+
+priv fn draft_window(count:u64) -> Chrome {
+    let s = Chrome { page:true, search_engine:.Some(0), quick_switch:true }
+    for i in 1..count+1 {
+        let id = s.session.open(false)
+        assert s.session.update(id,"https://notes.test/live/$id","Draft $id frame 1")
+    }
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    move s
+}
+
+// Exercise the same bindings and text field as a real window. Use separate
+// edits both with a redraw between letters and together in one input batch.
+test "palette accepts each byte once on all 112 switches at 2, 10 and 100 tabs" {
+    for count in [2u64,10u64,100u64] {
+        let s = draft_window(count)
+        let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for turn in 0..count {
+            if turn != 0 {
+                s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+                scene.invalidate()
+            }
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let id = 1+(turn*37)%count
+            let text = "draft $id f"
+            for i in 0..text.len() {
+                scene.input_with(mut s,.Commit { text:text[i..i+1].clone() },draw_chrome,on_intent)
+                assert s.palette.query.value == text[0..i+1]
+                if turn%2 == 0 { let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome) }
+            }
+            assert s.palette.row(0).id == id
+            scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+            assert !s.palette.visible() && s.outbox.len() == 2
+            assert s.outbox[0].name == "restoreFocus" && s.outbox[1].name == "select" && s.outbox[1].id == id
+            s.outbox.clear()
+            let _ = s.session.select(id)
+            assert s.session.active == id
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        }
+        scene.close()
+    }
+}
+
+test "type an action to pin a specific background tab and never switch to it" {
+    let s = draft_window(100)
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"draft 97 f" },draw_chrome,on_intent)
+    assert s.palette.row(0).id == 97
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.query.value.is_empty() && s.palette.count() == 6
+    scene.input_with(mut s,.Commit { text:"pin" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "pin"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2
+    assert s.outbox[1].name == "pin" && s.outbox[1].id == 97 && s.session.active == 100
+    scene.close()
+}
+
+test "return from filtered actions to the exact scope, row, caret and original command" {
+    let s = draft_window(10)
+    let scene = ui.Scene.open<Intent>(512,960.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"search open tabs" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 1 && s.palette.parents.len() == 1
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"draft" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let id = s.palette.row(1).id
+    scene.input_with(mut s,.Key { key:.Left,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+    s.palette.retain_selection(scene)
+    assert s.palette.cursor() == 1 && s.palette.query.selected() == "t"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"split" },draw_chrome,on_intent)
+    assert s.palette.row(0).command == "pairTab" && s.palette.row(0).id == id
+    scene.input_with(mut s,.Commit { text:"zzzz" },draw_chrome,on_intent)
+    assert s.palette.count() == 0 && !s.palette.actions.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.search.scope == 1
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.search.scope == 1 && s.palette.cursor() == 1 && s.palette.row(1).id == id
+    assert s.palette.query.value == "draft" && s.palette.query.selected() == "t"
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.search.scope == 0 && s.palette.query.value == "search open tabs"
+    assert s.palette.row(s.palette.cursor()).command == "tabs" && s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+    scene.close()
+}
+
+test "modified Return opens the selected destination and preserves the underlying page" {
+    for i in 0..4 {
+        let s = draft_window(10)
+        let scene = ui.Scene.open<Intent>(512,960.0,640.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let text = if i == 0 { "docs.test/note#today" } else if i == 1 { "? blue sky" }
+            else if i == 2 { "draft 7 f" } else { "docs.test/page" }
+        scene.input_with(mut s,.Commit { text },draw_chrome,on_intent)
+        if i == 1 { scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent) }
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let expected = s.palette.row(s.palette.cursor()).url
+        if i == 1 { assert expected == "https://www.google.com/search?q=blue%20sky" }
+        let mods = ui.Mods { cmd:i<2,opt:i>=2 }
+        scene.input_with(mut s,.Key { key:.Enter,mods },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2
+        assert s.outbox[1].name == (if i < 2 { "visit" } else if i == 2 { "pairTab" } else { "pairURL" })
+        if i == 2 { assert s.outbox[1].id == 7 }
+        assert s.outbox[1].value == expected && s.session.active == 10
+        scene.close()
+    }
+}
+
+test "shortcuts cannot reach filtered out actions, site management or the active tab" {
+    let s = draft_window(2)
+    let p = move s.palette
+    p.search.filter("draft 2 f")
+    assert !p.quick_action(true) && !p.quick_action(false) && p.parents.is_empty()
+    p.search.filter("New Tab")
+    assert !p.quick_action(true) && !p.quick_action(false) && p.parents.is_empty()
+    p.search.filter("? local terms")
+    p.select(2)
+    p.more()
+    p.query.set("copy")
+    p.filter_actions()
+    assert p.count() == 1 && p.row(0).command == "copy"
+    assert !p.quick_action(false) && !p.quick_action(true)
+    assert p.cursor() == 0 && p.search.cursor == 2
+    p.query.set("? example.com")
+    p.filter_actions()
+    assert p.count() == 0 && !p.quick_action(false)
+    p.close_actions()
+    assert p.cursor() == 2 && p.row(2).title == "Startpage"
+    let sites = SiteList {}
+    sites.rows.push(SiteSummary { id:2,name:"sample.test",detail:"3 visits",current:true,web:true,cache:true,visits:true })
+    p.search = sites.search("")
+    p.more()
+    assert !p.quick_action(false) && !p.quick_action(true)
+    p.query.set("rvs")
+    p.filter_actions()
+    assert p.count() == 0
+    p.query.set("visits")
+    p.filter_actions()
+    assert p.count() == 1 && p.row(0).id == 2 && p.row(0).command == "siteVisits"
+}
+
+test "the Blood event router preserves every character and ignores each release" {
+    provide { ui.WindowHost } {
+        let s = draft_window(100)
+        let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let text = "draft 97 f"
+        for i in 0..text.len() {
+            let code = text.byte(i).to_i32()
+            let ts = (i+1)*16000000
+            assert shell.route_event_with(ui.engine.HostEvent { kind:ui.engine.EV_TEXT,mods:0u32,a:0,b:code,t_ns:ts },
+                mut scene,mut s,draw_chrome,on_intent)
+            assert shell.route_event_with(ui.engine.HostEvent { kind:ui.engine.EV_KEY_UP,mods:0u32,a:code,b:0,t_ns:ts+1 },
+                mut scene,mut s,draw_chrome,on_intent)
+            assert s.palette.query.value == text[0..i+1]
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        }
+        assert s.palette.row(0).id == 97
+        assert shell.route_event_with(ui.engine.HostEvent { kind:ui.engine.EV_KEY,a:13,b:36,mods:4u32,t_ns:200000000 },
+            mut scene,mut s,draw_chrome,on_intent)
+        assert s.outbox.len() == 2 && s.outbox[1].name == "pairTab" && s.outbox[1].id == 97
+        scene.close()
+        shell.close()
+    }
+}
+
+test "a one off engine survives action filtering, Tab, Shift Tab and back" {
+    let s = draft_window(2)
+    let scene = ui.Scene.open<Intent>(512,960.0,640.0)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"search the web" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.query.value == "? "
+    scene.input_with(mut s,.Commit { text:"東京",composed:true },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.row(s.palette.cursor()).title == "Google"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"open" },draw_chrome,on_intent)
+    assert s.palette.count() == 3 && s.palette.cursor() == 0
+    scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+    assert s.palette.cursor() == 2
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.cursor() == 0
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "? 東京" && s.palette.cursor() == 1 && s.palette.row(1).title == "Google"
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "search the web" && s.palette.parents.is_empty()
+    assert s.search_engine == .Some(0) && s.outbox.is_empty()
+    scene.close()
+}
+
+test "action edits have their own undo history and reject a delayed edit from the parent" {
+    let s = draft_window(10)
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"draft 7" },draw_chrome,on_intent)
+    let delayed = ui.FieldChange { basis:.Some(s.palette.query.rev),selection:s.palette.query.selection,operation:.Type,text:"z" }
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Type { edit:move delayed } },draw_chrome,on_intent)
+    assert s.palette.query.value.is_empty()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"copy" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "copy"
+    scene.input_with(mut s,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    assert s.palette.query.value.is_empty() && s.palette.count() == 6
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "draft 7"
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    assert s.palette.query.value.is_empty() && s.palette.actions.is_empty() && s.outbox.is_empty()
+    scene.close()
+}
+
+test "repeated drill down keeps a single saved index and private searches retain no library" {
+    let s = draft_window(2)
+    let w = Window {}
+    for i in 0..256 { w.library.saved.push(Link { title:"Reading $i",url:"https://journal.test/$i" }) }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    let rev = s.palette.search.saved.revision
+    assert rev != 0
+    for i in 0..12 {
+        s.palette.descend(2,"Reading $i")
+        assert s.palette.search.result(0).title == "Reading $i" && s.palette.search.saved.revision == rev
+    }
+    assert s.palette.parents.len() == 8
+    s.palette.more()
+    s.palette.query.set("remove")
+    s.palette.filter_actions()
+    assert s.palette.row(0).command == "unsave" && s.palette.row(0).url == "https://journal.test/11"
+    assert s.palette.ascend() && s.palette.query.value == "Reading 11"
+    s.close_palette()
+    assert s.saved_cache.revision == rev && s.palette.parents.is_empty()
+    s.private_mode = true
+    let result = w.open_search(mut s,0)
+    assert s.saved_cache.rows.is_empty() && result.saved.rows.is_empty()
+    for row in result.rows { assert row.source != 2 && row.source != 3 }
+}

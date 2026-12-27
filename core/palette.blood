@@ -7,6 +7,7 @@ pub enum PickerEvent {
     Choose
     Click { position: u64 }
     More
+    Quick { beside: bool }
     Escape
     Dismiss
 }
@@ -27,10 +28,8 @@ pub struct Palette {
     action_cursor: u64 = 0
     first: u64 = 0
     reveal: bool = true
-    parent_query: str = ""
-    parent_scope: u64 = 0
-    parent_cursor: u64 = 0
-    nested_picker: bool = false
+    parents: Vec<PickerParent> = []
+    action_order: Vec<u64> = []
 }
 
 pub fn Palette.visible(p: Palette) -> bool { !(p.panel is .Closed) }
@@ -39,10 +38,13 @@ pub fn Palette.cursor(p: Palette) -> u64 {
     if p.actions.is_empty() { p.search.cursor } else { p.action_cursor }
 }
 pub fn Palette.count(p: Palette) -> u64 {
-    if p.actions.is_empty() { p.search.order.len() } else { p.actions.len() }
+    if p.actions.is_empty() { p.search.order.len() } else { p.action_order.len() }
+}
+pub fn Palette.action_at(p: Palette, i: u64) -> view Choice from { p } {
+    p.actions[p.action_order[i] % (p.actions.len()+1)]
 }
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
-    if p.actions.is_empty() { p.search.result(i).to_owned() } else { p.actions[i].clone() }
+    if p.actions.is_empty() { p.search.result(i).to_owned() } else { p.action_at(i).to_owned() }
 }
 
 pub fn Palette.select(mut p: Palette, position: u64) {
@@ -51,11 +53,7 @@ pub fn Palette.select(mut p: Palette, position: u64) {
 }
 
 pub fn Palette.close_actions(mut p: Palette) {
-    if p.search.scope == 6 && !p.actions.is_empty() {
-        p.query.set(p.parent_query)
-        p.parent_query = ""
-    }
-    p.actions.clear()
+    if !p.actions.is_empty() { let _ = p.ascend() }
 }
 
 pub fn Palette.more(mut p: Palette) {
@@ -67,28 +65,27 @@ pub fn Palette.more(mut p: Palette) {
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
     if item.source == 4 || p.search.scope == 12 || p.search.scope == 14 { return }
-    p.action_cursor = 0
-    if item.source == 6 {
-        p.parent_query = p.query.value.clone()
-        p.query.set("")
-        p.site_actions(item)
-        return
-    }
+    p.build_actions(item)
+    if !p.actions.is_empty() { p.descend(p.search.scope,"") }
+}
+
+priv fn Palette.build_actions(mut p: Palette, item: Choice) {
+    if item.source == 6 { p.site_actions(item); return }
     if item.source == 5 || p.search.web {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
-        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
+        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
     } else if item.source == 1 {
         p.actions.push(Choice { title:"Switch to Tab", symbol:"square.on.square", command:"select", id:item.id })
         p.actions.push(Choice { title:if item.pinned { "Unpin Tab" } else { "Pin Tab" }, symbol:"pin", command:"pin", id:item.id })
         p.actions.push(Choice { title:"Duplicate Tab", symbol:"plus.square.on.square", command:"duplicate", id:item.id })
     } else {
-        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
+        p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
     }
     if !item.url.is_empty() {
-        if p.search.beside != 0 && (item.source != 1 || item.id != p.search.beside) {
+        if item.can_pair(p.search.beside) {
             p.actions.push(Choice { title:"Open Beside Current Tab", symbol:"rectangle.split.2x1",
-                command:if item.source == 1 { "pairTab" } else { "pairURL" }, id:item.id, url:item.url.clone() })
+                command:if item.source == 1 { "pairTab" } else { "pairURL" }, id:item.id, url:item.url.clone(), hint:"⌥↵" })
         }
         p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
     }
@@ -137,30 +134,12 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.search.scope == 12 {
         name = if selected.source == 1 { "pairTab" } else { "pairURL" }
     }
-    if name == "searchWeb" {
-        s.palette.search.scope = 0
-        s.palette.query.set("? ")
-        s.palette.search.filter(s.palette.query.value)
-        cmds.focus(palette_id())
-        return
+    let next = match name {
+        "searchWeb" => 0u64, "tabs" => 1u64, "saved" => 2u64, "history" => 3u64,
+        "chooseSplit" => 12u64, "chooseEngine" => 14u64, _ => std.u64.MAX
     }
-    if name == "chooseSplit" || name == "chooseEngine" {
-        s.palette.parent_query = s.palette.query.value.clone()
-        s.palette.parent_scope = s.palette.search.scope
-        s.palette.parent_cursor = s.palette.search.cursor
-        s.palette.nested_picker = true
-        s.palette.search.scope = if name == "chooseSplit" { 12 } else { 14 }
-        s.palette.query.set("")
-        s.palette.search.filter("")
-        s.palette.reveal = true
-        cmds.focus(palette_id())
-        return
-    }
-    if name == "history" || name == "saved" || name == "tabs" {
-        s.palette.search.scope = if name == "history" { 3 } else if name == "saved" { 2 } else { 1 }
-        s.palette.query.set("")
-        s.palette.search.filter("")
-        cmds.focus(palette_id())
+    if next != std.u64.MAX {
+        s.palette.descend(next,if name == "searchWeb" { "? " } else { "" })
         return
     }
     palette_dismiss(mut s,mut cmds)
@@ -173,24 +152,17 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
         .Escape => {
-            if s.palette.nested_picker {
-                s.palette.nested_picker = false
-                s.palette.search.scope = s.palette.parent_scope
-                s.palette.query.set(s.palette.parent_query)
-                s.palette.search.filter(s.palette.query.value)
-                s.palette.select(s.palette.parent_cursor)
-            } else if s.palette.actions.is_empty() { palette_dismiss(mut s,mut cmds) }
-            else { s.palette.close_actions() }
+            if !s.palette.ascend() { palette_dismiss(mut s,mut cmds) }
         }
         .More => s.palette.more()
         .Type { edit } => {
-            if s.palette.search.scope == 6 {
-                s.palette.parent_query = ""
-                if !s.palette.search.rows.is_empty() { s.palette.site_message = "" }
+            if s.palette.query.apply_change(edit) is .Changed {
+                if !s.palette.actions.is_empty() { s.palette.filter_actions() }
+                else {
+                    if s.palette.search.scope == 6 && !s.palette.search.rows.is_empty() { s.palette.site_message = "" }
+                    s.palette.search.filter(s.palette.query.value)
+                }
             }
-            s.palette.actions.clear()
-            let _ = s.palette.query.apply_change(edit)
-            s.palette.search.filter(s.palette.query.value)
         }
         .Step { next, amount } => {
             let n = s.palette.count()
@@ -202,7 +174,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Source { reverse } => {
             let scope = s.palette.search.scope
-            if scope == 6 || scope == 12 || scope == 14 || s.palette.search.web {
+            if !s.palette.actions.is_empty() || scope == 6 || scope == 12 || scope == 14 || s.palette.search.web {
                 let n = s.palette.count()
                 if n > 0 {
                     let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n
@@ -210,7 +182,6 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
                 }
                 return
             }
-            s.palette.actions.clear()
             if s.private_mode {
                 s.palette.search.scope = if scope == 0 { if reverse { 4 } else { 1 } }
                     else if scope == 1 { if reverse { 0 } else { 4 } }
@@ -219,6 +190,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
                 s.palette.search.scope = (scope + if reverse { 4 } else { 1 }) % 5
             }
             s.palette.search.filter(s.palette.query.value)
+        }
+        .Quick { beside } => {
+            if !s.palette.quick_action(beside) { return }
+            choose(mut s,mut cmds)
         }
         .Choose => choose(mut s,mut cmds)
         .Click { position } => {

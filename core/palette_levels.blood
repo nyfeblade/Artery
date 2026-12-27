@@ -1,0 +1,133 @@
+namespace artery
+
+// Keep a field's selection and undo history with its own search. The index
+// stays in the palette. Descending never copies tabs, visits or saved pages.
+pub struct PickerParent {
+    field: ui.TextField
+    scope: u64
+    cursor: u64
+}
+
+pub fn Palette.descend(mut p: Palette, scope: u64, initial: str) {
+    // Cycling categories can bring the commands back at any depth.
+    if p.parents.len() >= 8 { let _ = p.parents.try_remove(0) }
+    let rev = p.query.rev
+    let old = move p.query
+    p.query = ui.TextField { rev }
+    p.query.set(initial)
+    p.parents.push(PickerParent { field:move old,scope:p.search.scope,cursor:p.search.cursor })
+    p.first = 0
+    p.reveal = true
+    if p.actions.is_empty() {
+        p.search.scope = scope
+        p.search.filter(p.query.value)
+    } else { p.filter_actions() }
+}
+
+pub fn Palette.ascend(mut p: Palette) -> bool {
+    let parent = p.parents.pop() catch { std.NotFound { .. } => { return false } }
+    let rev = p.query.rev
+    p.query = move parent.field
+    p.query.rev = rev+1
+    p.reveal = true
+    if p.actions.is_empty() {
+        p.search.scope = parent.scope
+        p.search.filter(p.query.value)
+    } else {
+        // An action search never edits the underlying result set.
+        p.actions.clear()
+        p.action_order.clear()
+        p.action_cursor = 0
+    }
+    p.select(parent.cursor)
+    true
+}
+
+priv fn action_score(item: Choice, q: str) -> u64 {
+    let title = std.text.ascii_lower_str(item.title)
+    let score = fuzzy(title,q)
+    // Keep destructive actions out of loose subsequence matches.
+    if item.command == "close" || item.command == "unsave" || item.command == "forget" ||
+        item.command.starts_with("site") {
+        return if score >= 300 { score } else { 0 }
+    }
+    let alias = match item.command {
+        "pairTab" => "split view",
+        "pairURL" => "split view",
+        "copy" => "copy link address",
+        "duplicate" => "clone tab",
+        "select" => "focus tab",
+        "go" => "open in current tab",
+        _ => ""
+    }
+    // Do not let "pin" match the scattered letters in "copy link".
+    let direct = std.num.max(score,fuzzy(alias,q)*9/10)
+    if direct >= 270 { return direct }
+    let initials = ""
+    for word in title.split(" ") {
+        if !word.is_empty() && word.byte(0) < 128 { initials.push(word[0..1]) }
+    }
+    if q.len() > 1 && initials.starts_with(q) { 200 } else { 0 }
+}
+
+pub fn Palette.filter_actions(mut p: Palette) {
+    p.action_cursor = 0
+    p.action_order.clear()
+    let q = std.text.ascii_lower_str(p.query.value.trim())
+    let stride = p.actions.len()+1
+    for i in 0..p.actions.len() {
+        if q.is_empty() { p.action_order.push(i); continue }
+        let score = action_score(p.actions[i],q)
+        if score > 0 { p.action_order.push((500-score)*stride+i) }
+    }
+    p.action_order.sort()
+}
+
+// Blood UI can move a caret without emitting a text change. Only take a
+// selection from the same displayed revision of this field, never a child.
+pub fn Palette.retain_selection(mut p: Palette, scene: ui.Scene<Intent>) {
+    if !(p.panel is .Search) || scene.eph.focus != palette_id() { return }
+    let .Some(shown) = scene.eph.declared_selection else { return }
+    if shown.text_rev != p.query.rev || scene.eph.preedit.is_some() || scene.eph.deferred_selection.is_some() { return }
+    let anchor = 0u64
+    let caret = 0u64
+    if scene.eph.selection is .Some(sel) && sel.field == scene.eph.focus {
+        anchor = sel.anchor.to_u64()
+        caret = sel.head.to_u64()
+    } else if scene.eph.caret is .Some(pos) && pos.field == scene.eph.focus {
+        anchor = pos.at.to_u64()
+        caret = anchor
+    } else { return }
+    if anchor != p.query.selection.anchor || caret != p.query.selection.caret {
+        p.query.select(anchor,caret)
+    }
+}
+
+pub fn Choice.can_pair(item: Choice, current: u64) -> bool {
+    current != 0 && !item.url.is_empty() && (item.source != 1 || item.id != current)
+}
+
+// Resolve the shortcut against the same actions a user can see. When
+// filtering, an action hidden by the filter cannot be invoked.
+pub fn Palette.quick_action(mut p: Palette, beside: bool) -> bool {
+    if p.search.scope >= 6 || p.cursor() >= p.count() { return false }
+    let nested = !p.actions.is_empty()
+    if !nested {
+        let row = p.search.result(p.search.cursor)
+        if row.source == 4 || row.url.is_empty() { return false }
+        if beside {
+            if !row.can_pair(p.search.beside) { return false }
+        } else if row.source == 1 { return false }
+        p.more()
+    }
+    if p.actions.is_empty() { return false }
+    for i in 0..p.count() {
+        let action = p.action_at(i).command
+        if (beside && (action == "pairTab" || action == "pairURL")) || (!beside && action == "visit") {
+            p.select(i)
+            return true
+        }
+    }
+    if !nested { p.close_actions() }
+    false
+}

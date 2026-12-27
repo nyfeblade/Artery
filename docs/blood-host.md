@@ -1,4 +1,4 @@
-# Artery Blood 0.45.0 for macOS
+# Artery Blood 0.46.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,22 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Searchable actions
+
+Find a tab with **⌘K** and press **⌘K** again. Type `pin`, `duplicate`, `split` or `copy link` and press Return. The footer shows which tab will receive the action. Pinning a background tab leaves the current page active.
+
+[Tab actions](results/blood-host/0.46/actions.png) · [Pin a tab](results/blood-host/0.46/pin.png) · [Open a URL](results/blood-host/0.46/url.png)
+
+| Key | In the palette |
+| --- | --- |
+| ⌘Return | Open a URL, web search, saved page or history result in a new tab |
+| ⌥Return | Show another tab or destination beside the current page |
+| Tab or Shift-Tab | Cycle categories in the main search, engines in web search or matching actions in the action list |
+| Escape | Step back one level, including the previous query, category, row and text selection |
+| ⌘Z | Undo an edit in the current field |
+
+Typing in Actions filters just that list. An empty list accepts no selection. Shortcuts in this list apply only to actions still shown. **Search Open Tabs**, **Show Saved Pages**, **Show History**, **Search the Web**, **Split View** and **Search Engine** also support going back. Artery remembers up to eight levels while the palette is open. Clicking outside dismisses the whole palette.
 
 ## Web search
 
@@ -295,6 +311,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.46 verification
+
+The [windowless tests](../core/palette_levels_tests.blood) opened the palette for each of 2, 10 and 100 synthetic tabs. Each search checked the field after every character and verified the selected ID on Return. Half of the 112 searches ran with a redraw between characters and half sent the full sequence before redrawing. A separate test sent text and key releases through the Blood UI event router and checked the requested split with tab 97.
+
+The tests also cover action filtering, hidden actions, returning to a selected engine after a Japanese query, restoring text selection, separate undo histories, nested Escape, private search isolation and reusing the saved-page index. See the [runner results](results/blood-host/0.46/core.log) and [binary details](results/blood-host/0.46/linkage.txt).
+
+The images above are offscreen renders with synthetic data. The full Mac event loop and WebKit were outside this run. The [0.45 typing failure](#045-verification) did not recur in the windowless tests and its cause remains unknown. A future foreground run can report the kind of mismatch without printing the field text. The [native search test](../native/search_checks.blood) now checks the action filter on a one-off search. It has not run in this build.
 
 ## 0.45 verification
 

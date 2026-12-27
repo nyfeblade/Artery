@@ -37,9 +37,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
     v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
-        let placeholder = if actions && p.search.scope == 6 {
-            p.search.result(p.search.cursor).title.clone()
-        } else if actions { "Actions" }
+        let placeholder = if actions { "Filter actions" }
         else if p.search.scope == 6 { "Filter sites" }
         else if p.search.scope == 12 { "Choose a tab or enter a URL" }
         else if p.search.scope == 14 { "Choose a default search engine" }
@@ -48,6 +46,8 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
         v.on_key(.Enter,ui.Mods {},pick(.Choose))
+        v.on_key(.Enter,ui.Mods { cmd:true },pick(.Quick { beside:false }))
+        v.on_key(.Enter,ui.Mods { opt:true },pick(.Quick { beside:true }))
         v.on_key(.Escape,ui.Mods {},pick(.Escape))
         v.on_key(.Down,ui.Mods {},pick(.Step { next:true }))
         v.on_key(.Up,ui.Mods {},pick(.Step { next:false }))
@@ -58,9 +58,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
             v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else { scope_name(p.search.scope) },hint)
-            if p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
+            if !actions && p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
-        if p.search.scope < 6 {
+        if !actions && p.search.scope < 6 {
             v.on_click(pick(.Source {}))
             v.describe_click_label(if p.search.web { "Next search engine" } else { "Change search category" })
         }
@@ -76,9 +76,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
         if nested {
             let parent = p.search.result(p.search.cursor)
-            if p.search.scope == 6 {
-                v.text_box("target",parent.detail,.Fill,.Fixed(16.0),muted)
-            } else { v.text_box("target",parent.title,.Fill,.Fixed(16.0),muted) }
+            v.text_box("target",parent.title,.Fill,.Fixed(16.0),muted)
         } else {
             v.text("count","$at / $total",muted)
             if total > 6 {
@@ -100,6 +98,17 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions",
                 7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
             } }
+            if !nested && p.search.scope < 6 {
+                if selected.source == 5 || p.search.web {
+                    v.text("visit","New Tab  ⌘↵",muted)
+                    v.on_click(pick(.Quick { beside:false }))
+                    v.describe_click_label("Open in New Tab")
+                } else if selected.source == 1 && selected.can_pair(p.search.beside) {
+                    v.text("pair","Split  ⌥↵",muted)
+                    v.on_click(pick(.Quick { beside:true }))
+                    v.describe_click_label("Open Beside Current Tab")
+                }
+            }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
             if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 {
@@ -107,7 +116,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.on_click(pick(.More))
             }
         }
-        if nested || p.nested_picker {
+        if !p.parents.is_empty() {
             v.text("return","Back  esc",muted)
             v.on_click(pick(.Escape))
         }
@@ -137,7 +146,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 let n = p.count()
                 v.spacer("topPad",.Fixed(1.0),.Fixed(8.0))
                 if n == 0 {
-                    let message = if !p.site_message.is_empty() && p.search.scope == 6 { p.site_message }
+                    let message = if !p.actions.is_empty() { "No matching actions" }
+                        else if !p.site_message.is_empty() && p.search.scope == 6 { p.site_message }
                         else if p.search.web && p.query.value.trim() == "?" { "Type a search after ?" }
                         else if p.search.web { "Use a short search phrase or enter an address without ?" }
                         else if !p.query.value.is_empty() { "No matching results" }

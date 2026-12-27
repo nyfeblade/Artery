@@ -98,7 +98,14 @@ pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool n
         let stage = t.stage
         let typed = t.typed
         let count = value.len()
-        std.sys.Stdio.eprintln("Unexpected field at step $stage, expected $typed bytes and received $count")
+        // Classify an unexpected input without logging the user's text.
+        let field = if palette { "palette" } else { "address" }
+        let reason = if count == typed+1 && typed > 0 && typed <= text.len() && value.starts_with(text[0..typed]) &&
+            value.byte(typed) == text.byte(typed-1) { "repeated final byte" }
+            else if text.starts_with(value) { "ahead of posted input" }
+            else if count > typed && typed <= text.len() && value.starts_with(text[0..typed]) { "additional input" }
+            else { "different prefix" }
+        std.sys.Stdio.eprintln("Unexpected $field at step $stage, expected $typed bytes and received $count ($reason)")
         assert false
     }
     if value == text {

@@ -62,6 +62,8 @@ Version 0.44.0 [combines title repaints during rapid tab changes](blood-host.md#
 
 Version 0.45.0 adds [sidebar pinning, a continuous New Tab background and web search](blood-host.md#045-verification) to the Blood host. Validate the sidebar drag on a physical trackpad and test the updated fields with an input method. Test provider result pages, redirects and real keyboard and VoiceOver use. Keep ordinary ⌘K text local. Verify existing login providers and passkeys with synthetic accounts before recommending a switch from Aside.
 
+Version 0.46.0 adds [searchable actions and reversible palette navigation](blood-host.md#046-verification). Confirm the new Return shortcuts, repeated opening and immediate typing with physical keyboards, VoiceOver, WebKit and input methods. Compare the 100-tab timing with earlier builds separately from the windowless regression checks.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -30,7 +30,7 @@ pub fn Trial.exercise_search(mut t:Trial,mut b:NativeWindow) -> bool needs { App
     let base = t.base
     if t.ticks == 590 { std.sys.Stdio.eprintln("Search waiting at step $stage") }
     assert t.ticks < 600
-    if stage < 16 { assert b.pages.is_empty() }
+    if stage < 17 { assert b.pages.is_empty() }
     match stage {
         0 => {
             assert b.temporary && b.search_engine == 0
@@ -101,9 +101,17 @@ pub fn Trial.exercise_search(mut t:Trial,mut b:NativeWindow) -> bool needs { App
             assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
                 d.state.palette.row(1).command == "visit" && d.state.palette.row(1).url == "https://www.startpage.com/sp/search?query=blue%20sky"
             }
-            press(b.window,"\u{1b}",53,0)
         }
         14 => {
+            if !t.type_in(b,"new tab",true) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let p = d.state.palette
+                p.count() == 1 && p.row(0).command == "visit" &&
+                    p.row(0).url == "https://www.startpage.com/sp/search?query=blue%20sky"
+            }
+            press(b.window,"\u{1b}",53,0)
+        }
+        15 => {
             if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.actions.is_empty() }) { return false }
             inspect_search(b,true,"https://www.startpage.com/sp/search?query=blue%20sky")
             b.act(Request { name:"restoreFocus" })
@@ -111,10 +119,10 @@ pub fn Trial.exercise_search(mut t:Trial,mut b:NativeWindow) -> bool needs { App
             std.sys.Stdio.eprintln("PASS address and palette requests inspected before loading, Tab chose Startpage once and Google stayed the default")
             press(b.window,"k",40,1048576)
         }
-        15 => {
+        16 => {
             if !b.covered || !t.submit(b,"$base/one",true) { return false }
         }
-        16 => {
+        17 => {
             if !ready(b,"Field Notes 42") { return false }
             assert b.search_engine == 1 && b.pages.len() == 1 && b.pages[0].address == "$base/one"
             std.sys.Stdio.eprintln("PASS direct URL in the palette reached WebKit after an engine change")

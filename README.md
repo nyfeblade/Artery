@@ -1,12 +1,14 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.45.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.46.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
 Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **Control–Tab** in the Blood app to switch back and forth between your two most recent tabs. **⇧⌘]** and **⇧⌘[** still step through tabs in order. Choose an open tab in ⌘K, press Return and [keep typing in its editor](docs/blood-host.md#switch-and-type). On New Tab, open ⌘K while entering an address and press Escape to return to the draft. See the [100-tab and 10,000-bookmark results](docs/blood-host.md#031-verification).
+
+To pin a tab while staying on the page you’re reading, press **⌘K**, find the tab, press **⌘K** again and type `pin`. Press Return. The [action filter](docs/blood-host.md#searchable-actions) also understands `split`, `copy link` and `clone`. Escape returns to your original search and selection.
 
 For [web search in the Blood app](docs/blood-host.md#web-search), try **⌘K** and type `? blue sky`. Press Return to use the default or Tab to choose a different engine once. Pick your default under **Browse → Search Engine…**.
 
@@ -142,7 +144,7 @@ This alpha limits requests to the main frame of a foreground HTTPS or local deve
 
 ## Find your work
 
-Press **⌘K**, type `example.com/docs` and press **Return** to open it in the current tab. The first result shows the destination with HTTPS added. Artery also accepts explicit HTTP and HTTPS links and local addresses such as `localhost:8080`. To keep the current page, press **⌘K** again on the URL and choose **Open in New Tab**.
+Press **⌘K**, type `example.com/docs` and press **Return** to open it in the current tab. The first result shows the destination with HTTPS added. Artery also accepts explicit HTTP and HTTPS links and local addresses such as `localhost:8080`. To keep the current page, press **⌘Return** on the URL. **⌥Return** opens an eligible result beside the page you’re reading.
 
 In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
 
