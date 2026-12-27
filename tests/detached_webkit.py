@@ -15,7 +15,7 @@ import threading
 from fixture_provider import package
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
-FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit")
+FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
 UNSENT = ("cancelled", "replaced", "rewind-idle", "shelf-4", "shelf-5")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
@@ -285,6 +285,7 @@ def profiles(root, port):
     (root / "history").mkdir(mode=0o700)
     (root / "exports").mkdir(mode=0o700)
     (root / "routing").mkdir(mode=0o700)
+    (root / "custom_ads").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name

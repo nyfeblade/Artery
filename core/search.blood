@@ -568,13 +568,28 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         let clean_detail = if s.clean_links { "Automatically stripping tracking parameters" } else { "Strip tracking parameters automatically on links" }
         search.command(Choice { title:clean_title,command:"toggleCleanLinks",symbol:"sparkles",detail:clean_detail },
             "clean links strip tracking parameters utm privacy")
+        let tracker_title = if s.tracker_preset { "Remove Analytics Tracker Protection" } else { "Add Analytics Tracker Protection" }
+        let tracker_symbol = if s.tracker_preset { "hand.raised.slash" } else { "hand.raised.fill" }
+        let tracker_detail = if s.tracker_preset { "14 preset analytics and telemetry domains active" }
+            else { "Block 14 cross-site analytics and telemetry domains" }
+        search.command(Choice { title:tracker_title,command:"toggleTrackerPreset",symbol:tracker_symbol,detail:tracker_detail },
+            "trackers analytics telemetry privacy blocklist protection")
         if on && s.page && !s.ad_site_host.is_empty() {
             let host = s.ad_site_host.clone()
             let site_title = if s.ad_site_allowed { "Resume Blocking Ads on This Site" } else { "Allow Ads on This Site" }
             let site_symbol = if s.ad_site_allowed { "shield.fill" } else { "shield.slash" }
             let site_aliases = if s.ad_site_allowed { "resume blocking ads reenable site exception $host" }
                 else { "allow ads pause site exception unblock whitelist $host" }
-            search.command(Choice { title:site_title,command:"toggleSiteAds",symbol:site_symbol,detail:host },site_aliases)
+            search.command(Choice { title:site_title,command:"toggleSiteAds",symbol:site_symbol,detail:host.clone() },site_aliases)
+            if host.contains(".") && !ad_host(host) {
+                if s.ad_custom_blocked {
+                    search.command(Choice { title:"Unblock Third-Party Requests to $host",command:"unblockAdHost",url:host.clone(),
+                        symbol:"minus.shield",detail:"Custom blocklist" },"unblock third party custom blocklist remove domain $host")
+                } else {
+                    search.command(Choice { title:"Block Third-Party Requests to $host",command:"blockAdHost",url:host.clone(),
+                        symbol:"plus.shield",detail:"Add to custom third-party blocklist" },"block third party custom blocklist domain $host")
+                }
+            }
         }
     }
     if s.memory_saver is .Some(enabled) {

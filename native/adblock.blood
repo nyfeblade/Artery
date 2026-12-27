@@ -32,9 +32,15 @@ pub fn NativeWindow.active_ad_host(b:NativeWindow) -> str {
 pub fn NativeWindow.project_ad_site(b:NativeWindow) {
     let host = b.active_ad_host()
     let allowed = !host.is_empty() && ad_site_allowed(b.ad_allowed,host)
+    let preset = tracker_preset_active(b.ad_custom)
+    let custom_blocked = !host.is_empty() && has_custom_ad_domain(b.ad_custom,host)
+    let custom_count = b.ad_custom.len()
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.ad_site_host = host.clone()
         d.state.ad_site_allowed = allowed
+        d.state.tracker_preset = preset
+        d.state.ad_custom_blocked = custom_blocked
+        d.state.ad_custom_count = custom_count
     }
 }
 
@@ -42,10 +48,16 @@ priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
     let wanted = b.ads.wanted()
     let host = b.active_ad_host()
     let allowed = !host.is_empty() && ad_site_allowed(b.ad_allowed,host)
+    let preset = tracker_preset_active(b.ad_custom)
+    let custom_blocked = !host.is_empty() && has_custom_ad_domain(b.ad_custom,host)
+    let custom_count = b.ad_custom.len()
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.ad_block = .Some(wanted)
         d.state.ad_site_host = host.clone()
         d.state.ad_site_allowed = allowed
+        d.state.tracker_preset = preset
+        d.state.ad_custom_blocked = custom_blocked
+        d.state.ad_custom_count = custom_count
     }
     b.dirty = true
 }
@@ -54,11 +66,17 @@ priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
 // tab may use a different one from the window's default configuration.
 priv fn NativeWindow.configure_ads(b:NativeWindow,list:Option<Cocoa>) needs { Apple } {
     apply_ads(b.config,list)
-    if list.is_some() { apply_ad_exceptions(b.config,b.ad_allowed) }
+    if list.is_some() {
+        apply_ad_exceptions(b.config,b.ad_allowed)
+        apply_ad_extra(b.config,b.ad_custom)
+    }
     for page in b.pages {
         let config = Apple.configuration(page.view)
         apply_ads(config,list)
-        if list.is_some() { apply_ad_exceptions(config,b.ad_allowed) }
+        if list.is_some() {
+            apply_ad_exceptions(config,b.ad_allowed)
+            apply_ad_extra(config,b.ad_custom)
+        }
     }
 }
 
@@ -92,11 +110,15 @@ pub fn NativeWindow.begin_ads(mut b:NativeWindow) -> u64 needs { Apple } {
     ticket
 }
 
+priv fn NativeWindow.uses_default_ads(b:NativeWindow) -> bool {
+    b.ad_allowed.is_empty() && b.ad_custom.is_empty()
+}
+
 priv fn NativeWindow.compile_ads_ticket(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
-    let name = if b.ad_allowed.is_empty() { "dev.artery.ads.v1" } else { "dev.artery.ads.site.$ticket" }
+    let name = if b.uses_default_ads() { "dev.artery.ads.v1" } else { "dev.artery.ads.custom.$ticket" }
     let reply = Apple.object_error_handler({ value,error => ad_reply(number,ticket,value,error) })
-    compile_ads_for(Apple.rules_store(Apple.rules_class()),name,b.ad_allowed,reply)
+    compile_ads_with(Apple.rules_store(Apple.rules_class()),name,b.ad_custom,b.ad_allowed,reply)
     objc.block_release(move reply)
 }
 
@@ -119,7 +141,7 @@ pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { 
         return
     }
     let app = Apple.app(Apple.application_class())
-    if b.ad_allowed.is_empty() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+    if b.uses_default_ads() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
         b.activate_ads(list)
         return
     }
@@ -141,7 +163,7 @@ pub fn NativeWindow.prepare_site_ads(mut b:NativeWindow) -> Option<u64> needs { 
     b.ad_silent = false
     clear_ad_request(b.window)
     let app = Apple.app(Apple.application_class())
-    if b.ad_allowed.is_empty() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+    if b.uses_default_ads() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
         b.activate_ads(list)
         return .Some(0)
     }
@@ -154,6 +176,60 @@ pub fn NativeWindow.toggle_site_ads(mut b:NativeWindow) needs { Apple,objc.Block
     }
 }
 
+pub fn NativeWindow.apply_custom_ads(mut b:NativeWindow,next:Vec<str>,notice:str,silent:bool) needs { Apple,objc.BlockRuntime } {
+    b.ad_custom = next.clone()
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        w.custom_ad_domains = next.clone()
+        w.tabs_revision += 1
+    }
+    if !b.ads.wanted() {
+        b.project_ads()
+        if !silent && !notice.is_empty() { b.notify(notice) }
+        return
+    }
+    b.ad_notice = notice.clone()
+    b.ad_silent = silent
+    clear_ad_request(b.window)
+    let app = Apple.app(Apple.application_class())
+    if b.uses_default_ads() && Apple.attached(app,Apple.selector(c"arteryCompiledAds")) is .Some(list) {
+        b.activate_ads(list)
+        return
+    }
+    let ticket = b.begin_ads()
+    b.compile_ads_ticket(ticket)
+}
+
+pub fn NativeWindow.toggle_tracker_preset(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let next = b.ad_custom.clone()
+    let .Some(added) = toggle_tracker_preset(mut next) else {
+        b.notify("Custom blocklist limit reached")
+        return
+    }
+    let msg = if added {
+        if b.ads.wanted() { "Analytics tracker protection on · Reload to apply" }
+        else { "Analytics tracker protection saved · Turn on Ad Blocker to apply" }
+    } else {
+        if b.ads.wanted() { "Analytics tracker protection removed · Reload to apply" }
+        else { "Analytics tracker protection removed" }
+    }
+    b.apply_custom_ads(next,msg,false)
+}
+
+pub fn NativeWindow.change_custom_ad_host(mut b:NativeWindow,raw_host:str,block:bool) needs { Apple,objc.BlockRuntime } {
+    let host = if !raw_host.is_empty() { ad_site_host(raw_host) } else { b.active_ad_host() }
+    if host.is_empty() || !host.contains(".") { return }
+    let next = b.ad_custom.clone()
+    let changed = if block { add_custom_ad_domain(mut next,host) } else { remove_custom_ad_domain(mut next,host) }
+    if !changed {
+        if block && next.len() >= 128 { b.notify("Custom blocklist limit reached") }
+        return
+    }
+    let label = if host.len() > 28 { "host" } else { host }
+    let msg = if block { "Blocking third-party $label · Reload to apply" }
+        else { "Removed $label from custom blocklist · Reload to apply" }
+    b.apply_custom_ads(next,msg,false)
+}
+
 pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
     let ticket = b.ads.ticket
     if ticket == 0 { return }
@@ -162,7 +238,7 @@ pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
     let rules = Apple.attached(b.window,Apple.selector(c"arteryPreparedAds"))
     if !b.ads.complete(ticket,ready && rules.is_some()) { return }
     if b.ads.enabled && rules is .Some(list) {
-        if b.ad_allowed.is_empty() {
+        if b.uses_default_ads() {
             Apple.attach(Apple.app(Apple.application_class()),Apple.selector(c"arteryCompiledAds"),list,1)
         }
         b.activate_ads(list)

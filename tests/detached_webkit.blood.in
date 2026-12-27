@@ -981,6 +981,87 @@ priv fn check_reader_view(app:Cocoa,loop_ref:Cocoa,local:str)
     std.sys.Stdio.eprintln("PASS Reader View mounted closed Shadow DOM overlay, re-themed live, exited with zero reloads and refused non-article page")
 }
 
+// Custom blocklist domains and the 14-domain analytics tracker preset must
+// compile into a real WebKit content rule list, block third-party resources
+// without breaking first-party loads, copy/clear cleanly and persist across
+// both portable settings and window-v1.json.
+priv fn check_custom_ad_rules(app:Cocoa,loop_ref:Cocoa,local:str,store:Cocoa,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let p = open_profile("$root/custom_ads",mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    let b = detached_model(std.hot.box_new(move w),false)
+
+    // Toggle 14-domain analytics tracker preset + add custom domain.
+    b.toggle_tracker_preset()
+    b.change_custom_ad_host("Metrics.Example.TEST.",true)
+    assert b.ad_custom.len() == 15 && tracker_preset_active(b.ad_custom)
+    assert has_custom_ad_domain(b.ad_custom,"metrics.example.test")
+
+    // Compile expanded rules (built-in + 15 custom/tracker domains) with WebKit.
+    let key = Apple.selector(c"arteryCustomAdsReply")
+    let reply = Apple.object_error_handler({ value,error =>
+        if value != 0 && error == 0 { Apple.attach(store,key,Cocoa { raw:value },1) }
+    })
+    compile_ads_with(store,"dev.artery.ads.custom.check",b.ad_custom,[],reply)
+    objc.block_release(move reply)
+    let deadline = Apple.clock(8)+8000000000
+    while Apple.attached(store,key).is_none() && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+    }
+    let .Some(list) = Apple.attached(store,key) else { assert false; return }
+    defer Apple.associate(store,key,.None,1)
+
+    // Install on isolated WebKit view, verify copy_ads/clear and real blocking.
+    let cfg = Apple.make(Apple.config_class())
+    let other = Apple.make(Apple.config_class())
+    defer Apple.release(cfg)
+    defer Apple.release(other)
+    Apple.use_store(cfg,Apple.ephemeral(Apple.store_class()))
+    apply_ads(cfg,.Some(list))
+    apply_ad_extra(cfg,b.ad_custom)
+    assert installed_ads(cfg).is_some() && installed_ad_extra(cfg).is_some()
+    copy_ads(cfg,other)
+    assert installed_ads(other).is_some() && installed_ad_extra(other).is_some()
+    let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },cfg)
+    defer Apple.release(web)
+    let obs = listener(b.target)
+    defer Apple.release(obs)
+    Apple.delegate(web,.Some(obs))
+    defer Apple.delegate(web,.None)
+    read_fixture(app,loop_ref,web,local,"custom-ads")
+    apply_ads(cfg,.None)
+    apply_ads(other,.None)
+    assert installed_ads(cfg).is_none() && installed_ad_extra(cfg).is_none()
+
+    // Portable settings export/import preserves custom_ad_domains.
+    let path = "$root/custom_ads/settings.json"
+    assert b.export_settings_file(path,"")
+    b.change_custom_ad_host("metrics.example.test",false)
+    b.toggle_tracker_preset()
+    assert b.ad_custom.is_empty()
+    assert b.import_settings_file(path)
+    assert b.ad_custom.len() == 15 && tracker_preset_active(b.ad_custom) && has_custom_ad_domain(b.ad_custom,"metrics.example.test")
+
+    // Profile checkpoint + reopen persists custom_ad_domains in window-v1.json.
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+    close_model(move b)
+
+    let reopened = restore([])
+    let p2 = open_profile("$root/custom_ads",mut reopened)
+    assert p2.fd >= 0 && reopened.custom_ad_domains.len() == 15
+    assert tracker_preset_active(reopened.custom_ad_domains) && has_custom_ad_domain(reopened.custom_ad_domains,"metrics.example.test")
+    assert commit_file("$root/custom_ads/window.open",[]) && Archive.release(p2.fd) == 0
+    std.sys.Stdio.eprintln("PASS Custom blocklist and 14-domain tracker preset compiled in WebKit, blocked third-party loads and persisted")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -1082,6 +1163,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_routing_and_clean_links(app,loop_ref,local,target,profiles)
             check_navigation_controls(app,loop_ref,local)
             check_reader_view(app,loop_ref,local)
+            check_custom_ad_rules(app,loop_ref,local,store,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

@@ -14,6 +14,7 @@ pub struct SettingsTransfer {
 pub fn NativeWindow.capture_settings(b:NativeWindow) -> BrowserSettings {
     let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
     let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(b.handle) { w => w.site_zooms.clone() }
+    let custom_ad_domains = b.ad_custom.clone()
     BrowserSettings {
         version:1,
         mode:b.look.mode,
@@ -25,7 +26,8 @@ pub fn NativeWindow.capture_settings(b:NativeWindow) -> BrowserSettings {
         pause_history:b.pause_history,
         search_engine:b.search_engine,
         custom_engines:move custom_engines,
-        site_zooms:move site_zooms
+        site_zooms:move site_zooms,
+        custom_ad_domains:move custom_ad_domains
     }
 }
 
@@ -36,7 +38,18 @@ pub fn NativeWindow.apply_settings(mut b:NativeWindow,settings:BrowserSettings) 
     b.look.backdrop = settings.backdrop
     b.look.dark = settings.mode == 2
     b.set_saver(settings.memory_saver)
-    b.set_ads(settings.ad_block,.Restore)
+    let custom_ads_changed = b.ad_custom.len() != settings.custom_ad_domains.len() ||
+        for i in 0..b.ad_custom.len() { if b.ad_custom[i] != settings.custom_ad_domains[i] { break true } } else { false }
+    let next_ads = settings.custom_ad_domains.clone()
+    if !settings.ad_block {
+        b.ad_custom = next_ads.clone()
+        b.set_ads(false,.Restore)
+    } else if !b.ads.wanted() {
+        b.ad_custom = next_ads.clone()
+        b.set_ads(true,.Restore)
+    } else if custom_ads_changed {
+        b.apply_custom_ads(next_ads,"",true)
+    }
     b.clean_links = settings.clean_links
     b.pause_history = settings.pause_history
     b.set_search_engine(settings.search_engine)
@@ -45,6 +58,7 @@ pub fn NativeWindow.apply_settings(mut b:NativeWindow,settings:BrowserSettings) 
     std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
         w.custom_engines = move engines
         w.site_zooms = move zooms
+        w.custom_ad_domains = move next_ads
         w.tabs_revision += 1
     }
     for i in 0..b.pages.len() {

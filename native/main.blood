@@ -114,6 +114,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let private_clean = false
                     let private_engine = 0u64
                     let private_custom:Vec<SearchEngine> = []
+                    let private_ad_custom:Vec<str> = []
                     // Step-driven fixtures need regular turns. The wake, autosave,
                     // second window and live-page checks exercise production waits.
                     let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
@@ -203,6 +204,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 private_clean = windows[i].clean_links
                                 private_engine = windows[i].search_engine
                                 private_custom = std.hot.with_box<Window,Vec<SearchEngine>>(windows[i].handle) { w => w.custom_engines.clone() }
+                                private_ad_custom = windows[i].ad_custom.clone()
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 && !auth_test {
@@ -261,10 +263,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
                             view.look = look
                             view.set_saver(private_saver)
+                            view.ad_custom = private_ad_custom.clone()
                             view.set_ads(private_ads,.Restore)
                             view.clean_links = private_clean
                             view.set_search_engine(private_engine)
-                            std.hot.with_box_mut<Window,()>(view.handle) { mut w => w.custom_engines = private_custom.clone() }
+                            std.hot.with_box_mut<Window,()>(view.handle) { mut w =>
+                                w.custom_engines = private_custom.clone()
+                                w.custom_ad_domains = private_ad_custom.clone()
+                            }
                             view.update_menu()
                             view.refresh()
                             render(other)
@@ -301,6 +307,7 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
     if !temporary {
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
+        browser.ad_custom = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
         browser.set_ads(profile.ad_block,.Restore)
         browser.clean_links = profile.clean_links
         browser.pause_history = profile.pause_history

@@ -1,0 +1,67 @@
+namespace artery
+
+test "custom blocklist domains, tracker preset and WebKit rule generation" {
+    let trackers = tracker_domains()
+    assert trackers.len() == 14
+    assert valid_custom_ad_domains(trackers)
+    for t in trackers {
+        assert !ad_host(t) && ad_host_with(t,trackers)
+        assert ad_host_with("cdn.sub.$t.",trackers)
+        assert !ad_host_with("fake$t",trackers)
+    }
+
+    let custom:Vec<str> = []
+    assert valid_custom_ad_domains(custom)
+    assert !tracker_preset_active(custom)
+    assert add_custom_ad_domain(mut custom,"Track.Example.TEST.")
+    assert custom.len() == 1 && custom[0] == "track.example.test"
+    assert !add_custom_ad_domain(mut custom,"track.example.test")
+    assert !add_custom_ad_domain(mut custom,"localhost")
+    assert !add_custom_ad_domain(mut custom,"doubleclick.net")
+    assert !add_custom_ad_domain(mut custom,"bad/host.test")
+
+    assert block_ad_with(true,.ThirdParty,"sub.track.example.test","news.org",custom,[])
+    assert !block_ad_with(true,.FirstParty,"track.example.test","track.example.test",custom,[])
+    assert !block_ad_with(true,.TopLevel,"track.example.test","track.example.test",custom,[])
+    assert !block_ad_with(true,.ThirdParty,"track.example.test","news.org",custom,["news.org"])
+
+    assert toggle_tracker_preset(mut custom) == .Some(true)
+    assert tracker_preset_active(custom) && custom.len() == 15
+    assert valid_custom_ad_domains(custom)
+
+    let rules = webkit_ad_rules_with(custom,["news.org"])
+    assert rules.contains("track[.]example[.]test[.]?[:/]")
+    assert rules.contains("google-analytics[.]com[.]?[:/]")
+    assert rules.contains("\"if-top-url\":[\"^https?://news[.]org[.]?[:/]\"]")
+    assert rules.split("\"type\":\"block\"").len() == ad_domains().len() + 15 + 1
+
+    assert toggle_tracker_preset(mut custom) == .Some(false)
+    assert !tracker_preset_active(custom) && custom.len() == 1 && custom[0] == "track.example.test"
+    assert remove_custom_ad_domain(mut custom,"TRACK.EXAMPLE.TEST")
+    assert custom.is_empty()
+
+    // Portable settings round-trip and validation for custom_ad_domains.
+    let s = BrowserSettings { ad_block:true,custom_ad_domains:["track.example.test","google-analytics.com"] }
+    assert s.valid()
+    let encoded = encode_settings(s)
+    let .Some(decoded) = decode_settings(std.bytes.of_str(encoded)) else { assert false; return }
+    assert decoded.custom_ad_domains.len() == 2 && has_custom_ad_domain(decoded.custom_ad_domains,"track.example.test")
+    assert decode_settings(std.bytes.of_str("{\"version\":1,\"custom_ad_domains\":[\"localhost\"]}")).is_none()
+    assert decode_settings(std.bytes.of_str("{\"version\":1,\"custom_ad_domains\":[\"a.test\",\"a.test\"]}")).is_none()
+}
+
+test "custom blocklist and analytics tracker commands appear in command palette" {
+    let base = Chrome { page:true,ad_block:.Some(true),ad_site_host:"metrics.example.org",tracker_preset:false,ad_custom_blocked:false }
+    let s1 = build_search(base,Library {},false,0)
+    s1.filter("analytics tracker")
+    assert s1.result(0).command == "toggleTrackerPreset" && s1.result(0).title == "Add Analytics Tracker Protection"
+    s1.filter("block third party")
+    assert s1.result(0).command == "blockAdHost" && s1.result(0).url == "metrics.example.org"
+
+    let active = Chrome { page:true,ad_block:.Some(true),ad_site_host:"metrics.example.org",tracker_preset:true,ad_custom_blocked:true }
+    let s2 = build_search(active,Library {},false,0)
+    s2.filter("remove analytics tracker")
+    assert s2.result(0).command == "toggleTrackerPreset" && s2.result(0).title == "Remove Analytics Tracker Protection"
+    s2.filter("unblock third party")
+    assert s2.result(0).command == "unblockAdHost" && s2.result(0).url == "metrics.example.org"
+}

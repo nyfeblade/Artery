@@ -1,4 +1,4 @@
-# Artery Blood 0.68.0 for macOS
+# Artery Blood 0.71.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.71 verification
+
+Artery Blood 0.71.0 (build 56) adds **Custom Blocklist & Expanded Analytics Tracker Protection**:
+
+- **Analytics Tracker Preset (`⌘K → Add/Remove Analytics Tracker Protection`)**: opt-in 14-domain cross-site analytics and telemetry preset (`google-analytics.com`, `googletagmanager.com`, `scorecardresearch.com`, `quantserve.com`, `hotjar.com`, `segment.io`, `mixpanel.com`, `amplitude.com`, `fullstory.com`, `clarity.ms`, `connect.facebook.net`, `ads-twitter.com`, `bat.bing.com`, `pixel.advertising.com`) layered onto Artery’s built-in 24-domain ad blocker without touching shared CDNs or auth hosts.
+- **Per-Host Custom Third-Party Blocklist (`⌘K → Block/Unblock Third-Party Requests to <host>`)**: supports up to 128 normalized dotted domains persisted backward-compatibly in `window-v1.json` and portable settings JSON, inherited by private windows and applied to both WebKit subresource rules and Blood’s embedded-frame matcher (`ad_frame`) while keeping per-site exceptions temporary and never polluting the shared default compiled-rule cache.
+- [Core checks](results/blood-host/0.71/core.log) passed 168/168 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.71/detached.log) compiled the expanded built-in + 14-tracker + custom-domain rule list directly in WebKit (`compile_ads_with`), verified `custom-ads` blocked 0/9 third-party resources while keeping first-party scripts working, verified `copy_ads` / `apply_ads(.None)` cleanup, and verified round-trip persistence across both portable settings export/import and `Profile.checkpoint` / `open_profile`.
+- [Linkage inspection](results/blood-host/0.71/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive browsing with the tracker preset on third-party sites remains pending desktop approval.
 
 ## 0.70 verification
 

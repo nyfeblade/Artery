@@ -1,12 +1,18 @@
 namespace artery
 
 pub fn compile_ads(store:Cocoa,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
-    compile_ads_for(store,"dev.artery.ads.v1",[],reply)
+    compile_ads_with(store,"dev.artery.ads.v1",[],[],reply)
 }
 
 pub fn compile_ads_for(store:Cocoa,identifier:str,allowed:Vec<str>,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    compile_ads_with(store,identifier,[],allowed,reply)
+}
+
+pub fn compile_ads_with(store:Cocoa,identifier:str,extra:Vec<str>,allowed:Vec<str>,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
     let name = apple_string(identifier)
-    let json = if allowed.is_empty() { webkit_ad_rules() } else { webkit_ad_rules_for(allowed) }
+    let json = if extra.is_empty() && allowed.is_empty() { webkit_ad_rules() }
+        else if extra.is_empty() { webkit_ad_rules_for(allowed) }
+        else { webkit_ad_rules_with(extra,allowed) }
     let source = apple_string(json)
     defer Apple.release(name)
     defer Apple.release(source)
@@ -40,6 +46,10 @@ pub fn installed_ad_exceptions(config:Cocoa) -> Option<Cocoa> needs { Apple } {
     Apple.attached(Apple.contents(config),Apple.selector(c"arteryAdAllowed"))
 }
 
+pub fn installed_ad_extra(config:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(Apple.contents(config),Apple.selector(c"arteryAdExtra"))
+}
+
 pub fn apply_ad_exceptions(config:Cocoa,allowed:Vec<str>) needs { Apple } {
     let controller = Apple.contents(config)
     let key = Apple.selector(c"arteryAdAllowed")
@@ -53,10 +63,26 @@ pub fn apply_ad_exceptions(config:Cocoa,allowed:Vec<str>) needs { Apple } {
     Apple.attach(controller,key,text,1)
 }
 
+pub fn apply_ad_extra(config:Cocoa,extra:Vec<str>) needs { Apple } {
+    let controller = Apple.contents(config)
+    let key = Apple.selector(c"arteryAdExtra")
+    let value = ad_exceptions_value(extra)
+    if value.is_empty() {
+        Apple.associate(controller,key,.None,1)
+        return
+    }
+    let text = apple_string(value)
+    defer Apple.release(text)
+    Apple.attach(controller,key,text,1)
+}
+
 pub fn apply_ads(config:Cocoa,list:Option<Cocoa>) needs { Apple } {
     let controller = Apple.contents(config)
     let key = Apple.selector(c"arteryAdRules")
-    if list.is_none() { Apple.associate(controller,Apple.selector(c"arteryAdAllowed"),.None,1) }
+    if list.is_none() {
+        Apple.associate(controller,Apple.selector(c"arteryAdAllowed"),.None,1)
+        Apple.associate(controller,Apple.selector(c"arteryAdExtra"),.None,1)
+    }
     if Apple.attached(controller,key) is .Some(old) {
         if list is .Some(next) { if old.raw == next.raw { return } }
         Apple.remove_rules(controller,old)
@@ -70,6 +96,7 @@ pub fn copy_ads(source:Cocoa,target:Cocoa) needs { Apple } {
     apply_ads(target,list)
     if list.is_some() {
         Apple.associate(Apple.contents(target),Apple.selector(c"arteryAdAllowed"),installed_ad_exceptions(source),1)
+        Apple.associate(Apple.contents(target),Apple.selector(c"arteryAdExtra"),installed_ad_extra(source),1)
     }
 }
 
@@ -93,6 +120,12 @@ pub fn ad_frame(view:Cocoa,action:Cocoa) -> bool needs { Apple } {
             if !entry.is_empty() { allowed.push(entry.clone()) }
         }
     }
+    let extra:Vec<str> = []
+    if installed_ad_extra(config) is .Some(stored) {
+        for entry in read_string(stored,65536).split("\n") {
+            if !entry.is_empty() { extra.push(entry.clone()) }
+        }
+    }
     let load = if top.is_empty() || top == name { AdLoad.FirstParty } else { AdLoad.ThirdParty }
-    block_ad_on(true,load,name,top,allowed)
+    block_ad_with(true,load,name,top,extra,allowed)
 }

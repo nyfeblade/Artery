@@ -42,12 +42,103 @@ pub fn toggle_ad_site(mut allowed:Vec<str>,raw_host:str) -> Option<bool> {
     .Some(true)
 }
 
+// Curated analytics and cross-site telemetry tracker hosts available as an
+// opt-in preset on top of the built-in ad list. Excludes shared CDNs and auth.
+pub fn tracker_domains() -> Vec<str> {
+    [
+        "google-analytics.com", "googletagmanager.com", "scorecardresearch.com",
+        "quantserve.com", "hotjar.com", "segment.io", "mixpanel.com",
+        "amplitude.com", "fullstory.com", "clarity.ms", "connect.facebook.net",
+        "ads-twitter.com", "bat.bing.com", "pixel.advertising.com"
+    ]
+}
+
+pub fn valid_custom_ad_domains(domains:Vec<str>) -> bool {
+    if domains.len() > 128 { return false }
+    let seen = Set.new<str>()
+    for entry in domains {
+        if entry.is_empty() || !entry.contains(".") || ad_site_host(entry) != entry { return false }
+        if !seen.insert(entry.clone()) { return false }
+    }
+    true
+}
+
+pub fn has_custom_ad_domain(domains:Vec<str>,raw_host:str) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return false }
+    for entry in domains {
+        if ad_site_host(entry) == host { return true }
+    }
+    false
+}
+
+pub fn add_custom_ad_domain(mut domains:Vec<str>,raw_host:str) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() || !host.contains(".") || domains.len() >= 128 { return false }
+    if ad_host(host) || has_custom_ad_domain(domains,host) { return false }
+    domains.push(host)
+    domains.sort()
+    true
+}
+
+pub fn remove_custom_ad_domain(mut domains:Vec<str>,raw_host:str) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return false }
+    let removed = false
+    let i = domains.len()
+    while i > 0 {
+        i -= 1
+        if ad_site_host(domains[i]) == host {
+            let _ = domains.try_remove(i)
+            removed = true
+        }
+    }
+    removed
+}
+
+pub fn tracker_preset_active(domains:Vec<str>) -> bool {
+    for d in tracker_domains() {
+        if !has_custom_ad_domain(domains,d) { return false }
+    }
+    true
+}
+
+pub fn toggle_tracker_preset(mut domains:Vec<str>) -> Option<bool> {
+    if tracker_preset_active(domains) {
+        for d in tracker_domains() {
+            let _ = remove_custom_ad_domain(mut domains,d)
+        }
+        return .Some(false)
+    }
+    let missing:Vec<str> = []
+    for d in tracker_domains() {
+        if !ad_host(d) && !has_custom_ad_domain(domains,d) { missing.push(d.clone()) }
+    }
+    if domains.len() + missing.len() > 128 { return .None }
+    for d in missing { domains.push(d.clone()) }
+    domains.sort()
+    .Some(true)
+}
+
 // The caller supplies parsed HTTP(S) hostnames and the resource context.
 // Never guess at domain boundaries in a complete URL, path or search term.
 pub fn ad_host(parsed:str) -> bool {
     let host = ad_site_host(parsed)
     if host.is_empty() { return false }
     for domain in ad_domains() {
+        if host == domain || (host.len() > domain.len() && host.ends_with(domain) &&
+            host.byte(host.len()-domain.len()-1) == 46) { return true }
+    }
+    false
+}
+
+pub fn ad_host_with(parsed:str,extra:Vec<str>) -> bool {
+    if ad_host(parsed) { return true }
+    let host = ad_site_host(parsed)
+    if host.is_empty() { return false }
+    for raw in extra {
+        let domain = ad_site_host(raw)
+        if domain.is_empty() || !domain.contains(".") { continue }
         if host == domain || (host.len() > domain.len() && host.ends_with(domain) &&
             host.byte(host.len()-domain.len()-1) == 46) { return true }
     }
@@ -65,17 +156,45 @@ pub fn block_ad_on(enabled:bool,load:AdLoad,host:str,top_host:str,allowed:Vec<st
     block_ad(enabled,load,host) && !ad_site_allowed(allowed,top_host)
 }
 
+pub fn block_ad_with(enabled:bool,load:AdLoad,host:str,top_host:str,extra:Vec<str>,allowed:Vec<str>) -> bool {
+    if extra.is_empty() { return block_ad_on(enabled,load,host,top_host,allowed) }
+    enabled && (load is .ThirdParty) && ad_host_with(host,extra) && !ad_site_allowed(allowed,top_host)
+}
+
 // WebKit has no per-subresource navigation callback. Compile the same
-// policy to its declarative format. Frame loads use block_ad_on directly.
+// policy to its declarative format. Frame loads use block_ad_with directly.
 // Match only HTTP(S) authorities, optional port and absolute DNS suffix.
 pub fn webkit_ad_rules() -> str {
-    webkit_ad_rules_for([])
+    webkit_ad_rules_with([],[])
 }
 
 pub fn webkit_ad_rules_for(allowed:Vec<str>) -> str {
+    webkit_ad_rules_with([],allowed)
+}
+
+pub fn webkit_ad_rules_with(extra:Vec<str>,allowed:Vec<str>) -> str {
     let rules = std.text.Builder.new()
+    let blocked_seen = Set.new<str>()
     rules.push_str("[")
     for domain in ad_domains() {
+        let _ = blocked_seen.insert(domain.clone())
+        if rules.len() > 1 { rules.push_str(",") }
+        rules.push_str("{\"trigger\":{\"url-filter\":\"^https?://([a-z0-9_-]+[.])*")
+        rules.push_str(domain.replace(".","[.]"))
+        rules.push_str("[.]?[:/]\",\"load-type\":[\"third-party\"],")
+        rules.push_str("\"resource-type\":[\"image\",\"script\",\"style-sheet\",\"font\",\"raw\",\"media\",\"svg-document\"]},")
+        rules.push_str("\"action\":{\"type\":\"block\"}}")
+    }
+    let extra_hosts:Vec<str> = []
+    for entry in extra {
+        if extra_hosts.len() >= 128 { break }
+        let host = ad_site_host(entry)
+        if !host.is_empty() && host.contains(".") && blocked_seen.insert(host.clone()) {
+            extra_hosts.push(host)
+        }
+    }
+    extra_hosts.sort()
+    for domain in extra_hosts {
         if rules.len() > 1 { rules.push_str(",") }
         rules.push_str("{\"trigger\":{\"url-filter\":\"^https?://([a-z0-9_-]+[.])*")
         rules.push_str(domain.replace(".","[.]"))

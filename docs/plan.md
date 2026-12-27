@@ -112,6 +112,8 @@ Version 0.69.0 adds [Hard Reload (`⇧⌘R`), HTML5 Element Fullscreen and Tab B
 
 Version 0.70.0 adds [Built-in Distraction-Free Reader View (`⌥⌘R`)](blood-host.md#070-verification). On explicit request, an isolated `WKContentWorld` (`dev.artery.reader`) extracts article headings, paragraphs, code blocks, lists, blockquotes and safe links into a closed Shadow DOM overlay styled in Artery’s light and dark themes without mutating host DOM or reloading. Detached WebKit checks verified mounting, live light-to-dark re-theming, zero-reload exit with host form inputs intact and clean refusal on short non-article pages.
 
+Version 0.71.0 adds [Custom Blocklist and Expanded Analytics Tracker Protection](blood-host.md#071-verification). Users can toggle a curated 14-domain cross-site analytics/telemetry preset or block/unblock up to 128 custom third-party domains via **⌘K**, persisted backward-compatibly in `window-v1.json` and portable settings and inherited by private windows. Both WebKit content rules and Blood’s embedded-frame matcher enforce the combined list without polluting the shared default rule cache. Detached WebKit checks verified real WebKit compilation of the expanded list, 0/9 third-party resource delivery on `custom-ads`, settings export/import and profile round-trip persistence.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

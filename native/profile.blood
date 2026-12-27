@@ -29,6 +29,7 @@ pub struct SavedWindow {
     spaces:Vec<SavedSpace> = []
     site_zooms:Vec<SiteZoom> = []
     custom_engines:Vec<SearchEngine> = []
+    custom_ad_domains:Vec<str> = []
 }
 
 priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
@@ -37,7 +38,8 @@ priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
     if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() ||
         !valid_saved_spaces(saved.session,saved.space_name,saved.space_domains,saved.spaces) ||
         !valid_site_zooms(saved.site_zooms) ||
-        !valid_custom_engines(saved.custom_engines) { return .None }
+        !valid_custom_engines(saved.custom_engines) ||
+        !valid_custom_ad_domains(saved.custom_ad_domains) { return .None }
     for tab in saved.session.tabs {
         let pool = Apple.pool()
         defer Apple.drain(pool)
@@ -157,6 +159,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.restore_spaces(saved.space_name,saved.space_domains,saved.spaces,p.recovery != 0)
         w.site_zooms = move saved.site_zooms
         w.custom_engines = move saved.custom_engines
+        w.custom_ad_domains = move saved.custom_ad_domains
         p.active = w.session.active
         p.space_id = w.space_id
         p.space_count = w.parked_spaces.len()+1
@@ -275,9 +278,10 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let space_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.space_domains.clone() }
         let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(handle) { w => w.site_zooms.clone() }
         let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
+        let custom_ad_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,pause_history:p.pause_history,search_engine:p.search_engine,
-            pairs:move pairs,space_name,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines })
+            pairs:move pairs,space_name,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true
