@@ -1,0 +1,137 @@
+namespace artery
+
+// This target represents just one browser tab and one window to its own
+// controller. Its WebKit associations are borrowed until the grant retires.
+pub fn register_extension_target() -> bool needs { Apple } {
+    if Apple.class_named(c"WKWebExtension").raw == 0 { return false }
+    let cls = Apple.subclass(Apple.base(),c"ArteryExtensionTarget",0)
+    for name in [c"WKWebExtensionTab",c"WKWebExtensionWindow"] {
+        let .Some(proto) = Apple.protocol_named(name) else { return false }
+        assert Apple.add_protocol(cls,proto)
+    }
+    // The runtime publishes the tab and window protocols. Some WebKit
+    // builds dispatch optional controller delegate selectors without a
+    // registered protocol object, just like the navigation delegate.
+    if Apple.protocol_named(c"WKWebExtensionControllerDelegate") is .Some(proto) {
+        assert Apple.add_protocol(cls,proto)
+    }
+    for sel in [c"windowForWebExtensionContext:",c"tabsForWebExtensionContext:",c"activeTabForWebExtensionContext:",
+        c"webViewForWebExtensionContext:",c"urlForWebExtensionContext:"] {
+        assert Apple.add_info(cls,Apple.selector(sel),Apple.ext_tab_imp(),c"@@:@")
+    }
+    assert Apple.add_info(cls,Apple.selector(c"indexInWindowForWebExtensionContext:"),Apple.ext_tab_imp(),c"Q@:@")
+    assert Apple.add_info(cls,Apple.selector(c"isSelectedForWebExtensionContext:"),Apple.ext_tab_imp(),c"B@:@")
+    for sel in [c"webExtensionController:openWindowsForExtensionContext:",c"webExtensionController:focusedWindowForExtensionContext:"] {
+        assert Apple.add_windows(cls,Apple.selector(sel),Apple.ext_windows_imp(),c"@@:@@")
+    }
+    assert Apple.add_popup(cls,Apple.selector(c"webExtensionController:presentPopupForAction:forExtensionContext:completionHandler:"),
+        Apple.popup_imp(),c"v@:@@@@?")
+    Apple.register(cls)
+    true
+}
+
+pub fn ext_number(target:Cocoa,key:Cocoa) -> u64 needs { Apple } {
+    if Apple.attached(target,key) is .Some(value) { Apple.value(value) } else { 0 }
+}
+
+pub fn set_ext_number(target:Cocoa,key:Cocoa,value:u64) needs { Apple } {
+    Apple.attach(target,key,Apple.number(Apple.number_class(),value),1)
+}
+
+fn extension_view(target:Cocoa,context:u64) -> Option<Cocoa> needs { Apple } {
+    let .Some(bound) = Apple.attached(target,Apple.selector(c"arteryContext")) else { return .None }
+    if bound.raw != context { return .None }
+    Apple.attached(target,Apple.selector(c"arteryWebView"))
+}
+
+@c_fn("artery_ext_tab")
+pub fn ext_tab(receiver:u64,sel:u64,context:u64) -> u64 {
+    provide { Apple } {
+        let obj = Cocoa { raw:receiver }
+        let list = sel == Apple.selector(c"tabsForWebExtensionContext:").raw
+        let .Some(view) = extension_view(obj,context) else {
+            if list { return Apple.empty(Apple.list_class()).raw }
+            return 0
+        }
+        if list { return Apple.single(Apple.list_class(),obj).raw }
+        if sel == Apple.selector(c"webViewForWebExtensionContext:").raw { return view.raw }
+        if sel == Apple.selector(c"indexInWindowForWebExtensionContext:").raw { return 0 }
+        if sel == Apple.selector(c"isSelectedForWebExtensionContext:").raw { return ext_number(obj,Apple.selector(c"arterySelected")) }
+        if sel == Apple.selector(c"urlForWebExtensionContext:").raw {
+            let .Some(url) = Apple.url(view) else { return 0 }
+            if !within_grant(obj,url) { return 0 }
+            return url.raw
+        }
+        receiver
+    }
+}
+
+@c_fn("artery_ext_windows")
+pub fn ext_windows(receiver:u64,sel:u64,_controller:u64,context:u64) -> u64 {
+    provide { Apple } {
+        let obj = Cocoa { raw:receiver }
+        let visible = extension_view(obj,context).is_some()
+        if sel == Apple.selector(c"webExtensionController:openWindowsForExtensionContext:").raw {
+            if visible { return Apple.single(Apple.list_class(),obj).raw }
+            return Apple.empty(Apple.list_class()).raw
+        }
+        if visible && ext_number(obj,Apple.selector(c"arterySelected")) == 1 { receiver } else { 0 }
+    }
+}
+
+pub fn dismiss_popup(obj:Cocoa) needs { Apple } {
+    set_ext_number(obj,Apple.selector(c"arteryDeadline"),0)
+    let key = Apple.selector(c"arteryPopover")
+    if Apple.attached(obj,key) is .Some(popup) {
+        Apple.close_popup(popup)
+        Apple.associate(obj,key,.None,1)
+    }
+}
+
+priv fn show_popup(obj:Cocoa,action:Cocoa,context:u64) -> bool needs { Apple } {
+    if ext_number(obj,Apple.selector(c"arteryDeadline")) <= Apple.clock(8) ||
+        ext_number(obj,Apple.selector(c"arterySelected")) != 1 { return false }
+    let .Some(view) = extension_view(obj,context) else { return false }
+    let .Some(url) = Apple.url(view) else { return false }
+    if Apple.loading(view) || !within_grant(obj,url) { return false }
+    let .Some(window) = Apple.event_window(view) else { return false }
+    let .Some(active) = command_window() else { return false }
+    if active.raw != window.raw || Apple.sheet(window).is_some() { return false }
+    let .Some(popup) = Apple.popover(action) else { return false }
+    set_ext_number(obj,Apple.selector(c"arteryDeadline"),0)
+    let anchor = Apple.content(window)
+    let layout = ext_number(window,Apple.selector(c"arteryLayout"))
+    let inset = if layout == 0 { 38.0 } else if layout == 1 { 164.0 } else { 197.0 }
+    let top = if layout == 0 { 8.0 } else { 14.0 }
+    let bounds = Apple.bounds(anchor)
+    let y = if Apple.flipped(anchor) { top } else { bounds.h-top-28.0 }
+    Apple.attach(obj,Apple.selector(c"arteryPopover"),popup,1)
+    Apple.behavior(popup,1)
+    Apple.present_popup(popup,Rect { x:bounds.w-inset,y,w:30.0,h:28.0 },anchor,1)
+    Apple.shown(popup)
+}
+
+// A borrowed completion block returning void and taking a nullable NSError.
+extern service PopupReply {
+    @indirect fn send(fp:u64,block:u64,error:u64)
+}
+
+@c_fn("artery_ext_popup")
+pub fn ext_popup(receiver:u64,_sel:u64,_controller:u64,action:u64,context:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    let result = provide { Apple } {
+        let obj = Cocoa { raw:receiver }
+        if show_popup(obj,Cocoa { raw:action },context) { 0u64 }
+        else {
+            if ext_number(obj,Apple.selector(c"arterySelected")) == 1 {
+                set_ext_number(obj,Apple.selector(c"arteryStatus"),1)
+            }
+            let domain = apple_string("dev.artery.extension")
+            defer Apple.release(domain)
+            Apple.make_error(Apple.class_named(c"NSError"),domain,1,.None).raw
+        }
+    }
+    provide { std.Unsafe } {
+        let header = reply.read()
+        provide { PopupReply } { PopupReply.send(header.invoke.raw(),reply.raw(),result) }
+    }
+}

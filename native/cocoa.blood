@@ -17,6 +17,94 @@ pub struct Rect { x:f64, y:f64, w:f64, h:f64 }
 pub struct Point { x:f64, y:f64 }
 
 extern service Apple {
+    // AppKit sheets, the WebKit extension controller and its one-tab delegate.
+    @objc_class("NSOpenPanel") fn open_class() -> ObjcClass
+    @objc_class("NSAlert") fn alert_class() -> ObjcClass
+    @objc_class("UTType") fn type_class() -> ObjcClass
+    @objc_class("NSDictionary") fn dict_class() -> ObjcClass
+    @objc_class("NSArray") fn list_class() -> ObjcClass
+    @objc_class("NSUUID") fn uuid_class() -> ObjcClass
+    @objc("openPanel") fn open_panel(cls:ObjcClass) -> Cocoa
+    @objc("typeWithFilenameExtension:") fn file_type(cls:ObjcClass,name:Cocoa) -> Option<Cocoa>
+    @objc("setAllowedContentTypes:") fn restrict_types(panel:Cocoa,types:Cocoa)
+    @objc("arrayWithObject:") fn single(cls:ObjcClass,item:Cocoa) -> Cocoa
+    @objc("array") fn empty(cls:ObjcClass) -> Cocoa
+    @objc("dictionary") fn empty_dict(cls:ObjcClass) -> Cocoa
+    @objc("objectForKey:") fn lookup(dict:Cocoa,key:Cocoa) -> Option<Cocoa>
+    @objc("setKeyEquivalent:") fn set_key(button:Cocoa,key:Cocoa)
+    @objc("keyEquivalent") fn key_equivalent(button:Cocoa) -> Cocoa
+    @objc("buttons") fn buttons(alert:Cocoa) -> Cocoa
+    @objc("setMessageText:") fn alert_heading(alert:Cocoa,text:Cocoa)
+    @objc("setInformativeText:") fn alert_body(alert:Cocoa,text:Cocoa)
+    @objc("addButtonWithTitle:") fn alert_button(alert:Cocoa,text:Cocoa) -> Cocoa
+    @objc("beginSheetModalForWindow:completionHandler:") fn present_sheet(panel:Cocoa,window:Cocoa,callback:objc.ObjcBlock<fn(i64) -> ()>)
+    @objc_block("repeatable") fn sheet_handler(f:|i64| -> ()) -> objc.ObjcBlock<fn(i64) -> ()>
+    @objc("setDefaultButtonCell:") fn default_button(window:Cocoa,cell:Cocoa)
+    @objc("defaultButtonCell") fn button_cell(window:Cocoa) -> Option<Cocoa>
+    @objc("cell") fn cell(button:Cocoa) -> Cocoa
+    @objc("performClick:") fn perform_click(button:Cocoa,sender:Option<Cocoa>)
+    @objc("isFileURL") fn is_file(url:Cocoa) -> bool
+    @objc("fileURLWithPath:") fn file_url(cls:ObjcClass,path:Cocoa) -> Cocoa
+    @objc("UUID") fn new_uuid(cls:ObjcClass) -> Cocoa
+    @objc("UUIDString") fn uuid_text(uuid:Cocoa) -> Cocoa
+    @objc("temporaryDirectory") fn temporary_dir(manager:Cocoa) -> Cocoa
+    @objc("removeItemAtURL:error:") fn delete_file(manager:Cocoa,url:Cocoa,error:Option<Cocoa>) -> bool
+    @objc("startAccessingSecurityScopedResource") fn begin_access(url:Cocoa) -> bool
+    @objc("stopAccessingSecurityScopedResource") fn end_access(url:Cocoa)
+    @objc_block("repeatable") fn extension_handler(f:|u64,u64| -> ()) -> objc.ObjcBlock<fn(u64,u64) -> ()>
+    @objc("extensionWithResourceBaseURL:completionHandler:") fn read_package(cls:ObjcClass,url:Cocoa,reply:objc.ObjcBlock<fn(u64,u64) -> ()>)
+    @objc("manifestVersion") fn manifest_version(ext:Cocoa) -> f64
+    @objc("manifest") fn manifest(ext:Cocoa) -> Cocoa
+    @objc("displayName") fn display_name(ext:Cocoa) -> Option<Cocoa>
+    @objc("allRequestedMatchPatterns") fn patterns(ext:Cocoa) -> Cocoa
+    @objc("matchesURL:") fn matches(pattern:Cocoa,url:Cocoa) -> bool
+    @objc("requestedPermissions") fn requested(ext:Cocoa) -> Cocoa
+    @objc("containsObject:") fn contains_item(group:Cocoa,item:Cocoa) -> bool
+    @objc("allObjects") fn objects(set:Cocoa) -> Cocoa
+    @objc("errors") fn errors(ext:Cocoa) -> Cocoa
+    @objc("matchPatternWithString:") fn pattern(cls:ObjcClass,text:Cocoa) -> Option<Cocoa>
+    @objc("nonPersistentConfiguration") fn temporary_extension(cls:ObjcClass) -> Cocoa
+    @objc("setDefaultWebsiteDataStore:") fn extension_store(config:Cocoa,store:Cocoa)
+    @objc("initWithConfiguration:") fn init_controller(raw:Cocoa,config:Cocoa) -> Cocoa
+    @objc("initForExtension:") fn init_context(raw:Cocoa,ext:Cocoa) -> Cocoa
+    @objc("setPermissionStatus:forMatchPattern:") fn grant_site(context:Cocoa,status:i64,pattern:Cocoa)
+    @objc("setPermissionStatus:forPermission:") fn grant_named(context:Cocoa,status:i64,permission:Cocoa)
+    @objc("setGrantedPermissionMatchPatterns:") fn granted_sites(context:Cocoa,dict:Cocoa)
+    @objc("setGrantedPermissions:") fn granted_names(context:Cocoa,dict:Cocoa)
+    @objc("hasPermission:") fn permitted(context:Cocoa,permission:Cocoa) -> bool
+    @objc("hasAccessToURL:") fn allowed_url(context:Cocoa,url:Cocoa) -> bool
+    @objc("hasAccessToAllURLs") fn all_urls(context:Cocoa) -> bool
+    @objc("hasAccessToPrivateData") fn private_data(context:Cocoa) -> bool
+    @objc("setDelegate:") fn extension_delegate(controller:Cocoa,obj:Option<Cocoa>)
+    @objc("loadExtensionContext:error:") fn load_context(controller:Cocoa,context:Cocoa,err:Option<Cocoa>) -> bool
+    @objc("unloadExtensionContext:error:") fn unload_context(controller:Cocoa,context:Cocoa,err:Option<Cocoa>) -> bool
+    @objc("setWebExtensionController:") fn enable_extension(config:Cocoa,controller:Cocoa)
+    @objc("didOpenWindow:") fn opened_window(controller:Cocoa,obj:Cocoa)
+    @objc("didOpenTab:") fn opened_tab(controller:Cocoa,obj:Cocoa)
+    @objc("didActivateTab:previousActiveTab:") fn activated_tab(controller:Cocoa,obj:Cocoa,previous:Option<Cocoa>)
+    @objc("didFocusWindow:") fn focused_window(controller:Cocoa,obj:Option<Cocoa>)
+    @objc("didCloseTab:windowIsClosing:") fn closed_tab(controller:Cocoa,obj:Cocoa,closing:bool)
+    @objc("didCloseWindow:") fn closed_window(controller:Cocoa,obj:Cocoa)
+    @objc("actionForTab:") fn tab_action(context:Cocoa,obj:Cocoa) -> Option<Cocoa>
+    @objc("isEnabled") fn enabled(action:Cocoa) -> bool
+    @objc("presentsPopup") fn presents(action:Cocoa) -> bool
+    @objc("performActionForTab:") fn perform_action(context:Cocoa,obj:Cocoa)
+    @objc("popupPopover") fn popover(action:Cocoa) -> Option<Cocoa>
+    @objc("popupWebView") fn popup_view(action:Cocoa) -> Option<Cocoa>
+    @objc("setBehavior:") fn behavior(popover:Cocoa,mode:i64)
+    @objc("showRelativeToRect:ofView:preferredEdge:") fn present_popup(popover:Cocoa,move rect:Rect,view:Cocoa,edge:u64)
+    @objc("isShown") fn shown(popover:Cocoa) -> bool
+    @objc("close") fn close_popup(popover:Cocoa)
+    @objc("errorWithDomain:code:userInfo:") fn make_error(cls:ObjcClass,domain:Cocoa,code:i64,user:Option<Cocoa>) -> Cocoa
+    fn protocol_named(name:std.ffi.CStr) -> Option<Cocoa> = "objc_getProtocol"
+    fn add_protocol(cls:ObjcClass,protocol:Cocoa) -> bool = "class_addProtocol"
+    @c_symbol("artery_ext_tab") fn ext_tab_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> u64>
+    fn add_info(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("artery_ext_windows") fn ext_windows_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u64>
+    fn add_windows(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("artery_ext_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    fn add_popup(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
+
     @objc("URLForResource:withExtension:subdirectory:")
     fn resource_file(bundle:Cocoa,name:Cocoa,ext:Cocoa,directory:Cocoa) -> Option<Cocoa>
     @objc("CGColorSpace") fn graphics_space(space:Cocoa) -> Cocoa

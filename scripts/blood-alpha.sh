@@ -12,7 +12,8 @@ tree=$(git write-tree)
 echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/toolchain.sh \
-    tests/blood_host.py tests/blood_profile.py docs/blood-host.md docs/results/blood-host \
+    tests/blood_host.py tests/blood_profile.py tests/blood_extensions.py tests/extensions/fixture \
+    docs/blood-host.md docs/results/blood-host \
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"
 mv snapshot Artery-Blood
@@ -25,7 +26,9 @@ cat >Artery-Blood/README.md <<'GUIDE'
 
 See the [build guide and test results](docs/blood-host.md). This archive contains the standalone Blood host and shared core.
 
-Use test pages only. Regular windows save tabs, history, bookmarks and site data locally. Press ⇧⌘N for a private window.
+Use test pages and synthetic accounts only. Only open extension ZIPs you trust. A granted extension can read and change matching pages and transmit data.
+
+Regular windows save tabs, history, bookmarks and site data locally. Press ⇧⌘N for a private window.
 
 ```sh
 blood pkg fetch

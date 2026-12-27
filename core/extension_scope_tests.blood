@@ -1,0 +1,29 @@
+namespace artery
+
+test "extension grants bind the native host, scheme and effective port" {
+    for suffix in ["/signin","?x=1","#fragment",":443/path"] {
+        assert extension_origin("https://Accounts.Example$suffix","accounts.example",0) == "https://accounts.example"
+    }
+    assert extension_origin("https://example.org:8443/","example.org",0) == "https://example.org:8443"
+    for url in ["https://evil.example.org","https://user@example.org","https://%65xample.org",
+        "https://example.org.","https://example.org:","https://example.org:0443",
+        "https://example.org:99999/","http://example.org","file:///path","about:blank"] {
+        assert extension_origin(url,"example.org",0).is_empty()
+    }
+    for host in ["*.example.org","x..org","-evil.org","x-.org","127.0.0.1:88"] {
+        assert extension_origin("https://$host",host,0).is_empty()
+    }
+    let local = "http://127.0.0.1:8050"
+    assert extension_origin(local,"127.0.0.1",0).is_empty()
+    assert extension_origin(local,"127.0.0.1",8051).is_empty()
+    assert extension_origin(local,"127.0.0.1",8050) == local
+}
+
+test "extension labels cannot insert lines and long origins retain the host suffix" {
+    assert package_label("  Real\n\u{202e}Name\u{2067}  ") == "RealName"
+    assert package_label(" \u{200b}\r") == "Unnamed extension"
+    assert package_label("Café 東京") == "Café 東京"
+    let full = "https://abcdefghijklmnop.abcdefghijklmnop.abcdefghijklmnop.example.org:8443"
+    assert extension_summary(full).ends_with("example.org:8443")
+    assert extension_summary(full).len() < full.len()
+}

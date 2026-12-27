@@ -1,4 +1,4 @@
-# Artery Blood 0.20.0 for macOS
+# Artery Blood 0.21.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,19 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Extensions for one site
+
+Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K, search for **Open Site With Extension** and choose a WebExtension ZIP. The same command is in Browse.
+
+1. Review the site and unverified package name. Cancel is the default. The sheet reports withheld permissions and the subset WebKit did not recognize.
+2. **Allow in New Tab** requests the address again. Your original document stays open. Artery discards the approval if the source tab or document changed.
+3. Press **⇧⌘E** or use the puzzle piece to show the extension’s toolbar action. Search for **Extension Access** to check the site, temporary storage and WebKit status. A missing popup changes the button to a warning after three seconds.
+4. Close the extension tab to end the grant. Duplicating, reopening or restoring the tab carries over only the page. A GET to a different host, port or scheme leaves the extension behind. Cross-origin form submissions and popup windows from the extension tab are blocked. Private windows have no extension controls.
+
+An approved extension can read and change the site and matching frames on any port, including sign-in forms. It can send data over the network. The tab shares ordinary site cookies. Closing it cannot undo account or website changes. Buttons inside the webpage may come from the site itself. Artery grants only the host pattern and temporary extension storage if requested. It does not verify publishers, unlock vaults, index accounts or install packages persistently.
+
+The [importer](../native/extension_import.blood) uses a read-only file selection and copies up to 100 MB into a private temporary file. This limit covers compressed bytes. Expanded size is not bounded by Artery. A crash may leave temporary files. [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
 
 ## New Tab and Appearance
 
@@ -84,7 +97,7 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
@@ -97,6 +110,26 @@ python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 ```
+
+## 0.21 verification
+
+[Core results](results/blood-host/0.21/core.log) cover 52 tests in each Blood engine. [App results](results/blood-host/0.21/host.log) include 54 checks across the browser, extensions and profiles. The [local executable](results/blood-host/0.21/linkage.txt) has no direct Swift runtime or desktop bridge dependency. The sandbox adds read-only access to user-selected files.
+
+![Extension Access on a local test page](results/blood-host/0.21/access.png)
+
+The [minimum-window run](results/blood-host/0.21/minimum.log) captured the Blood UI layer at 720 × 440. The area behind the panel omits WebKit content and native window controls. The loopback origin belongs to the fixture. Earlier input checks read the Cancel shortcut while the sheet was inactive. The [current check](../native/extension_checks.blood) verifies the [default button cell](https://developer.apple.com/documentation/appkit/nswindow/defaultbuttoncell?language=objc) and sends Return to the sheet. If the inactive window declines the key equivalent, the test logs a direct click on Cancel instead. The minimum-window run canceled through Return.
+
+The [fixture](../tests/blood_extensions.py) signs a separate copy under a test identifier. Only this copy admits the HTTP loopback origin at the matching test port. A bundled test ZIP stands in for the picker selection. AppKit presents a real approval sheet. The checks cover an unrelated package, cancellation, switching away and back, a same-address reload during consent, a real popup and new views with no authority after a duplicate, redirect or close and reopen. The [test content script](../tests/extensions/fixture/fixture.js) supplies two sample accounts. An intercepted form checks each synthetic click. The server sees no submitted credentials. Inactive test windows may deliver the click directly to the WebKit hit target.
+
+On the clean localhost page, WebKit exposed the credentials API and PublicKeyCredential. The platform authenticator and conditional mediation availability checks both returned false. The test makes no credential request. This observation cannot establish the result on other origins or with different signing.
+
+[Bitwarden review](results/blood-host/0.21/manifests.log) used the Chrome and Firefox OSS ZIPs from [browser-v2026.11.2](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2). The driver checks the pinned SHA-256 values, parses each package through the importer and cancels before loading its scripts. Artery withheld 15 named permissions for Chrome and 11 for Firefox. WebKit did not recognize five and three, respectively. To repeat the manifest-only check with both original ZIPs in a local folder, run the following command from the source tree.
+
+```sh
+python3 tests/blood_extensions.py ".build/Artery Blood.app" "/path/to/verified-packages"
+```
+
+The system file picker, a trusted account selector, real HTTPS sign-in, password saving and changes, MFA and passkey registration and use still need testing. Never use live vaults or real credentials in this development build.
 
 ## 0.20 verification
 

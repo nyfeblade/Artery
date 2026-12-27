@@ -1,0 +1,246 @@
+namespace artery
+
+pub fn NativeWindow.extension_notice(mut b:NativeWindow,text:str) needs { Apple } {
+    b.notice = text.clone()
+    b.notice_kind = 0
+    b.until = Apple.clock(8)+3000000000
+    b.dirty = true
+}
+
+// Neither a controller nor its grants enter a saved session or a duplicate.
+pub struct Extension {
+    controller:Cocoa
+    context:Cocoa
+    target:Cocoa
+    archive:Cocoa
+    access:Access
+}
+
+pub fn grant_origin(url:Cocoa) -> str needs { Apple } {
+    if Apple.user(url).is_some() || Apple.password(url).is_some() { return "" }
+    let .Some(host) = Apple.host(url) else { return "" }
+    let address = read_string(Apple.address(url),65536)
+    extension_origin(address,read_string(host,256),if address.starts_with("http://") { fixture_port() } else { 0 })
+}
+
+pub fn within_grant(target:Cocoa,url:Cocoa) -> bool needs { Apple } {
+    let .Some(origin) = Apple.attached(target,Apple.selector(c"arteryOrigin")) else { return false }
+    let current = grant_origin(url)
+    !current.is_empty() && current == read_string(origin,320)
+}
+
+fn remove_archive(url:Cocoa) needs { Apple } {
+    let _ = Apple.delete_file(Apple.manager(Apple.files_class()),url,.None)
+}
+
+pub fn Extension.stop(move e:Extension) needs { Apple } {
+    dismiss_popup(e.target)
+    Apple.closed_tab(e.controller,e.target,true)
+    Apple.closed_window(e.controller,e.target)
+    Apple.associate(e.target,Apple.selector(c"arteryWebView"),.None,0)
+    Apple.associate(e.target,Apple.selector(c"arteryContext"),.None,0)
+    Apple.extension_delegate(e.controller,.None)
+    let _ = Apple.unload_context(e.controller,e.context,.None)
+    clear_grants(e.context)
+    Apple.release(e.controller)
+    Apple.release(e.context)
+    Apple.release(e.target)
+    remove_archive(e.archive)
+    Apple.release(e.archive)
+}
+
+fn clear_grants(context:Cocoa) needs { Apple } {
+    let empty = Apple.empty_dict(Apple.dict_class())
+    Apple.granted_names(context,empty)
+    Apple.granted_sites(context,empty)
+}
+
+pub fn inspect_package(ext:Cocoa,url:Cocoa) -> Option<Access> needs { Apple } {
+    let version = Apple.manifest_version(ext)
+    if (version != 2.0 && version != 3.0) || Apple.count(Apple.errors(ext)) != 0 { return .None }
+    let patterns = Apple.objects(Apple.patterns(ext))
+    let matches = for i in 0..Apple.count(patterns) {
+        if Apple.matches(Apple.at_index(patterns,i),url) { break true }
+    } else { false }
+    if !matches { return .None }
+    let host = grant_origin(url)
+    if host.is_empty() { return .None }
+    let label = if Apple.display_name(ext) is .Some(name) { read_string(name,4096) } else { "" }
+    let permissions = apple_string("permissions")
+    let storage = apple_string("storage")
+    defer Apple.release(permissions)
+    defer Apple.release(storage)
+    let known = Apple.requested(ext)
+    let access = Access { label:package_label(label),origin:extension_summary(host),status:"clear",
+        storage:Apple.contains_item(known,storage) }
+    if Apple.lookup(Apple.manifest(ext),permissions) is .Some(items) {
+        if !Apple.kind(items,Apple.list_class()) || Apple.count(items) > 1024 { return .None }
+        for i in 0..Apple.count(items) {
+            let item = Apple.at_index(items,i)
+            if !Apple.kind(item,Apple.string_class()) { return .None }
+            let key = read_string(item,4096)
+            if key == "storage" || key.contains("://") || key == "<all_urls>" { continue }
+            access.withheld += 1
+            if !Apple.contains_item(known,item) { access.unrecognized += 1 }
+        }
+    }
+    if Apple.count(Apple.errors(ext)) != 0 { return .None }
+    .Some(move access)
+}
+
+// This is the sole path to loadExtensionContext. Access is granted only
+// after revalidating the source document at the end of the native sheet.
+fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Cocoa,move access:Access) -> bool needs { Apple } {
+    let origin = grant_origin(url)
+    if origin.is_empty() || b.temporary { return false }
+    let full = apple_string(origin)
+    defer Apple.release(full)
+    let host = visit_host(origin)
+    let scheme = if origin.starts_with("https://") { "https" } else { "http" }
+    let spec = apple_string("$scheme://$host/*")
+    defer Apple.release(spec)
+    let .Some(pattern) = Apple.pattern(Apple.class_named(c"WKWebExtensionMatchPattern"),spec) else { return false }
+    if !Apple.matches(pattern,url) { return false }
+    let settings = Apple.temporary_extension(Apple.class_named(c"WKWebExtensionControllerConfiguration"))
+    Apple.extension_store(settings,Apple.ephemeral(Apple.store_class()))
+    let controller = Apple.init_controller(Apple.alloc(Apple.class_named(c"WKWebExtensionController")),settings)
+    let context = Apple.init_context(Apple.alloc(Apple.class_named(c"WKWebExtensionContext")),ext)
+    let obj = Apple.make(Apple.class_named(c"ArteryExtensionTarget"))
+    let storage = apple_string("storage")
+    defer Apple.release(storage)
+    Apple.extension_delegate(controller,.Some(obj))
+    Apple.grant_site(context,3,pattern)
+    if access.storage { Apple.grant_named(context,3,storage) }
+    if !Apple.allowed_url(context,url) || Apple.all_urls(context) || Apple.private_data(context) ||
+        Apple.permitted(context,storage) != access.storage || !Apple.load_context(controller,context,.None) {
+        clear_grants(context)
+        Apple.extension_delegate(controller,.None)
+        Apple.release(controller)
+        Apple.release(context)
+        Apple.release(obj)
+        return false
+    }
+    // A new configuration prevents a shared content controller from
+    // injecting anything into the original page or unrelated tabs.
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    Apple.auto_open(Apple.preferences(config),false)
+    Apple.use_store(config,Apple.store(b.config))
+    Apple.enable_extension(config,controller)
+    let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),config)
+    let observer = listener(b.target)
+    Apple.attach(observer,Apple.selector(c"arteryOrigin"),full,1)
+    Apple.attach(obj,Apple.selector(c"arteryOrigin"),full,1)
+    Apple.attach(obj,Apple.selector(c"arteryWebView"),view,0)
+    Apple.attach(obj,Apple.selector(c"arteryContext"),context,0)
+    set_ext_number(obj,Apple.selector(c"arterySelected"),1)
+    configure_page(view,observer)
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        w.tabs_revision += 1
+        w.session.open(false)
+    }
+    let grant = Extension { controller,context,target:obj,archive:Apple.retain(archive),access:move access }
+    let page = Surface { id,view,observer,addon:.Some(move grant) }
+    page.watch(true)
+    b.pages.push(move page)
+    b.active = id
+    b.present()
+    Apple.opened_window(controller,obj)
+    Apple.opened_tab(controller,obj)
+    Apple.activated_tab(controller,obj,.None)
+    Apple.focused_window(controller,.Some(obj))
+    let _ = Apple.navigate(view,Apple.request(Apple.request_class(),url))
+    b.dirty = true
+    true
+}
+
+pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
+    let target = e.target
+    let flag = Apple.selector(c"arterySelected")
+    if (ext_number(target,flag) == 1) != selected {
+        set_ext_number(target,flag,if selected { 1 } else { 0 })
+        if !selected { dismiss_popup(target) }
+        Apple.focused_window(e.controller,if selected { .Some(target) } else { .None })
+    }
+    if !selected { return "" }
+    let deadline = ext_number(target,Apple.selector(c"arteryDeadline"))
+    if deadline != 0 && Apple.clock(8) >= deadline {
+        dismiss_popup(target)
+        set_ext_number(target,Apple.selector(c"arteryStatus"),1)
+    }
+    let errors = Apple.errors(e.context)
+    let status = if ext_number(target,Apple.selector(c"arteryStatus")) != 0 { "timeout" }
+        else if Apple.count(errors) == 0 { "clear" } else { "reported" }
+    for i in 0..Apple.count(errors) {
+        if Apple.error_code(Apple.at_index(errors,i)) == 6 { status = "background" }
+    }
+    move status
+}
+
+pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return }
+    let .Some(addon) = b.pages[i].addon else { return }
+    let view = b.pages[i].view
+    let .Some(url) = Apple.url(view) else { return }
+    if b.temporary || Apple.loading(view) || !within_grant(addon.target,url) { return }
+    let obj = addon.target
+    if Apple.attached(obj,Apple.selector(c"arteryPopover")) is .Some(popup) {
+        let shown = Apple.shown(popup)
+        dismiss_popup(obj)
+        if shown { return }
+    }
+    if ext_number(obj,Apple.selector(c"arteryDeadline")) != 0 { return }
+    let action = Apple.tab_action(addon.context,obj)
+    if action is .Some(item) {
+        if Apple.enabled(item) {
+            set_ext_number(obj,Apple.selector(c"arteryStatus"),0)
+            set_ext_number(obj,Apple.selector(c"arterySelected"),1)
+            if Apple.presents(item) { set_ext_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000) }
+            Apple.perform_action(addon.context,obj)
+            return
+        }
+    }
+    b.extension_notice("Extension action unavailable")
+}
+
+pub fn NativeWindow.has_extension(b:NativeWindow) -> bool {
+    if b.temporary || !b.extension_supported { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    b.pages[i].addon.is_some()
+}
+
+pub fn NativeWindow.project_access(b:NativeWindow) {
+    let .Some(i) = b.index(b.active) else { return }
+    let .Some(addon) = b.pages[i].addon else { return }
+    let a = addon.access
+    let state = b.pages[i].extension_state
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.access = Access { label:a.label.clone(),origin:a.origin.clone(),storage:a.storage,
+            withheld:a.withheld,unrecognized:a.unrecognized,status:if state.is_empty() { "clear" } else { state.clone() } }
+    }
+}
+
+// Block the top-level GET before policy approval. Open its destination
+// only after disposing the old view, delegate and every extension grant.
+pub fn leave_site(owner:Cocoa,url:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arteryDeparture")
+    if Apple.attached(owner,key).is_none() {
+        Apple.attach(owner,key,url,1)
+        page_event(owner.raw,12)
+    }
+}
+
+pub fn NativeWindow.leave_extension(mut b:NativeWindow,i:u64,id:u64,observer:Cocoa) needs { Apple } {
+    let .Some(url) = Apple.attached(observer,Apple.selector(c"arteryDeparture")) else { return }
+    let address = read_string(Apple.address(url),65536)
+    let .Some(request) = page_request(address) else { b.pages[i].leaving = false; return }
+    if b.pages.try_remove(i) is .Some(old) { old.retire() }
+    let view = b.create_view(id)
+    if b.active == id || b.split.other(b.active) == id {
+        b.arrange()
+        if id == b.active && !b.covered { b.focus_page() }
+    }
+    let _ = Apple.navigate(view,request)
+    if b.active == id { b.extension_notice("Extension access ended") }
+    b.dirty = true
+}

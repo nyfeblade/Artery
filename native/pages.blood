@@ -6,6 +6,9 @@ pub struct Surface {
     id: u64
     view: Cocoa
     observer: Cocoa
+    addon: Option<Extension> = .None
+    leaving: bool = false
+    extension_state: str = ""
     opener: u64 = 0
     open_child: bool = false
     close_child: bool = false
@@ -40,6 +43,7 @@ pub fn Surface.retire(move page:Surface) needs { Apple } {
     Apple.ui_delegate(page.view,.None)
     Apple.stop(page.view)
     Apple.remove(page.view)
+    if (move page.addon) is .Some(grant) { grant.stop() }
     Apple.release(page.view)
     Apple.release(page.observer)
 }
@@ -52,6 +56,7 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
         if event == 0 { break }
         page.changed = true
         if event == 5 { continue }
+        if event == 12 { page.leaving = true; continue }
         if event == 7 { page.open_child = true; continue }
         if event == 8 { page.close_child = true; continue }
         if event == 9 || event == 10 {

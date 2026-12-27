@@ -1,0 +1,276 @@
+namespace artery
+
+// One regular window can be choosing, copying, parsing or reviewing
+// a single package. No context exists during any of these phases.
+@derive(Copy)
+pub enum ImportPhase { Idle, Picker, Snapshot, Manifest, Approval }
+pub struct ExtensionImport {
+    phase:ImportPhase = .Idle
+    ticket:u64 = 0
+    tab:u64 = 0
+    document:u64 = 0
+    address:str = ""
+    stale:bool = false
+    inspect_only:bool = false
+    scoped:bool = false
+    since:u64 = 0
+    checking:bool = false
+    archive:Option<Cocoa> = .None
+}
+
+pub struct PackageCopy {
+    source:str
+    output:str
+    ok:bool = false
+}
+
+fn PackageCopy.copy_zip(mut job:PackageCopy) needs { Archive } {
+    if !std.text.ascii_lower_str(job.source).ends_with(".zip") { return }
+    job.ok = copy_package_file(job.source,job.output)
+}
+
+// File providers can take time. Keep both the read and the private copy
+// off the AppKit thread and separate from the session writer.
+pub fn package_worker(input:std.sync.Channel<PackageCopy>,output:std.sync.Channel<PackageCopy>) needs { Archive } {
+    loop {
+        let job = input.recv() catch { std.sync.ChannelClosed { .. } => { break } }
+        job.copy_zip()
+        if output.send(move job) is .Err(_) { break }
+    }
+}
+
+pub fn NativeWindow.extension_source(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
+    if b.temporary || !b.extension_supported || b.recovery != 0 { return .None }
+    let .Some(i) = b.index(b.active) else { return .None }
+    let p = b.pages[i]
+    if !p.committed || p.failed || p.provisional || p.addon.is_some() || Apple.loading(p.view) { return .None }
+    let .Some(url) = Apple.url(p.view) else { return .None }
+    if grant_origin(url).is_empty() || p.address != read_string(Apple.address(url),65536) { return .None }
+    .Some(url)
+}
+
+fn NativeWindow.current_source(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
+    let p = b.pending
+    if p.stale || b.active != p.tab || b.covered { return .None }
+    let .Some(i) = b.index(b.active) else { return .None }
+    if p.document != b.pages[i].commits || p.address != b.pages[i].address { return .None }
+    b.extension_source()
+}
+
+fn import_window(number:u64,ticket:u64) -> Option<Cocoa> needs { Apple } {
+    let .Some(w) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return .None }
+    if ticket == 0 || ext_number(w,Apple.selector(c"arteryImportTicket")) != ticket { return .None }
+    .Some(w)
+}
+
+fn import_reply(w:Cocoa,value:u64) needs { Apple } {
+    set_ext_number(w,Apple.selector(c"arteryImportReply"),value)
+    wake_app()
+}
+
+fn choose_result(number:u64,ticket:u64,code:i64) needs { Apple } {
+    let .Some(w) = import_window(number,ticket) else { return }
+    if code == 1 {
+        if Apple.attached(w,Apple.selector(c"arteryPicker")) is .Some(picker) {
+            if Apple.url(picker) is .Some(url) {
+                Apple.attach(w,Apple.selector(c"arterySource"),url,1)
+                import_reply(w,1)
+                return
+            }
+        }
+    }
+    import_reply(w,2)
+}
+
+pub fn NativeWindow.choose_package(mut b:NativeWindow,fixture:Option<Cocoa>) needs { Apple,objc.BlockRuntime } {
+    if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return }
+    let .Some(url) = b.extension_source() else { return }
+    let .Some(i) = b.index(b.active) else { return }
+    let ticket = Apple.clock(8)
+    let number = Apple.window_number(b.window)
+    b.pending = ExtensionImport { phase:.Picker,ticket,tab:b.active,document:b.pages[i].commits,
+        address:read_string(Apple.address(url),65536) }
+    set_ext_number(b.window,Apple.selector(c"arteryImportTicket"),ticket)
+    if fixture is .Some(file) {
+        assert fixture_port() != 0
+        Apple.attach(b.window,Apple.selector(c"arterySource"),file,1)
+        import_reply(b.window,1)
+        return
+    }
+    let picker = Apple.open_panel(Apple.open_class())
+    let zip = apple_string("zip")
+    defer Apple.release(zip)
+    if Apple.file_type(Apple.type_class(),zip) is .Some(kind) {
+        Apple.restrict_types(picker,Apple.single(Apple.list_class(),kind))
+    }
+    let title = apple_string("Choose a WebExtension ZIP")
+    Apple.set_title(picker,title)
+    Apple.release(title)
+    Apple.attach(b.window,Apple.selector(c"arteryPicker"),picker,1)
+    let reply = Apple.sheet_handler({ code => choose_result(number,ticket,code) })
+    Apple.present_sheet(picker,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.start_copy(mut b:NativeWindow,input:std.sync.Channel<PackageCopy>) -> bool needs { Apple,Archive } {
+    let .Some(file) = Apple.attached(b.window,Apple.selector(c"arterySource")) else { return false }
+    if !Apple.is_file(file) { return false }
+    let .Some(path) = Apple.path(file) else { return false }
+    let source = read_string(path,4096)
+    if source.is_empty() || !std.text.ascii_lower_str(source).ends_with(".zip") { return false }
+    let manager = Apple.manager(Apple.files_class())
+    let .Some(dir) = Apple.path(Apple.temporary_dir(manager)) else { return false }
+    let folder = read_string(dir,4096)
+    let key = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
+    if folder.is_empty() || key.is_empty() { return false }
+    let output = "$folder/Artery-$key.zip"
+    let name = apple_string(output)
+    defer Apple.release(name)
+    b.pending.archive = .Some(Apple.retain(Apple.file_url(Apple.url_class(),name)))
+    b.pending.scoped = Apple.begin_access(file)
+    let job = PackageCopy { source,output }
+    b.pending.phase = .Snapshot
+    b.pending.since = Apple.clock(8)
+    b.notice = ""
+    b.dirty = true
+    if input.is_closed() {
+        job.copy_zip()
+        return job.ok
+    }
+    if input.send(move job) is .Err(_) { return false }
+    true
+}
+
+fn NativeWindow.release_source(mut b:NativeWindow) needs { Apple } {
+    if b.pending.scoped {
+        if Apple.attached(b.window,Apple.selector(c"arterySource")) is .Some(original) { Apple.end_access(original) }
+        b.pending.scoped = false
+    }
+    Apple.associate(b.window,Apple.selector(c"arterySource"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryPicker"),.None,1)
+}
+
+fn NativeWindow.read_manifest(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    b.release_source()
+    let .Some(archive) = b.pending.archive else { return }
+    b.pending.phase = .Manifest
+    let number = Apple.window_number(b.window)
+    let ticket = b.pending.ticket
+    let reply = Apple.extension_handler({ ext,error =>
+        if import_window(number,ticket) is .Some(w) {
+            if ext != 0 && error == 0 {
+                Apple.attach(w,Apple.selector(c"arteryPackage"),Cocoa { raw:ext },1)
+                import_reply(w,1)
+            } else { import_reply(w,3) }
+        }
+    })
+    Apple.read_package(Apple.class_named(c"WKWebExtension"),archive,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.ask_permission(mut b:NativeWindow,url:Cocoa,access:Access) needs { Apple,objc.BlockRuntime } {
+    let number = Apple.window_number(b.window)
+    let ticket = b.pending.ticket
+    b.pending.phase = .Approval
+    b.pending.checking = false
+    b.dirty = true
+    let alert = Apple.make(Apple.alert_class())
+    Apple.attach(b.window,Apple.selector(c"arteryConsent"),alert,1)
+    defer Apple.release(alert)
+    let site = grant_origin(url)
+    let label = access.label
+    let withheld = access.withheld
+    let unknown = access.unrecognized
+    let limits = if unknown == 0 { "Artery withholds $withheld other permissions." }
+        else { "Artery withholds $withheld other permissions. WebKit doesn’t recognize $unknown of them. Some features may be unavailable." }
+    let note = if access.storage { "Extension storage lasts until the tab closes." } else { "Extension storage is off." }
+    let heading = apple_string("Open $site with an extension?")
+    let body = apple_string("Unverified package\n$label\n\nIt can read and change pages and matching frames on this host on any port, including sign-in forms. It may send data over the network.\n\n$note $limits Only use trusted packages and test accounts.")
+    defer Apple.release(heading)
+    defer Apple.release(body)
+    Apple.alert_heading(alert,heading)
+    Apple.alert_body(alert,body)
+    for text in ["Cancel","Allow in New Tab"] {
+        let title = apple_string(text)
+        let button = Apple.alert_button(alert,title)
+        let key = apple_string(if text == "Cancel" { "\r" } else { "" })
+        Apple.set_key(button,key)
+        Apple.release(key)
+        Apple.release(title)
+    }
+    let reply = Apple.sheet_handler({ code =>
+        if import_window(number,ticket) is .Some(w) { import_reply(w,if code == 1001 { 1 } else { 2 }) }
+    })
+    if Apple.event_window(alert) is .Some(sheet) {
+        let cancel = Apple.at_index(Apple.buttons(alert),0)
+        Apple.default_button(sheet,Apple.cell(cancel))
+    }
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.end_import(mut b:NativeWindow,keep:bool,notice:str) needs { Apple } {
+    if b.pending.ticket == 0 { return }
+    set_ext_number(b.window,Apple.selector(c"arteryImportTicket"),0)
+    set_ext_number(b.window,Apple.selector(c"arteryImportReply"),0)
+    b.release_source()
+    Apple.associate(b.window,Apple.selector(c"arteryPackage"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryConsent"),.None,1)
+    if b.pending.archive is .Some(item) {
+        if !keep { remove_archive(item) }
+        Apple.release(item)
+    }
+    b.pending = ExtensionImport {}
+    if !notice.is_empty() { b.extension_notice(notice) }
+    b.dirty = true
+}
+
+pub fn NativeWindow.poll_import(mut b:NativeWindow,input:std.sync.Channel<PackageCopy>,output:std.sync.Channel<PackageCopy>,quit:bool)
+    needs { Apple,Archive,objc.BlockRuntime } {
+    if b.pending.ticket == 0 { return }
+    if quit || b.current_source().is_none() { b.pending.stale = true }
+    if b.pending.since != 0 && !b.pending.checking && !(b.pending.phase is .Approval) &&
+        !b.pending.stale && Apple.clock(8)-b.pending.since > 250000000 {
+        b.pending.checking = true
+        b.dirty = true
+    }
+    if b.pending.phase is .Snapshot {
+        if !input.is_closed() {
+            if !quit && output.len() == 0 { return }
+            let job = output.recv() catch { std.sync.ChannelClosed { .. } => { b.end_import(false,""); return } }
+            if !job.ok { b.end_import(false,"Couldn’t copy extension ZIP"); return }
+        }
+        if b.pending.stale { b.end_import(false,"Page changed"); return }
+        b.read_manifest()
+        return
+    }
+    let key = Apple.selector(c"arteryImportReply")
+    let reply = ext_number(b.window,key)
+    if quit { b.end_import(false,""); return }
+    if reply == 0 { return }
+    set_ext_number(b.window,key,0)
+    if reply == 2 { b.end_import(false,""); return }
+    let .Some(url) = b.current_source() else { b.end_import(false,"Page changed"); return }
+    if b.pending.phase is .Picker {
+        if !b.start_copy(input) { b.end_import(false,"Choose a ZIP up to 100 MB") }
+        return
+    }
+    let .Some(ext) = Apple.attached(b.window,Apple.selector(c"arteryPackage")) else {
+        b.end_import(false,"Invalid extension ZIP")
+        return
+    }
+    let .Some(access) = inspect_package(ext,url) else {
+        b.end_import(false,"Extension doesn’t match this site")
+        return
+    }
+    if b.pending.phase is .Manifest {
+        if Apple.sheet(b.window).is_some() { b.end_import(false,""); return }
+        b.ask_permission(url,access)
+    } else if b.pending.phase is .Approval {
+        if b.pending.inspect_only { b.end_import(false,"Review only"); return }
+        let room = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs.len() < 20000 }
+        let .Some(archive) = b.pending.archive else { b.end_import(false,""); return }
+        if room && b.open_extension(ext,archive,url,move access) { b.end_import(true,"") }
+        else { b.end_import(false,"Couldn’t open extension") }
+    }
+}

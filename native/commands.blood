@@ -97,6 +97,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.focus_page()
         return
     }
+    if cmd == "reviewExtension" || cmd == "showExtension" || cmd == "endExtension" {
+        if id != b.active || !b.has_extension() { return }
+        if cmd == "reviewExtension" {
+            b.overlay(true)
+            show_palette(b.slot,b.handle,6)
+            return
+        }
+    }
     if cmd == "chooseSplit" && b.web().is_none() { return }
     if cmd == "chooseSplit" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
@@ -113,7 +121,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
         b.overlay(false)
     }
-    if is_find(cmd) {
+    if cmd == "addExtension" {
+        if id == b.active { b.choose_package(.None) }
+    } else if cmd == "showExtension" {
+        b.show_extension()
+    } else if cmd == "endExtension" {
+        tab_change(mut b,"close",id)
+        b.extension_notice("Extension tab closed")
+    } else if is_find(cmd) {
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)

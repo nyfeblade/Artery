@@ -42,6 +42,8 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 priv fn decide_action(owner:Cocoa,action:Cocoa) -> bool needs { Apple } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
+    let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
+    if limited && frame.is_none() { page_event(owner.raw,9); return false }
     if !permitted_action(action) {
         if top || frame.is_none() { page_event(owner.raw,9) }
         return false
@@ -53,6 +55,12 @@ priv fn decide_action(owner:Cocoa,action:Cocoa) -> bool needs { Apple } {
     if top {
         let request = Apple.action_request(action)
         let get = if Apple.method(request) is .Some(method) { read_string(method,16) == "GET" } else { false }
+        if limited && Apple.url(request) is .Some(url) {
+            if !within_grant(owner,url) {
+                if get { leave_site(owner,url) } else { page_event(owner.raw,9) }
+                return false
+            }
+        }
         Apple.associate(owner,Apple.selector(c"arteryRequestURL"),if get { Apple.url(request) } else { .None },1)
     }
     true
@@ -64,6 +72,11 @@ priv fn decide_response(owner:Cocoa,response:Cocoa) -> bool needs { Apple } {
     let .Some(url) = Apple.url(resource) else { return false }
     if !permits_url(url,!top,false) {
         if top { page_event(owner.raw,9) }
+        return false
+    }
+    if top && Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() && !within_grant(owner,url) {
+        // The network request has already happened. Never replay the response.
+        page_event(owner.raw,9)
         return false
     }
     let attachment = false

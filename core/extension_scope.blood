@@ -1,0 +1,50 @@
+namespace artery
+
+// Only ASCII host labels enter the consent sheet. Compare the native URL
+// parser's host as well as the authority so two spellings cannot widen a grant.
+pub fn extension_origin(url:str,parsed_host:str,test_port:u64) -> str {
+    if url.len() > 65536 || !restorable_address(url) { return "" }
+    let host = visit_host(url)
+    if host.is_empty() || host.len() > 253 || host != std.text.ascii_lower_str(parsed_host) { return "" }
+    for label in host.split(".") {
+        if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") { return "" }
+        for c in label.chars() {
+            if (c < 97 || c > 122) && (c < 48 || c > 57) && c != 45 { return "" }
+        }
+    }
+    let raw = std.text.ascii_lower_str(url.split("/")[2].split("?")[0].split("#")[0])
+    let parts = raw.split(":")
+    if parts.len() > 2 { return "" }
+    if !url.starts_with("https://") {
+        if test_port > 1024 && test_port < 65536 && url.starts_with("http://") &&
+            raw == "127.0.0.1:$test_port" { return "http://$raw" }
+        return ""
+    }
+    if parts.len() == 1 { return "https://$host" }
+    let port = std.num.parse_u64(parts[1]) ?? 0
+    if port == 0 || port > 65535 || parts[1] != "$port" { return "" }
+    if port == 443 { "https://$host" } else { "https://$raw" }
+}
+
+pub fn package_label(text:str) -> str {
+    let result = ""
+    let n = 0u64
+    for c in text.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 8192 && c <= 8207) ||
+            (c >= 8232 && c <= 8238) || (c >= 8288 && c <= 8303) || c == 1564 || c == 65279 { continue }
+        if n == 55 { break }
+        result.push_char(c)
+        n += 1
+    }
+    let clean = result.trim()
+    if clean.is_empty() { "Unnamed extension" } else { clean.clone() }
+}
+
+pub fn extension_summary(origin:str) -> str {
+    if origin.len() <= 60 { return origin.clone() }
+    // Origin comes only from extension_origin, so these offsets are ASCII.
+    let short = origin[0..12].clone()
+    short.push("…")
+    short.push(origin[origin.len()-44..origin.len()])
+    move short
+}

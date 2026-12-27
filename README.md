@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.20.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.21.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -10,7 +10,9 @@ Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.m
 
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
 
-The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including downloads, site icons and extension access. The feature guide below describes that alpha.
+On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extensions-for-one-site) in ⌘K on a regular HTTPS page. Review the site and permissions before allowing a trusted test ZIP in a new tab. ⇧⌘E opens its action. Use synthetic accounts only. Real password manager login and passkeys remain unverified.
+
+The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including downloads, site icons and Mac app sign-in. The feature guide below describes that alpha.
 
 ## Build and run
 

@@ -2,7 +2,11 @@
 
 **Use test sites and synthetic accounts only.** A sandboxed Mac build ran a test extension on a local page. A single scripted button press completed the test form for either of two accounts. No production vault, password saving, MFA, trusted account picker or passkey ceremony has passed. Keep using your existing browser for sensitive sign-ins.
 
-## What happens in the app
+## Standalone Blood host
+
+Artery Blood 0.21.0 now has its own [site extension workflow](blood-host.md#extensions-for-one-site). It uses Browse and ⌘K. The sandboxed Blood fixture exercised both sample accounts, a real extension popup and revocation on a host change. [Two official Bitwarden packages](results/blood-host/0.21/manifests.log) reached the native permission sheet and were canceled there. The older startup experiments below used the Swift test host. Mac app sign-in still runs only in that host.
+
+## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.
 2. Choose a ZIP from a source you trust. Artery copies up to 100 MB of compressed input into temporary storage and asks [WebKit to parse the package](https://developer.apple.com/documentation/webkit/wkwebextension/init%28resourcebaseurl%3A%29). This size limit does not bound expanded resource sizes. Artery does not authenticate the publisher. The extension’s displayed name comes from the package.

@@ -1,0 +1,292 @@
+namespace artery
+
+// Only a separately signed fixture copy can reach this branch. The ZIP
+// comes from the test bundle. AppKit still owns the actual approval sheet.
+fn check_package(mut b:NativeWindow,name:str) needs { Apple,objc.BlockRuntime } {
+    assert fixture_port() != 0
+    let bundle = Apple.bundle(Apple.bundle_class())
+    let dir = apple_string("Fixtures")
+    let title = apple_string(name)
+    let ext = apple_string("zip")
+    defer Apple.release(title)
+    defer Apple.release(dir)
+    defer Apple.release(ext)
+    let file = Apple.resource_file(bundle,title,ext,dir)
+    assert file.is_some()
+    b.choose_package(file)
+}
+
+@derive(Copy)
+priv enum ConsentInput { Cancel, Allow, ReturnKey }
+
+priv fn Trial.answer_sheet(mut t:Trial,b:NativeWindow,action:ConsentInput) -> bool needs { Apple,std.sys.Stdio } {
+    if !(b.pending.phase is .Approval) { return false }
+    let .Some(sheet) = Apple.sheet(b.window) else { return false }
+    let now = Apple.clock(8)
+    if t.began == 0 { t.began = now }
+    if now-t.began < 300000000 { return false }
+    t.began = 0
+    let .Some(alert) = Apple.attached(b.window,Apple.selector(c"arteryConsent")) else { assert false; return false }
+    let buttons = Apple.buttons(alert)
+    assert Apple.count(buttons) == 2
+    let .Some(default) = Apple.button_cell(sheet) else { assert false; return false }
+    assert default.raw == Apple.cell(Apple.at_index(buttons,0)).raw
+    let approve = Apple.at_index(buttons,1)
+    assert read_string(Apple.key_equivalent(approve),4).is_empty()
+    if action is .Allow {
+        Apple.perform_click(approve,.None)
+    } else if action is .Cancel {
+        Apple.perform_click(Apple.at_index(buttons,0),.None)
+    } else {
+        let key = apple_string("\r")
+        defer Apple.release(key)
+        let event = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },0,Apple.clock(8).to_f64()/1000000000.0,
+            Apple.window_number(sheet),.None,key,key,false,36)
+        if Apple.perform_key(sheet,event) {
+            std.sys.Stdio.eprintln("Approval canceled via Return key equivalent")
+        } else {
+            // Inactive windows can disable the default key equivalent.
+            // Exercise the verified default button through AppKit.
+            assert !Apple.key(sheet)
+            std.sys.Stdio.eprintln("Inactive window, clicked the verified default Cancel button")
+            Apple.perform_click(Apple.at_index(buttons,0),.None)
+        }
+    }
+    true
+}
+
+fn check_grant(b:NativeWindow) -> bool needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return false }
+    let .Some(addon) = b.pages[i].addon else { return false }
+    let .Some(url) = Apple.url(b.pages[i].view) else { return false }
+    let context = addon.context
+    for name in ["storage","tabs","clipboardWrite","nativeMessaging"] {
+        let permission = apple_string(name)
+        defer Apple.release(permission)
+        assert Apple.permitted(context,permission) == (name == "storage")
+    }
+    assert addon.access.storage && addon.access.withheld == 2 && addon.access.label == "Artery Fixture Provider"
+    assert !Apple.private_data(context) && !Apple.all_urls(context) && Apple.allowed_url(context,url)
+    assert within_grant(addon.target,url)
+    assert Apple.store(Apple.configuration(b.pages[i].view)).raw == Apple.store(b.config).raw
+    assert b.pages[0].id == 1 && !b.pages[0].addon.is_some() && b.pages[0].title == "Clean"
+    true
+}
+
+pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let stage = t.stage
+    if t.ticks == 1050 {
+        let tab = b.active
+        let busy = b.busy
+        let message = b.notice
+        let sheet = Apple.sheet(b.window).is_some()
+        let pending = b.pending.ticket != 0
+        std.sys.Stdio.eprintln("Extension step $stage tab $tab loading $busy notice '$message' sheet $sheet pending $pending")
+        for page in b.pages {
+            let label = page.title
+            let issue = page.message
+            let status = page.extension_state
+            std.sys.Stdio.eprintln("Fixture '$label' issue '$issue' grant '$status'")
+        }
+    }
+    assert t.ticks < 1100
+    match stage {
+        0 => {
+            if !b.extension_supported {
+                std.sys.Stdio.eprintln("WebKit extensions unavailable on this OS")
+                t.passed = true
+                return true
+            }
+            b.load("$base/signin")
+        }
+        1 => {
+            if !ready(b,"Clean") { return false }
+            assert b.extension_source().is_some() && !b.has_extension()
+            t.first = b.pages[0].view.raw
+            press(b.window,"k",40,1048576)
+        }
+        2 => {
+            if !b.covered { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                for item in d.state.palette.search.rows { if item.command == "addExtension" { break true } } else { false }
+            }
+            press(b.window,"\u{1b}",53,0)
+        }
+        3 => {
+            if b.covered { return false }
+            check_package(mut b,"Unrelated")
+        }
+        4 => {
+            if b.pending.ticket != 0 { return false }
+            assert b.notice == "Extension doesn’t match this site" && !b.has_extension()
+            std.sys.Stdio.eprintln("PASS ⌘K offers a site extension and an unrelated package never reaches approval")
+            check_package(mut b,"Provider")
+        }
+        5 => {
+            assert !b.has_extension() && b.pages.len() == 1
+            if !t.answer_sheet(b,.ReturnKey) { return false }
+        }
+        6 => {
+            if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+            assert b.pages.len() == 1 && !b.has_extension() && ready(b,"Clean")
+            std.sys.Stdio.eprintln("PASS cancel in the native approval sheet leaves the original form untouched")
+            check_package(mut b,"Provider")
+            b.act(Request { name:"new" })
+            b.act(Request { name:"select",id:1 })
+        }
+        7 => {
+            if b.pending.ticket != 0 { return false }
+            assert b.active == 1 && !b.has_extension() && b.notice == "Page changed"
+            std.sys.Stdio.eprintln("PASS switching away and back invalidates an in-flight extension request")
+            check_package(mut b,"Provider")
+        }
+        8 => {
+            if !(b.pending.phase is .Approval) || Apple.sheet(b.window).is_none() { return false }
+            b.act(Request { name:"reload" })
+            t.stage = 21
+            t.ticks = 0
+            return false
+        }
+        21 => {
+            if b.pages[0].commits < 2 || !ready(b,"Clean") { return false }
+            if !t.answer_sheet(b,.Allow) { return false }
+        }
+        22 => {
+            if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+            assert !b.has_extension() && b.pages.len() == 1 && b.notice == "Page changed"
+            std.sys.Stdio.eprintln("PASS approving a stale sheet after a same-URL reload grants no access")
+            check_package(mut b,"Provider")
+        }
+        23 => {
+            if !t.answer_sheet(b,.Allow) { return false }
+            t.stage = 9
+            t.ticks = 0
+            return false
+        }
+        9 => {
+            if !ready(b,"Provider fresh") { return false }
+            assert check_grant(b) && b.pages.len() == 2
+            t.selection = b.active
+            std.sys.Stdio.eprintln("PASS approved content script in its own tab, temporary storage and withheld permissions")
+            nav_click(b,0)
+        }
+        10 => {
+            if !ready(b,"Art submitted") { return false }
+            nav_click(b,1)
+        }
+        11 => {
+            if !ready(b,"Studio submitted") { return false }
+            assert check_grant(b)
+            std.sys.Stdio.eprintln("PASS two synthetic accounts completed the local form with one WebKit click each")
+            b.act(Request { name:"reviewExtension" })
+        }
+        12 => {
+            if !b.covered { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.panel is .Review && d.state.palette.control == 2 && d.state.access.storage &&
+                    d.state.access.origin == base && d.state.access.status == "clear" && d.state.access.withheld == 2
+            }
+            press(b.window,"\u{1b}",53,0)
+        }
+        13 => {
+            if b.covered { return false }
+            press(b.window,"E",14,1179648)
+        }
+        14 => {
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            let .Some(popup) = Apple.attached(addon.target,Apple.selector(c"arteryPopover")) else { return false }
+            let .Some(action) = Apple.tab_action(addon.context,addon.target) else { assert false; return true }
+            let .Some(view) = Apple.popup_view(action) else { return false }
+            let .Some(title) = Apple.title(view) else { return false }
+            if read_string(title,64) != "Fixture accounts" || !Apple.shown(popup) { return false }
+            std.sys.Stdio.eprintln("PASS Blood Extension Access, Escape and ⇧⌘E presented the actual extension popup")
+            b.act(Request { name:"duplicateCurrent" })
+        }
+        15 => {
+            if !ready(b,"Clean") { return false }
+            assert !b.has_extension() && b.pages.len() == 3 && b.pages[0].view.raw == t.first
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            assert Apple.attached(addon.target,Apple.selector(c"arteryPopover")).is_none()
+            b.act(Request { name:"select",id:t.selection })
+            b.act(Request { name:"reload" })
+        }
+        16 => {
+            if !ready(b,"Provider existing") { return false }
+            assert check_grant(b)
+            std.sys.Stdio.eprintln("PASS duplicate is clean, popup dismissed and temporary storage survives same-site reload")
+            b.load("$base/redirect")
+        }
+        17 => {
+            if !ready(b,"Clean destination") { return false }
+            assert b.active == t.selection && !b.has_extension() && b.pages.len() == 3
+            std.sys.Stdio.eprintln("PASS host change rebuilt the tab without extension access")
+            b.act(Request { name:"select",id:1 })
+            check_package(mut b,"Provider")
+        }
+        18 => { if !t.answer_sheet(b,.Allow) { return false } }
+        19 => {
+            if !ready(b,"Provider fresh") { return false }
+            assert check_grant(b)
+            b.act(Request { name:"endExtension" })
+            b.act(Request { name:"reopen" })
+        }
+        20 => {
+            if !ready(b,"Clean") { return false }
+            assert !b.has_extension() && b.pages[0].commits == 2 && b.pages[0].title == "Clean"
+            std.sys.Stdio.eprintln("PASS new grant starts fresh, closing and reopening it does not restore authority")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}
+
+// Manifest-only integration test. Never press Allow for third-party inputs.
+// Only the dedicated test bundle contains the digest-checked samples.
+pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let stage = t.stage
+    let base = t.base
+    assert fixture_port() != 0 && !b.has_extension() && b.pages.len() <= 1
+    match stage {
+        0 => b.load("$base/signin")
+        1 | 3 => {
+            if !ready(b,"Clean") || b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+            check_package(mut b,if stage == 1 { "Chrome" } else { "Firefox" })
+            b.pending.inspect_only = true
+        }
+        2 | 4 => {
+            if b.pending.ticket == 0 {
+                let notice = b.notice
+                std.sys.Stdio.eprintln("Manifest review stopped: $notice")
+                assert false
+            }
+            if !(b.pending.phase is .Approval) { return false }
+            let .Some(ext) = Apple.attached(b.window,Apple.selector(c"arteryPackage")) else { assert false; return false }
+            let .Some(url) = b.current_source() else { assert false; return false }
+            let .Some(access) = inspect_package(ext,url) else { assert false; return false }
+            if !t.answer_sheet(b,.Cancel) { return false }
+            let name = if stage == 2 { "Chrome" } else { "Firefox" }
+            let version = Apple.manifest_version(ext).to_u64()
+            let unknown = access.unrecognized
+            let withheld = access.withheld
+            assert access.storage && access.origin == base
+            assert version == (if stage == 2 { 3u64 } else { 2u64 })
+            assert withheld == (if stage == 2 { 15u64 } else { 11u64 })
+            std.sys.Stdio.eprintln("PASS Bitwarden $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
+        }
+        5 => {
+            if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+            assert ready(b,"Clean") && b.pages[0].commits == 1
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

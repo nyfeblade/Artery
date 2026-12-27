@@ -122,3 +122,37 @@ pub fn Snapshot.unchanged(s:Snapshot,path:str) -> bool needs { Archive } {
 pub fn Snapshot.preserve(s:Snapshot,path:str) -> bool needs { Archive } {
     !s.exists || staged_file("$path.unreadable",s.data).is_some()
 }
+
+// Stream the selected regular file into a private temporary sibling.
+// The WebKit parser sees only the finished copy, never the original URL.
+pub fn copy_package_file(source:str,output:str) -> bool needs { Archive } {
+    let input = Archive.acquire(std.bytes.of_str("$source\0"),0x01000104) ?? -1
+    if input < 0 { return false }
+    defer { let _ = Archive.release(input) }
+    let info = FileInfo {}
+    if Archive.info(input,mut info) != 0 || (info.mode & 0xf000) != 0x8000 ||
+        info.size < 22 || info.size > 100000000 { return false }
+    let name = std.bytes.of_str("$output.XXXXXX\0")
+    let size = name.len()
+    let fd = Archive.temp(mut name.slice_mut(0,size))
+    if fd < 0 { return false }
+    let buffer = Vec.filled<u8>(262144,0)
+    let remaining = info.size.to_u64()
+    while remaining > 0 {
+        let n = Archive.read_all(input,mut buffer.slice_mut(0,std.num.min(remaining,buffer.len())))
+        if n <= 0 { break }
+        let offset = 0u64
+        while offset < n.to_u64() {
+            let written = Archive.send(fd,buffer[offset..n.to_u64()])
+            if written <= 0 { break }
+            offset += written.to_u64()
+        }
+        if offset != n.to_u64() { break }
+        remaining -= offset
+    }
+    let closed = Archive.release(fd) == 0
+    if closed && remaining == 0 && Archive.read_all(input,mut buffer.slice_mut(0,1)) == 0 &&
+        Archive.replace(name,std.bytes.of_str("$output\0")) == 0 { return true }
+    let _ = Archive.discard(name)
+    false
+}
