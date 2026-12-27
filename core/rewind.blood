@@ -1,0 +1,194 @@
+namespace artery
+
+// In-memory per-window layout undo. Never serialize this stack to disk
+// and never share snapshots across windows or private sessions.
+pub struct LayoutSnapshot {
+    label: str = ""
+    tabs: Vec<Tab> = []
+    active: u64 = 0
+    pairs: Vec<TabSplit> = []
+    trips: Vec<SideTrip> = []
+}
+
+pub struct RewindOutcome {
+    label: str = ""
+    reloaded: u64 = 0
+    retired: Vec<u64> = []
+}
+
+priv fn same_tabs(a: Vec<Tab>, b: Vec<Tab>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].id != b[i].id || a[i].pinned != b[i].pinned ||
+            a[i].url != b[i].url || a[i].home_url != b[i].home_url { return false }
+    }
+    true
+}
+
+priv fn same_tab_ids(a: Vec<Tab>, b: Vec<Tab>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].id != b[i].id || a[i].pinned != b[i].pinned { return false }
+    }
+    true
+}
+
+priv fn same_pair_members(a: Vec<TabSplit>, b: Vec<TabSplit>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].left != b[i].left || a[i].right != b[i].right { return false }
+    }
+    true
+}
+
+priv fn same_pairs(a: Vec<TabSplit>, b: Vec<TabSplit>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+priv fn same_trips(a: Vec<SideTrip>, b: Vec<SideTrip>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+pub fn Window.rewind_label(w: Window) -> str {
+    if w.rewind_stack.is_empty() { return "" }
+    w.rewind_stack[w.rewind_stack.len()-1].label.clone()
+}
+
+pub fn Window.record_rewind(mut w: Window, label: str) {
+    if w.session.tabs.is_empty() { return }
+    if !w.rewind_stack.is_empty() {
+        let top = w.rewind_stack[w.rewind_stack.len()-1]
+        // Repeated divider steps coalesce onto the original pre-resize width.
+        if label == "resize panes" && top.label == "resize panes" &&
+            top.active == w.session.active &&
+            same_tab_ids(top.tabs,w.session.tabs) &&
+            same_pair_members(top.pairs,w.pairs) { return }
+        if top.active == w.session.active &&
+            same_tabs(top.tabs,w.session.tabs) &&
+            same_pairs(top.pairs,w.pairs) &&
+            same_trips(top.trips,w.trips) { return }
+    }
+    if w.rewind_stack.len() >= 24 { let _ = w.rewind_stack.try_remove(0) }
+    w.rewind_stack.push(LayoutSnapshot {
+        label:label.clone(),
+        tabs:w.session.tabs.clone(),
+        active:w.session.active,
+        pairs:w.pairs.clone(),
+        trips:w.trips.clone()
+    })
+}
+
+// Restore tab order, pins, home URLs, split pairs, divider shares and active
+// focus in one step. Existing live views stay open; closed tabs remain cold
+// until selected and never replay forms or revoked extension grants.
+pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome> {
+    let snap = w.rewind_stack.pop() catch { std.NotFound { .. } => { return .None } }
+    let restored_ids = Set.new<u64>()
+    let max_id = 0u64
+    let reloaded = 0u64
+    for tab in snap.tabs {
+        let _ = restored_ids.insert(tab.id)
+        if tab.id > max_id { max_id = tab.id }
+        if !tab.url.is_empty() && restorable_address(tab.url) && !live_ids.contains(tab.id) {
+            reloaded += 1
+        }
+    }
+    let retired:Vec<u64> = []
+    for tab in w.session.tabs {
+        if !restored_ids.contains(tab.id) { retired.push(tab.id) }
+    }
+    if w.session.next <= max_id { w.session.next = max_id+1 }
+    w.session.tabs = move snap.tabs
+    w.session.active = snap.active
+    w.pairs = move snap.pairs
+    w.trips = move snap.trips
+    w.tabs_revision += 1
+    .Some(RewindOutcome { label:snap.label,reloaded,retired })
+}
+
+pub fn Session.has_other_unpinned(s: Session, keep_id: u64) -> bool {
+    for tab in s.tabs {
+        if !tab.pinned && tab.id != keep_id { return true }
+    }
+    false
+}
+
+pub fn Session.has_unpinned_below(s: Session, anchor_id: u64) -> bool {
+    let .Some(pos) = s.index(anchor_id) else { return false }
+    for i in (pos+1)..s.tabs.len() {
+        if !s.tabs[i].pinned { return true }
+    }
+    false
+}
+
+pub fn Session.can_move_tab(s: Session, id: u64, earlier: bool) -> bool {
+    let .Some(pos) = s.index(id) else { return false }
+    if earlier {
+        if pos == 0 { return false }
+        return s.tabs[pos-1].pinned == s.tabs[pos].pinned
+    }
+    if pos+1 >= s.tabs.len() { return false }
+    s.tabs[pos+1].pinned == s.tabs[pos].pinned
+}
+
+pub fn Window.close_other_tabs(mut w: Window, keep_id: u64) -> Vec<u64> {
+    if w.session.index(keep_id).is_none() || !w.session.has_other_unpinned(keep_id) { return [] }
+    w.record_rewind("close other tabs")
+    let removed:Vec<u64> = []
+    let i = w.session.tabs.len()
+    while i > 0 {
+        i -= 1
+        let tab = w.session.tabs[i]
+        if tab.pinned || tab.id == keep_id { continue }
+        let id = tab.id
+        if w.session.tabs.try_remove(i) is .Some(old) {
+            let _ = w.separate(id)
+            if !old.url.is_empty() {
+                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+                w.closed.push(move old)
+            }
+            removed.push(id)
+        }
+    }
+    w.session.active = keep_id
+    w.tabs_revision += 1
+    move removed
+}
+
+pub fn Window.close_tabs_below(mut w: Window, anchor_id: u64) -> Vec<u64> {
+    let .Some(pos) = w.session.index(anchor_id) else { return [] }
+    if !w.session.has_unpinned_below(anchor_id) { return [] }
+    w.record_rewind("close tabs below")
+    let removed:Vec<u64> = []
+    let i = w.session.tabs.len()
+    while i > pos+1 {
+        i -= 1
+        if w.session.tabs[i].pinned { continue }
+        let id = w.session.tabs[i].id
+        if w.session.tabs.try_remove(i) is .Some(old) {
+            let _ = w.separate(id)
+            if !old.url.is_empty() {
+                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+                w.closed.push(move old)
+            }
+            removed.push(id)
+        }
+    }
+    if w.session.index(w.session.active).is_none() { w.session.active = anchor_id }
+    w.tabs_revision += 1
+    move removed
+}
+
+pub fn Window.move_tab(mut w: Window, id: u64, earlier: bool) -> bool {
+    if !w.session.can_move_tab(id,earlier) { return false }
+    let .Some(pos) = w.session.index(id) else { return false }
+    w.record_rewind(if earlier { "move tab up" } else { "move tab down" })
+    let target = if earlier { pos-1 } else { pos+1 }
+    w.session.tabs.swap(pos,target)
+    w.tabs_revision += 1
+    true
+}

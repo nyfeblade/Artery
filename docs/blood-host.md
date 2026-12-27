@@ -1,4 +1,4 @@
-# Artery Blood 0.58.0 for macOS
+# Artery Blood 0.59.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.59 verification
+
+**Rewind Window** (**⌥⌘Z**, **Browse → Rewind Window** or `rewind` in **⌘K**) now undoes structural window changes atomically — including closing tabs, **Close Other Tabs** (keeps current and pinned tabs), **Close Tabs Below**, **Move Tab Up/Down**, pinning/unpinning, **Return Pin to Home**, entering/exiting Split View, swapping panes, resizing the split divider (coalesced onto one step) and finishing a Side Trip. [The rewind stack](../core/rewind.blood) holds up to 24 in-memory snapshots per window, never serializes to `window-v1.json` and keeps private windows isolated. Rewinding keeps already-open pages live with zero reloads, wakes only visible panes, leaves closed-then-restored background tabs dormant until selected (never replaying forms or restoring revoked extension grants) and reports how many restored tabs will reload.
+
+[Both Blood runners](results/blood-host/0.59/core.log) passed 143 checks each, covering multi-tab close, pin/split/divider-width restoration, resize coalescing, 100-tab Close Tabs Below + Rewind, pinned/unpinned reorder boundaries, 24-snapshot cap and ⌘K discovery. In the [detached WebKit run](results/blood-host/0.59/detached.log), `check_rewind` closed two tabs from a 660-share split and rewound the window: the live `rewind-draft` editor stayed live with zero reloads and intact draft, selection and 400-pixel scroll, the visible split partner `rewind-two` loaded once, and the background rewound tab `rewind-idle` made zero server requests. See the [arm64 build](results/blood-host/0.59/linkage.txt). Interactive shortcut routing (`⌥⌘Z`) and live menu state still require an approved foreground run.
 
 ## 0.58 verification
 

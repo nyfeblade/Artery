@@ -145,6 +145,57 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Return Pin to Home loaded home once and kept drifted editor live with zero reloads")
 }
 
+// Rewind Window must restore closed tabs, split pairs and divider widths in one
+// step while keeping already-open editors live (0 reloads), waking only visible
+// panes and keeping non-visible rewound tabs dormant (0 network requests).
+priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/rewind-draft","Rewind Draft")
+    let two = w.session.open(true)
+    let three = w.session.open(true)
+    assert w.session.update(two,"$base/rewind-two","Two")
+    assert w.session.update(three,"$base/rewind-idle","Three")
+    assert w.pair_with(two)
+    w.resize_panes(660)
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    let .Some(draft_req) = page_request("$base/rewind-draft") else { assert false; return }
+    assert Apple.navigate(b.pages[0].view,draft_req).is_some()
+    await_title(app,loop_ref,b.pages[0].view,"draft")
+    let _ = b.pages[0].refresh(b.handle)
+    // Close other tabs and open an unrelated tab so rewind exercises both
+    // retirement of newer tabs and lazy restoration of closed tabs.
+    let closed = std.hot.with_box_mut<Window,Vec<u64>>(b.handle) { mut win =>
+        let gone = win.close_other_tabs(1)
+        let _ = win.session.open(true)
+        gone
+    }
+    assert closed.len() == 2
+    b.retire_ids(closed)
+    let .Some(out) = b.rewind_window(frame) else { assert false; return }
+    assert out.label == "close other tabs" && out.reloaded == 2 && out.retired.len() == 1
+    assert b.active == 1 && b.split.left == 1 && b.split.right == two && b.split.share == 660
+    assert b.index(1).is_some() && b.index(two).is_some() && b.index(three).is_none()
+    let .Some(one_i) = b.index(1) else { assert false; return }
+    let .Some(two_i) = b.index(two) else { assert false; return }
+    assert b.pages[one_i].view.raw == view.raw
+    await_title(app,loop_ref,b.pages[two_i].view,"rewind-two")
+    // Live editor kept its unsaved textarea, selection and 400px scroll with 0 reloads.
+    Apple.set_frame(b.pages[one_i].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[one_i].view,"narrow")
+    Apple.set_frame(b.pages[one_i].view,frame)
+    await_title(app,loop_ref,b.pages[one_i].view,"back")
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Rewind Window restored split and order, kept live editor intact and left background tab dormant")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -234,6 +285,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             read_fixture(app,loop_ref,web,local,"after")
             check_trip(app,loop_ref,web,local)
             check_pin_home(app,loop_ref,local)
+            check_rewind(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

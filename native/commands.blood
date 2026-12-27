@@ -17,6 +17,7 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     else if command == "next" || command == "previous" { let _ = w.session.step(command == "next") }
     else {
         if close {
+            w.record_rewind("close tab")
             let opener = if b.index(id) is .Some(i) { b.pages[i].opener } else { 0u64 }
             let return_to_parent = id == previous && w.visible_split().left == 0 && opener != 0
             let _ = w.close(id)
@@ -24,7 +25,11 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
         }
         else if command == "reopen" { let _ = w.reopen() }
         else if command == "new" { let _ = w.session.open(false) }
-        else if command == "pin" || command == "pinCurrent" { w.session.pin(id) }
+        else if command == "pin" || command == "pinCurrent" {
+            let was_pinned = if w.session.index(id) is .Some(pos) { w.session.tabs[pos].pinned } else { false }
+            w.record_rewind(if was_pinned { "unpin tab" } else { "pin tab" })
+            w.session.pin(id)
+        }
         w.tabs_revision += 1
     }
     b.active = w.session.active
@@ -55,6 +60,9 @@ pub fn NativeWindow.transfer_pin_home(mut b:NativeWindow,id:u64,frame:Rect) -> O
     }
     let keep_detour = if live_idx is .Some(i) { b.pages[i].committed && !b.pages[i].address.is_empty() } else { true }
     let w = std.hot.box_take<Window>(b.handle)
+    if w.session.index(id) is .Some(pos) && w.session.tabs[pos].drifted() {
+        w.record_rewind("return pin to home")
+    }
     let result = w.return_pin_home(id,keep_detour)
     std.hot.box_put(b.handle,move w)
     let .Some(outcome) = result else { return .None }
@@ -93,6 +101,68 @@ priv fn NativeWindow.set_pin_home(mut b:NativeWindow,id:u64) needs { Apple } {
         b.dirty = true
         b.notify("Updated pin home")
     }
+}
+
+pub fn NativeWindow.retire_ids(mut b:NativeWindow,ids:Vec<u64>) needs { Apple } {
+    for id in ids {
+        b.warm.forget(id)
+        if b.mounted_left == id { b.mounted_left = 0 }
+        if b.mounted_right == id { b.mounted_right = 0 }
+        if b.index(id) is .Some(i) {
+            if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
+            if b.pages.try_remove(i) is .Some(old) { old.retire(); b.live_changed = true }
+        }
+    }
+}
+
+pub fn NativeWindow.rewind_window(mut b:NativeWindow,frame:Rect) -> Option<RewindOutcome> needs { Apple } {
+    let live = Set.new<u64>()
+    for page in b.pages { let _ = live.insert(page.id) }
+    let w = std.hot.box_take<Window>(b.handle)
+    let result = w.rewind(live)
+    let active = w.session.active
+    let split = w.visible_split()
+    std.hot.box_put(b.handle,move w)
+    let .Some(outcome) = result else { return .None }
+    b.retire_ids(outcome.retired)
+    b.active = active
+    b.split = split
+    b.recovery = 0
+    b.pair_dirty = true
+    if b.index(b.active).is_none() { b.wake_tab(b.active,frame) }
+    let peer = b.split.other(b.active)
+    if peer != 0 && b.index(peer).is_none() { b.wake_tab(peer,frame) }
+    b.dirty = true
+    .Some(outcome)
+}
+
+priv fn NativeWindow.apply_rewind(mut b:NativeWindow) needs { Apple } {
+    let .Some(outcome) = b.rewind_window(b.frame()) else { return }
+    b.present()
+    let label = outcome.label
+    let n = outcome.reloaded
+    if n == 0 { b.notify("Rewound $label") }
+    else if n == 1 { b.notify("Rewound $label · 1 tab will reload") }
+    else { b.notify("Rewound $label · $n tabs will reload") }
+}
+
+priv fn NativeWindow.close_group(mut b:NativeWindow,below:bool,id:u64) needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    let closed = if below { w.close_tabs_below(id) } else { w.close_other_tabs(id) }
+    let active = w.session.active
+    std.hot.box_put(b.handle,move w)
+    if closed.is_empty() { return }
+    let count = closed.len()
+    b.active = active
+    b.retire_ids(closed)
+    b.pair_dirty = true
+    b.resume_page()
+    b.notify(if count == 1 { "Closed 1 tab" } else { "Closed $count tabs" })
+}
+
+priv fn NativeWindow.reorder_tab(mut b:NativeWindow,id:u64,earlier:bool) {
+    let moved = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.move_tab(id,earlier) }
+    if moved { b.dirty = true }
 }
 
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
@@ -268,6 +338,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.return_pin_home(id)
     } else if cmd == "setPinHome" {
         b.set_pin_home(id)
+    } else if cmd == "rewind" {
+        b.apply_rewind()
+    } else if cmd == "closeOthers" || cmd == "closeBelow" {
+        b.close_group(cmd == "closeBelow",id)
+    } else if cmd == "moveTabUp" || cmd == "moveTabDown" {
+        b.reorder_tab(id,cmd == "moveTabUp")
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {

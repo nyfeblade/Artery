@@ -16,6 +16,11 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"New Tab",command:"new",key:"t" },
         Shortcut { title:"Close Tab",command:"closeCurrent",key:"w" },
         Shortcut { title:"Reopen Closed Tab",command:"reopen",key:"T",mods:1179648 },
+        Shortcut { title:"Rewind Window",command:"rewind",key:"z",mods:1572864 },
+        Shortcut { title:"Close Other Tabs",command:"closeOthers" },
+        Shortcut { title:"Close Tabs Below",command:"closeBelow" },
+        Shortcut { title:"Move Tab Up",command:"moveTabUp" },
+        Shortcut { title:"Move Tab Down",command:"moveTabDown" },
         Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
         Shortcut { title:"Return Pin to Home",command:"pinHome" },
         Shortcut { title:"Set Pin Home Here",command:"setPinHome" },
@@ -201,6 +206,18 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     } else { granted }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == visible { Apple.hide(item,!visible) }
+                } else if cmd == "rewind" {
+                    let empty = std.hot.with_box<Window,bool>(b.handle) { w => w.rewind_stack.is_empty() }
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) != empty { Apple.hide(item,empty) }
+                } else if cmd == "closeOthers" || cmd == "closeBelow" || cmd == "moveTabUp" || cmd == "moveTabDown" {
+                    let allowed = std.hot.with_box<Window,bool>(b.handle) { w =>
+                        if cmd == "closeOthers" { w.session.has_other_unpinned(b.active) }
+                        else if cmd == "closeBelow" { w.session.has_unpinned_below(b.active) }
+                        else { w.session.can_move_tab(b.active,cmd == "moveTabUp") }
+                    }
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) == allowed { Apple.hide(item,!allowed) }
                 } else if cmd == "pinHome" || cmd == "setPinHome" {
                     let drifted = std.hot.with_box<Window,bool>(b.handle) { w =>
                         if w.session.index(b.active) is .Some(pos) { w.session.tabs[pos].drifted() } else { false }

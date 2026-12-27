@@ -120,6 +120,7 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
 pub fn NativeWindow.resize_pair(mut b:NativeWindow,share:u64) needs { Apple } {
     if b.split.left == 0 || share == b.split.share { return }
     b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut w =>
+        w.record_rewind("resize panes")
         w.resize_panes(share)
         w.visible_split()
     }
@@ -134,6 +135,7 @@ pub fn NativeWindow.pane_action(mut b:NativeWindow,cmd:str,id:u64,value:str) nee
         let request:Option<Cocoa> = if cmd == "pairURL" { page_request(value) } else { .None }
         if cmd == "pairURL" && request.is_none() { return }
         let w = std.hot.box_take<Window>(b.handle)
+        w.record_rewind("split view")
         let next = id
         if cmd == "pairURL" {
             next = w.session.open(true)
@@ -142,9 +144,17 @@ pub fn NativeWindow.pane_action(mut b:NativeWindow,cmd:str,id:u64,value:str) nee
             let valid = if w.session.index(id) is .Some(i) {
                 b.view_for(id).is_some() || page_request(w.session.tabs[i].url).is_some()
             } else { false }
-            if !valid { std.hot.box_put(b.handle,move w); return }
+            if !valid {
+                let _ = w.rewind_stack.pop() catch { std.NotFound { .. } => LayoutSnapshot {} }
+                std.hot.box_put(b.handle,move w)
+                return
+            }
         }
-        if !w.pair_with(next) { std.hot.box_put(b.handle,move w); return }
+        if !w.pair_with(next) {
+            let _ = w.rewind_stack.pop() catch { std.NotFound { .. } => LayoutSnapshot {} }
+            std.hot.box_put(b.handle,move w)
+            return
+        }
         b.active = w.session.select(next)
         std.hot.box_put(b.handle,move w)
         b.pair_dirty = true
@@ -160,6 +170,7 @@ pub fn NativeWindow.pane_action(mut b:NativeWindow,cmd:str,id:u64,value:str) nee
         b.open_editor = cmd == "paneLocation"
     } else if cmd == "swapPanes" || cmd == "exitSplit" {
         b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut w =>
+            w.record_rewind(if cmd == "swapPanes" { "swap panes" } else { "exit split view" })
             if cmd == "swapPanes" { w.swap_panes() }
             else {
                 let current = w.session.active

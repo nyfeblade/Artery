@@ -1,0 +1,103 @@
+namespace artery
+
+test "Rewind restores multi-tab close, pin order, splits, divider width and reload count" {
+    let w = restore([])
+    assert w.session.update(1,"https://pin.test/","Pin")
+    w.session.pin(1)
+    let two = w.session.open(false)
+    let three = w.session.open(false)
+    let four = w.session.open(false)
+    assert w.session.update(two,"https://a.test/","A")
+    assert w.session.update(three,"https://b.test/","B")
+    assert w.session.update(four,"https://c.test/","C")
+    assert w.session.select(two) == two
+    assert w.pair_with(three)
+    w.record_rewind("resize panes")
+    w.resize_panes(680)
+    // Repeated resizes coalesce onto one snapshot.
+    w.record_rewind("resize panes")
+    w.resize_panes(720)
+    assert w.rewind_stack.len() == 1 && w.rewind_label() == "resize panes"
+
+    // Close Other Tabs keeps active + pinned tabs and records an atomic snapshot.
+    let closed = w.close_other_tabs(two)
+    assert closed.len() == 2 && w.session.tabs.len() == 2
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
+    assert w.session.tabs[1].id == two && w.visible_split().left == 0
+    assert w.rewind_label() == "close other tabs"
+
+    // Suppose only tabs 1 and 2 stayed live; rewinding restores tabs 3 & 4 and reports 2 reloads.
+    let live = Set.new<u64>()
+    let _ = live.insert(1)
+    let _ = live.insert(two)
+    let .Some(out) = w.rewind(live) else { assert false; return }
+    assert out.label == "close other tabs" && out.reloaded == 2 && out.retired.is_empty()
+    assert w.session.tabs.len() == 4 && w.session.active == two
+    assert w.visible_split().left == two && w.visible_split().right == three && w.visible_split().share == 720
+    assert w.session.valid()
+
+    // Rewinding again restores the pre-resize 500 share in one step.
+    let _ = live.insert(three)
+    let _ = live.insert(four)
+    let .Some(out2) = w.rewind(live) else { assert false; return }
+    assert out2.label == "resize panes" && out2.reloaded == 0
+    assert w.visible_split().share == 500 && w.rewind_label().is_empty()
+}
+
+test "Close Tabs Below, Move Tab and 100-tab Rewind keep pins grouped and bounded" {
+    let w = restore([])
+    assert w.session.update(1,"https://p1.test/","P1")
+    w.session.pin(1)
+    let p2 = w.session.open(false)
+    assert w.session.update(p2,"https://p2.test/","P2")
+    w.session.pin(p2)
+    for i in 3..101 {
+        let id = w.session.open(false)
+        assert w.session.update(id,"https://t.test/$i","Tab $i")
+    }
+    // Pin reordering stays inside pinned section; unpinned stays inside unpinned section.
+    assert !w.move_tab(1,true) && w.move_tab(1,false)
+    assert w.session.tabs[0].id == p2 && w.session.tabs[1].id == 1
+    assert !w.move_tab(1,false)
+    assert !w.move_tab(3,true) && w.move_tab(3,false)
+    assert w.session.tabs[2].id == 4 && w.session.tabs[3].id == 3 && w.session.valid()
+
+    // Close Tabs Below anchor tab 50 closes 50 unpinned tabs in one step.
+    let below = w.close_tabs_below(50)
+    assert below.len() == 50 && w.session.tabs.len() == 50 && w.session.active == 50
+    let live = Set.new<u64>()
+    for t in w.session.tabs { let _ = live.insert(t.id) }
+    let .Some(rev) = w.rewind(live) else { assert false; return }
+    assert rev.label == "close tabs below" && rev.reloaded == 50 && w.session.tabs.len() == 100
+
+    // Stack stays bounded at 24 snapshots and never leaks into JSON archives.
+    for _ in 0..30 {
+        let _ = w.move_tab(3,true)
+        let _ = w.move_tab(3,false)
+    }
+    assert w.rewind_stack.len() == 24
+    let encoded = std.json.encode(w.session)
+    assert !encoded.contains("rewind_stack")
+}
+
+test "Rewind and tab management commands appear in command palette when applicable" {
+    let s = Chrome { page:true,rewind_label:"close other tabs" }
+    let a = s.session.open(false)
+    let b = s.session.open(false)
+    let c = s.session.open(false)
+    assert s.session.update(a,"https://a.test/","A")
+    assert s.session.update(b,"https://b.test/","B")
+    assert s.session.update(c,"https://c.test/","C")
+    assert s.session.select(b) == b
+    let search = build_search(s,Library {},false,0)
+    search.filter("rewind")
+    assert search.result(0).command == "rewind" && search.result(0).detail == "Undo close other tabs"
+    search.filter("close other")
+    assert search.result(0).command == "closeOthers"
+    search.filter("close tabs below")
+    assert search.result(0).command == "closeBelow"
+    search.filter("move tab up")
+    assert search.result(0).command == "moveTabUp"
+    search.filter("move tab down")
+    assert search.result(0).command == "moveTabDown"
+}

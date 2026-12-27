@@ -377,6 +377,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
     }
     if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
+    if !s.rewind_label.is_empty() {
+        let undo_label = s.rewind_label.clone()
+        search.command(Choice { title:"Rewind Window",command:"rewind",symbol:"arrow.counterclockwise",
+            detail:"Undo $undo_label",hint:"⌥⌘Z" },"undo layout restore tabs split order rewind window")
+    }
     search.command(Choice { title:"Open Location",command:"location",symbol:"magnifyingglass",hint:"⌘L" },"url address search")
     if s.search_engine is .Some(engine) {
         search.command(Choice { title:"Search the Web",command:"searchWeb",symbol:"globe",hint:"?  …",
@@ -512,6 +517,20 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         add_links(mut search,lib.history,3)
     }
     if s.page || s.recovery != 0 || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }
+    if s.session.has_other_unpinned(s.session.active) {
+        search.command(Choice { title:"Close Other Tabs",command:"closeOthers",id:s.session.active,symbol:"xmark.square",
+            detail:"Keeps current and pinned tabs" },"close others clean up tabs")
+    }
+    if s.session.has_unpinned_below(s.session.active) {
+        search.command(Choice { title:"Close Tabs Below",command:"closeBelow",id:s.session.active,symbol:"arrow.down.to.line",
+            detail:"Keeps pinned tabs" },"close tabs after right below")
+    }
+    if s.session.can_move_tab(s.session.active,true) {
+        search.command(Choice { title:"Move Tab Up",command:"moveTabUp",id:s.session.active,symbol:"arrow.up" },"reorder tab earlier left")
+    }
+    if s.session.can_move_tab(s.session.active,false) {
+        search.command(Choice { title:"Move Tab Down",command:"moveTabDown",id:s.session.active,symbol:"arrow.down" },"reorder tab later right")
+    }
     search.filter("")
     move search
 }

@@ -88,6 +88,8 @@ Version 0.57.0 adds [per-site Ad Blocker exceptions](blood-host.md#057-verificat
 
 Version 0.58.0 adds [Pinned Home URLs](blood-host.md#058-verification) (`Return Pin to Home` and `Set Pin Home Here`). Ordinary clicks on a pinned tile always return to the live tab; Return Pin to Home transfers the live drifted WebKit view to a regular tab without reloading it and opens the saved home URL in the pin. Detached WebKit checks verified one request for the home URL and zero reloads on the transferred editor, preserving draft text, selection and 400-pixel scroll.
 
+Version 0.59.0 adds [Rewind Window (`⌥⌘Z`)](blood-host.md#059-verification) alongside Close Other Tabs, Close Tabs Below and Move Tab Up/Down. Structural tab and split layout changes push bounded in-memory per-window snapshots; rewinding restores tab order, pins, home URLs, split pairs, divider shares and active focus together while keeping live pages untouched and leaving restored background tabs dormant until selected. Detached WebKit checks verified zero reloads on the live editor, one load for the restored split partner and zero requests for a background rewound tab.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

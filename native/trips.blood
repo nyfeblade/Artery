@@ -129,6 +129,9 @@ pub fn NativeWindow.end_trip(mut b:NativeWindow,away:u64,keep:bool) needs { Appl
 fn NativeWindow.commit_trip(mut b:NativeWindow,away:u64,keep:bool) -> bool needs { Apple } {
     if away == 0 || b.split.other(away) == 0 { return false }
     let active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        let t = w.trip()
+        if away == 0 || away != t.away { return 0u64 }
+        w.record_rewind(if keep { "keep side trip" } else { "leave side trip" })
         if w.finish_trip(away,keep) { w.session.active } else { 0u64 }
     }
     if active == 0 { return false }

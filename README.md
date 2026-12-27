@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.58.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.59.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -26,7 +26,7 @@ Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the
 
 When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-sign-in) together, Artery selects the last one and queues the others. The regular session keeps their addresses even if ad-blocker setup fails. Look for them with **⌘K** and `queued`.
 
-Try [Side Trips](docs/blood-host.md#side-trips) in the Blood preview. **Shift-click** a link to open it beside the page. **Escape** returns to the original and keeps the other page as a tab, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**, or click the checkmark to keep the split. New Tab drafts now follow their tabs when you switch.
+Try [Side Trips](docs/blood-host.md#side-trips) in the Blood preview. **Shift-click** a link to open it beside the page. **Escape** returns to the original and keeps the other page as a tab, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**, or click the checkmark to keep the split. New Tab drafts now follow their tabs when you switch. Accidentally exit a split, unpin a tab, move tabs or close a group? Press **⌥⌘Z** or search `rewind` in **⌘K** to [Rewind the Window](docs/blood-host.md#059-verification) in one step, keeping open documents live and clearly reporting how many closed tabs will reload on demand.
 
 Writing with a source open beside you? Select a passage on a Side Trip and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Your draft returns with a small quote and source preview. Choose **Copy** when you want both on the clipboard.
 
@@ -118,6 +118,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Select the full URL | ⌘L |
 | New or close tab | ⌘T or ⌘W |
 | Reopen a closed page | ⇧⌘T |
+| Rewind window layout and tabs | ⌥⌘Z |
 | Back or forward | ⌘[ or ⌘] |
 | Reload or stop | ⌘R |
 | Cycle through tabs | ⌃Tab or ⇧⌃Tab |

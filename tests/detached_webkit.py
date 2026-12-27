@@ -17,12 +17,12 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
-UNSENT = ("cancelled", "replaced")
+UNSENT = ("cancelled", "replaced", "rewind-idle")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two")
 QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
 ARTICLE = """<!doctype html><meta charset=utf-8>
 <article id=story>The <em>café</em> is open.   第二章</article>
@@ -165,7 +165,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            data = EDITOR if stage in ("draft", "pin-draft") else f"<!doctype html><title>ready-{stage}</title>".encode()
+            data = EDITOR if stage in ("draft", "pin-draft", "rewind-draft") else f"<!doctype html><title>ready-{stage}</title>".encode()
         elif not name:
             html = f"""<!doctype html><meta charset=utf-8>
                 <script>window.controlOK=false</script>
