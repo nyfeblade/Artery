@@ -360,6 +360,15 @@ pub fn Trial.private_capture(mut t:Trial,mut b:NativeWindow) needs { Apple,Captu
         1 => {
             if !ready(b,"private") || !capture_front(b.window) { return }
             assert capture_count(b.window) == 0 && b.pages[0].capture.granted == 0
+            let view = b.pages[0].view
+            Apple.hide(view,true)
+            assert Apple.event_window(view).is_some()
+            simulate_request(b,1,"")
+            assert capture_count(b.window) == 1 && capture_result(b.window) == 2
+            assert b.prompt.ticket == 0 && !b.pages[0].capture.blocked
+            Apple.hide(view,false)
+            b.focus_page()
+            std.sys.Stdio.eprintln("PASS hidden attached view denied microphone access without a prompt or a stored decision")
             simulate_request(b,1,"")
         }
         2 => {
@@ -367,8 +376,8 @@ pub fn Trial.private_capture(mut t:Trial,mut b:NativeWindow) needs { Apple,Captu
             press(b.window,"\u{1b}",53,0)
         }
         3 => {
-            if capture_count(b.window) == 0 { return }
-            assert capture_count(b.window) == 1 && capture_result(b.window) == 2 && !b.covered
+            if capture_count(b.window) == 1 { return }
+            assert capture_count(b.window) == 2 && capture_result(b.window) == 2 && !b.covered
             assert b.pages[0].capture.blocked && b.pages[0].capture.granted == 0
             std.sys.Stdio.eprintln("PASS Escape denied the private window request without waiting for Allow")
             t.passed = true

@@ -1,0 +1,78 @@
+namespace artery
+
+// During a run of tab changes, keep a limited number of recent views
+// hidden in the key window. Charge at least one full, four-byte pixel
+// buffer per view. Actual WebKit process memory can be higher.
+pub fn warm_limit(memory:u64,pixels:u64,low_power:bool) -> u64 {
+    let mib = 1048576u64
+    if low_power || pixels == 0 || pixels > 128*mib { return 0 }
+    let budget = std.num.min(memory/24,1536*mib)
+    let charge = std.num.max(8*mib,pixels*4)
+    std.num.min(128u64,budget/charge)
+}
+
+@derive(Copy)
+pub struct WarmView {
+    id:u64
+    expires:u64
+}
+
+pub struct WarmViews {
+    rows:Vec<WarmView> = []
+    idle:u64 = 0
+}
+
+pub fn WarmViews.deadline(views:WarmViews) -> u64 {
+    if views.rows.is_empty() { 0 } else { std.num.min(views.idle,views.rows[0].expires) }
+}
+
+pub fn WarmViews.forget(mut views:WarmViews,id:u64) {
+    for i in 0..views.rows.len() {
+        if views.rows[i].id == id {
+            let _ = views.rows.try_remove(i)
+            return
+        }
+    }
+}
+
+pub fn WarmViews.keep(mut views:WarmViews,id:u64,now:u64) {
+    views.forget(id)
+    views.rows.push(WarmView { id,expires:now+15000000000 })
+    views.idle = now+1500000000
+}
+
+// No borrowed views or native pointers cross the model boundary.
+pub fn WarmViews.evict(mut views:WarmViews,now:u64,limit:u64) -> u64 {
+    if views.rows.is_empty() || (views.rows.len() <= limit && views.deadline() > now) { return 0 }
+    if views.rows.try_remove(0) is .Some(row) { row.id } else { 0 }
+}
+
+test "recent view count respects memory, physical pixel area and low power mode" {
+    let gib = 1073741824u64
+    assert warm_limit(32*gib,0,false) == 0
+    assert warm_limit(32*gib,2800000,true) == 0
+    assert warm_limit(8*gib,2800000,false) < warm_limit(32*gib,2800000,false)
+    assert warm_limit(32*gib,8400000,false) < warm_limit(32*gib,2800000,false)
+    assert warm_limit(128*gib,1,false) == 128
+    assert warm_limit(128*gib,128*1048576,false) == 3
+}
+
+test "recent views expire on a pause or by age, evict oldest first and forget closed tabs" {
+    let list = WarmViews {}
+    let sec = 1000000000u64
+    list.keep(3,sec)
+    list.keep(6,2*sec)
+    list.keep(3,3*sec)
+    assert list.evict(3*sec,1) == 6
+    assert list.evict(3*sec,1) == 0
+    list.forget(3)
+    assert list.deadline() == 0 && list.evict(12*sec,0) == 0
+    for i in 1..17 { list.keep(i,i*sec) }
+    assert list.evict(16*sec-1,32) == 0
+    assert list.evict(16*sec,32) == 1
+    assert list.deadline() == 17*sec
+    assert list.evict(18*sec,32) == 2
+    assert list.evict(18*sec,32) == 3
+    assert list.evict(18*sec,32) == 4
+    assert list.evict(18*sec,0) == 5
+}

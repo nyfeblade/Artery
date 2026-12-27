@@ -189,7 +189,15 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.Blo
             assert Apple.zoom(b.pages[0].view) > 1.0
             let pinned = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs[0].pinned }
             assert pinned
-            assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].title == "Café — 東京"
+            // Let the short switching window expire before the server
+            // releases its pending update to the detached document.
+            if Apple.parent(b.pages[1].view).is_some() {
+                assert Apple.hidden(b.pages[1].view)
+                assert file_request(b.pages[1].observer,b.pages[1].view).is_none()
+                return false
+            }
+            assert b.warm.rows.is_empty() && b.pages[1].title == "Café — 東京"
+            std.sys.Stdio.eprintln("PASS inactive view released before the delayed background response")
             b.load("$base/three")
         }
         9 => {

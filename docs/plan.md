@@ -50,6 +50,8 @@ Version 0.38.0 adds [numbered tab shortcuts](blood-host.md#038-verification) to 
 
 Version 0.39.0 adds [download name recovery](blood-host.md#039-verification). The local tests cover conflicts before and during a download, cancellation and saving the original bytes under a new name. Verify successful native saves outside the sandbox container, external disks, file providers and recovery after a restart. Investigate the remaining WebKit diagnostics when a destination is declined.
 
+Version 0.40.0 measures [what appears when changing tabs](blood-host.md#040-verification) and briefly keeps recently used WebKit views attached. Verify the cost on smaller Macs and larger displays. Investigate delayed page updates during rapid switching, WebKit wakeups after release and behavior under memory pressure.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

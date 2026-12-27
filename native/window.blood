@@ -46,6 +46,7 @@ pub struct NativeWindow {
     divider:Divider
     mounted_left:u64 = 0
     mounted_right:u64 = 0
+    warm:WarmViews = WarmViews {}
     peer_busy:bool = false
     peer_tint:u64 = 0
     extension_supported:bool = false
@@ -205,6 +206,7 @@ priv fn authority(url:str) -> str {
 pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile) -> u64 needs { Apple } {
     if b.dirty || b.defer_keys || b.has_commands() { return 0 }
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
+    wait = wait_until(wait,now,b.warm.deadline())
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -221,6 +223,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    b.expire_views()
     b.receive_pages()
     b.receive_files()
     b.poll_capture()

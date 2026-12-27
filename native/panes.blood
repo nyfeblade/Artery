@@ -6,6 +6,45 @@ pub fn NativeWindow.view_for(b:NativeWindow,id:u64) -> Option<Cocoa> {
     .Some(b.pages[i].view)
 }
 
+// Keep the last displayed surface available while stepping rapidly between
+// tabs. WebKit still receives visibility changes. No page image is copied.
+priv fn NativeWindow.view_limit(b:NativeWindow,rect:Rect) -> u64 needs { Apple } {
+    if !Apple.key(b.window) || Apple.minimized(b.window) { return 0 }
+    let info = Apple.process_info(Apple.process_class())
+    let scale = Apple.pixel_scale(b.window)
+    let pixels = (rect.w*rect.h*scale*scale).to_u64()
+    warm_limit(Apple.memory_bytes(info),pixels,Apple.low_power(info))
+}
+
+priv fn NativeWindow.trim_views(mut b:NativeWindow,now:u64,limit:u64) needs { Apple } {
+    loop {
+        let id = b.warm.evict(now,limit)
+        if id == 0 { break }
+        if b.view_for(id) is .Some(view) {
+            if Apple.hidden(view) { Apple.remove(view) }
+        }
+    }
+}
+
+pub fn NativeWindow.expire_views(mut b:NativeWindow) needs { Apple } {
+    if b.warm.rows.is_empty() { return }
+    let now = Apple.clock(8)
+    if !Apple.key(b.window) || Apple.minimized(b.window) { b.trim_views(now,0) }
+    else if now >= b.warm.deadline() { b.trim_views(now,b.view_limit(b.bounds)) }
+}
+
+priv fn NativeWindow.leave_view(mut b:NativeWindow,id:u64,now:u64,keep:bool) needs { Apple } {
+    let .Some(i) = b.index(id) else { return }
+    let page = b.pages[i]
+    let view = page.view
+    if keep && page.committed && !page.failed && !page.provisional && page.opener == 0 &&
+            page.addon.is_none() && page.capture.devices == 0 && page.capture.granted == 0 &&
+            !page.capture.stopping && !Apple.loading(view) {
+        Apple.hide(view,true)
+        b.warm.keep(id,now)
+    } else { Apple.remove(view) }
+}
+
 priv fn NativeWindow.column(b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
     let .Some(view) = b.view_for(id) else { return }
     let frame = rect
@@ -16,6 +55,7 @@ priv fn NativeWindow.column(b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
     }
     Apple.set_frame(view,frame)
     if Apple.parent(view).is_none() { Apple.add(b.root,view) }
+    if Apple.hidden(view) { Apple.hide(view,false) }
 }
 
 // The same width calculation positions both the native views and the
@@ -26,11 +66,20 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
     let other = pair.other(b.active)
     let left = if other == 0 { b.active } else { pair.left }
     let right = if other == 0 { 0u64 } else { pair.right }
+    let now = Apple.clock(8)
+    b.warm.forget(left)
+    b.warm.forget(right)
+    let ordinary = if b.index(left) is .Some(i) { b.pages[i].opener == 0 && b.pages[i].addon.is_none() } else { true }
+    let limit = if ordinary && right == 0 && b.mounted_right == 0 && rect.w == b.bounds.w && rect.h == b.bounds.h {
+        b.view_limit(rect)
+    } else { 0u64 }
+    b.trim_views(now,limit)
     for old in [b.mounted_left,b.mounted_right] {
         if old != 0 && old != left && old != right {
-            if b.view_for(old) is .Some(view) { Apple.remove(view) }
+            b.leave_view(old,now,limit != 0)
         }
     }
+    b.trim_views(now,limit)
     if right == 0 {
         if b.mounted_right != 0 {
             Apple.remove(b.divider.view)

@@ -69,7 +69,8 @@ def check(source, port, temp):
     root = container / "Data/Library/Application Support/Artery"
     assert f"PROFILE {root}\n" in result.stderr and root.resolve() == root and root.is_dir()
     assert "PASS private cancellation" in result.stderr
-    assert sum(line.startswith("PASS ") for line in result.stderr.splitlines()) == 13
+    assert "PASS hidden attached view" in result.stderr
+    assert sum(line.startswith("PASS ") for line in result.stderr.splitlines()) == 14
     assert Pages.routes == PAGES, Pages.routes
     for file in root.glob("*.json*"):
         text = file.read_text()

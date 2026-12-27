@@ -190,6 +190,8 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 document.addEventListener('visibilitychange', showed)
                 showed()
                 </script>"""
+        if marker and re.fullmatch(r"/live/[1-9]\d{0,2}", self.path):
+            snippets[self.path] += marker
         if typing and re.fullmatch(r"/live/[1-9]\d{0,2}", self.path):
             snippets[self.path] = """
                 <textarea autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><script>
@@ -283,6 +285,11 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
+    marker = None
+    if "--frames" in sys.argv[3:]:
+        import window_frames
+        window_frames.validate(sys.argv[2:-1])
+        marker = window_frames.MARKER
     scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick", "sweep")
     if scripted:
         args.append(workload)
@@ -365,17 +372,21 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                         raise RuntimeError("Live test stopped for memory pressure")
                     if time.monotonic() > deadline:
                         raise RuntimeError("Live test timed out after 150 seconds")
-                    if measure and len(samples) < 2:
+                    if measure and len(samples) < 4:
                         # pread leaves the child's stderr offset untouched. Observe
                         # the existing settling period without polling the pages.
                         now = time.monotonic()
                         if loaded is None:
-                            marker = f"Loaded {count} temporary pages".encode()
-                            if marker in os.pread(log.fileno(), 65536, 0):
+                            loaded_label = f"Loaded {count} temporary pages".encode()
+                            if loaded_label in os.pread(log.fileno(), 65536, 0):
                                 loaded = now
-                        elif now - loaded >= (16 if samples else 10):
-                            name = "idle" if samples else "settled"
-                            samples[name] = (now, family.snapshot(process.pid, existing))
+                        if loaded is not None:
+                            # Include the transient footprint while the last
+                            # views are attached, then sample after expiry.
+                            name, delay = (("loaded", 0), ("paused", 3),
+                                           ("settled", 10), ("idle", 16))[len(samples)]
+                            if now - loaded >= delay:
+                                samples[name] = (now, family.snapshot(process.pid, existing))
                     time.sleep(0.25)
             finally:
                 if process.poll() is None:
@@ -386,7 +397,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                 if process.returncode:
                     print("Confirmed switches before exit", sum(row.startswith("TIMING ") for row in lines))
                 for line in lines:
-                    if not line.startswith(("TIMING ", "OPEN ", "KEY ", "EDIT ", "FRAME ")):
+                    if not line.startswith(("TIMING ", "OPEN ", "KEY ", "EDIT ", "FRAME ", "PIXEL ", "JUMP ")):
                         print(line.rstrip())
             assert process.returncode == 0
         records = [list(map(int, row.split()[1:])) for row in lines if row.startswith("TIMING ")]
@@ -396,10 +407,13 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         else:
             assert not idle
         if measure:
-            assert len(samples) == 2 and loaded is not None
+            assert len(samples) == 4 and loaded is not None
             assert samples["idle"][0] - loaded < 19
             time.sleep(2)
             counters = family.summarize(samples, set(family.snapshot()))
+            counters["secondsAfterLoad"] = {name: round(t - loaded, 3) for name, (t, _) in samples.items()}
+            print("Footprints at load", counters["measurements"]["loaded"])
+            print("Footprints after pause", counters["measurements"]["paused"])
             print("Footprints at rest", counters["measurements"]["idle"])
             print("Idle counters", counters["interval"])
         result = {"order": [r[0] for r in records]}
@@ -477,6 +491,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
         if len(sys.argv) > 3 and not sys.argv[3].startswith("--"):
+            if marker:
+                result["windowFrames"] = window_frames.analyze(lines, result["order"], sys.argv[4:])
             if measure:
                 result["familyEstimate"] = counters
             Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")

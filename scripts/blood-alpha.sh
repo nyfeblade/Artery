@@ -13,6 +13,7 @@ echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/toolchain.sh \
     tests/fixture_server.py tests/test_fixture_server.py \
+    tests/window_frames.py tests/window_marker.m \
     tests/blood_host.py tests/family.py tests/blood_profile.py tests/blood_files.py tests/blood_media.py tests/blood_sites.py tests/blood_bookmarks.py \
     tests/blood_icons.py tests/toolbar.html tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/provider_samples.py tests/extensions/fixture \
     tests/blood_providers.py tests/extensions/offline.blood.in tests/extensions/offline.ffi \
@@ -50,6 +51,11 @@ diff -qr Artery-Blood unpacked/Artery-Blood
 )
 cd release
 app="Artery Blood.app"
+exe="$app/Contents/MacOS/ArteryBlood"
+if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit' "$exe"; then
+    echo "Unexpected window measurement code in the release executable" >&2
+    exit 1
+fi
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
 ditto -c -k --keepParent "$app" Artery-Blood-mac-arm64.zip
 ditto -x -k Artery-Blood-mac-arm64.zip "$stage/check"

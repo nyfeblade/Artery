@@ -1,4 +1,4 @@
-# Artery Blood 0.39.0 for macOS
+# Artery Blood 0.40.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -203,7 +203,8 @@ The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read
 
 ## How it works
 
-- [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. Switching tabs detaches the old view while keeping the live document. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
+- [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
+- [Recent views](../core/warm_views.blood) stay hidden in the foreground window during quick switches. Artery detaches them after 1.5 seconds without another eligible switch. Each hidden view expires after 15 seconds even if switching continues. The live document stays in memory after detachment. Artery takes no screenshots of pages.
 - [cocoa.blood](../native/cocoa.blood) declares the Objective-C classes, messages and native functions. [events.blood](../native/events.blood) registers the menu target, navigation delegate and WebKit observers. Changes to the title, address, theme color or background wake the app, even when a page is detached. The callbacks queue one refresh per batch and preserve the order of navigation events. [pages.blood](../native/pages.blood) handles URLs, titles, view lifetimes and page colors.
 - [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and the three tab-switching shortcuts from the focused web window to the installed Browse commands. Artery holds any following key events from the same batch until it can [check the destination](../native/handoff_checks.blood). The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
 - [palette_input.blood](../native/palette_input.blood) routes navigation shortcuts from the Blood editor using the active window’s installed menu items. It also holds key events that follow Return on a highlighted live tab. It checks the selected tab against the visible result, lets WebKit process focus and repeats the document and responder checks before sending the events. A different selection cancels the handoff.
@@ -257,6 +258,57 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.40 verification
+
+On this Mac, Artery showed the correct page sooner when stepping through 100 local tabs. The 95th percentile for paced Next Tab dropped from **39.98 to 29.28 ms**. The corresponding time for a page update after ⌘K was **69.46 ms**. Rapid switches can still outrun page updates.
+
+### What appeared in the window
+
+The [optional test](../tests/window_frames.py) builds a disposable copy of the app. The [Objective-C observer](../tests/window_marker.m) selects only the test process’s [own window](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init%28desktopindependentwindow%3A%29), with child windows, audio and pointer disabled. The test decodes a colored stripe in one column of the local page. It records numbers only and saves no images. The release executable excludes the observer and ScreenCaptureKit.
+
+Each row covers 100 different destinations in a fresh launch. **First** measures from the shortcut or Return in ⌘K to the first [window frame](https://developer.apple.com/documentation/screencapturekit/scstreamframeinfo/displaytime) with that page’s ID. **Updated** waits for the page to change its marker on focus after being hidden. **Confirmed** waits for the browser to receive a title update after checking the draft and document and waiting for two animation callbacks. These are separate milestones in the same interaction. The first frame can show older content. The test cannot establish hardware display latency, readiness of an arbitrary website or how Artery ranks against another browser.
+
+| Action and policy | First p95 | Updated p95 | Confirmed p95 | Updates over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Next Tab, detach](results/blood-host/0.40/pace-before.json) | 39.98 ms | 39.98 ms | 47.37 ms | 1 |
+| [Next Tab, keep](results/blood-host/0.40/pace-after.json) | 29.28 ms | 29.28 ms | 30.21 ms | 0 |
+| [⌘K with icons, detach](results/blood-host/0.40/cmd-before.json) | 102.05 ms | 102.05 ms | 97.20 ms | 6 |
+| [⌘K with icons, keep](results/blood-host/0.40/cmd-after.json) | 38.02 ms | 69.46 ms | 79.76 ms | 6 |
+| [Rapid Next Tab, detach](results/blood-host/0.40/burst-before.json) | 95.99 ms | 95.99 ms | 99.92 ms | 91 |
+| [Rapid Next Tab, keep](results/blood-host/0.40/burst-after.json) | 28.12 ms | 78.66 ms | 85.04 ms | 52 |
+| [Rapid Next Tab, keep again](results/blood-host/0.40/burst-repeat.json) | 29.30 ms | 80.47 ms | 85.26 ms | 52 |
+
+The paced tests waited 50 ms **after** each confirmation to leave the page visible before the next action. ⌘K visited tabs in steps of 37. Next Tab went in order. The detached control used the same source with the recent view allowance set to zero. The other runs had 99 hidden views after loading. The paced Next Tab control saw a dark column before 23 destinations, compared with zero when retaining recent views. A column cannot tell us whether the entire window was blank. The command palette can obscure the stripe.
+
+Rapid runs started the next switch as soon as the previous page confirmed. The first destination frame sometimes arrived after the following shortcut began, including 27 and 28 times in the two runs with retention. One intended control had actually kept all 99 views. It appears here as the repeat. We reran the control and checked the number of retained views. The observer accepts a matching ID up to 50 ms into the next action and records overlap. Every measured destination appears just once. We observed the correct and updated markers for all 700 destinations in this table. The rapid detached run had 42 overlaps and 92 destinations with a dark column first.
+
+In an [earlier unpaced ⌘K trial](results/blood-host/0.40/exploration.json), the observer missed tabs 92 and 76 even though both pages confirmed. The file also includes initial Next Tab confirmation tests with WebKit’s [inactive scheduling policy](https://developer.apple.com/documentation/webkit/wkpreferences/inactiveschedulingpolicy-swift.property). The default took 117.74 ms at p95, throttling took 95.76 ms and disabling suspension took 100.08 ms. These separate trials varied considerably. We left WebKit’s default in place.
+
+### Memory and idle activity
+
+The foreground window can keep up to 128 views. It allows one twenty-fourth of physical memory up to 1,536 MiB, estimating the cost of each view at four bytes per physical pixel or 8 MiB, whichever is larger. This estimate limits the count of views. WebKit memory can exceed the allowance. Low Power Mode disables retention. Leaving the foreground, resizing or entering a split releases the extra views. Loading, failed, popup, extension and capturing pages are ineligible. Hidden pages cannot use their window attachment to request files or microphone access.
+
+In a [separate pair of 100-tab runs](results/blood-host/0.40/footprint.json), the estimated footprint just after loading the last tab was **2,391 MiB** on 0.40 and **1,459 MiB** on 0.39. The difference fell to 11 MiB after about three seconds and 5 MiB after 16 seconds. These are samples, so the peak could be higher. After a 20-second pause the Next Tab confirmation p95 was slower on 0.40 in this pair, 33.99 ms versus 19.68 ms. The pauses give WebKit time to release surfaces. These trials had no window observer.
+
+In [three earlier idle runs per version](results/blood-host/0.40/idle.json), median footprint at 16 seconds went from 1,261.12 MiB on 0.39 to 1,266.44 MiB on 0.40. Over roughly six seconds starting ten seconds after load, median group CPU time rose from **0.23 to 0.73 seconds** and interrupt wakeups rose from **271 to 348 per second**. WebContent accounted for most of the increase. The measurements estimate process membership, can count shared memory twice and cannot predict battery life. The earlier trial without expiration kept about 2,306 MiB at rest. The raw file labels the 0.39 runs norm-idle, idle-a1 and idle-a2, the 0.40 runs bound-idle, idle-b1 and idle-b2 and the unlimited trial hid-idle. We dropped that approach.
+
+### Reproduce
+
+Use Blood 0.0.24. These tests ran on AC power with Low Power Mode off on a 32 GB M1 Pro running macOS 27.2.1. Keep the test window in front. Each invocation below uses loopback pages with synthetic data. The observer runs only in the temporary frame test build.
+
+```sh
+scripts/blood-host.sh --test-frames keys:100 .build/keys.json
+scripts/blood-host.sh --test-frames keys:100 .build/detached.json --detach
+scripts/blood-host.sh --test-frames palette-icons:100 .build/command.json
+scripts/blood-host.sh --test-frames palette-icons:100 .build/command-detached.json --detach
+scripts/blood-host.sh --test-frames keys:100 .build/rapid.json --burst
+scripts/blood-host.sh --test-frames keys:100 .build/rapid-detached.json --burst --detach
+scripts/blood-host.sh
+python3 tests/blood_host.py ".build/Artery Blood.app/Contents/MacOS/ArteryBlood" keys:100 .build/rest.json --settle --family
+```
+
+The [core](results/blood-host/0.40/core.log) passed 75 tests in each runner with verdict caching disabled and the desktop interface stayed unchanged. The [browser suite](results/blood-host/0.40/host.log) passed 265 checks. The [development binary](results/blood-host/0.40/linkage.txt) links directly to WebKit. The packaged executable has a separate checksum. WebKit still logged two empty-path diagnostics on declined saves. The approved downloads passed.
 
 ## 0.39 verification
 

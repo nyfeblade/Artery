@@ -24,6 +24,8 @@ cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
 cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
 if [[ "${1:-}" == "--test-provider" ]]; then
     python3 tests/blood_providers.py --stage "$stage/src/app"
+elif [[ "${1:-}" == "--test-frames" ]]; then
+    python3 tests/window_frames.py --stage "$stage/src/app" "${@:2}"
 fi
 (
     cd "$stage/src"
@@ -40,6 +42,11 @@ codesign --verify --deep --strict --verbose "$app"
 if [[ "${1:-}" == "--test-provider" ]]; then
     shift
     python3 tests/blood_providers.py "$app" "$@"
+    exit 0
+fi
+if [[ "${1:-}" == "--test-frames" ]]; then
+    shift
+    python3 tests/blood_host.py "$bin" "$@" --frames
     exit 0
 fi
 if [[ "${1:-}" == "--test" ]]; then
