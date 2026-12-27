@@ -12,7 +12,7 @@ import tempfile
 import threading
 import zipfile
 
-from provider_samples import BROWSERS, sample_zip, safari_resources
+from provider_samples import BROWSERS, PROTON_FIREFOX, checked, sample_zip, safari_resources
 
 FORM = b"""<!doctype html><meta charset=utf-8>
 <meta http-equiv=Content-Security-Policy content="form-action 'none';connect-src 'none';img-src 'none'">
@@ -22,14 +22,15 @@ FORM = b"""<!doctype html><meta charset=utf-8>
 <input name=username autocomplete=off><input name=password autocomplete=off></form>
 <script>
 const form = document.querySelector('form')
-const names = ['art', 'studio']
+const names = ['art', 'studio', 'studio', 'art', 'studio']
 let submitted = 0
 form.onsubmit = event => {
     event.preventDefault()
     const account = names[submitted++]
     const ok = account && form.elements.username.value === account + '@example.invalid' &&
         form.elements.password.value === 'demo-' + account
-    document.title = ok ? (account === 'art' ? 'Art submitted' : 'Studio submitted') : 'Wrong account'
+    document.title = ok ? ['Art submitted', 'Studio submitted', 'Studio popup', 'Art popup', 'Studio via command'][submitted - 1] : 'Wrong account'
+    form.reset()
 }
 const root = document.documentElement
 const report = () => {
@@ -104,8 +105,8 @@ def package(dest, unrelated):
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps(manifest))
         z.write(template / "fixture.js", "fixture.js")
-        z.writestr("popup.html", (template / "popup.html").read_text().replace(
-            "<style>", "<title>Fixture accounts</title><style>"))
+        z.write(template / "popup.html", "popup.html")
+        z.write(template / "popup.js", "popup.js")
 
 
 def app_samples(fixtures):
@@ -159,10 +160,14 @@ def check(app, port):
         raise RuntimeError("Test container already exists")
     fixtures = app / "Contents/Resources/Fixtures"
     fixtures.mkdir()
-    inspect = len(sys.argv) > 2 and sys.argv[2] != "--app"
+    inspect = len(sys.argv) > 2 and sys.argv[2] not in ("--app", "--xpi")
     if inspect:
-        for name in BROWSERS:
-            (fixtures / (name.title() + ".zip")).write_bytes(sample_zip(sys.argv[2], name))
+        if sys.argv[2] != "--proton":
+            for name in BROWSERS:
+                (fixtures / (name.title() + ".zip")).write_bytes(sample_zip(sys.argv[2], name))
+        if "--proton" in sys.argv:
+            source = sys.argv[sys.argv.index("--proton") + 1]
+            (fixtures / "Proton.xpi").write_bytes(checked(source, PROTON_FIREFOX))
         if "--safari" in sys.argv:
             safari_resources(sys.argv[sys.argv.index("--safari") + 1], fixtures / "Safari.app")
     else:
@@ -170,6 +175,9 @@ def check(app, port):
         package(fixtures / "Unrelated.zip", True)
         if "--app" in sys.argv:
             app_samples(fixtures)
+        elif "--xpi" in sys.argv:
+            for name in ("Provider", "Unrelated"):
+                (fixtures / (name + ".zip")).rename(fixtures / (name + ".xpi"))
     subprocess.run(["plutil", "-replace", "CFBundleIdentifier", "-string", ident,
                     app / "Contents/Info.plist"], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--entitlements",
@@ -193,6 +201,12 @@ def check(app, port):
         assert requests == expected, requests
         if "--safari" in sys.argv:
             assert "PASS Bitwarden Safari MV2" in result.stderr
+        if "--proton" in sys.argv:
+            assert "PASS Proton Pass Firefox MV3" in result.stderr
+        if inspect and sys.argv[2] != "--proton":
+            assert all("PASS Bitwarden " + name.title() in result.stderr for name in BROWSERS)
+        if "--xpi" in sys.argv:
+            assert "PASS XPI reached consent" in result.stderr
         if not inspect:
             assert len(capabilities) == 1 and capabilities[0].startswith("1"), capabilities
             names = ("secure", "create", "get", "publicKey", "platform", "conditional")
@@ -204,7 +218,7 @@ def check(app, port):
             if not f.is_file():
                 continue
             for forbidden in (b'@example.invalid', b'demo-art', b'demo-studio',
-                              b'Artery Fixture Provider', b'Provider.zip', b'Provider.app', b'.webextension', b'Fixtures/'):
+                              b'Artery Fixture Provider', b'Provider.zip', b'Provider.app', b'Provider.xpi', b'Proton.xpi', b'.webextension', b'Fixtures/'):
                 assert forbidden not in f.read_bytes()
         assert not list((container / "Data/tmp").glob("Artery-*"))
         assert original == {p: sha256(p.read_bytes()).digest() for p in fixtures.rglob("*") if p.is_file()}

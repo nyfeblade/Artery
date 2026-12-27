@@ -8,6 +8,8 @@ Artery Blood 0.21.0 introduced a [site extension workflow](blood-host.md#extensi
 
 Artery Blood 0.33.0 adds a Mac app as a source for a single Safari web extension. On an HTTPS test page, type **Safari extension** in ⌘K and select the app. [Bitwarden distributes its Safari extension with its Mac app](https://bitwarden.com/help/install-safari-app-extension/). The importer reads the web extension’s resources and ignores the separate native AutoFill plug-in. It does not connect to the desktop vault. [The Blood tests](blood-host.md#033-verification) cover a test app with a nested script and a separate native plug-in, plus permission review of three Bitwarden builds.
 
+Artery Blood 0.35.0 accepts a Firefox XPI directly. From another tab in the same regular window, type **password manager** in ⌘K and choose the approved site. The [extension tests](blood-host.md#035-verification) verify account selection in the popup after returning, rejection of an outdated result, and retry after a timeout. The extension receives the same limited permissions whichever package format you choose. A successful permission review says nothing about vault compatibility.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.
@@ -51,7 +53,7 @@ Measured on an M1 Pro running macOS 27.2.1. A fresh test identity and local loop
 | Apple Passwords | No passwords accessed. No managed browser entitlement on the local signature. | Test fill, save, change, multi-account and WebAuthn with approved signing on independent test domains. |
 | 1Password | Candidate paths are [system AutoFill](https://support.1password.com/macos-autofill/) and [Universal Autofill](https://support.1password.com/mac-universal-autofill/). | Artery recognition, host matching, unlock, save and passkeys are unverified. |
 | Bitwarden | The Chrome, Firefox and Safari extension samples reached review. None showed sign-in controls in the isolated startup test. See the [runtime results](#isolated-startup-results). | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
-| Proton Pass | [Mac setup](https://proton.me/support/set-up-proton-pass-macos) reviewed. | No verified Artery path yet. |
+| Proton Pass | [Firefox 1.46.0](https://addons.mozilla.org/en-US/firefox/addon/proton-pass/versions/) reached review. A separate offline test rendered a popup with text and controls. | No sign-in option detected. [Mac integration](https://proton.me/support/set-up-proton-pass-macos), vault access, fill, save and passkeys remain unverified. |
 
 [Apple's WebKit guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) places website authentication challenges in WebKit. The [managed browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential) covers browser access for other relying parties. A developer organization’s account holder must handle the [request](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Artery does not add this entitlement to a local signature. Passkey approval and the design of storage for a password vault are separate matters. See [the platform decisions](architecture.md).
 
@@ -75,6 +77,14 @@ The Safari sample came from the [desktop-v2026.11.2 release](https://github.com/
 0c0aa5435fdf15431bf1c9ec1b865b66592563ff6c9fb6ac72a5e7b63f9fe8d9  oss-Bitwarden-2026.11.2-universal-mac.zip
 ```
 
+### Proton Pass package evidence
+
+The [Proton Pass for Firefox](https://proton.me/pass/download/firefox) sample was the 13,924,812-byte XPI for version 1.46.0. Its SHA-256 digest matched [Mozilla’s file metadata](https://addons.mozilla.org/api/v5/addons/addon/proton-pass/). The [Blood permission review](results/blood-host/0.35/manifests.log) reported manifest version 3 and seven withheld named permissions, including one that WebKit did not recognize. The test canceled before loading extension code.
+
+```text
+7fa431629d8ca37227179f692ec9f9208943ae1eace29ca90f1075d8f0aeb409  proton_pass-1.46.0.xpi
+```
+
 ### Isolated startup results
 
 The [driver](../tests/providers.py) uses a dedicated Swift test bundle and pinned samples. For the [Safari run](results/blood-host/0.33/safari-startup.json) it repackages the unchanged web resource files as a ZIP for that harness. Its sandbox permits outgoing connections because the local WebKit process terminated without that entitlement. The [test target](../tests/ProviderProbe.swift) sets a WebKit content rule list and a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener closes connections without forwarding or logging payloads. A control popup rendered a button after its canary request was rejected. That verifies the tested request path. It is not an audit of every possible network transport.
@@ -90,7 +100,16 @@ Each sample gets a new WebKit data store, an empty document on the reserved exam
 
 Only the first row represents release behavior. All three experiments stay in the test target. A separate experiment granting request observation in the same empty test environment removed one script error and still did not show a usable popup. The repeatable matrix omits that permission. Neither the packages nor any experimental grant ships with Artery. These findings apply to the named versions and the restricted test environment. They do not establish how the extensions would behave online. No provider account, actual password, passkey, or live vault was used.
 
+The [Proton Pass results](results/blood-host/0.35/proton-startup.json) cover the same four configurations. In each one, the background loaded, the popup contained text and controls, WebKit reported two context errors and the probe detected no sign-in option. The generated control displayed a sign-in button after the proxy rejected its request. This test can miss unfamiliar wording or controls. The provider’s behavior online remains unknown.
+
 ### Reproduce the checks
+
+For the standalone build, run these commands with a local copy of the pinned XPI. The first command also runs the synthetic app, ZIP and XPI tests. The second stops at permission review.
+
+```sh
+scripts/blood-host.sh --test
+python3 tests/blood_extensions.py ".build/Artery Blood.app" --proton "/absolute/path/to/proton_pass-1.46.0.xpi"
+```
 
 Run `scripts/alpha.sh` from the repository root. The [extension suite](../tests/ExtensionTests.swift) signs a separate test copy and uses a local form that intercepts submission and blocks network submission. The [sandbox probe](../tests/sandbox.py) uses the release executable with a distinct bundle ID and reports missing methods and rejected calls separately from false. It never calls credentials.create or credentials.get.
 
@@ -106,6 +125,7 @@ The alpha checks also run the generated positive control. To repeat the isolated
 ```sh
 python3 tests/providers.py "/absolute/path/to/verified-packages" --matrix
 python3 tests/providers.py --safari "/absolute/path/to/oss-Bitwarden-2026.11.2-universal-mac.zip" --matrix
+python3 tests/providers.py --proton "/absolute/path/to/proton_pass-1.46.0.xpi" --matrix
 ```
 
 ## Criteria for a provider recommendation

@@ -106,6 +106,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.file_command(cmd,r.id)
         return
     }
+    if cmd == "switchExtension" {
+        b.switch_extension(r.id,r.value)
+        return
+    }
     if cmd == "reviewExtension" || cmd == "showExtension" || cmd == "endExtension" {
         if id != b.active || !b.has_extension() { return }
         if cmd == "reviewExtension" {
@@ -120,6 +124,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, _ => 5 }
         b.files.visible = false
         b.overlay(true)
+        if scope <= 4 { b.offer_extensions() }
         show_palette(b.slot,b.handle,scope)
         return
     }
@@ -233,7 +238,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     for i in 0..items.len() {
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
-            switches_tab(items[i+1].name) { continue }
+            (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension") { continue }
         b.dispatch(items[i])
     }
     b.bind_palette(items)

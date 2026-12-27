@@ -307,8 +307,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 search.command(Choice { title:"Show Extension",command:"showExtension",symbol:"puzzlepiece.extension.fill",hint:"⇧⌘E" },"password manager popup")
                 search.command(Choice { title:"Extension Access…",command:"reviewExtension",symbol:"slider.horizontal.3",hint:"" },"review permissions extension status troubleshoot")
                 search.command(Choice { title:"Close Extension Tab",command:"endExtension",symbol:"xmark",hint:"" },"remove addon")
-            } else if s.addon_available {
-                let aliases = if s.app_extensions { "password manager addon install safari extension mac app webextension zip" }
+            }
+            search.add_extensions(s)
+            if !s.addon_active && s.addon_available {
+                let aliases = if s.app_extensions { "password manager addon install safari extension mac app webextension zip firefox extension xpi" }
                     else { "password manager addon install webextension zip" }
                 search.command(Choice { title:"Open Site With Extension…",command:"addExtension",symbol:"puzzlepiece.extension",hint:"" },aliases)
             }
@@ -324,6 +326,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Zoom Out",command:"zoomOut",symbol:"minus.magnifyingglass",hint:"⌘−" },"smaller shrink")
         search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",hint:"⌘0" },"reset zoom")
     }
+    if !s.page { search.add_extensions(s) }
     let pinned = if s.session.index(s.session.active) is .Some(i) { s.session.tabs[i].pinned } else { false }
     search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")

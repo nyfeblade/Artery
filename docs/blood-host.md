@@ -1,4 +1,4 @@
-# Artery Blood 0.34.0 for macOS
+# Artery Blood 0.35.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,19 +77,20 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 ## Extensions for one site
 
-Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K and type **password manager** or **Safari extension**. Choose **Open Site With Extension**. The same command is in Browse. Select a Mac app containing one Safari web extension or a WebExtension ZIP. Selecting an app reads its web resources without launching the app. A native AutoFill plug-in alone cannot supply a web extension.
+Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K and type **password manager** or **Safari extension**. Choose **Open Site With Extension**. The same command is in Browse. Select a WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Selecting an app reads its web resources without launching the app. A native AutoFill plug-in alone cannot supply a web extension.
 
 1. Review the site and unverified package name. Cancel is the default. The sheet reports withheld permissions and the subset WebKit did not recognize.
 2. **Allow in New Tab** requests the address again. Your original document stays open. Artery discards the approval if the source tab or document changed.
-3. Press **⇧⌘E** or use the puzzle piece to show the extension’s toolbar action. Search for **Extension Access** to check the site, temporary storage and WebKit status. A missing popup changes the button to a warning after three seconds.
-4. Close the extension tab to end the grant. Duplicating, reopening or restoring the tab carries over only the page. A GET to a different host, port or scheme leaves the extension behind. Cross-origin form submissions and popup windows from the extension tab are blocked. Private windows have no extension controls.
+3. Press **⇧⌘E** or use the puzzle piece to show the extension’s toolbar action. Search for **Extension Access** to check the site, temporary storage and WebKit status. After three seconds without a popup, Artery cancels the action and shows a warning. Open **Extension Access** to retry.
+4. From another tab or New Tab in that window, type **password manager** in ⌘K. Select **Switch and Show Extension** using the site and tab number. If the target page changed while you were searching, Artery stays on the current tab. Open ⌘K again to see updated choices. A reload also dismisses the old popup.
+5. Close the extension tab to end the grant. Duplicating, reopening or restoring the tab carries over only the page. A GET to a different host, port or scheme leaves the extension behind. Cross-origin form submissions and popup windows from the extension tab are blocked. Private windows have no extension controls.
 
 An approved extension can read and change the site and matching frames on any port, including sign-in forms. It can send data over the network. The tab shares ordinary site cookies. Closing it cannot undo account or website changes. Buttons inside the webpage may come from the site itself. Artery grants only the host pattern and temporary extension storage if requested. It does not verify publishers, unlock vaults, index accounts or install packages persistently.
 
 The [importer](../native/extension_import.blood) copies the selection into private temporary storage and releases access to the source before WebKit parses the copy. Closing the extension tab or canceling review removes the copy. A crash may leave temporary files.
 
 - For a Mac app, the [reader](../native/extension_resources.blood) checks plug-in metadata and copies only the selected web extension’s Resources directory. The limits are 128 entries in PlugIns, 1 MiB per metadata file, 100 MB of web resources, 4,096 resource entries and 16 subfolder levels. Linked resources and multiple matching plug-ins are refused. Native executables and native messaging handlers elsewhere in the bundle stay outside the copy.
-- For a ZIP, the 100 MB limit covers compressed bytes. Artery does not bound the expanded size.
+- For a ZIP or XPI, the 100 MB limit covers compressed bytes. Artery does not bound the expanded size or verify package signatures. It gives WebKit a private ZIP copy of the original bytes. A package that passes review may still rely on APIs or permissions unavailable here.
 
 [WebKit can read a directory or ZIP](https://developer.apple.com/documentation/webkit/wkwebextension/init%28resourcebaseurl%3A%29). [WebKit](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller) manages each [single-tab context](../native/extensions.blood) and [toolbar action](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performaction%28for%3A%29). The [delegate](../native/extension_target.blood) presents the popup for a recent action on the selected tab.
 
@@ -232,6 +233,24 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.35 verification
+
+The [browser suite](results/blood-host/0.35/host.log) ran 231 checks. The [local extension](../tests/extensions/fixture/popup.js) ran from a ZIP, an XPI and a Mac app containing a Safari web extension. Each run checked both synthetic accounts on the page and in WebKit’s [action popup](https://developer.apple.com/documentation/webkit/wkwebextension/action/popupwebview). The popup sends the selected test account ID and fixture URL to the approved top frame. The [test script](../tests/extensions/fixture/fixture.js) fills the controlled form there. The form intercepts submission and resets between choices. The server received no form data.
+
+The [Blood test](../native/extension_checks.blood) opens ⌘K in a clean duplicate, searches for **password manager**, and advances the original document’s revision before Return. The search result is rejected. A fresh search returns to the original tab, opens the extension and completes the chosen synthetic account with one click inside the popup. The original page has one committed load. The duplicate remains untouched.
+
+The same test advances the document revision while a popup is visible and while its action is pending. Both are canceled. With the presentation delegate disconnected, Artery releases a stalled action after three seconds. Keyboard retry opens a working popup. The revision changes in these checks are simulated. The suite also exercises an actual same-site reload, navigation to a different host and closing the tab. It supplies the selected package directly. Interactive file selection, assistive technology, real sign-in and passkeys remain unverified.
+
+The [permission checks](results/blood-host/0.35/manifests.log) canceled three Bitwarden packages and [Proton Pass for Firefox 1.46.0](https://addons.mozilla.org/en-US/firefox/addon/proton-pass/versions/) before any provider code ran in Blood. A [separate offline startup test](results/blood-host/0.35/proton-startup.json) in the full repository’s Swift test host found text and controls in the Proton Pass popup. It detected no sign-in option in any of four configurations. The generated control showed a sign-in button. Neither the packages nor additional test permissions ship with the app.
+
+To repeat just the XPI permission check, supply the original local file. The [helper](../tests/provider_samples.py) checks the expected SHA-256 digest.
+
+```sh
+python3 tests/blood_extensions.py ".build/Artery Blood.app" --proton "/path/to/proton_pass-1.46.0.xpi"
+```
+
+The [66 core tests](results/blood-host/0.35/core.log) passed separately with the default and native runners and verdict caching disabled. The desktop interface stayed unchanged. WebKit emitted ten empty-path sandbox diagnostics during the download tests. File contents, quarantine and cleanup checks passed. The [linkage record](results/blood-host/0.35/linkage.txt) describes the development build. The distribution includes its own SHA256SUMS.
 
 ## 0.34 verification
 

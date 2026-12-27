@@ -9,6 +9,7 @@ BROWSERS = {
     "chrome": "cc2b928a0eb132266b60f495a672e3f3e46b5900b0033ce13546beb49004c28d",
     "firefox": "fc4700f25796fbb08f93a64e2ed6a307453f60970e83d9de3d7a0f5242192d2b",
 }
+PROTON_FIREFOX = "7fa431629d8ca37227179f692ec9f9208943ae1eace29ca90f1075d8f0aeb409"
 DESKTOP = "0c0aa5435fdf15431bf1c9ec1b865b66592563ff6c9fb6ac72a5e7b63f9fe8d9"
 PLUGINS = "Bitwarden.app/Contents/PlugIns/"
 WEB = PLUGINS + "safari.appex/Contents/Resources/"

@@ -1,5 +1,30 @@
 namespace artery
 
+// Only the approved origin and opaque destination identifiers reach
+// search. No extension HTML, package name, page path or form value.
+pub struct ExtensionShortcut {
+    id:u64
+    document:u64
+    origin:str
+}
+
+pub fn Search.add_extensions(mut search:Search,s:Chrome) {
+    if s.private_mode || s.recovery != 0 || !s.app_extensions { return }
+    for target in s.extension_tabs {
+        let id = target.id
+        let document = target.document
+        if id == 0 || id == s.session.active || document == 0 { continue }
+        let .Some(index) = s.session.index(id) else { continue }
+        let number = index+1
+        let site = target.origin
+        // Titles identify the command. The detail and tab number
+        // distinguish separate grants, even for two tabs on one host.
+        search.command(Choice { title:"Switch and Show Extension",command:"switchExtension",id,
+            symbol:"puzzlepiece.extension.fill",detail:site.clone(),hint:"Tab $number",url:"$document" },
+            "password manager $site show extension popup switch")
+    }
+}
+
 // Only the selected tab's bounded extension label, origin and permission
 // summary enter this view. Never pass the extension's pages or raw errors.
 @derive(std.Json)

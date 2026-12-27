@@ -40,6 +40,8 @@ Version 0.33.0 lets you select a [Mac app with a Safari web extension](blood-hos
 
 Version 0.34.0 changes how quiet windows wait for work and checks WebKit document focus before sending text queued with a tab switch. The [idle comparison](blood-host.md#034-verification) includes the WebKit helpers and every draft after reactivation. Repeat on sites with timers, video and collaborative editors, with battery power and with multiple displays. Fast switches after a pause leave the separate delay immediately after loading 100 tabs unresolved.
 
+Version 0.35.0 adds Firefox XPI import and a [⌘K shortcut to an approved extension tab](blood-host.md#035-verification). The local form verifies the chosen test account after switching. The [Proton Pass startup check](sign-in.md#isolated-startup-results) showed a popup with no detected sign-in option. Check a signed, supported provider on a controlled HTTPS domain before recommending a switch. Keep passkey registration and authentication as separate milestones.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

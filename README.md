@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.34.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.35.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -14,7 +14,9 @@ Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.m
 
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
 
-On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extensions-for-one-site) in ⌘K on a regular HTTPS page. Choose a trusted test Mac app containing one Safari web extension or a WebExtension ZIP. Review the site and permissions before allowing it in a new tab. ⇧⌘E opens its action. Use synthetic accounts only. [Bitwarden reached review](docs/blood-host.md#033-verification), but its sign-in controls did not appear in the isolated startup test. Real password manager login and passkeys remain unverified.
+On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extensions-for-one-site) in ⌘K on a regular HTTPS page. Choose a trusted test ZIP, Firefox XPI or Mac app with one Safari web extension. Review the site and permissions before allowing access in a new tab. ⇧⌘E opens the extension in that tab.
+
+From another tab in the same window, press **⌘K** and type **password manager**. Choose **Switch and Show Extension** for the site you approved. Artery checks that the same document is open before returning to it. The [account tests](docs/blood-host.md#035-verification) use synthetic data. Bitwarden and Proton Pass reached permission review. Neither showed usable sign-in controls in the separate offline tests. Keep real credentials and passkeys in your current browser.
 
 Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). Choose a new filename when saving. Return shows a saved file in Finder. Delete cancels a transfer or removes a finished row from this window.
 

@@ -31,6 +31,7 @@ pub fn Extension.stop(move e:Extension) needs { Apple } {
     Apple.closed_tab(e.controller,e.target,true)
     Apple.closed_window(e.controller,e.target)
     Apple.associate(e.target,Apple.selector(c"arteryWebView"),.None,0)
+    Apple.associate(e.target,Apple.selector(c"arteryPopupObserver"),.None,0)
     Apple.associate(e.target,Apple.selector(c"arteryContext"),.None,0)
     Apple.set_delegate(e.controller,.None)
     let _ = Apple.unload_context(e.controller,e.context,.None)
@@ -126,6 +127,9 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
     Apple.attach(obj,Apple.selector(c"arteryOrigin"),full,1)
     Apple.attach(obj,Apple.selector(c"arteryWebView"),view,0)
     Apple.attach(obj,Apple.selector(c"arteryContext"),context,0)
+    // The observer outlives the grant. A page can begin and finish
+    // another navigation in the same poll, including a same-URL reload.
+    Apple.attach(obj,Apple.selector(c"arteryPopupObserver"),observer,0)
     set_associated_number(obj,Apple.selector(c"arterySelected"),1)
     configure_page(view,observer)
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
@@ -156,6 +160,8 @@ pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
         Apple.focused_window(e.controller,if selected { .Some(target) } else { .None })
     }
     if !selected { return "" }
+    let revision = associated_number(target,Apple.selector(c"arteryPopupDocument"))
+    if revision != 0 && revision != popup_document(target) { dismiss_popup(target) }
     let deadline = associated_number(target,Apple.selector(c"arteryDeadline"))
     if deadline != 0 && Apple.clock(8) >= deadline {
         dismiss_popup(target)
@@ -175,7 +181,11 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
     let .Some(addon) = b.pages[i].addon else { return }
     let view = b.pages[i].view
     let .Some(url) = Apple.url(view) else { return }
-    if b.temporary || Apple.loading(view) || !within_grant(addon.target,url) { return }
+    if b.temporary || b.covered || Apple.sheet(b.window).is_some() ||
+        Apple.loading(view) || !within_grant(addon.target,url) { return }
+    // A command can dismiss the palette and switch tabs in one pass.
+    // Restore controller focus before WebKit asks for the current tab.
+    let _ = addon.update(true)
     let obj = addon.target
     if Apple.attached(obj,Apple.selector(c"arteryPopover")) is .Some(popup) {
         let shown = Apple.shown(popup)
@@ -187,8 +197,13 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
     if action is .Some(item) {
         if Apple.enabled(item) {
             set_associated_number(obj,Apple.selector(c"arteryStatus"),0)
-            set_associated_number(obj,Apple.selector(c"arterySelected"),1)
-            if Apple.presents(item) { set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000) }
+            if Apple.presents(item) {
+                let document = popup_document(obj)
+                if document == 0 { return }
+                Apple.attach(obj,Apple.selector(c"arteryPopupAction"),item,1)
+                set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),document)
+                set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000)
+            }
             Apple.perform_action(addon.context,obj)
             return
         }
@@ -200,6 +215,50 @@ pub fn NativeWindow.has_extension(b:NativeWindow) -> bool {
     if b.temporary || !b.extension_supported { return false }
     let .Some(i) = b.index(b.active) else { return false }
     b.pages[i].addon.is_some()
+}
+
+priv fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
+    let .Some(addon) = p.addon else { return 0 }
+    if !p.committed || p.provisional || p.failed || p.leaving || Apple.loading(p.view) { return 0 }
+    let .Some(url) = Apple.url(p.view) else { return 0 }
+    if !within_grant(addon.target,url) { return 0 }
+    popup_document(addon.target)
+}
+
+// Snapshot only when opening search. The tab ID belongs to this window
+// and a same-address reload still changes the document revision.
+pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
+    if b.temporary || !b.extension_supported { return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.extension_tabs.clear()
+    for page in b.pages {
+        if page.id == b.active { continue }
+        let .Some(addon) = page.addon else { continue }
+        let document = page.extension_document()
+        if document != 0 {
+            d.state.extension_tabs.push(ExtensionShortcut { id:page.id,document,origin:addon.access.origin.clone() })
+        }
+    }
+    std.hot.box_put(b.slot,move d)
+}
+
+pub fn NativeWindow.switch_extension(mut b:NativeWindow,id:u64,value:str) needs { Apple } {
+    let document = std.num.parse_u64(value) ?? 0
+    let owner = if command_window() is .Some(w) { w.raw } else { 0u64 }
+    let allowed = !b.temporary && b.recovery == 0 && document != 0 && id != b.active &&
+        owner == b.window.raw && Apple.sheet(b.window).is_none() && Apple.modal(Apple.app(Apple.application_class())).is_none()
+    if allowed && b.index(id) is .Some(i) {
+        if b.pages[i].extension_document() == document {
+            tab_change(mut b,"select",id)
+            b.overlay(false)
+            if b.active == id && b.pages[i].extension_document() == document {
+                b.show_extension()
+                return
+            }
+        }
+    }
+    b.overlay(false)
+    b.notify("Extension tab changed")
 }
 
 pub fn NativeWindow.project_access(b:NativeWindow) {

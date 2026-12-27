@@ -54,6 +54,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin" palette-typing:10
     python3 tests/blood_extensions.py "$app"
     python3 tests/blood_extensions.py "$app" --app
+    python3 tests/blood_extensions.py "$app" --xpi
     python3 tests/blood_files.py "$app"
     python3 tests/blood_media.py "$app"
     python3 tests/blood_sites.py "$app"

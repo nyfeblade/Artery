@@ -71,8 +71,23 @@ pub fn ext_windows(receiver:u64,sel:u64,_controller:u64,context:u64) -> u64 {
     }
 }
 
+fn popup_document(obj:Cocoa) -> u64 needs { Apple } {
+    let .Some(observer) = Apple.attached(obj,Apple.selector(c"arteryPopupObserver")) else { return 0 }
+    associated_number(observer,Apple.selector(c"arteryFileDocument"))
+}
+
 pub fn dismiss_popup(obj:Cocoa) needs { Apple } {
     set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
+    Apple.associate(obj,Apple.selector(c"arteryPopupDocument"),.None,1)
+    // A stalled action may already own a WebKit view even if the
+    // presentation delegate never supplied an NSPopover. Unload it.
+    let pending = Apple.selector(c"arteryPopupAction")
+    if Apple.attached(obj,pending) is .Some(item) {
+        let action = Apple.retain(item)
+        Apple.associate(obj,pending,.None,1)
+        Apple.cancel_popup(action)
+        Apple.release(action)
+    }
     let key = Apple.selector(c"arteryPopover")
     if Apple.attached(obj,key) is .Some(popup) {
         Apple.close_popup(popup)
@@ -89,7 +104,12 @@ priv fn show_popup(obj:Cocoa,action:Cocoa,context:u64) -> bool needs { Apple } {
     let .Some(window) = Apple.event_window(view) else { return false }
     let .Some(active) = command_window() else { return false }
     if active.raw != window.raw || Apple.sheet(window).is_some() { return false }
+    let revision = associated_number(obj,Apple.selector(c"arteryPopupDocument"))
+    if revision == 0 || revision != popup_document(obj) { return false }
+    let .Some(requested) = Apple.attached(obj,Apple.selector(c"arteryPopupAction")) else { return false }
+    if requested.raw != action.raw { return false }
     let .Some(popup) = Apple.popover(action) else { return false }
+    Apple.associate(obj,Apple.selector(c"arteryPopupAction"),.None,1)
     set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
     let anchor = Apple.content(window)
     let layout = associated_number(window,Apple.selector(c"arteryLayout"))
@@ -114,7 +134,11 @@ pub fn ext_popup(receiver:u64,_sel:u64,_controller:u64,action:u64,context:u64,re
         let obj = Cocoa { raw:receiver }
         if show_popup(obj,Cocoa { raw:action },context) { 0u64 }
         else {
-            if associated_number(obj,Apple.selector(c"arterySelected")) == 1 {
+            // A late callback for a canceled or replaced document
+            // must not put a warning on the new page.
+            let document = associated_number(obj,Apple.selector(c"arteryPopupDocument"))
+            if document != 0 && document == popup_document(obj) &&
+                associated_number(obj,Apple.selector(c"arterySelected")) == 1 {
                 set_associated_number(obj,Apple.selector(c"arteryStatus"),1)
             }
             let domain = apple_string("dev.artery.extension")

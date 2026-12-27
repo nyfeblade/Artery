@@ -60,14 +60,16 @@ test "finding a Safari extension requires a host that imports Mac apps" {
     let s = Chrome { page:true,addon_available:true,app_extensions:true }
     let lib = Library {}
     let add = build_search(s,lib,false,0)
-    for term in ["safari extension","mac app","webextension zip","password manager"] {
+    for term in ["safari extension","mac app","webextension zip","firefox extension","xpi","password manager"] {
         add.filter(term)
         assert !add.order.is_empty() && add.rows[add.index(0)].command == "addExtension"
     }
     s.app_extensions = false
     let zip = build_search(s,lib,false,0)
-    zip.filter("safari extension")
-    assert zip.order.is_empty()
+    for term in ["safari extension","firefox extension","xpi"] {
+        zip.filter(term)
+        assert zip.order.is_empty()
+    }
     zip.filter("webextension zip")
     assert zip.rows[zip.index(0)].command == "addExtension"
 }
@@ -86,6 +88,38 @@ test "extension actions follow the current tab and never leak into private searc
     let hidden = build_search(s,lib,false,0)
     hidden.filter("extension")
     assert hidden.order.is_empty()
+}
+
+test "password manager takes you back to a live extension without indexing its page path" {
+    let s = Chrome { app_extensions:true }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://example.org/private/path","Not an extension label")
+    let other = s.session.open(false)
+    s.extension_tabs.push(ExtensionShortcut { id,document:8,origin:"https://example.org" })
+    s.extension_tabs.push(ExtensionShortcut { id:other,document:9,origin:"https://example.org" })
+    s.extension_tabs.push(ExtensionShortcut { id:998,document:5,origin:"https://example.org" })
+    let search = build_search(s,Library {},false,0)
+    search.filter("password manager")
+    assert search.order.len() == 1
+    let row = search.result(0)
+    assert row.id == id && row.command == "switchExtension" && row.url == "8"
+    assert row.detail == "https://example.org" && row.hint == "Tab 1"
+    assert !row.terms.contains("private") && !row.terms.contains("label")
+    s.page = true
+    s.addon_available = true
+    let page = build_search(s,Library {},false,4)
+    page.filter("password manager")
+    assert page.result(0).id == id && page.result(1).command == "addExtension"
+    s.addon_active = true
+    let active = build_search(s,Library {},false,0)
+    active.filter("password manager")
+    assert active.result(0).command == "showExtension" && active.result(1).id == id
+    s.private_mode = true
+    let hidden = build_search(s,Library {},false,0)
+    hidden.filter("password manager")
+    assert hidden.order.is_empty()
+    s.close_palette()
+    assert s.extension_tabs.is_empty()
 }
 
 test "typed URL takes priority over matching tabs, then leaves the snapshot" {

@@ -17,6 +17,7 @@ fn fixture_package(name:str,suffix:str) -> Option<Cocoa> needs { Apple } {
 fn check_package(mut b:NativeWindow,name:str) needs { Apple,objc.BlockRuntime } {
     let file = fixture_package(name,"app")
     if file.is_none() { file = fixture_package(name,"zip") }
+    if file.is_none() { file = fixture_package(name,"xpi") }
     assert file.is_some()
     b.choose_package(file)
 }
@@ -75,6 +76,41 @@ fn check_grant(b:NativeWindow) -> bool needs { Apple } {
     assert within_grant(addon.target,url)
     assert Apple.store(Apple.configuration(b.pages[i].view)).raw == Apple.store(b.config).raw
     assert b.pages[0].id == 1 && !b.pages[0].addon.is_some() && b.pages[0].title == "Clean"
+    true
+}
+
+// Exercise the real extension popup window, not the site underneath.
+// Both controls in the local fixture have the same height as the page rows.
+priv fn Trial.popup_click(mut t:Trial,addon:Extension,row:u64) -> bool needs { Apple,std.sys.Stdio } {
+    let .Some(popup) = Apple.attached(addon.target,Apple.selector(c"arteryPopover")) else { return false }
+    if !Apple.shown(popup) { return false }
+    let .Some(action) = Apple.tab_action(addon.context,addon.target) else { return false }
+    let .Some(view) = Apple.popup_view(action) else { return false }
+    let .Some(title) = Apple.title(view) else { return false }
+    let label = read_string(title,64)
+    if label != "Fixture accounts" {
+        if t.ticks == 250 { std.sys.Stdio.eprintln("Waiting for synthetic popup controls '$label'") }
+        return false
+    }
+    let now = Apple.clock(8)
+    if t.began == 0 { t.began = now }
+    if now-t.began < 250000000 { return false }
+    t.began = 0
+    let .Some(window) = Apple.event_window(view) else { return false }
+    let .Some(parent) = Apple.parent(view) else { return false }
+    let y = 28.0+row.to_f64()*56.0
+    let pos = Apple.absolute(view,Point { x:90.0,y:if Apple.flipped(view) { y } else { Apple.bounds(view).h-y } },.None)
+    let .Some(hit) = Apple.hit(view,Apple.relative(parent,pos,.None)) else { assert false; return false }
+    assert Apple.inside(hit,view)
+    let active = Apple.key(window)
+    for kind in [1u64,2u64] {
+        let event = Apple.mouse_event(Apple.event_class(),kind,pos,0,Apple.clock(8).to_f64()/1000000000.0,
+            Apple.window_number(window),.None,1,1,1.0)
+        if active { Apple.post(Apple.app(Apple.application_class()),event,false) }
+        else if kind == 1 { Apple.down(hit,event) }
+        else { Apple.up(hit,event) }
+    }
+    if !active { std.sys.Stdio.eprintln("Inactive window, routed click to the popup’s hit-tested WebKit view") }
     true
 }
 
@@ -152,7 +188,14 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
                     assert file_present(Apple.append(copy,part)) == (item == "manifest.json" || item == "js")
                 }
                 std.sys.Stdio.eprintln("PASS Mac app with a Safari web extension and a separate native plug-in reached review")
-            } else { assert !b.pending.app }
+            } else {
+                assert !b.pending.app
+                if fixture_package("Provider","xpi").is_some() {
+                    let .Some(copy) = b.pending.archive else { assert false; return false }
+                    assert read_string(Apple.address(copy),4096).ends_with(".zip")
+                    std.sys.Stdio.eprintln("PASS XPI reached consent through a private ZIP copy")
+                }
+            }
         }
         6 => {
             if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
@@ -171,44 +214,38 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
         8 => {
             if !(b.pending.phase is .Approval) || Apple.sheet(b.window).is_none() { return false }
             b.act(Request { name:"reload" })
-            t.stage = 21
-            t.ticks = 0
-            return false
         }
-        21 => {
+        9 => {
             if b.pages[0].commits < 2 || !ready(b,"Clean") { return false }
             if !t.answer_sheet(b,.Allow) { return false }
         }
-        22 => {
+        10 => {
             if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
             assert !b.has_extension() && b.pages.len() == 1 && b.notice == "Page changed"
             std.sys.Stdio.eprintln("PASS approving a stale sheet after a same-URL reload grants no access")
             check_package(mut b,"Provider")
         }
-        23 => {
+        11 => {
             if !t.answer_sheet(b,.Allow) { return false }
-            t.stage = 9
-            t.ticks = 0
-            return false
         }
-        9 => {
+        12 => {
             if !ready(b,"Provider fresh") { return false }
             assert check_grant(b) && b.pages.len() == 2
             t.selection = b.active
             std.sys.Stdio.eprintln("PASS approved content script in its own tab, temporary storage and withheld permissions")
             nav_click(b,0)
         }
-        10 => {
+        13 => {
             if !ready(b,"Art submitted") { return false }
             nav_click(b,1)
         }
-        11 => {
+        14 => {
             if !ready(b,"Studio submitted") { return false }
             assert check_grant(b)
             std.sys.Stdio.eprintln("PASS two synthetic accounts completed the local form with one WebKit click each")
             b.act(Request { name:"reviewExtension" })
         }
-        12 => {
+        15 => {
             if !b.covered { return false }
             assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
                 d.state.palette.panel is .Review && d.state.palette.control == 2 && d.state.access.storage &&
@@ -216,49 +253,135 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
             }
             press(b.window,"\u{1b}",53,0)
         }
-        13 => {
+        16 => {
             if b.covered { return false }
             press(b.window,"E",14,1179648)
         }
-        14 => {
+        17 => {
             let .Some(addon) = b.pages[1].addon else { assert false; return true }
-            let .Some(popup) = Apple.attached(addon.target,Apple.selector(c"arteryPopover")) else { return false }
-            let .Some(action) = Apple.tab_action(addon.context,addon.target) else { assert false; return true }
-            let .Some(view) = Apple.popup_view(action) else { return false }
-            let .Some(title) = Apple.title(view) else { return false }
-            if read_string(title,64) != "Fixture accounts" || !Apple.shown(popup) { return false }
+            if !t.popup_click(addon,1) { return false }
             std.sys.Stdio.eprintln("PASS Blood Extension Access, Escape and ⇧⌘E presented the actual extension popup")
+        }
+        18 => {
+            if !ready(b,"Studio popup") { return false }
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            // Simulate a same-site document change before the next
+            // refresh, both with a live popup and with a pending request.
+            let target = addon.target
+            let pending = Apple.selector(c"arteryPopupAction")
+            let popover = Apple.selector(c"arteryPopover")
+            assert Apple.attached(target,popover).is_some()
+            advance_document(b.pages[1].observer)
+            assert addon.update(true) == "clear" && Apple.attached(target,popover).is_none()
+            Apple.set_delegate(addon.controller,.None)
+            b.show_extension()
+            assert Apple.attached(target,pending).is_some()
+            advance_document(b.pages[1].observer)
+            assert addon.update(true) == "clear" && Apple.attached(target,pending).is_none()
+            assert associated_number(target,Apple.selector(c"arteryDeadline")) == 0
+            assert Apple.attached(target,popover).is_none()
+            std.sys.Stdio.eprintln("PASS a document change dismissed a shown popup and canceled a pending action")
+            // Keep the delegate disconnected to simulate a missing reply.
+            b.show_extension()
+            assert Apple.attached(target,pending).is_some()
+            t.began = Apple.clock(8)
+        }
+        19 => {
+            if b.pages[1].extension_state != "timeout" { return false }
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            assert Apple.clock(8)-t.began >= 2900000000
+            assert Apple.attached(addon.target,Apple.selector(c"arteryPopupAction")).is_none()
+            assert Apple.attached(addon.target,Apple.selector(c"arteryPopover")).is_none()
+            t.began = 0
+            Apple.set_delegate(addon.controller,.Some(addon.target))
+            b.act(Request { name:"reviewExtension" })
+        }
+        20 => {
+            if !b.covered { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.panel is .Review && d.state.access.status == "timeout"
+            }
+            press(b.window,"\u{f702}",123,0)
+        }
+        21 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.control == 1 }) { return false }
+            press(b.window,"\r",36,0)
+        }
+        22 => {
+            if b.covered { return false }
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            if !t.popup_click(addon,0) { return false }
+            assert b.pages[1].extension_state == "clear"
+            std.sys.Stdio.eprintln("PASS a three-second popup timeout released its action and keyboard retry opened a fresh popup")
+        }
+        23 => {
+            if !ready(b,"Art popup") { return false }
+            assert check_grant(b) && b.pages[0].title == "Clean"
+            std.sys.Stdio.eprintln("PASS popup account choices reached only the approved top frame with no tabs permission")
             b.act(Request { name:"duplicateCurrent" })
         }
-        15 => {
+        24 => {
             if !ready(b,"Clean") { return false }
             assert !b.has_extension() && b.pages.len() == 3 && b.pages[0].view.raw == t.first
             let .Some(addon) = b.pages[1].addon else { assert false; return true }
             assert Apple.attached(addon.target,Apple.selector(c"arteryPopover")).is_none()
-            b.act(Request { name:"select",id:t.selection })
+            press(b.window,"k",40,1048576)
+        }
+        25 => {
+            if !b.covered || !t.type_in(b,"password manager",true) { return false }
+            let id = t.selection
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let row = d.state.palette.row(0)
+                row.command == "switchExtension" && row.id == id && row.detail == base
+            }
+            // The query still contains the old document ticket.
+            advance_document(b.pages[1].observer)
+            press(b.window,"
+",36,0)
+        }
+        26 => {
+            if b.covered { return false }
+            assert b.notice == "Extension tab changed" && !b.has_extension() && ready(b,"Clean")
+            std.sys.Stdio.eprintln("PASS a stale password manager result kept the current tab and opened no popup")
+            press(b.window,"k",40,1048576)
+        }
+        27 => {
+            if !b.covered || !t.submit(b,"password manager",true) { return false }
+        }
+        28 => {
+            if b.covered || b.active != t.selection { return false }
+            let .Some(addon) = b.pages[1].addon else { assert false; return true }
+            if !t.popup_click(addon,1) { return false }
+            assert check_grant(b) && b.pages[1].commits == 1
+            std.sys.Stdio.eprintln("PASS ⌘K password manager switched to the granted site and opened its popup without a reload")
+        }
+        29 => {
+            if !ready(b,"Studio via command") { return false }
+            assert check_grant(b) && b.pages[1].commits == 1 && b.pages[2].title == "Clean"
+            std.sys.Stdio.eprintln("PASS the returned popup completed the selected test account in the original document")
             b.act(Request { name:"reload" })
         }
-        16 => {
+        30 => {
             if !ready(b,"Provider existing") { return false }
             assert check_grant(b)
             std.sys.Stdio.eprintln("PASS duplicate is clean, popup dismissed and temporary storage survives same-site reload")
             b.load("$base/redirect")
         }
-        17 => {
+        31 => {
             if !ready(b,"Clean destination") { return false }
             assert b.active == t.selection && !b.has_extension() && b.pages.len() == 3
             std.sys.Stdio.eprintln("PASS host change rebuilt the tab without extension access")
             b.act(Request { name:"select",id:1 })
             check_package(mut b,"Provider")
         }
-        18 => { if !t.answer_sheet(b,.Allow) { return false } }
-        19 => {
+        32 => { if !t.answer_sheet(b,.Allow) { return false } }
+        33 => {
             if !ready(b,"Provider fresh") { return false }
             assert check_grant(b)
             b.act(Request { name:"endExtension" })
             b.act(Request { name:"reopen" })
         }
-        20 => {
+        34 => {
             if !ready(b,"Clean") { return false }
             assert !b.has_extension() && b.pages[0].commits == 2 && b.pages[0].title == "Clean"
             std.sys.Stdio.eprintln("PASS new grant starts fresh, closing and reopening it does not restore authority")
@@ -280,16 +403,19 @@ pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { A
     assert fixture_port() != 0 && !b.has_extension() && b.pages.len() <= 1
     match stage {
         0 => b.load("$base/signin")
-        1 | 3 | 5 => {
+        1 | 3 | 5 | 7 => {
             if !ready(b,"Clean") || b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
-            if stage == 5 && fixture_package("Safari","app").is_none() {
-                t.stage = 7
+            let index = (stage-1)/2
+            let names = ["Chrome","Firefox","Safari","Proton"]
+            let types = ["zip","zip","app","xpi"]
+            if fixture_package(names[index],types[index]).is_none() {
+                t.stage += 2
                 return false
             }
-            check_package(mut b,if stage == 1 { "Chrome" } else if stage == 3 { "Firefox" } else { "Safari" })
+            check_package(mut b,names[index])
             b.pending.inspect_only = true
         }
-        2 | 4 | 6 => {
+        2 | 4 | 6 | 8 => {
             if b.pending.ticket == 0 {
                 let notice = b.notice
                 std.sys.Stdio.eprintln("Manifest review stopped: $notice")
@@ -300,17 +426,20 @@ pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { A
             let .Some(url) = b.current_source() else { assert false; return false }
             let .Some(access) = inspect_package(ext,url) else { assert false; return false }
             if !t.answer_sheet(b,.Cancel) { return false }
-            let name = if stage == 2 { "Chrome" } else if stage == 4 { "Firefox" } else { "Safari" }
+            let names = ["Bitwarden Chrome","Bitwarden Firefox","Bitwarden Safari","Proton Pass Firefox"]
+            let name = names[stage/2-1]
             assert b.pending.app == (stage == 6)
             let version = Apple.manifest_version(ext).to_u64()
             let unknown = access.unrecognized
             let withheld = access.withheld
             assert access.storage && access.origin == base
-            assert version == (if stage == 2 { 3u64 } else { 2u64 })
-            assert withheld == (if stage == 2 { 15u64 } else { 11u64 })
-            std.sys.Stdio.eprintln("PASS Bitwarden $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
+            assert version == (if stage == 2 || stage == 8 { 3u64 } else { 2u64 })
+            assert withheld == (if stage == 2 { 15u64 } else if stage == 8 { 7u64 } else { 11u64 })
+            t.checked += 1
+            std.sys.Stdio.eprintln("PASS $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
         }
-        7 => {
+        9 => {
+            assert t.checked != 0
             if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
             assert ready(b,"Clean") && b.pages[0].commits == 1
             t.passed = true
