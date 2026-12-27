@@ -112,8 +112,11 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .RetainLocation => cmds.focus(address_id(s))
         .FocusAddress => {
             s.close_palette()
+            // Reselect a draft without replacing it or resetting its undo
+            // stack. Advance the revision to retire edits to the old range.
+            if s.editing { s.field.rev += 1 }
+            else { s.field.set(s.url) }
             s.editing = true
-            s.field.set(s.url)
             s.field.select_all()
             cmds.focus(address_id(s))
         }
@@ -126,12 +129,12 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             let _ = s.field.apply_change(change)
         }
         .HomeEdit { change } => {
-            if s.editing {
+            let result = s.home_field.apply_change(change)
+            if s.editing && !(result is .Pass) {
                 s.editing = false
                 s.field.set("")
                 cmds.focus(start_query(s))
             }
-            let _ = s.home_field.apply_change(change)
         }
         .HomeCancel => {
             s.home_field.set("")

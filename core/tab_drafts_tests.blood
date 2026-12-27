@@ -193,3 +193,49 @@ test "a restored page waiting for rules keeps the location edit across completio
         check_draft(slot,"","café 東京!",true)
     }
 }
+
+test "repeating Open Location selects the draft, preserves undo and rejects an older edit" {
+    provide { ui.WindowHost } {
+        for page in [false,true] {
+            let slot = draft_desktop(true)
+            defer end_desktop(slot)
+            let handle = std.hot.box_new(Window {})
+            defer destroy(handle)
+            assert open_tab(handle,false) == 1
+            draw_draft_tab(slot,handle,page,0)
+            begin_location(slot)
+            std.hot.with_box_mut<Desktop,()>(slot) { mut before =>
+                let _ = before.scene.step_with(before.state,mut before.shell,ui.OutlineText {},draw_chrome)
+            }
+            draft_input(slot,.Commit { text:"café 東京",composed:true })
+            assert std.hot.with_box<Desktop,bool>(slot) { pre => pre.state.field.value == "café 東京" }
+            let rev = std.hot.with_box<Desktop,u64>(slot) { d => d.state.field.rev }
+            begin_location(slot)
+            let d = std.hot.box_take<Desktop>(slot)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            assert d.state.field.value == "café 東京"
+            assert d.state.field.selected() == "café 東京" && d.state.field.rev != rev
+            let stale = ui.FieldChange { basis:.Some(rev),selection:ui.FieldSelection {},operation:.Commit,text:"x" }
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.Edit { change:move stale },draw_chrome,on_intent)
+            assert d.state.field.value == "café 東京"
+            std.hot.box_put(slot,move d)
+            draft_input(slot,.Commit { text:"second",composed:true })
+            assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.field.value == "second" }
+            draft_input(slot,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } })
+            assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.field.value == "café 東京" }
+            draft_input(slot,.Key { key:.Escape })
+            assert std.hot.with_box<Desktop,bool>(slot) { d => !d.state.editing && d.state.field.value.is_empty() }
+        }
+    }
+}
+
+test "a late center-field edit cannot dismiss another tab's active location draft" {
+    let s = Chrome { editing:true,art:Art { available:true } }
+    let stale = ui.FieldChange { basis:.Some(s.home_field.rev),selection:ui.FieldSelection {},operation:.Commit,text:"old" }
+    s.home_field.set("new")
+    s.field.set("work.test")
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    ui.dispatch_with(mut scene,mut s,Intent.HomeEdit { change:move stale },draw_chrome,on_intent)
+    assert s.editing && s.field.value == "work.test" && s.home_field.value == "new"
+    scene.close()
+}

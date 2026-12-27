@@ -1,4 +1,4 @@
-# Artery Blood 0.54.0 for macOS
+# Artery Blood 0.55.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.55 verification
+
+Press **⌘L** again while editing an address to select the draft. Replacing it and pressing **⌘Z** restores the draft. Open **⌘K** while part of an address is selected, then dismiss the palette with Escape. Typing replaces just that selection. A delayed edit from an earlier New Tab search can no longer dismiss the address draft.
+
+The two [draft tests](../core/tab_drafts_tests.blood) failed on the previous implementation. [Both Blood runners](results/blood-host/0.55/core.log) now pass 137 checks each. The [Mac text test](../tests/detached_ime.blood.in) calls Blood UI’s text input client directly. It checks UTF-16 ranges after an emoji, a Japanese candidate, accents across tab changes, repeated commits, palette dismissal, selection and Undo. See the [detached results](results/blood-host/0.55/detached.log) and [arm64 build](results/blood-host/0.55/linkage.txt).
+
+The test uses a stand-in window to observe which view requests focus. It does not exercise a physical keyboard, the system input source or foreground WebKit focus. The extra byte observed in the [0.45 run](#045-verification) remains unexplained.
 
 ## 0.54 verification
 

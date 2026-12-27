@@ -57,12 +57,24 @@ priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
 
 pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
     if visible == b.covered { return }
-    b.covered = visible
-    if !visible { b.files.visible = false; b.dismiss_sites() }
+    if !visible { b.uncover(false); return }
     // Blood UI puts its input-blocking Metal layer above the web views.
     // Keep both documents visible, including while filtering the palette.
-    if visible { let _ = Apple.focus(b.window,b.editor) }
-    else { b.focus_page() }
+    b.covered = true
+    let _ = Apple.focus(b.window,b.editor)
+    b.dirty = true
+}
+
+// Escape from the palette can return to a partially typed address.
+// Focusing WebKit even briefly would cause the next projection to clear it.
+priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
+    b.covered = false
+    b.files.visible = false
+    b.dismiss_sites()
+    let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.editing && d.state.session.active == b.active
+    }
+    if resume { let _ = Apple.focus(b.window,b.editor) } else { b.focus_page() }
     b.dirty = true
 }
 
@@ -75,7 +87,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.end_find(true)
     }
     if cmd == "restoreFocus" || cmd == "page" {
-        if b.covered { b.overlay(false) } else { b.focus_page() }
+        if b.covered { b.uncover(cmd == "restoreFocus") } else { b.focus_page() }
         return
     }
     if cmd == "returnTrip" || cmd == "keepTrip" {
@@ -152,7 +164,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.overlay(false)
             return
         }
-        b.overlay(false)
+        b.uncover(cmd == "location")
     }
     if cmd == "bringBack" {
         b.bring_back(id)

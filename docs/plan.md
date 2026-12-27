@@ -76,9 +76,11 @@ Version 0.51.0 adds [on-demand background tabs](blood-host.md#background-tabs) a
 
 Version 0.52.0 [handles links from other apps in batches](blood-host.md#052-verification). The detached test exercises the Mac event callback and a session restart with the blocker enabled. Verify cold and warm delivery from Launch Services on a test account, including focus when a sheet closes and when a queued keyboard command finishes.
 
-Version 0.53.0 [keeps a later field shortcut after an unsuccessful editor handoff](blood-host.md#053-verification). Detached keyboard tests exercise pending focus, the original two-tab query, held keys, intentional second presses and changed documents. The historical extra byte remains unexplained. Next check the Mac input method boundary with accented, composed and repeated text.
+Version 0.53.0 [keeps a later field shortcut after an unsuccessful editor handoff](blood-host.md#053-verification). Detached keyboard tests exercise pending focus, the original two-tab query, held keys, intentional second presses and changed documents. The historical extra byte remains unexplained. The 0.55 tests below cover composed text offscreen.
 
 Version 0.54.0 adds [Bring Back](blood-host.md#bring-back) to Side Trips. The detached checks cover live selections, draft preservation, stale commands and copying to a test pasteboard. Test the physical shortcut, titlebar button, VoiceOver and long excerpts on a separate test desktop when approved.
+
+Version 0.55.0 [keeps address drafts and selections](blood-host.md#055-verification) across repeated ⌘L and palette dismissal. The offscreen Mac text client accepted repeated accents and Japanese composition after an emoji. Trace the older typing discrepancy using synthetic event counts and field revisions. A real input source and foreground focus still need an approved interactive test.
 
 ## Local alpha checkpoint
 
