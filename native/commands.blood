@@ -249,6 +249,7 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
 }
 
 pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    b.defer_keys = false
     b.pane_input()
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox
@@ -260,6 +261,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
             switches_tab(items[i+1].name) { continue }
         b.dispatch(items[i])
     }
+    b.bind_palette(items)
     loop {
         let code = next_event(b.window)
         if code == 0 { break }

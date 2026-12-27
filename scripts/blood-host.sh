@@ -47,6 +47,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin" art
     python3 tests/blood_icons.py "$bin"
     python3 tests/blood_host.py "$bin" palette-icons:10
+    python3 tests/blood_host.py "$bin" palette-typing:10
     python3 tests/blood_extensions.py "$app"
     python3 tests/blood_files.py "$app"
     python3 tests/blood_media.py "$app"

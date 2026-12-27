@@ -1,0 +1,147 @@
+namespace artery
+
+// Blood UI reads editor keys directly from the app event queue. A local
+// sendEvent monitor sees WebKit keys, but misses a batch in the palette.
+// Keep only original key events following Return on a visible tab result.
+// Normal windows, modal input and composition use AppKit's own path.
+extern service PaletteInput {
+    @c_symbol("artery_read_event") fn next_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,bool) -> u64>
+    fn add_next(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,u64,u64,u64,bool) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn implementation(cls:ObjcClass,sel:Cocoa) -> u64 = "class_getMethodImplementation"
+    @indirect fn read(fp:u64,app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u64
+    @objc("keyCode") fn code(event:Cocoa) -> u16
+    @objc("hasMarkedText") fn marked(editor:Cocoa) -> bool
+}
+
+pub fn start_input() needs { Apple,PaletteInput } {
+    let cls = Apple.subclass(Apple.application_class(),c"ArteryApplication",0)
+    let next = Apple.selector(c"nextEventMatchingMask:untilDate:inMode:dequeue:")
+    assert PaletteInput.add_next(cls,next,PaletteInput.next_imp(),c"@@:Q@@B")
+    Apple.register(cls)
+    let app = Apple.app(cls)
+    assert Apple.kind(app,cls)
+}
+
+@c_fn("artery_read_event")
+pub fn read_event(app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u64 {
+    provide { std.Unsafe } {
+        provide { Apple,PaletteInput } {
+            let base = PaletteInput.implementation(Apple.application_class(),Cocoa { raw:sel })
+            loop {
+                let raw = PaletteInput.read(base,app,sel,mask,until,mode,dequeue)
+                if raw == 0 || !dequeue || mask != std.u64.MAX { return raw }
+                let event = Cocoa { raw }
+                let kind = Apple.event_type(event)
+                let click = kind == 1 || kind == 3 || kind == 25
+                if !click && kind != 10 && kind != 11 { return raw }
+                let .Some(window) = Apple.event_window(event) else { return raw }
+                if click {
+                    // A pointer press can change the destination within a page.
+                    Apple.associate(window,Apple.selector(c"arteryPaletteBatch"),.None,1)
+                    let key = Apple.selector(c"arteryPendingKeys")
+                    if Apple.attached(window,key) is .Some(held) &&
+                        Apple.attached(held,Apple.selector(c"arteryPaletteChoice")).is_some() {
+                        Apple.associate(window,key,.None,1)
+                    }
+                    return raw
+                }
+                let .Some(choice) = Apple.attached(window,Apple.selector(c"arteryPaletteChoice")) else { return raw }
+                if !queue_after_return(window,choice,event,kind,mode) { return raw }
+            }
+        }
+    }
+}
+
+priv fn queue_after_return(window:Cocoa,choice:Cocoa,event:Cocoa,kind:u64,mode:u64) -> bool needs { Apple,PaletteInput } {
+    let code = PaletteInput.code(event)
+    let enter = code == 36 || code == 76
+    let key = Apple.selector(c"arteryPaletteBatch")
+    if Apple.attached(window,key) is .Some(batch) {
+        if kind == 11 && (enter || Apple.count(batch) == 0) { return false }
+        let mode_key = Apple.selector(c"arteryPaletteMode")
+        let .Some(original) = Apple.attached(batch,mode_key) else { return false }
+        // Stop at a shortcut, another field or a different event loop.
+        if original.raw != mode || Apple.count(batch) >= 128 || enter || code == 48 || code == 53 ||
+            (Apple.event_flags(event) & 0x9c0000) != 0 || !Apple.key(window) || Apple.sheet(window).is_some() ||
+            Apple.modal(Apple.app(Apple.application_class())).is_some() {
+            Apple.associate(batch,mode_key,.None,1)
+            return false
+        }
+        Apple.push(batch,event)
+        return true
+    }
+    if !enter || kind != 10 || (Apple.event_flags(event) & 0x1e0000) != 0 || mode == 0 ||
+        !Apple.key(window) || Apple.sheet(window).is_some() || Apple.modal(Apple.app(Apple.application_class())).is_some() { return false }
+    let .Some(editor) = Apple.attached(window,Apple.selector(c"makeFirstResponder:")) else { return false }
+    let .Some(focus) = Apple.responder(window) else { return false }
+    if focus.raw != editor.raw || PaletteInput.marked(editor) { return false }
+    let batch = Apple.make(Apple.array())
+    Apple.attach(batch,Apple.selector(c"arteryPaletteMode"),Cocoa { raw:mode },1)
+    Apple.attach(batch,Apple.selector(c"arteryPaletteChoice"),choice,1)
+    Apple.attach(window,key,batch,1)
+    Apple.release(batch)
+    false
+}
+
+// Bind to the visible row, before AppKit takes the next batch. The
+// browser can receive a navigation callback inside that same poll.
+priv fn NativeWindow.tab_result(b:NativeWindow) -> u64 {
+    if !b.covered { return 0 }
+    std.hot.with_box<Desktop,u64>(b.slot) { d =>
+        let p = d.state.palette
+        if !(p.panel is .Search) || p.search.scope == 12 || p.cursor() >= p.count() { return 0 }
+        let row = p.row(p.cursor())
+        if row.command == "select" && b.index(row.id) is .Some(i) && row.url == b.pages[i].address {
+            row.id
+        } else { 0 }
+    }
+}
+
+pub fn NativeWindow.palette_choice(b:NativeWindow) needs { Apple } {
+    let key = Apple.selector(c"arteryPaletteChoice")
+    let tab = Apple.selector(c"arteryInputTab")
+    let doc = Apple.selector(c"arteryFileDocument")
+    let id = b.tab_result()
+    let revision = if id != 0 && b.index(id) is .Some(i) {
+        let page = b.pages[i]
+        if page.committed && !page.provisional && !page.failed && !Apple.loading(page.view) {
+            associated_number(page.observer,doc)
+        } else { 0 }
+    } else { 0 }
+    if Apple.attached(b.window,key) is .Some(previous) {
+        if associated_number(previous,tab) == id && associated_number(previous,doc) == revision { return }
+        Apple.associate(b.window,key,.None,1)
+    }
+    if revision == 0 { return }
+    let choice = Apple.make(Apple.base())
+    set_associated_number(choice,tab,id)
+    set_associated_number(choice,doc,revision)
+    Apple.attach(b.window,key,choice,1)
+    Apple.release(choice)
+}
+
+// Only a successful switch matching the original row can receive text.
+// URL visits, new tabs, dismissed searches and other commands cannot.
+pub fn palette_handoff(items:Vec<Request>,highlighted:u64,active:u64) -> bool {
+    highlighted != 0 && highlighted == active && items.len() == 2 &&
+        items[0].name == "restoreFocus" && items[1].name == "select" && items[1].id == active
+}
+
+pub fn NativeWindow.bind_palette(mut b:NativeWindow,items:Vec<Request>) needs { Apple } {
+    let key = Apple.selector(c"arteryPaletteBatch")
+    let .Some(batch) = Apple.attached(b.window,key) else { return }
+    defer Apple.associate(b.window,key,.None,1)
+    if Apple.count(batch) == 0 { return }
+    let .Some(choice) = Apple.attached(batch,Apple.selector(c"arteryPaletteChoice")) else { return }
+    let tab = Apple.selector(c"arteryInputTab")
+    let doc = Apple.selector(c"arteryFileDocument")
+    if !palette_handoff(items,associated_number(choice,tab),b.active) { return }
+    let pending = Apple.selector(c"arteryPendingKeys")
+    if Apple.attached(b.window,pending).is_some() { return }
+    set_associated_number(batch,tab,b.active)
+    set_associated_number(batch,doc,associated_number(choice,doc))
+    Apple.attach(b.window,pending,batch,1)
+    // After leaving Blood UI, let WebKit process the focus transition.
+    // Drain one nonblocking poll with later keys still queued in order.
+    b.defer_keys = true
+}

@@ -84,7 +84,8 @@ priv fn type_marker(window:Cocoa,id:u64) needs { Apple } {
 // Check each page after WebKit has detached and reattached it. The local
 // document can report success only after checking its input and its DOM.
 pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
-    let typing = t.via == "typing"
+    let typing = t.via == "typing" || t.via == "palette-typing"
+    let palette = t.via == "palette" || t.via == "palette-typing"
     assert t.live == 2 || t.live == 10 || t.live == 100
     if t.ticks == 100 || t.ticks == 300 {
         let id = b.active
@@ -114,16 +115,16 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
     } else if t.stage == 2 {
         // Next Tab wraps from the last page to the first. The other
         // workloads use a permutation that reaches every page once.
-        let id = if typing || t.via == "keys" { 1+t.checked } else { 1+(t.checked*37)%t.live }
+        let id = if t.via == "typing" || t.via == "keys" { 1+t.checked } else { 1+(t.checked*37)%t.live }
         assert id != b.active && !b.covered
         t.target_id = id
         t.previous = b.pages[id-1].title.clone()
         t.selection = 0
         t.chrome = 0
-        if typing { t.edit_wall = Apple.clock(0) }
+        t.start_wall = Apple.clock(0)
         t.began = Apple.clock(8)
         t.stage = 3
-        if t.via == "palette" {
+        if palette {
             press(b.window,"k",40,1048576)
             t.stage = 4
         } else if typing || t.via == "keys" {
@@ -150,12 +151,15 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
             std.sys.Stdio.eprintln("KEY $id $key")
         }
         t.key_at = Apple.clock(8)
-        if !t.type_in(b,"draft $id f",true) { return false }
+        let query = if typing { "draft $id r" } else { "draft $id f" }
+        if !t.type_in(b,query,true) { return false }
         assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
             d.state.palette.count() != 0 && d.state.palette.row(0).id == id
         }
+        t.start_wall = Apple.clock(0)
         t.began = Apple.clock(8)
         press(b.window,"\r",36,0)
+        if typing { type_marker(b.window,id) }
         t.stage = 3
     } else {
         let id = b.active
@@ -164,27 +168,35 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         if t.chrome == 0 { t.chrome = Apple.clock(8)-t.began }
         let title = b.pages[id-1].title
         if typing {
-            assert title != "Unexpected edit"
+            if title.starts_with("Unexpected edit") {
+                std.sys.Stdio.eprintln("Tab $id reported $title")
+                assert false
+            }
             if !title.starts_with("Edited $id ") || !ready(b,title) { return false }
         } else if title == t.previous || !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
         let total = Apple.clock(8)-t.began
         let selection = t.selection
         assert b.pages[id-1].commits == 1 && b.pages[id-1].finishes == 1
         let chrome = t.chrome
+        let end = Apple.clock(0)
+        let begin = t.start_wall
+        let parts = title.split(" ")
         if typing {
-            let end = Apple.clock(0)
-            let begin = t.edit_wall
-            let parts = title.split(" ")
             assert parts.len() == 4
             let first = std.num.parse_u64(parts[2]) ?? 0
             let last = std.num.parse_u64(parts[3]) ?? 0
             std.sys.Stdio.eprintln("EDIT $id $begin $first $last $end")
             std.sys.Stdio.eprintln("TIMING $id $selection $total $chrome")
         } else {
-            // WebKit reports the frame intervals independently. Do not mix
-            // its clock with the host's clock or subtract them from total.
-            let parts = title.split(" ")
-            assert parts.len() == 6
+            // Page-relative frame intervals stay on performance.now().
+            // Separate wall timestamps locate delays before/after each
+            // callback, including time spent waiting for a title update.
+            assert parts.len() == 10
+            let focused = std.num.parse_u64(parts[9]) ?? 0
+            let shown = std.num.parse_u64(parts[6]) ?? 0
+            let one = std.num.parse_u64(parts[7]) ?? 0
+            let two = std.num.parse_u64(parts[8]) ?? 0
+            std.sys.Stdio.eprintln("FRAME $id $begin $shown $one $two $end $focused")
             let first = (std.num.parse_u64(parts[4]) ?? 0)*1000
             let second = (std.num.parse_u64(parts[5]) ?? 0)*1000
             std.sys.Stdio.eprintln("TIMING $id $selection $total $first $second $chrome")

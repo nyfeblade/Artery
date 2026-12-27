@@ -75,9 +75,11 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
     let count = Apple.count(events)
     if count == 0 || b.active != associated_number(events,Apple.selector(c"arteryInputTab")) { return }
     let code = associated_number(events,pending)
-    if code == 0 || code > b.keys.len() { return }
-    let command = b.keys[code-1].command
-    let step = command == "next" || command == "previous"
+    if code > b.keys.len() { return }
+    // Code zero is reserved for a tab chosen in the palette.
+    if code == 0 && Apple.attached(events,Apple.selector(c"arteryPaletteChoice")).is_none() { return }
+    let command = if code == 0 { "select" } else { b.keys[code-1].command.clone() }
+    let step = command == "next" || command == "previous" || command == "select"
     let app = Apple.app(Apple.application_class())
     if step {
         if b.index(b.active) is .Some(i) {
@@ -85,6 +87,7 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
             if b.covered || !page.committed || page.provisional || page.failed { return }
             let doc = Apple.selector(c"arteryFileDocument")
             let revision = associated_number(events,doc)
+            if revision == 0 || Apple.modal(app).is_some() { return }
             // Recheck the responder and document between events. Keep
             // web input out of the queue for a later navigation.
             for j in 0..count {
@@ -95,7 +98,7 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
             return
         }
     }
-    if !b.accepts_key(b.editor) { return }
+    if code == 0 || !b.accepts_key(b.editor) { return }
     let accepting = std.hot.with_box<Desktop,bool>(b.slot) { d =>
         if command == "commands" { d.state.palette.panel is .Search }
         else if command == "location" { d.state.editing }

@@ -72,13 +72,14 @@ pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,
         }
         5 => {
             if !b.covered || !t.submit(b,"amber",true) { return false }
-        }
-        6 => {
-            if !ready(b,"amber ab 1") || b.covered { return false }
             press(b.window,"e",14,0)
         }
+        6 => {
+            if b.covered || !ready(b,"amber abe 1") { return false }
+            assert b.pages[1].title == "basil cd 0"
+            std.sys.Stdio.eprintln("PASS Return and a letter in one palette batch reached only the selected editor")
+        }
         7 => {
-            if !ready(b,"amber abe 1") { return false }
             press(b.window,"k",40,1048576)
         }
         8 => {
@@ -119,6 +120,51 @@ pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,
             if !ready(b,"basil cdfg 1") && !ready(b,"basil cdfg 2") { return false }
             assert b.pages.len() == 1 && b.active == 2
             std.sys.Stdio.eprintln("PASS invalidated document and closed target both discarded their pending keys")
+            let restore = Request { name:"restoreFocus" }
+            let select = Request { name:"select",id:2 }
+            assert palette_handoff([restore.clone(),select.clone()],2,2)
+            assert !palette_handoff([restore.clone(),select.clone()],1,2)
+            assert !palette_handoff([restore.clone(),select.clone()],2,1)
+            assert !palette_handoff([restore.clone(),select.clone()],1,1)
+            assert !palette_handoff([restore.clone()],2,2)
+            for name in ["go","visit","new","close","pin","pairTab"] {
+                assert !palette_handoff([restore.clone(),Request { name:name.clone(),id:2 }],2,2)
+            }
+            std.sys.Stdio.eprintln("PASS URL, command, dismissal and changed tab choices reject held palette input")
+            b.act(Request { name:"new" })
+            b.load("$base/amber")
+        }
+        14 => {
+            if !ready(b,"amber ready") { return false }
+            press(b.window,"x",7,0)
+        }
+        15 => {
+            if !ready(b,"amber x 0") { return false }
+            b.act(Request { name:"select",id:2 })
+        }
+        16 => {
+            assert b.active == 2
+            press(b.window,"k",40,1048576)
+        }
+        17 => {
+            if !b.covered || !t.submit(b,"amber",true) { return false }
+            press(b.window,"j",38,0)
+        }
+        18 => {
+            if b.covered { return false }
+            // Invalidate the exact target while its keys await delivery.
+            assert b.defer_keys && b.pages[1].id == b.active
+            advance_document(b.pages[1].observer)
+        }
+        19 => {
+            if !ready(b,"amber x 1") { return false }
+            assert !b.defer_keys && Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_none()
+            press(b.window,"y",16,0)
+        }
+        20 => {
+            if !ready(b,"amber xy 1") { return false }
+            assert b.pages[0].title.starts_with("basil cdfg ")
+            std.sys.Stdio.eprintln("PASS document change after palette selection discarded the held key and accepted fresh typing")
             t.passed = true
             return true
         }

@@ -7,7 +7,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
     if check == "--verify" { assert port > 0 && port < 65536 }
     provide { std.Unsafe } {
-        provide { Apple, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
+        provide { Apple, PaletteInput, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let temporary = check == "--private" || check == "--verify"
@@ -18,6 +18,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
 
             let auth_test = fixture != 0 && (scenario == "login" || scenario == "login-cold" || scenario == "links")
             let integration = (fixture == 0 && port == 0) || auth_test
+            start_input()
             let sys = system_bridge(integration)
             let book_test = fixture != 0 && (scenario == "books" || scenario == "books-undo" || scenario == "books-scale")
             let media_test = fixture != 0 && scenario == "media"
@@ -94,7 +95,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     for view in windows {
                         // A later window's poll can also enqueue a command
                         // for one we have already visited in this pass.
-                        if view.dirty || view.has_commands() { wait = 0 }
+                        if view.dirty || view.defer_keys || view.has_commands() { wait = 0 }
                         if view.busy || view.peer_busy || view.books.phase is .Working ||
                             view.books.phase is .Approved || view.books.phase is .Writing {
                             wait = std.num.min(16u64,wait)
@@ -148,7 +149,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             windows[i].poll_sites(mut profile)
                             render(current)
                             windows[i].capture_rendered()
-                            windows[i].finish_input()
+                            windows[i].palette_choice()
+                            if !windows[i].defer_keys { windows[i].finish_input() }
                             if windows[i].files.draining && !windows[i].files.downloading() { windows[i].running = false }
                             if windows[i].new_private && !windows[i].files.closing {
                                 windows[i].new_private = false
