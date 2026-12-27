@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.11.0**
+**Local alpha 0.12.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -34,6 +34,10 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 
 The sidebar address sits directly on the window background. Click anywhere in its row or press **⌘L** to edit. The red caret and text selection indicate focus. The top toolbar and large new-tab field keep their existing shape.
+
+Pages reach the window edges beside or below the controls. Open **•••** for the Blood UI menu. Use ↑ and ↓ to move, Return to choose and Escape or an outside click to close. The system menu bar remains native.
+
+**⌘D** toggles the bookmark next to the address. A checkmark briefly confirms copying a URL. Other notices appear near the bottom of the page without moving your tabs or resizing the site. Warnings have a close button. Only private windows show a label in the lower-left corner.
 
 In Compact mode, click the tab count to find any tab. Press **⌃⌘S** to return to the previous layout. You can also search for layouts and colors in ⌘K. The View menu lists the same choices.
 
@@ -95,7 +99,7 @@ scripts/alpha.sh
 
 The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
 
-The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with a full local library. Do not interpret host memory as total browser memory.
+The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages, or `scripts/live.sh --commands` to switch between them using ⌘K. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with a full local library. Do not interpret host memory as total browser memory.
 
 ## Development limits
 

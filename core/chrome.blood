@@ -7,7 +7,8 @@ pub enum Intent {
     Edit { change: ui.FieldChange }
     FocusPalette
     Pick { event: PickerEvent }
-    Design { event: DesignEvent }
+    Design { event: ControlEvent }
+    Menu { event: ControlEvent }
     FocusPanel
     File { event: DownloadEvent }
     Review { index: u64 }
@@ -35,6 +36,9 @@ pub struct Chrome {
     url: str = ""
     site: str = ""
     status: str = ""
+    bookmarked: bool = false
+    copied: bool = false
+    notice_kind: u64 = 0
     field: ui.TextField = ui.TextField {}
     editing: bool = false
     private_mode: bool = false
@@ -55,6 +59,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .FocusPalette => cmds.focus(palette_id())
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
+        .Menu { event } => option_action(mut s,move event,mut cmds)
         .Review { index } => review_action(mut s,index,mut cmds)
         .File { event } => download_action(mut s,move event,mut cmds)
         .FocusPanel => cmds.focus(ui.Id.none())
@@ -115,6 +120,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
+            "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
             "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
@@ -201,7 +207,13 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
                 let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
                 v.text_box("addressLabel",label,.Fill,.Fixed(19.0),text)
-                if !s.page { v.text("hint","⌘L",text) }
+                if s.copied {
+                    v.system_symbol("copied","checkmark",15.0,11.5,1,.Color(t.ink()))
+                    v.describe_image("Address copied")
+                } else if s.bookmarked && s.page && !s.private_mode {
+                    v.system_symbol("saved","bookmark.fill",15.0,11.5,0,.Color(t.ink()))
+                    v.describe_image("Bookmarked")
+                } else if !s.page { v.text("hint","⌘L",text) }
             }
             v.on_click(.Action { name:"location" })
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
@@ -219,7 +231,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
 pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
-    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.all(12.0) }) { mut v =>
+    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.xy(12.0,20.0) }) { mut v =>
         v.row("tools",ui.Box { h: .Fixed(30.0), align: .Center, gap: 2.0 }) { mut v =>
             v.spacer("lights",.Fill,.Fixed(1.0))
             navigation_tools(mut v,s)
@@ -242,10 +254,9 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
                 }
             }
         }
-        if !s.status.is_empty() { v.text_box("status",s.status,.Fill,.Hug,text) }
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
-            let label = if s.private_mode { "Private" } else { "Artery" }
-            v.text_box("name",label,.Fill,.Hug,text)
+            if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
+            else { v.spacer("space",.Fill,.Fixed(1.0)) }
             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
                 v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
                 v.text("letter","K",text)

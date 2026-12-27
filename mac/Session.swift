@@ -36,6 +36,7 @@ final class Session {
   private var changed = false
   private var pending: DispatchWorkItem?
   var onFailure: ((String) -> Void)?
+  var onRecovery: (() -> Void)?
 
   /// Blood validates the model. The Mac parser also has to accept each
   /// stored address before a recovered tab can enter the live session.
@@ -178,7 +179,7 @@ final class Session {
     if success {
       if warning != nil {
         warning = nil
-        onFailure?("Tabs saved.")
+        onRecovery?()
       }
       return
     }

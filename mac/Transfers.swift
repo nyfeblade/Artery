@@ -199,7 +199,6 @@ final class Transfers: NSObject, WKDownloadDelegate {
       item.path = url
       item.status = .saving
       self.changed()
-      self.browser?.notify("Downloading \(item.label)…")
       completionHandler(staging)
     }
     #if TESTING
@@ -266,8 +265,8 @@ final class Transfers: NSObject, WKDownloadDelegate {
     }
     changed()
     switch status {
-    case .saved: browser?.notify("Saved \(item.label)")
-    case .cancelled: browser?.notify("Download cancelled")
+    case .saved: browser?.notify("Download complete", .download)
+    case .cancelled: browser?.notify("Download cancelled", .info)
     case .failed: browser?.notify("Download failed. \(detail)")
     default: break
     }

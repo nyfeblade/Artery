@@ -27,6 +27,7 @@ The first two stages have working evidence. The local alpha uses WebKit and ad-h
 | 0.9 | Borderless sidebar address, [extension access review](sign-in.md), grant revocation and an isolated Bitwarden startup test | Neither Bitwarden package rendered a sign-in control. Signed provider testing and passkeys remain open. |
 | 0.10 | [Downloads](files.md), per-window progress, cancellation, file selection checks, sandboxed loopback upload and interruption tests | Native dialogs, real-world file providers, external destinations and restartable downloads |
 | 0.11 | [Per-site data controls](site-data.md), cached resources, visits, closed tabs, private-window isolation and shutdown release checks | Real multi-domain providers, large and partitioned stores, offline apps and accessibility of confirmation sheets |
+| 0.12 | Edge-to-edge pages, Blood UI options and notices, in-place bookmark feedback and [⌘K routing and loaded-page tests](performance.md) | Hardware key-to-display timing, real macOS shortcut overrides, VoiceOver and varied sites |
 
 Keep credential integration and first-use latency high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 

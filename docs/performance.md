@@ -2,6 +2,35 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.12.0
+
+### Opening the command palette
+
+The Mac host checks two default shortcuts when it drains the event queue. With a page or the Blood editor focused, the default ⌘K and ⌘L actions can request focus directly. A separate development trace had shown waits of roughly 26 ms inside menu handling on repeated opens. Remapped and modified keys, sheets, and Find retain standard menu routing. The [shortcut tests](../tests/PaletteURLTests.swift) exercise in-process changes to the menu. Other input sources, real system remaps and VoiceOver still need hands-on checks.
+
+| Build and runs | First open median | Warm median | Warm p95 | Worst warm | Key p95 | Worst key |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.11 [1](results/alpha-0120/previous1.json) [2](results/alpha-0120/previous2.json) [3](results/alpha-0120/previous3.json) | 21.28 | 29.34 | 29.81 | 30.27 | 8.79 | 9.56 |
+| 0.12 [1](results/alpha-0120/current1.json) [2](results/alpha-0120/current2.json) [3](results/alpha-0120/current3.json) | 15.45 | 9.77 | 10.99 | 11.07 | 8.70 | 9.46 |
+
+These are milliseconds on the same M1 Pro Mac, measured from posting the shortcut through two passes of the event and drawing loop. The first open starts with 100 restored records. Repeated opens use 101 records and a few live views. Each row pools 75 repeated opens and 525 key updates. The [comparison runner](../tests/compare_commands.py) runs previous, current, current, previous, previous, current. Both optimized test apps use the same isolated keyboard fixture, with phase tracing disabled. The old application code comes from `fef379d`. The new app also includes the changes to menu and window layout, so this is a comparison of builds. The 63% reduction in warm p95 applies to the measured workload. Recheck under varied display, power and system load.
+
+An earlier comparison stopped after extra characters reached the previous build’s test field before tab selection. The cause of those events was not established. I discarded those results, isolated the fixture from external keystrokes and repeated all six runs. The harness now queues private markers for synthetic keys and checks that an unmarked key is rejected. To reproduce the final comparison, apply the same test-only event handling to the earlier build and pass the two optimized `ArteryTests.app` paths to `python3 tests/compare_commands.py`. A separate trace can be captured with `ARTERY_COMMANDS=1 ARTERY_PHASES=1 python3 tests/web.py`.
+
+The [release run](results/alpha-0120/commands.json) measured 15.02 ms first open, 11.01 ms warm p95 and 8.94 ms per key at p95. A development build earlier in this cycle measured 31.24 ms on first use. Three final comparison samples do not establish a first-use guarantee. The [1,000-record run](results/alpha-0120/packaged-1000.json) with 1,000 saved pages, 512 visits and three live views recorded 8.44 ms p95 through selection and drawing, 18.76 ms p95 for ⌘K including first use, and 8.61 ms p95 per key. See the [release checks](results/alpha-0120/checks.txt), including the file sandbox warnings.
+
+### Selecting a loaded page with ⌘K
+
+The [loaded-page test](../tests/LiveCommands.swift) uses the regular waiting event loop and a fresh private window. Each local page has its own DOM marker, draft, input listener and 160 cards. It opens ⌘K from WebKit, sends a full search and Return in one burst, verifies the intended selection and checks the draft and marker. It then edits the field and waits for two animation frame callbacks. All pages passed in the [2](results/alpha-0120/live-commands-2.json), [10](results/alpha-0120/live-commands-10.json) and [100](results/alpha-0120/live-commands-100.json) page runs.
+
+| 100 loaded pages, milliseconds | First | Median | p95 | Worst |
+| --- | ---: | ---: | ---: | ---: |
+| ⌘K to first completed open pass | 18.65 | 3.11 | 4.71 | 18.65 |
+| Search and Return to tab selection | 12.77 | 2.88 | 4.88 | 12.77 |
+| Search and Return through edit and two page callbacks | 40.38 | 21.88 | 40.38 | 70.92 |
+
+The third row includes the second. Only the first row times opening the palette. The single-pass timing and event pacing differ from the restored-record comparison. A prior development run reached 51.39 ms p95 and 105.50 ms worst through the edit and two callbacks. These runs use one loopback origin and do not measure physical keypress-to-display latency. No conclusion about competing browsers follows from them. Run `scripts/live.sh --commands` to repeat, or `python3 tests/analyze.py docs/results/alpha-0120/live-commands-100.json` to inspect the recorded sample.
+
 ## Alpha 0.11.0
 
 The [release check](results/alpha-0110/commands.json) measured 22.76 ms on the first ⌘K open with 101 tab records. Warm opens took 31.27 ms at p95, up from 20.42 ms in the previous release check. To test repeatability, I rebuilt 0.10.0 from revision `094256b` and repeated the same [command workload](../tests/CommandTests.swift) against both optimized builds on the same Mac. The site picker was closed. No website data records were requested.

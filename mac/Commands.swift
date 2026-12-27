@@ -3,7 +3,12 @@ import AppKit
 extension Browser {
   @objc func manageSites() { requestPalette(8) }
   @objc func downloads() { requestPalette(7) }
-  @objc func palette() { requestPalette(0) }
+  @objc func palette() {
+    #if TESTING
+      (NSApp as? ArteryApplication)?.traceDispatch?("request")
+    #endif
+    requestPalette(0)
+  }
   @objc func history() { requestPalette(3) }
   @objc func savedPages() { requestPalette(2) }
   @objc func searchTabs() { requestPalette(1) }
@@ -69,12 +74,11 @@ extension Browser {
       return
     }
     if library.contains(url) {
-      if library.remove(url, saved: true) { notify("Bookmark removed") }
-    } else if library.remember(url, title: p.title, save: true) {
-      if library.flush() { notify("Page saved") }
+      _ = library.setBookmark(url, title: nil)
     } else {
-      notify("Couldn’t save this address. Check its length or your saved page limit.")
+      _ = library.setBookmark(url, title: p.title)
     }
+    dirty = true
   }
 
   @objc func confirmClearHistory() {
@@ -90,7 +94,7 @@ extension Browser {
     alert.addButton(withTitle: "Clear History").hasDestructiveAction = true
     alert.beginSheetModal(for: window) { [weak self] result in
       guard let self, result == .alertSecondButtonReturn else { return }
-      if self.library.clearHistory() { self.notify("History cleared") }
+      if self.library.clearHistory() { self.notify("History cleared", .done) }
       if self.paletteVisible { self.requestPalette(3) }
     }
   }
@@ -99,7 +103,7 @@ extension Browser {
     guard let link = Bridge.safe(url) else { return }
     let board = NSPasteboard.general
     board.clearContents()
-    if board.setString(link.absoluteString, forType: .string) { notify("URL copied") }
+    if board.setString(link.absoluteString, forType: .string) { showCopyFeedback() }
   }
 
   /// Resolve a verb only after Blood has returned from its event poll.
@@ -162,10 +166,13 @@ extension Browser {
     case "copyCurrent": copyAddress(page?.url)
     case "copy": copyAddress(URL(string: value))
     case "bookmark": bookmark()
-    case "unsave", "forget":
-      if let url = Bridge.safe(URL(string: value)), library.remove(url, saved: command == "unsave")
-      {
-        notify(command == "unsave" ? "Bookmark removed" : "Visit removed")
+    case "unsave":
+      if let url = Bridge.safe(URL(string: value)), library.setBookmark(url, title: nil) {
+        dirty = true
+      }
+    case "forget":
+      if let url = Bridge.safe(URL(string: value)), library.remove(url, saved: false) {
+        notify("Visit removed", .done)
       }
     case "location": focus()
     case "find": findInPage()
@@ -175,7 +182,8 @@ extension Browser {
     case "zoomIn": zoomIn()
     case "zoomOut": zoomOut()
     case "zoomReset": resetZoom()
-    case "options": optionsMenu()
+    case "options": requestPalette(9)
+    case "dismissNotice": dismissNotice()
     case "page": window?.makeFirstResponder(page?.view ?? editorView)
     default: break
     }

@@ -1,6 +1,6 @@
 import AppKit
 
-/// Exercise the same AppKit menu, Blood input queue, Metal scene and WebKit
+/// Exercise the same shortcut routing, Blood input queue, Metal scene and WebKit
 /// callbacks as the app. No navigation outside the loopback server.
 @MainActor
 enum CommandTests {
@@ -51,7 +51,10 @@ enum CommandTests {
     // Opt in to phase profiling on a separate run. Store only durations.
     let tracing = ProcessInfo.processInfo.environment["ARTERY_PHASES"] == "1"
     let phases = PumpPhases()
-    if tracing { b.onPhase = phases.mark }
+    if tracing {
+      b.onPhase = phases.mark
+      (NSApp as? ArteryApplication)?.traceDispatch = phases.event
+    }
     draw(4)
     verify(b.pages.isEmpty && b.session.tabs.count == 100)
     phases.group = "first"
@@ -87,7 +90,7 @@ enum CommandTests {
     verify(b.page === original)
     print("PASS actions, nested Escape, page retention and focus")
     key("d", 2, .command)
-    verify(b.library.contains(URL(string: base + "page/97")!))
+    verify(b.library.contains(URL(string: base + "page/97")!) && b.notice.isEmpty)
     key("y", 16, .command)
     verify(b.paletteVisible)
     b.captureUI("PaletteHistory")
@@ -194,6 +197,13 @@ enum CommandTests {
     ).write(to: URL(fileURLWithPath: ".build/commands.json"))
     if tracing { try phases.save() }
 
+    b.captureUI("ArteryBookmarked")
+    key("d", 2, .command)
+    verify(!b.library.contains(URL(string: base + "page/97")!) && b.notice.isEmpty)
+    key("d", 2, .command)
+    verify(b.library.contains(URL(string: base + "page/97")!) && b.notice.isEmpty)
+    print("PASS bookmark, remove and save again without notification text")
+
     // The open tab, a saved page and history all match this host. A more
     // specific URL still wins, including when the query arrives in one poll.
     let active = b.session.active
@@ -209,6 +219,17 @@ enum CommandTests {
     verify(b.session.active == active && b.page === here && b.page?.url?.absoluteString == exact)
     verify(!b.paletteVisible)
     print("PASS regular window ⌘K URL opens in place with 101 tabs and a populated library")
+    let blocked = folder.appending(path: "no-writes")
+    let isolated = BrowserLibrary(
+      session: Session(file: nil), beside: blocked.appending(path: "session.json"))
+    verify(isolated.setBookmark(saved, title: "Preserve"))
+    let relocated = folder.appending(path: "relocated")
+    try FileManager.default.moveItem(at: blocked, to: relocated)
+    try Data("blocked".utf8).write(to: blocked)
+    verify(!isolated.setBookmark(saved, title: nil) && isolated.contains(saved))
+    verify(!isolated.setBookmark(link, title: "Fail") && !isolated.contains(link))
+    verify(!isolated.damaged && isolated.contains(saved))
+    print("PASS failed bookmark saves and removals preserve the original indicator")
     b.shutdown()
     app.browser = nil
   }
@@ -222,13 +243,23 @@ private final class PumpPhases {
   private var wall = 0.0
   private var cpu = 0.0
 
+  private var events: [[String: Double]] = []
+  private var origin: Double = 0
+  func event(_ name: String) {
+    guard group == "first" || group == "open" else { return }
+    events.append([name: Bench.now() - origin])
+  }
+
   func mark(_ name: String) {
     guard let group else { return }
     let now = Bench.now()
     let thread = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000
     if name == "start" {
       row = [:]
+      origin = now
+      event("start")
     } else {
+      event(name)
       row[name + "Ms"] = now - wall
       row[name + "ThreadMs"] = thread - cpu
       if name == "actions" { samples[group, default: []].append(row) }
@@ -238,6 +269,8 @@ private final class PumpPhases {
   }
 
   func save() throws {
+    try JSONSerialization.data(withJSONObject: events, options: [.sortedKeys])
+      .write(to: URL(fileURLWithPath: ".build/command-dispatch.json"))
     try JSONSerialization.data(withJSONObject: samples, options: [.sortedKeys])
       .write(to: URL(fileURLWithPath: ".build/command-phases.json"))
   }

@@ -20,7 +20,6 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
     let base = if t.dark { ui.Color.srgb(16,16,16,1.0) } else { t.paper() }
     let tint = if t.dark { ui.Color.srgb(7,7,7,1.0) } else { ui.Color.srgb(235,235,235,1.0) }
     let style = v.style(ui.Style {
-        radius: 15.0
         clip_children: true
         bg: .Some(base)
         gradient: .Some(ui.Gradient { from: base, to: tint, vertical: true })
@@ -29,12 +28,12 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
         font: ui.Font.sized(37.0,2)
         color: .Some(t.ink())
     })
-    let size = ui.Size { w: std.num.max(1.0,v.width()-page_left(t.layout).to_f32()-8.0), h: std.num.max(1.0,v.height()-page_top(t.layout,!s.status.is_empty()).to_f32()-8.0) }
+    let size = ui.Size { w: std.num.max(1.0,v.width()-page_left(t.layout).to_f32()), h: std.num.max(1.0,v.height()-page_top(t.layout).to_f32()) }
     v.stack("home",ui.Box { h: .Fill, style }) { mut v =>
       if t.dark { v.canvas("horizon",size,dark_horizons) }
       else { v.canvas("horizon",size,horizons) }
       if s.recovery != 0 { recovery(mut v,s) }
-      else if !s.palette.visible() {
+      else if !s.palette.visible() || s.palette.panel is .Options {
         v.col("center",ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 26.0 }) { mut v =>
           v.row("brand",ui.Box { w: .Hug, h: .Fixed(50.0), align: .Center, gap: 12.0 }) { mut v =>
               v.canvas("mark",ui.Size { w: 42.0, h: 44.0 },mark)
@@ -56,21 +55,19 @@ pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
     let style = v.style(ui.Style { bg: .Some(t.frame()) })
     v.stack("window",ui.Box { h:.Fill }) { mut v =>
         if t.layout == 0 {
-            v.row("root",ui.Box {
-                h: .Fill, style
-                pad: ui.Insets { top: 8.0, right: 8.0, bottom: 8.0, left: 0.0 }
-            }) { mut v =>
+            v.row("root",ui.Box { h:.Fill,style }) { mut v =>
                 sidebar(mut v,s)
                 if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
             }
         } else {
-            v.col("root",ui.Box { h:.Fill,style,pad:ui.Insets.all(8.0) }) { mut v =>
+            v.col("root",ui.Box { h:.Fill,style }) { mut v =>
                 top_bar(mut v,s)
                 if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
             }
         }
         match s.palette.panel {
-            .Closed => {}
+            .Closed => { if !s.status.is_empty() { draw_notice(mut v,s) } }
+            .Options => draw_options(mut v,s)
             .Search => draw_palette(mut v,s.palette,t)
             .Design => draw_design(mut v,s.palette,t)
             .Review => draw_access(mut v,s)

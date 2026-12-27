@@ -1,10 +1,22 @@
 """Report the combined time and separate durations without conflating clocks."""
 import json, sys
+from math import ceil
+from statistics import median
 from pathlib import Path
 for file in sys.argv[1:]:
     data = json.loads(Path(file).read_text())
-    total = data["selectionToEditedFrameCallbacksMs"]
     print(file)
+    if "queryThroughSelectionMs" in data:
+        for name in ("openMs", "queryThroughSelectionMs", "queryThroughEditedFrameCallbacksMs",
+                     "toFirstCallbackMs", "betweenCallbacksMs"):
+            if name not in data:
+                continue
+            values = data[name]
+            high = sorted(values)[ceil(.95 * len(values)) - 1]
+            print(name, "first/median/p95/max",
+                  *(round(n, 2) for n in (values[0], median(values), high, max(values))))
+        continue
+    total = data["selectionToEditedFrameCallbacksMs"]
     for name in ("selectionMs", "selectionToChromeTickMs", "selectionAndEditEstimateMs", "toFirstCallbackMs", "betweenCallbacksMs", "selectionToEditedFrameCallbacksMs"):
         if name not in data: continue
         values = sorted(data[name])

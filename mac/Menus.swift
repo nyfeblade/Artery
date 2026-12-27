@@ -65,9 +65,10 @@ extension Application {
     view.command(
       "Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])
     let go = bar.section("Go")
-    go.command("Command Palette", #selector(Browser.palette), "k")
+    let host = NSApp as! ArteryApplication
+    host.paletteItem = go.command("Command Palette", #selector(Browser.palette), "k")
     go.command("Search Open Tabs", #selector(Browser.searchTabs), "a", [.command, .shift])
-    go.command("Open Location", #selector(Browser.focus), "l")
+    host.locationItem = go.command("Open Location", #selector(Browser.focus), "l")
     go.command("Back", #selector(Browser.back), "[")
     go.command("Forward", #selector(Browser.forward), "]")
     go.command("Reload or Stop", #selector(Browser.reload), "r")
@@ -125,6 +126,10 @@ extension Application {
         let page = browser.page?.view, let responder = window.firstResponder as? NSView,
         responder === page || responder.isDescendant(of: page)
       else { return event }
+      #if TESTING
+        (NSApp as? ArteryApplication)?.traceDispatch?("menu")
+        defer { (NSApp as? ArteryApplication)?.traceDispatch?("handled") }
+      #endif
       for menu in browserMenus where menu.performKeyEquivalent(with: event) { return nil }
       return event
     }
@@ -165,33 +170,5 @@ extension Application {
   @objc func changeProvider(_ sender: NSMenuItem) {
     UserDefaults.standard.set(sender.tag, forKey: "SearchProvider")
     for item in sender.menu?.items ?? [] { item.state = item == sender ? .on : .off }
-  }
-}
-extension Browser {
-  @objc func optionsMenu() {
-    let m = NSMenu()
-    m.command("New Tab", #selector(newTab), "t", target: self)
-    m.command("Reopen Closed Tab", #selector(reopenTab), "t", [.command, .shift], target: self)
-    m.command(
-      "New Private Window", #selector(Application.newPrivate), "n", [.command, .shift],
-      target: NSApp.delegate)
-    m.addItem(.separator())
-    m.command("Command Palette", #selector(palette), "k", target: self)
-    m.command("Downloads", #selector(downloads), "l", [.command, .option], target: self)
-    m.command("Open Location", #selector(focus), "l", target: self)
-    m.command("Reload or Stop", #selector(reload), "r", target: self)
-    m.addItem(.separator())
-    m.command(session.current.pinned ? "Unpin Tab" : "Pin Tab", #selector(pinTab), target: self)
-    m.command("Duplicate Tab", #selector(duplicateTab), target: self)
-    m.addItem(.separator())
-    m.command("Manage Site Data…", #selector(manageSites), target: self)
-    m.command("Appearance…", #selector(customize), ",", target: self)
-    let side = AppearancePreferences.shared.layout == .sidebar
-    let y = side ? root.bounds.height - 40 : 45
-    m.popUp(
-      positioning: nil,
-      at: .init(
-        x: side ? 186 : root.bounds.width - 32, y: root.isFlipped ? y : root.bounds.height - y),
-      in: root)
   }
 }

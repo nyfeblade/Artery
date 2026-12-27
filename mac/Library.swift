@@ -56,6 +56,28 @@ final class BrowserLibrary {
     return accepted
   }
 
+  // Only publish a change to the bookmark indicator after the archive
+  // commits. Roll back to the in-memory snapshot, including pending visits.
+  func setBookmark(_ url: URL, title: String?) -> Bool {
+    guard available else { return false }
+    let before = archive()
+    if let title {
+      guard remember(url, title: title, save: true) else {
+        onFailure?("Couldn’t save this address. Check its length or your saved page limit.")
+        return false
+      }
+      if flush() { return true }
+    } else {
+      guard contains(url) else { return false }
+      if remove(url, saved: true) { return true }
+    }
+    let restored = before.withUnsafeBytes { bytes in
+      artery_read_library(session.handle, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count)
+    }
+    if !restored { damaged = true }
+    return false
+  }
+
   @discardableResult
   func remove(_ url: URL, saved: Bool) -> Bool {
     guard available else { return false }

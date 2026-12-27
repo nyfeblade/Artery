@@ -22,15 +22,15 @@ test "the Mac surface insets match the actual Blood scene in each layout" {
     for layout in [0u64,1u64,2u64] {
         state.look = Look { layout, dark:true, contrast:true }
         for message in [false,true] {
-            state.status = if message { "Page saved" } else { "" }
+            state.status = if message { "Download complete" } else { "" }
             state.revision += 1
             scene.invalidate()
             let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
             let web = ui.key("window").child("root").child("web")
             let .Some(box) = scene.rect_of(web) else { assert false; return }
             assert box.x == page_left(layout).to_f32()
-            assert box.y == page_top(layout,message).to_f32()
-            assert box.x+box.w == 712.0 && box.y+box.h == 432.0
+            assert box.y == page_top(layout).to_f32()
+            assert box.x+box.w == 720.0 && box.y+box.h == 440.0
             assert scene.rect_of(address_id(state)).is_some()
             if layout == 1 {
                 let tabs = ui.key("window").child("root").child("sidebar").child("horizontal")
@@ -39,6 +39,51 @@ test "the Mac surface insets match the actual Blood scene in each layout" {
             }
             if layout == 2 { assert scene.rect_of(tab_scroll_id()).is_none() }
         }
+    }
+    scene.close()
+}
+
+test "options and notices stay inside the smallest window without changing the viewport" {
+    let s = Chrome { page:true }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    let window = ui.key("window")
+    let sidebar = window.child("root").child("sidebar")
+    let menu = window.child("options").child("anchor").child("panel")
+    let toast = window.child("notice").child("card")
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout, dark:layout == 0 }
+        let items = option_rows(s,false)
+        assert items.len() == 11 && items[1].command.is_empty()
+        assert items[6].command == "reload"
+        s.palette = Palette { panel:.Options,actions:move items }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(box) = scene.rect_of(menu) else { assert false; return }
+        assert box.x >= 0.0 && box.y >= 0.0 && box.x+box.w <= 720.0 && box.y+box.h <= 440.0
+        assert scene.rect_of(menu.index(11)).is_some()
+        if layout == 0 { assert box.y+box.h <= 390.0 } else { assert box.y >= 48.0 }
+        s.palette = Palette {}
+        s.status = "Download complete"
+        s.notice_kind = 2
+        s.bookmarked = true
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(card) = scene.rect_of(toast) else { assert false; return }
+        assert card.x >= page_left(layout).to_f32() && card.x+card.w <= 720.0
+        assert card.y >= page_top(layout).to_f32() && card.y+card.h <= 440.0
+        let .Some(web) = scene.rect_of(window.child("root").child("web")) else { assert false; return }
+        assert web.x+web.w == 720.0 && web.y+web.h == 440.0
+        let tools = if layout == 0 { sidebar } else { sidebar.child("tools") }
+        let field = tools.child("locationStrip").child("url")
+        assert scene.rect_of(field.child("saved")).is_some()
+        s.copied = true
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(field.child("copied")).is_some()
+        assert scene.rect_of(field.child("saved")).is_none()
+        s.copied = false
+        s.bookmarked = false
     }
     scene.close()
 }

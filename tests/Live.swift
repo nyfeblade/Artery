@@ -113,6 +113,10 @@ enum Live {
       const second = performance.now();
       return ok && document.visibilityState === 'visible' && document.activeElement === draft ? [id, first - entered, second - first, edited - entered, window.backgroundPulses || 0] : [-2];
       """
+    if ProcessInfo.processInfo.environment["ARTERY_LIVE_PALETTE"] == "1" {
+      try await commands(browser, count: count, pageCheck: js)
+      exit(0)
+    }
     var samples = [Double]()
     var firstFrame = [Double]()
     var edit = [Double]()

@@ -71,7 +71,25 @@ final class Browser: NSWindowController {
     }
   }
 
-  private var notice = ""
+  enum NoticeKind: UInt64 { case info, done, download, warning }
+  private(set) var notice = ""
+  private var noticeKind = NoticeKind.info
+  private var expiration: DispatchWorkItem?
+  private var dismissedWarning: String?
+
+  private var copyFeedback: DispatchWorkItem?
+
+  func showCopyFeedback() {
+    copyFeedback?.cancel()
+    let clear = DispatchWorkItem { [weak self] in
+      self?.copyFeedback = nil
+      self?.dirty = true
+    }
+    copyFeedback = clear
+    dirty = true
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1.25, execute: clear)
+  }
+
   private var ended = false
   var searchProvider: UInt64 {
     UInt64(max(0, UserDefaults.standard.integer(forKey: "SearchProvider")))
@@ -110,7 +128,8 @@ final class Browser: NSWindowController {
     let style = AppearancePreferences.shared
     style.register(self)
     surface.appearance = NSApp.effectiveAppearance
-    applyAppearance(style, message: false)
+    surface.wantsLayer = true
+    applyAppearance(style)
     surface.autoresizingMask = [.width, .height]
     surface.layer?.masksToBounds = true
     root.addSubview(surface)
@@ -120,6 +139,7 @@ final class Browser: NSWindowController {
     transfers.browser = self
     siteData.browser = self
     session.onFailure = { [weak self] in self?.notify($0) }
+    session.onRecovery = { [weak self] in self?.notify("Tabs saved", .done) }
     library.onFailure = session.onFailure
     if library.damaged { notify("Couldn’t read the library. The original file has been kept.") }
     if let notice = session.startupNotice { notify(notice) }
@@ -129,20 +149,35 @@ final class Browser: NSWindowController {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func notify(_ text: String) {
+  func notify(_ text: String, _ kind: NoticeKind = .warning) {
+    guard !ended else { return }
+    if !notice.isEmpty && noticeKind == .warning && kind != .warning { return }
+    expiration?.cancel()
     notice = text
+    noticeKind = kind
     dirty = true
-    DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-      if self?.notice == text {
-        self?.notice = ""
-        self?.dirty = true
-      }
+    let clear = DispatchWorkItem { [weak self] in
+      self?.notice = ""
+      self?.expiration = nil
+      self?.dirty = true
     }
+    expiration = clear
+    DispatchQueue.main.asyncAfter(deadline: .now() + (kind == .warning ? 6 : 2.2), execute: clear)
+  }
+
+  func dismissNotice() {
+    expiration?.cancel()
+    expiration = nil
+    dismissedWarning = page?.failure ?? session.warning
+    notice = ""
+    dirty = true
   }
 
   func shutdown() {
     guard !ended else { return }
     ended = true
+    copyFeedback?.cancel()
+    expiration?.cancel()
     host.forget(self)
     siteData.dismiss()
     siteData.browser = nil
@@ -169,17 +204,22 @@ final class Browser: NSWindowController {
     let p = page
     let url = p?.url
     let style = AppearancePreferences.shared
-    let message = p?.failure ?? notice.nonempty ?? session.warning ?? ""
+    let warning = p?.failure ?? session.warning
+    if warning != dismissedWarning { dismissedWarning = nil }
+    let persistent = dismissedWarning == nil ? warning : nil
+    let message = persistent ?? notice
+    let kind = persistent == nil ? noticeKind : .warning
     if renderedLayout != style.layout {
       displayedAddon?.dismiss()
       renderedLayout = style.layout
     }
-    applyAppearance(style, message: !message.isEmpty)
+    applyAppearance(style)
     var flags = artery_PageState(
       page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
       forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
       downloading: transfers.downloading,
       addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil,
+      copied: copyFeedback != nil, notice_kind: kind.rawValue,
       appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
       dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue)
     let origin = session.resume == .none ? url : URL(string: session.current.url)
@@ -272,6 +312,9 @@ final class Browser: NSWindowController {
 
   func showSelected() {
     session.continueBrowsing()
+    copyFeedback?.cancel()
+    copyFeedback = nil
+    dismissedWarning = nil
     selectionRevision &+= 1
     displayedAddon?.dismiss()
     displayedAddon = (page as? WebPage)?.addon

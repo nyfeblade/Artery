@@ -154,6 +154,6 @@ extension Browser: NSMenuItemValidation {
       return
     }
     close(session.active)
-    notify("Extension tab closed")
+    notify("Extension tab closed", .done)
   }
 }

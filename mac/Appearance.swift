@@ -117,13 +117,13 @@ final class AppearancePreferences: NSObject {
 }
 
 extension Browser {
-  func applyAppearance(_ style: AppearancePreferences, message: Bool) {
+  func applyAppearance(_ style: AppearancePreferences) {
     let layout = UInt64(style.layout.rawValue)
     let x = CGFloat(artery_left(layout))
-    let top = CGFloat(artery_top(layout, message))
+    let top = CGFloat(artery_top(layout))
     let rect = NSRect(
-      x: x, y: root.isFlipped ? top : 8,
-      width: root.bounds.width - x - 8, height: root.bounds.height - top - 8)
+      x: x, y: root.isFlipped ? top : 0,
+      width: root.bounds.width - x, height: root.bounds.height - top)
     if surface.frame != rect {
       surface.frame = rect
     }
@@ -135,7 +135,7 @@ extension Browser {
       renderedContrast = style.contrast
       let stroke = NSColor(style.dark ? 0xf5f5f5 : 0x000000, style.contrast ? 0.48 : 0.14)
       let paper = NSColor(style.dark ? 0x222222 : 0xf5f5f5)
-      surface.round(15, fill: paper, line: stroke)
+      surface.layer?.backgroundColor = paper.cgColor
       findBar.round(13, fill: paper, line: stroke)
     }
   }

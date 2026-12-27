@@ -49,6 +49,8 @@ pub struct PageState {
     downloading: bool
     addon_available: bool
     addon_active: bool
+    copied: bool
+    notice_kind: u64
     appearance: u64
     layout: u64
     dark: bool
@@ -94,7 +96,12 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
         d.state.recent.push(active)
         if d.state.palette.visible() { d.state.palette = Palette {} }
     }
-    d.state.url = std.text.from_utf8_slice(url) ?? ""
+    let address = std.text.from_utf8_slice(url) ?? ""
+    d.state.bookmarked = flags.page && !d.state.private_mode && !address.is_empty() &&
+        std.hot.with_box<Window,bool>(handle) { w => link_index(w.library.saved,address).is_some() }
+    d.state.copied = flags.copied
+    d.state.notice_kind = flags.notice_kind
+    d.state.url = move address
     d.state.site = std.text.from_utf8_slice(host) ?? ""
     d.state.status = std.text.from_utf8_slice(status) ?? ""
     d.state.page = flags.page

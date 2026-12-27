@@ -1,0 +1,103 @@
+namespace artery
+
+pub fn option_rows(s: Chrome, reopen: bool) -> Vec<Choice> {
+    let pinned = if s.session.index(s.session.active) is .Some(i) { s.session.tabs[i].pinned } else { false }
+    let rows: Vec<Choice> = []
+    rows.push(Choice { title:"New Tab",symbol:"plus",command:"new",hint:"⌘T" })
+    rows.push(Choice { title:"Reopen Closed Tab",symbol:"arrow.uturn.backward",command:if reopen { "reopen" } else { "" },hint:"⇧⌘T" })
+    rows.push(Choice { title:"New Private Window",symbol:"eyeglasses",command:"private",hint:"⇧⌘N" })
+    rows.push(Choice { title:"Command Palette",symbol:"command",command:"commands",hint:"⌘K" })
+    rows.push(Choice { title:"Downloads",symbol:"arrow.down.circle",command:"downloads",hint:"⌥⌘L" })
+    rows.push(Choice { title:"Open Location",symbol:"magnifyingglass",command:"location",hint:"⌘L" })
+    rows.push(Choice { title:if s.loading { "Stop" } else { "Reload" },symbol:if s.loading { "xmark" } else { "arrow.clockwise" },command:if s.page { "reload" } else { "" },hint:"⌘R" })
+    rows.push(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },symbol:if pinned { "pin.slash" } else { "pin" },command:"pinCurrent" })
+    rows.push(Choice { title:"Duplicate Tab",symbol:"plus.square.on.square",command:"duplicateCurrent" })
+    rows.push(Choice { title:"Manage Site Data…",symbol:"externaldrive",command:"sites" })
+    rows.push(Choice { title:"Appearance…",symbol:"circle.lefthalf.filled",command:"customize",hint:"⌘," })
+    move rows
+}
+
+priv fn menu_event(move event: ControlEvent) -> Intent { .Menu { event:move event } }
+
+pub fn option_action(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Options) { return }
+    let n = s.palette.actions.len()
+    match move event {
+        .Close => { palette_dismiss(mut s,mut cmds); return }
+        .Move { delta } => {
+            if !s.palette.key_focus { s.palette.control = if delta == 1 { n-1 } else { 0 } }
+            for _ in 0..n {
+                s.palette.control = (s.palette.control+delta)%n
+                if !s.palette.actions[s.palette.control].command.is_empty() { break }
+            }
+            s.palette.key_focus = true
+            return
+        }
+        .Select { index } => s.palette.control = index
+        .Apply => { if !s.palette.key_focus { return } }
+    }
+    if s.palette.control >= n { return }
+    let name = s.palette.actions[s.palette.control].command.clone()
+    if name.is_empty() { return }
+    palette_dismiss(mut s,mut cmds)
+    s.outbox.push(Request { name })
+}
+
+priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64) {
+    let item = p.actions[i]
+    let enabled = !item.command.is_empty()
+    let focus = p.key_focus && p.control == i
+    let row = v.style(ui.Style {
+        bg:if focus { .Some(t.tone(0.09)) } else { .None }
+        hover_bg:if enabled { .Some(t.tone(0.075)) } else { .None }
+        radius:8.0
+    })
+    let text = v.style(ui.Style { color:.Some(t.tone(if enabled { 1.0 } else { 0.37 })),font:ui.Font.sized(13.0,1) })
+    let hint = v.style(ui.Style { color:.Some(t.tone(if enabled { 0.60 } else { 0.34 })),font:ui.Font.sized(12.0,1) })
+    v.row_ix(i+1,ui.Box { h:.Fixed(30.0),align:.Center,gap:9.0,pad:ui.Insets.xy(10.0,0.0),style:row }) { mut v =>
+        let ink = if focus { blood_red(1.0) } else { t.tone(if enabled { 0.8 } else { 0.34 }) }
+        v.system_symbol("glyph",item.symbol,18.0,13.0,0,.Color(ink))
+        v.text_box("label",item.title,.Fill,.Fixed(18.0),text)
+        if !item.hint.is_empty() { v.text("shortcut",item.hint,hint) }
+    }
+    if enabled {
+        v.on_click(menu_event(.Select { index:i }))
+        v.describe_click_label(item.title)
+        if focus { v.describe_live_polite() }
+    }
+}
+
+pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let side = t.layout == 0
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true })
+    let panel = v.style(ui.Style {
+        bg:.Some(t.paper()),border:.Some(t.tone(if t.dark { 0.17 } else { 0.095 }))
+        border_w:1.0,radius:15.0,shadow_blur:24.0,shadow_alpha:if t.dark { 0.35 } else { 0.15 },shadow_dy:7.0
+    })
+    let pad = if side { ui.Insets { left:12.0,bottom:54.0 } } else { ui.Insets { top:49.0,right:10.0 } }
+    let last = s.palette.actions.len()-1
+    v.stack("options",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(menu_event(.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},menu_event(.Close))
+        v.key(.Up,ui.Mods {},menu_event(.Move { delta:last }))
+        v.key(.Down,ui.Mods {},menu_event(.Move { delta:1 }))
+        v.key(.Tab,ui.Mods {},menu_event(.Move { delta:1 }))
+        v.key(.Tab,ui.Mods { shift:true },menu_event(.Move { delta:last }))
+        v.key(.Enter,ui.Mods {},menu_event(.Apply))
+        v.key(.Space,ui.Mods {},menu_event(.Apply))
+        v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad,align:if side { .Start } else { .End },justify:if side { .End } else { .Start } }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(256.0),h:.Hug,pad:ui.Insets.all(7.0),style:panel }) { mut v =>
+                v.describe_pane_title("More options")
+                for i in 0..s.palette.actions.len() {
+                    if i == 3 { v.spacer("go",.Fill,.Fixed(8.0)) }
+                    if i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
+                    if i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
+                    option_row(mut v,t,s.palette,i)
+                }
+            }
+        }
+    }
+}

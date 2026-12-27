@@ -1,0 +1,32 @@
+namespace artery
+
+// Informational, complete, download and warning. Leave the whole page
+// interactive except for the dismiss button on actionable errors.
+pub fn draw_notice(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let danger = s.notice_kind == 3
+    let symbol = match s.notice_kind {
+        1 => "checkmark.circle.fill", 2 => "arrow.down.circle.fill",
+        3 => "exclamationmark.circle.fill", _ => "info.circle"
+    }
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:false })
+    let card = v.style(ui.Style {
+        bg:.Some(t.paper()),radius:19.0
+        border:.Some(t.tone(if t.dark { 0.16 } else { 0.09 })),border_w:1.0
+        shadow_alpha:if t.dark { 0.28 } else { 0.14 },shadow_dy:5.0,shadow_blur:18.0
+        fade_enter:true,fade_exit:true
+    })
+    let font = ui.Font.sized(13.0,1)
+    let style = v.style(ui.Style { color:.Some(t.ink()),font })
+    let width = std.num.min(330.0,v.measure_text(s.status,font)+2.0)
+    let inset = ui.Insets { left:page_left(t.layout).to_f32(),bottom:28.0 }
+    v.col("notice",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.End,style:overlay,pad:inset }) { mut v =>
+        let pad = ui.Insets { left:14.0,right:if danger { 6.0 } else { 16.0 },top:6.0,bottom:6.0 }
+        v.row("card",ui.Box { w:.Hug,h:.Hug,min_h:40.0,pad,gap:8.0,align:.Center,style:card }) { mut v =>
+            v.system_symbol("glyph",symbol,18.0,15.0,1,.Color(if danger { blood_red(1.0) } else { t.ink() }))
+            v.text_box("message",s.status,.Fixed(width),.Hug,style)
+            v.describe_live_polite()
+            if danger { icon_button(mut v,t,"dismissNotice","xmark",true,0) }
+        }
+    }
+}

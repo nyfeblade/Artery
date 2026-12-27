@@ -5,8 +5,41 @@ import AppKit
 // stays queued until the intended window has installed its new editor.
 @objc(ArteryApplication)
 class ArteryApplication: NSApplication {
+  #if TESTING
+    var traceDispatch: ((String) -> Void)?
+  #endif
   private var polling = false
   weak var requestedEditor: Browser?
+  weak var paletteItem: NSMenuItem?
+  weak var locationItem: NSMenuItem?
+
+  // AppKit can spend more than a frame inside performKeyEquivalent before
+  // dispatching an editor command. Route the two default shortcuts at the
+  // same input boundary that already yields for editor focus.
+  func routeEditor(_ event: NSEvent, in browser: Browser) -> Bool {
+    guard event.type == .keyDown,
+      event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+        == .command,
+      let key = event.charactersIgnoringModifiers?.lowercased(), key == "k" || key == "l",
+      let item = key == "k" ? paletteItem : locationItem,
+      item.keyEquivalent == key, item.keyEquivalentModifierMask == .command,
+      item.userKeyEquivalent.isEmpty, item.isEnabled, !item.isHiddenOrHasHiddenAncestor,
+      let mainMenu, item.menu?.supermenu === mainMenu, item.target == nil,
+      item.action == (key == "k" ? #selector(Browser.palette) : #selector(Browser.focus)),
+      let window = browser.window, event.window === window, window === keyWindow,
+      window.attachedSheet == nil, modalWindow == nil,
+      let responder = window.firstResponder as? NSView
+    else { return false }
+    if responder !== browser.editorView {
+      guard let page = browser.page?.view, responder === page || responder.isDescendant(of: page)
+      else { return false }
+    }
+    #if TESTING
+      traceDispatch?("direct")
+    #endif
+    if key == "k" { browser.palette() } else { browser.focus() }
+    return true
+  }
 
   // Blood UI 0.0.24 buffers 16 text commits per window. Stop well
   // before that limit, including when another window is doing the poll.
@@ -38,11 +71,33 @@ class ArteryApplication: NSApplication {
   ) -> NSEvent? {
     let draining = polling && flag && mode == .default && mask == .any
     if draining && (requestedEditor != nil || fullEditor != nil) { return nil }
-    let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
-    if draining, event?.type == .keyDown, let window = event?.window,
-      let browser = window.windowController as? Browser,
-      window.firstResponder === browser.editorView
+    #if TESTING
+      if draining { traceDispatch?("queue") }
+    #endif
+    #if TESTING
+      let fixture = self as! FixtureApplication
+      var event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
+      while let candidate = event {
+        if let allowed = fixture.fixtureEvent(candidate, dequeue: flag) {
+          event = allowed
+          break
+        }
+        guard flag else { return nil }
+        event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: true)
+      }
+    #else
+      let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: flag)
+    #endif
+    #if TESTING
+      if draining {
+        traceDispatch?(event?.type == .keyDown ? "keydown" : event == nil ? "end" : "event")
+      }
+    #endif
+    if draining, let event, event.type == .keyDown,
+      let browser = event.window?.windowController as? Browser
     {
+      if routeEditor(event, in: browser) { return nil }
+      guard event.window?.firstResponder === browser.editorView else { return event }
       browser.queuedKeys += 1
       if browser.queuedKeys >= 8 { fullEditor = browser }
     }

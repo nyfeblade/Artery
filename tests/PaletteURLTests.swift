@@ -48,6 +48,17 @@ enum PaletteURLTests {
     func escape() { b.simulate("\u{1b}", code: 53) }
 
     draw(4)
+    verify(NSApp.activationPolicy() == .accessory)
+    // Reproduce an unexpected key in the queue without involving a keyboard.
+    NSApp.postEvent(
+      NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: .command,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: b.window!.windowNumber,
+        context: nil, characters: "k", charactersIgnoringModifiers: "k",
+        isARepeat: false, keyCode: 40)!, atStart: false)
+    draw(2)
+    verify(!b.paletteVisible)
+    print("PASS background fixture ignores keys outside its own event set")
     palette()
     draw()
     verify(b.paletteVisible && b.window?.firstResponder === b.editorView)
@@ -109,6 +120,9 @@ enum PaletteURLTests {
     checkPage("window.pageKeys === 0 && editor.value === ''")
     print("PASS fast ⌘K typing stays out of the page, Escape preserves the draft")
 
+    checkShortcuts(b)
+    checkPage("window.pageKeys === 0 && editor.value === ''")
+
     let address = base + "second?q=a%20b&n=2#section"
     palette()
     type(address)
@@ -160,5 +174,75 @@ enum PaletteURLTests {
     loaded("Page Two")
     verify(b.page === second && b.page?.url?.absoluteString == long)
     print("PASS long queued URL preserved through the final fragment")
+
+    // Switch editors with both shortcuts in the same event queue.
+    palette()
+    b.simulate("l", code: 37, mods: .command)
+    type(base + "page/55")
+    enter()
+    draw(5)
+    loaded("Fixture 55")
+    verify(
+      !b.paletteVisible && b.page === second && b.page?.url?.absoluteString == base + "page/55")
+    print("PASS queued ⌘K, ⌘L and typing use the location field")
+  }
+
+  private static func checkShortcuts(_ b: Browser) {
+    let host = NSApp as! ArteryApplication
+    let item = host.paletteItem!
+    var direct = 0
+    host.traceDispatch = { if $0 == "direct" { direct += 1 } }
+    defer { host.traceDispatch = nil }
+    func draws() {
+      for _ in 0..<3 { verify(b.pump(wait: 0)) }
+    }
+    func escape() {
+      b.simulate("\u{1b}", code: 53)
+      draws()
+    }
+    func routes(_ flags: NSEvent.ModifierFlags = .command) -> Bool {
+      let event = NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags,
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: b.window!.windowNumber,
+        context: nil, characters: "k", charactersIgnoringModifiers: "k",
+        isARepeat: false, keyCode: 40)!
+      return host.routeEditor(event, in: b)
+    }
+    verify(!routes([]) && !routes([.shift, .command]) && !routes([.control, .command]))
+    item.isHidden = true
+    verify(!routes())
+    item.isHidden = false
+    item.isEnabled = false
+    verify(!routes())
+    item.isEnabled = true
+    item.keyEquivalentModifierMask = [.command, .shift]
+    verify(!routes())
+    item.keyEquivalentModifierMask = .command
+
+    b.findInPage()
+    verify(!b.findBar.isHidden && !routes())
+    b.findBar.dismiss()
+    item.keyEquivalent = "j"
+    verify(!routes())
+    b.simulate("j", code: 38, mods: .command)
+    draws()
+    verify(direct == 0 && b.paletteVisible)
+    item.keyEquivalent = "k"
+    escape()
+    b.simulate("l", code: 37, mods: [.option, .command])
+    draws()
+    verify(direct == 0 && b.transfers.visible)
+    escape()
+    print("PASS disabled, hidden, remapped and modified shortcuts and Find keep AppKit routing")
+
+    b.simulate("k", code: 40, mods: .command)
+    draws()
+    verify(direct == 1 && b.paletteVisible)
+    escape()
+    b.simulate("l", code: 37, mods: .command)
+    draws()
+    verify(direct == 2 && !b.paletteVisible && b.window?.firstResponder === b.editorView)
+    escape()
+    print("PASS default ⌘K and ⌘L use the direct route from WebKit")
   }
 }
