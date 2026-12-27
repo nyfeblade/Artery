@@ -206,6 +206,23 @@ priv fn Profile.capture(mut p:Profile,handle:u64) -> SaveJob {
     move job
 }
 
+// Only the main loop calls this after the writer has returned its copies.
+// Persist a candidate before committing live history and reopen state.
+// Private windows keep only an in-memory closed stack.
+pub fn Profile.clear_site_visits(mut p:Profile,handle:u64,temporary:bool,names:Vec<str>) -> bool needs { Archive } {
+    if !temporary {
+        if p.fd < 0 || p.pending || p.links.blocked { return false }
+        let candidate = std.hot.with_box<Window,Library>(handle) { w => w.library.clone() }
+        let copy = Window { library:move candidate }
+        if !copy.clear_hosts(names) || !copy.library.valid() { return false }
+        if !p.links.replace(std.json.encode(copy.library)) {
+            p.links.dirty = true
+            return false
+        }
+    }
+    std.hot.with_box_mut<Window,bool>(handle) { mut w => w.clear_hosts(names) }
+}
+
 // Coalesce edits while the single background writer is busy. The idle
 // loop only checks counters. Shutdown always drains before the last save.
 pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
@@ -213,6 +230,9 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     let handle = b.handle
     let look = b.look
     let library_changed = b.library_dirty
+    // A different visit can replace an older one without changing the
+    // displayed count or the set of hosts.
+    if library_changed && !(b.sites.phase is .Closed) { b.sites.history_changed = true }
     let pair_changed = b.pair_dirty
     b.pair_dirty = false
     b.library_dirty = false

@@ -17,6 +17,15 @@ pub struct Rect { x:f64, y:f64, w:f64, h:f64 }
 pub struct Point { x:f64, y:f64 }
 
 extern service Apple {
+    // Only the record-scoped WebKit API is available to this host.
+    @objc_class("NSMutableSet") fn mutable_set() -> ObjcClass
+    @objc("allWebsiteDataTypes") fn available_types(cls:ObjcClass) -> Cocoa
+    @objc("dataTypes") fn record_types(record:Cocoa) -> Cocoa
+    @objc("fetchDataRecordsOfTypes:completionHandler:")
+    fn fetch_sites(store:Cocoa,types:Cocoa,reply:objc.ObjcBlock<fn(Cocoa) -> ()>)
+    @objc("removeDataOfTypes:forDataRecords:completionHandler:")
+    fn remove_site(store:Cocoa,types:Cocoa,records:Cocoa,reply:objc.ObjcBlock<fn() -> ()>)
+    @objc_block("repeatable") fn removal_handler(f:|| -> ()) -> objc.ObjcBlock<fn() -> ()>
     // WKDownload and the native Save / Open sheets.
     @c_symbol("artery_new_download") fn download_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
     @c_symbol("artery_download_destination") fn destination_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>

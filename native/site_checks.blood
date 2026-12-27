@@ -1,0 +1,348 @@
+namespace artery
+
+// All scenarios require the re-signed loopback fixture bundle. Send
+// clicks through the same picker intents used by visible result rows.
+priv fn site_click(b:NativeWindow,index:u64) needs { Apple } {
+    assert fixture_port() != 0
+    let d = std.hot.box_take<Desktop>(b.slot)
+    assert index < d.state.palette.count()
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Click { position:index } },draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn site_option(b:NativeWindow,name:str,op:str) needs { Apple,std.sys.Stdio } {
+    assert b.sites.phase is .Ready
+    let top = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.actions.is_empty() }
+    if top {
+        let i = std.hot.with_box<Desktop,u64>(b.slot) { d =>
+            let p = d.state.palette
+            for j in 0..p.count() { if p.row(j).title == name { break j } } else { p.count() }
+        }
+        site_click(b,i)
+    }
+    let pos = std.hot.with_box<Desktop,u64>(b.slot) { d =>
+        let p = d.state.palette
+        for j in 0..p.count() { if p.row(j).command == op { break j } } else { p.count() }
+    }
+    std.sys.Stdio.eprintln("Reviewing $op for $name")
+    site_click(b,pos)
+}
+
+priv fn site_message(b:NativeWindow) -> str {
+    std.hot.with_box<Desktop,str>(b.slot) { d => d.state.palette.site_message.clone() }
+}
+
+priv fn Trial.site_answer(mut t:Trial,b:NativeWindow,accept:bool) -> bool needs { Apple } {
+    assert fixture_port() != 0
+    if !(b.sites.phase is .Review) { return false }
+    let .Some(sheet) = Apple.sheet(b.window) else { return false }
+    if t.began == 0 { t.began = Apple.clock(8) }
+    if Apple.clock(8)-t.began < 320000000 { return false }
+    t.began = 0
+    let .Some(alert) = Apple.attached(b.window,Apple.selector(c"arterySiteAlert")) else { assert false; return false }
+    let buttons = Apple.buttons(alert)
+    assert Apple.count(buttons) == 2
+    let .Some(default) = Apple.button_cell(sheet) else { assert false; return false }
+    assert default.raw == Apple.cell(Apple.at_index(buttons,0)).raw
+    assert read_string(Apple.key_equivalent(Apple.at_index(buttons,1)),8).is_empty()
+    Apple.perform_click(Apple.at_index(buttons,if accept { 1 } else { 0 }),.None)
+    true
+}
+
+priv fn site_rows(b:NativeWindow) needs { std.sys.Stdio } {
+    for g in b.sites.groups {
+        let name = g.name
+        let detail = g.summary(1).detail
+        let types = g.types
+        std.sys.Stdio.eprintln("Site $name $detail ($types)")
+    }
+    let message = site_message(b)
+    std.sys.Stdio.eprintln("Status '$message'")
+}
+
+pub fn Trial.check_private_sites(mut t:Trial,mut b:NativeWindow) needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    assert b.temporary && fixture_port() != 0
+    let base = t.base
+    let stage = t.stage
+    t.ticks += 1
+    if t.ticks == 1 { std.sys.Stdio.eprintln("Private sites $stage") }
+    assert t.ticks < 1600
+    match t.stage {
+        0 => b.load("$base/private")
+        1 => {
+            if !ready(b,"Private") { return }
+            b.act(Request { name:"sites" })
+            let ticket = associated_number(b.window,Apple.selector(c"arterySiteTicket"))
+            b.act(Request { name:"page" })
+            b.act(Request { name:"sites" })
+            site_reply(Apple.window_number(b.window),ticket,2,.None)
+            assert associated_number(b.window,Apple.selector(c"arterySiteReply")) == 0
+            std.sys.Stdio.eprintln("PASS an old site-data callback cannot overwrite a reopened picker")
+        }
+        2 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            assert b.sites.groups.len() == 1 && b.sites.groups[0].name == "127.0.0.1"
+            assert !b.sites.groups[0].permits("siteVisits") && b.sites.groups[0].permits("siteWeb")
+            site_option(b,"127.0.0.1","siteWeb")
+        }
+        3 => { if !t.site_answer(b,true) { return } }
+        4 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            b.act(Request { name:"page" })
+            b.load("$base/private-check")
+        }
+        5 => {
+            if !ready(b,"Empty") { return }
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.history.is_empty() }
+            std.sys.Stdio.eprintln("PASS private picker uses its own WebKit store with no regular history")
+            t.passed = true
+            b.running = false
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+}
+
+pub fn Trial.check_sites(mut t:Trial,mut b:NativeWindow,mut profile:Profile,child_done:bool) needs { Apple,Archive,objc.BlockRuntime,std.sys.Stdio } {
+    let port = fixture_port()
+    assert !b.temporary && port != 0 && profile.fd >= 0
+    let base = t.base
+    let other = "http://localhost:$port"
+    let site = "127.0.0.1"
+    let stage = t.stage
+    t.ticks += 1
+    if t.ticks == 1 { std.sys.Stdio.eprintln("Sites $stage") }
+    if t.ticks == 1100 { site_rows(b) }
+    assert t.ticks < 1600
+    match t.stage {
+        0 => {
+            assert site_name("SITE.test") == "site.test" && site_name("x.test:8080").is_empty()
+            assert site_name("a@b.test").is_empty() && site_name("a/b.example").is_empty()
+            assert site_name("café.test") == "xn--caf-dma.test"
+            b.act(Request { name:"options" })
+            let d = std.hot.box_take<Desktop>(b.slot)
+            let items = d.state.palette.actions
+            let index = for i in 0..items.len() { if items[i].command == "sites" { break i } } else { items.len() }
+            assert index < items.len()
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.Menu { event:.Select { index } },draw_chrome,on_intent)
+            std.hot.box_put(b.slot,move d)
+            t.stage = 80
+            t.ticks = 0
+            return
+        }
+        80 => {
+            if !(b.sites.phase is .Ready) { return }
+            assert b.web().is_none() && b.sites.groups.is_empty() && b.covered
+            std.sys.Stdio.eprintln("PASS the Blood menu opens an empty site picker on a blank tab")
+            b.act(Request { name:"page" })
+            b.load("$other/seed")
+            t.stage = 1
+            t.ticks = 0
+            return
+        }
+        1 => {
+            if !ready(b,"Stored") { return }
+            b.act(Request { name:"new" })
+            b.load("$base/seed")
+        }
+        2 => {
+            if !ready(b,"Stored") { return }
+            b.act(Request { name:"bookmark" })
+            b.act(Request { name:"pinCurrent" })
+            b.act(Request { name:"new" })
+            b.load("$base/closed")
+        }
+        3 => {
+            if !ready(b,"Present") { return }
+            b.act(Request { name:"closeCurrent" })
+            b.act(Request { name:"select",id:2 })
+            press(b.window,"k",40,1048576)
+        }
+        4 => { if !b.covered || !t.submit(b,"site data",true) { return } }
+        5 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            assert b.sites.groups.len() == 2 && b.sites.groups[0].name == site
+            assert b.sites.groups[0].current && b.sites.groups[0].closed == 1 && b.sites.groups[0].visits >= 1
+            assert (b.sites.groups[0].types & 12) == 12
+            assert b.sites.groups[1].name == "localhost"
+            press(b.window,"\r",36,0)
+        }
+        6 => {
+            let nested = std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.palette.actions.is_empty() }
+            if !nested { return }
+            press(b.window,"\u{1b}",53,0)
+        }
+        7 => {
+            let top = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.actions.is_empty() }
+            if !top || !t.type_in(b,"127.0",true) { return }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.count() == 1 }
+            std.sys.Stdio.eprintln("PASS ⌘K site picker, current group first, nested Escape and local filtering")
+            site_option(b,site,"siteForget")
+        }
+        8 => { if !t.site_answer(b,false) { return } }
+        9 => {
+            if !(b.sites.phase is .Ready) { return }
+            assert site_message(b).is_empty()
+            std.sys.Stdio.eprintln("PASS Cancel is the default and keeps visits and website data")
+            site_option(b,site,"siteForget")
+        }
+        10 => {
+            if !t.site_answer(b,true) { return }
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+                assert w.library.record(Link { url:"$base/later",title:"Changed" })
+            }
+            b.library_dirty = true
+        }
+        11 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            assert site_message(b).starts_with("Site changed")
+            std.sys.Stdio.eprintln("PASS a changed visit count invalidates confirmation")
+            site_option(b,site,"siteVisits")
+            t.stage = 60
+            t.ticks = 0
+            return
+        }
+        60 => {
+            if !t.site_answer(b,true) { return }
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+                let i = link_index(w.library.history,"$base/later") ?? w.library.history.len()
+                assert i < w.library.history.len()
+                w.library.history[i].url = "$base/replaced"
+            }
+            b.library_dirty = true
+        }
+        61 => {
+            if !(b.sites.phase is .Ready) { return }
+            assert site_message(b).starts_with("Site changed")
+            std.sys.Stdio.eprintln("PASS a replaced visit invalidates confirmation with the same host and count")
+            site_option(b,site,"siteCache")
+            t.stage = 12
+            t.ticks = 0
+            return
+        }
+        12 => { if !t.site_answer(b,true) { return } }
+        13 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            assert b.sites.groups[0].closed == 1 && (b.sites.groups[0].types & 12) == 12
+            b.act(Request { name:"page" })
+            b.load("$base/cache-check")
+        }
+        14 => {
+            if !ready(b,"Present") { return }
+            std.sys.Stdio.eprintln("PASS cache-only clearing preserves login cookies, local storage, visits and closed tabs")
+            b.act(Request { name:"private" })
+        }
+        15 => {
+            if !child_done { return }
+            b.load("$base/regular-check")
+        }
+        16 => {
+            if !ready(b,"Present") { return }
+            std.sys.Stdio.eprintln("PASS private removal left the regular login and site storage intact")
+            b.act(Request { name:"sites" })
+        }
+        17 => {
+            if !(b.sites.phase is .Ready) || profile.pending { return }
+            site_option(b,site,"siteWeb")
+            t.stage = 70
+            t.ticks = 0
+            return
+        }
+        70 => {
+            if !(b.sites.phase is .Review) { return }
+            t.first = b.pages[1].commits
+            b.load("$base/regular-check")
+        }
+        71 => {
+            if b.pages[1].commits <= t.first || !ready(b,"Present") { return }
+            if !t.site_answer(b,true) { return }
+        }
+        72 => {
+            if !(b.sites.phase is .Ready) || profile.pending { return }
+            assert site_message(b).starts_with("Site changed")
+            std.sys.Stdio.eprintln("PASS a same-address navigation during review keeps website data")
+            site_option(b,site,"siteForget")
+            t.stage = 18
+            t.ticks = 0
+            return
+        }
+        18 => {
+            if !t.site_answer(b,true) { return }
+            profile.links.blocked = true
+        }
+        19 => {
+            if !(b.sites.phase is .Ready) { return }
+            profile.links.blocked = false
+            site_rows(b)
+            assert site_message(b).starts_with("Couldn’t save history")
+            assert b.sites.groups[0].closed == 1 && (b.sites.groups[0].types & 12) == 12
+            std.sys.Stdio.eprintln("PASS blocked profile write cancels Forget Site before storage removal")
+            // A real staging failure in a missing directory of this test
+            // container must leave live history and undo state intact.
+            let folder = profile.folder
+            let bad = Profile { fd:profile.fd,links:Copies { path:"$folder/missing/library.json" } }
+            assert !bad.clear_site_visits(b.handle,false,[site.clone()])
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                w.library.history.len() > 1 && w.closed.len() == 1
+            }
+            std.sys.Stdio.eprintln("PASS failed file creation keeps the live history and reopen stack")
+            site_option(b,site,"siteVisits")
+        }
+        20 => { if !t.site_answer(b,true) { return } }
+        21 => {
+            if !(b.sites.phase is .Ready) { return }
+            assert site_message(b) == "Visits removed"
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                w.library.history.len() == 1 && w.closed.is_empty() && w.library.saved.len() == 1
+            }
+            assert b.sites.groups[0].hosts.is_empty() && (b.sites.groups[0].types & 12) == 12
+            b.act(Request { name:"page" })
+            b.load("$base/after-visits")
+        }
+        22 => {
+            if !ready(b,"Present") { return }
+            std.sys.Stdio.eprintln("PASS visits-only removal kept both types of site storage and the bookmark")
+            let pos = for i in 0..b.keys.len() { if b.keys[i].command == "sites" { break i } } else { b.keys.len() }
+            assert pos < b.keys.len()
+            Apple.activate(b.menu,pos)
+        }
+        23 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_option(b,site,"siteForget")
+        }
+        24 => { if !t.site_answer(b,true) { return } }
+        25 => {
+            if !(b.sites.phase is .Ready) { return }
+            site_rows(b)
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                w.library.history.len() == 1 && w.closed.is_empty() && w.library.saved.len() == 1 &&
+                w.session.tabs.len() == 2 && w.session.tabs[w.session.index(2) ?? 0].pinned
+            }
+            assert b.pages.len() == 2
+            b.act(Request { name:"page" })
+            b.load("$base/forgotten")
+        }
+        26 => {
+            if !ready(b,"Empty") { return }
+            std.sys.Stdio.eprintln("PASS Forget Site cleared selected cookies, storage and visits and kept both tabs, pin and bookmark")
+            b.act(Request { name:"select",id:1 })
+            b.load("$other/other-check")
+        }
+        27 => {
+            if !ready(b,"Present") { return }
+            std.sys.Stdio.eprintln("PASS the other site's storage and history survived removal")
+            b.running = false
+            t.passed = true
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+}

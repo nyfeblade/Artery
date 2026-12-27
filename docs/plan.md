@@ -16,7 +16,9 @@ The [standalone Blood app](blood-host.md) is the target for replacing the Swift 
 
 Version 0.23.0 routes five navigation shortcuts directly from WebKit windows. Its [100-tab checks](results/blood-host/0.23/timings.md) measure ⌘K opening, filtering, tab selection and page response separately. Keep page reactivation, real input methods and non-US keyboard layouts on the test list.
 
-The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, bookmark import and export, website permissions and data controls, provider integration and sign-in. Keep the two profiles separate during development.
+Version 0.24.0 adds [site data controls](blood-host.md#manage-site-data) to regular and private Blood windows. Cache, cookies, local storage, history and closed tabs have loopback coverage. Keep partitioned and offline stores, large profiles and assistive technology in the compatibility matrix.
+
+The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, bookmark import and export, website permissions, site icons, provider integration and sign-in. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint
 

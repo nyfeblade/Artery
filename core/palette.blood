@@ -50,17 +50,30 @@ pub fn Palette.select(mut p: Palette, position: u64) {
     if p.actions.is_empty() { p.search.cursor = position } else { p.action_cursor = position }
 }
 
+pub fn Palette.close_actions(mut p: Palette) {
+    if p.search.scope == 6 && !p.actions.is_empty() {
+        p.query.set(p.parent_query)
+        p.parent_query = ""
+    }
+    p.actions.clear()
+}
+
 pub fn Palette.more(mut p: Palette) {
     p.reveal = true
     if !p.actions.is_empty() {
-        p.actions.clear()
+        p.close_actions()
         return
     }
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
     if item.source == 4 || p.search.scope == 12 { return }
     p.action_cursor = 0
-    if item.source == 6 { p.site_actions(item); return }
+    if item.source == 6 {
+        p.parent_query = p.query.value.clone()
+        p.query.set("")
+        p.site_actions(item)
+        return
+    }
     if item.source == 5 {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
@@ -152,11 +165,14 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
                 s.palette.search.filter(s.palette.query.value)
                 s.palette.select(s.palette.parent_cursor)
             } else if s.palette.actions.is_empty() { palette_dismiss(mut s,mut cmds) }
-            else { s.palette.actions.clear() }
+            else { s.palette.close_actions() }
         }
         .More => s.palette.more()
         .Type { edit } => {
-            if s.palette.search.scope == 6 && !s.palette.search.rows.is_empty() { s.palette.site_message = "" }
+            if s.palette.search.scope == 6 {
+                s.palette.parent_query = ""
+                if !s.palette.search.rows.is_empty() { s.palette.site_message = "" }
+            }
             s.palette.actions.clear()
             let _ = s.palette.query.apply_change(edit)
             s.palette.search.filter(s.palette.query.value)

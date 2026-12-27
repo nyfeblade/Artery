@@ -16,8 +16,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let scenario = if fixture != 0 && check == "--verify-store" { std.sys.Env.arg(1) ?? "" } else { "" }
             if fixture != 0 && scenario.is_empty() { return }
 
+            let site_test = fixture != 0 && scenario == "sites"
             let file_test = fixture != 0 && (scenario == "files" || scenario == "file-sheets")
-            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test { .ProfileTest } else { .Visible }
+            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test { .ProfileTest } else { .Visible }
             let slot = open_desktop(temporary,startup)
             assert slot != 0
             let target = native_class()
@@ -114,6 +115,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].dirty = true
                                 windows[i].refresh()
                             }
+                            windows[i].poll_sites(mut profile)
                             render(current)
                             windows[i].finish_input()
                             if windows[i].files.draining && !windows[i].files.downloading() { windows[i].running = false }
@@ -123,7 +125,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 {
-                                if file_test {
+                                if site_test {
+                                    if windows[i].temporary { child.check_private_sites(mut windows[i]) }
+                                    else { trial.check_sites(mut windows[i],mut profile,child.passed) }
+                                } else if file_test {
                                     let count = windows.len()
                                     if windows[i].temporary { child.private_files(mut windows[i]) }
                                     else { trial.exercise_files(mut windows[i],profile.folder,count) }

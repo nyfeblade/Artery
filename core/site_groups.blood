@@ -1,0 +1,140 @@
+namespace artery
+
+// A record index is valid only in the WebKit response that produced it.
+// Zero denotes a history-only group. Types 1 and 2 are the HTTP caches,
+// bit 4 represents cookies. Other bits are separate storage categories.
+pub struct SiteGroup {
+    name:str
+    original:str = ""
+    current:bool = false
+    record:u64 = 0
+    types:u64 = 0
+    hosts:Vec<str> = []
+    visits:u64 = 0
+    closed:u64 = 0
+}
+
+pub fn SiteGroup.permits(g:SiteGroup,op:str) -> bool {
+    let web = g.record != 0 && g.types != 0
+    let visits = !g.hosts.is_empty()
+    match op {
+        "siteCache" => web && (g.types & 3) != 0
+        "siteWeb" => web
+        "siteVisits" => visits
+        "siteForget" => web && visits
+        _ => false
+    }
+}
+
+pub fn SiteGroup.agrees(g:SiteGroup,fresh:SiteGroup,op:str) -> bool {
+    if !g.permits(op) || !fresh.permits(op) || g.name != fresh.name ||
+        g.original != fresh.original || (g.record == 0) != (fresh.record == 0) { return false }
+    if op == "siteCache" { return (g.types & 3) == (fresh.types & 3) }
+    if op != "siteVisits" && g.types != fresh.types { return false }
+    if op == "siteWeb" { return true }
+    if g.visits != fresh.visits || g.closed != fresh.closed || g.hosts.len() != fresh.hosts.len() { return false }
+    for i in 0..g.hosts.len() {
+        if g.hosts[i] != fresh.hosts[i] { return false }
+    }
+    true
+}
+
+priv fn site_label(previous:str,label:str) -> str {
+    if previous.is_empty() { label.clone() } else { "$previous  ·  $label" }
+}
+
+pub fn SiteGroup.summary(g:SiteGroup,id:u64) -> SiteSummary {
+    let detail = ""
+    if (g.types & 4) != 0 { detail = "Cookies" }
+    if g.types >= 8 { detail = site_label(detail,"Storage") }
+    if (g.types & 3) != 0 { detail = site_label(detail,"Cache") }
+    let visits = g.visits
+    let closed = g.closed
+    if visits != 0 { detail = site_label(detail,if visits == 1 { "1 visit" } else { "$visits visits" }) }
+    if closed != 0 { detail = site_label(detail,"$closed closed") }
+    SiteSummary { id,name:g.name.clone(),detail:move detail,current:g.current,
+        web:g.permits("siteWeb"),cache:g.permits("siteCache"),visits:g.permits("siteVisits") }
+}
+
+pub fn site_host(host:str) -> bool {
+    if host.is_empty() || host.len() > 255 || host.starts_with(".") || host.contains("..") { return false }
+    if host.starts_with("[") && host.ends_with("]") && host.contains(":") {
+        for c in host[1..host.len()-1].chars() {
+            if !(c == 58 || c == 46 || (c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false }
+        }
+        return true
+    }
+    for c in host.chars() {
+        if !(c == 45 || c == 46 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return false }
+    }
+    true
+}
+
+// Only WebKit can group subdomains. History entries alone never give a
+// parent domain authority over other hosts. IP addresses match exactly.
+pub fn site_parent(host:str,web:Set<str>) -> str {
+    if web.contains(host) || host.contains(":") { return host.clone() }
+    let numeric = for c in host.chars() {
+        if c != 46 && (c < 48 || c > 57) { break false }
+    } else { true }
+    if !numeric {
+        for i in 0..host.len() {
+            if host.byte(i) != 46 { continue }
+            let suffix = host[i+1..host.len()]
+            if !suffix.contains(".") { break }
+            if web.contains(suffix) { return suffix.clone() }
+        }
+    }
+    host.clone()
+}
+
+// Keep a separate index during collection. Duplicate record names cannot
+// safely identify a single WebKit group, so omit them from the picker.
+pub fn group_sites(move records:Vec<SiteGroup>,names:VisitHosts,active:str) -> Vec<SiteGroup> {
+    let web = Set.new<str>()
+    let ambiguous = Set.new<str>()
+    let index = Map.new<str,u64>()
+    let keys:Vec<str> = []
+    for i in 0..records.len() {
+        let key = records[i].name
+        if !site_host(key) || records[i].types == 0 || records[i].record == 0 { continue }
+        if web.contains(key) { let _ = ambiguous.insert(key.clone()); continue }
+        let _ = web.insert(key.clone())
+        index.insert(key.clone(),i)
+        keys.push(key.clone())
+    }
+    let seen = Set.new<str>()
+    let n = names.history.len()
+    for i in 0..n+names.closed.len() {
+        let closed = i >= n
+        let host = if closed { names.closed[i-n].clone() } else { names.history[i].clone() }
+        if !site_host(host) { continue }
+        let key = site_parent(host,web)
+        if ambiguous.contains(key) { continue }
+        let pos = index.get_cloned(key) ?? records.len()
+        if pos == records.len() {
+            index.insert(key.clone(),pos)
+            keys.push(key.clone())
+            records.push(SiteGroup { name:key })
+        }
+        if !seen.contains(host) {
+            let _ = seen.insert(host.clone())
+            records[pos].hosts.push(host.clone())
+        }
+        if closed { records[pos].closed += 1 } else { records[pos].visits += 1 }
+    }
+    let current = site_parent(active,web)
+    keys.sort()
+    let result:Vec<SiteGroup> = []
+    for first in [true,false] {
+        for key in keys {
+            if (key == current) != first || ambiguous.contains(key) { continue }
+            if index.get_cloned(key) is .Some(pos) {
+                records[pos].current = first
+                records[pos].hosts.sort()
+                result.push(records[pos].clone())
+            }
+        }
+    }
+    move result
+}

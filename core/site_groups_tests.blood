@@ -1,0 +1,56 @@
+namespace artery
+
+test "only complete labels in WebKit records can group visits" {
+    let web = Set.new<str>()
+    for key in ["example.test","shop.example.test","test","0.1"] { let _ = web.insert(key.clone()) }
+    assert site_parent("id.shop.example.test",web) == "shop.example.test"
+    assert site_parent("app.example.test",web) == "example.test"
+    assert site_parent("lookalikeexample.test",web) == "lookalikeexample.test"
+    assert site_parent("example.test.evil",web) == "example.test.evil"
+    assert site_parent("127.0.0.1",web) == "127.0.0.1"
+    assert site_parent("[::ffff:127.0.0.1]",web) == "[::ffff:127.0.0.1]"
+    for bad in ["","a..b","x/y","x?site","x:123","a@b.test","a\\b","evil%2Eexample","x y","․"] {
+        assert !site_host(bad)
+    }
+    assert site_host("[::1]") && site_host("xn--caf-dma.test")
+}
+
+test "site picker sorts current group first and skips ambiguous WebKit names" {
+    let names = VisitHosts { history:["z.test","a.test","b.z.test","b.z.test","child.a.test","skip.test"],
+        closed:["z.test","b.z.test","127.0.0.1"] }
+    let groups = group_sites([
+        SiteGroup { name:"skip.test",record:1,types:7 },
+        SiteGroup { name:"z.test",record:2,types:13 },
+        SiteGroup { name:"skip.test",record:3,types:1 }
+    ],names,"b.z.test")
+    assert groups.len() == 4
+    assert groups[0].name == "z.test" && groups[0].record == 2
+    assert groups[1].name == "127.0.0.1" && groups[2].name == "a.test" && groups[3].name == "child.a.test"
+    assert groups[0].hosts.len() == 2 && groups[0].hosts[0] == "b.z.test"
+    let row = groups[0].summary(3)
+    assert row.current && row.web && row.cache && row.visits && row.id == 3
+    assert row.detail == "Cookies  ·  Storage  ·  Cache  ·  3 visits  ·  2 closed"
+    assert groups[3].permits("siteVisits") && !groups[3].permits("siteForget")
+}
+
+test "review is bound to the relevant types and exact visit scope" {
+    let old = SiteGroup { name:"site.test",original:"site.test",record:1,types:5,hosts:["a.site.test"],visits:1 }
+    let fresh = old.clone()
+    fresh.record = 8
+    assert old.agrees(fresh,"siteForget") && !old.agrees(fresh,"unknown")
+    fresh.types = 13
+    assert old.agrees(fresh,"siteCache") && old.agrees(fresh,"siteVisits")
+    assert !old.agrees(fresh,"siteWeb") && !old.agrees(fresh,"siteForget")
+    fresh.types = 6
+    assert !old.agrees(fresh,"siteCache")
+    fresh.types = 5
+    fresh.hosts[0] = "b.site.test"
+    assert !old.agrees(fresh,"siteVisits") && !old.agrees(fresh,"siteForget")
+    assert old.agrees(fresh,"siteWeb")
+    fresh.hosts[0] = "a.site.test"
+    fresh.closed = 1
+    assert !old.agrees(fresh,"siteForget")
+    fresh.closed = 0
+    fresh.original = "SITE.test"
+    assert !old.agrees(fresh,"siteWeb") && !old.agrees(fresh,"siteVisits")
+}

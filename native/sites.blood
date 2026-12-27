@@ -1,0 +1,235 @@
+namespace artery
+
+@derive(Copy)
+pub enum SitePhase { Closed, Reading, Ready, Review, AwaitWriter, Checking, Removing, Refreshing }
+
+pub struct SitePicker {
+    phase:SitePhase = .Closed
+    groups:Vec<SiteGroup> = []
+    offset:u64 = 0
+    selected:u64 = 0
+    operation:str = ""
+    epoch:u64 = 0
+    document:u64 = 0
+    address:str = ""
+    removed:u64 = 0
+    history_changed:bool = false
+}
+
+pub fn NativeWindow.dismiss_sites(mut b:NativeWindow) needs { Apple } {
+    if b.sites.phase is .Closed { return }
+    for key in [Apple.selector(c"arterySiteTicket"),Apple.selector(c"arterySiteReply"),
+                Apple.selector(c"arterySiteRecords"),Apple.selector(c"arterySiteAlert")] {
+        Apple.associate(b.window,key,.None,1)
+    }
+    b.sites = SitePicker {}
+}
+
+pub fn NativeWindow.open_sites(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if Apple.sheet(b.window).is_some() { return }
+    b.dismiss_sites()
+    b.files.visible = false
+    b.overlay(true)
+    show_palette(b.slot,b.handle,8)
+    b.sites.phase = .Reading
+    b.request_sites()
+}
+
+priv fn NativeWindow.site_url(b:NativeWindow) -> str {
+    if b.index(b.active) is .Some(i) { b.pages[i].address.clone() } else { "" }
+}
+
+priv fn NativeWindow.site_document(b:NativeWindow) -> u64 needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return 0 }
+    associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
+}
+
+priv fn site_title(op:str) -> str {
+    match op {
+        "siteCache" => "Clear Cache"
+        "siteVisits" => "Remove Visits"
+        "siteWeb" => "Clear Website Data"
+        _ => "Forget Site"
+    }
+}
+
+priv fn explain_site(g:SiteGroup,op:str,private_window:bool) -> str {
+    let scope = if g.record == 0 { "This host only" } else { "This site and its subdomains" }
+    let window = if private_window { "this private window" } else { "your regular window" }
+    let text = "$scope in $window."
+    if op == "siteCache" {
+        text = "$text\n\nClear the browser cache. Keep cookies, offline storage and visits."
+    } else if op != "siteVisits" {
+        text = "$text\n\nRemove cookies, storage and caches. You may be signed out or lose offline work."
+    }
+    if op == "siteVisits" || op == "siteForget" {
+        let n = g.visits
+        let m = g.closed
+        let visits = if n == 1 { "1 history entry" } else { "$n history entries" }
+        let closed = if m == 1 { "1 recently closed tab" } else { "$m recently closed tabs" }
+        let count = if n == 0 { closed.clone() } else if m == 0 { visits.clone() } else { "$visits and $closed" }
+        text = "$text\n\nRemove $count."
+    }
+    "$text\n\nBookmarks and open tabs stay. Pages can save data again."
+}
+
+priv fn NativeWindow.selected_action(b:NativeWindow,id:u64,op:str) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let p = d.state.palette
+        if !(p.panel is .Search) || p.search.scope != 6 || p.actions.is_empty() || p.cursor() >= p.count() { false }
+        else {
+            let action = p.row(p.cursor())
+            action.command == op && action.id == id
+        }
+    }
+}
+
+pub fn NativeWindow.review_site(mut b:NativeWindow,id:u64,op:str) needs { Apple,objc.BlockRuntime } {
+    if !(b.sites.phase is .Ready) || !b.covered || id <= b.sites.offset ||
+        Apple.sheet(b.window).is_some() || !b.selected_action(id,op) { return }
+    let index = id-b.sites.offset-1
+    if index >= b.sites.groups.len() || !b.sites.groups[index].permits(op) { return }
+    let name = b.sites.groups[index].name
+    let title = site_title(op)
+    let alert = Apple.make(Apple.alert_class())
+    defer Apple.release(alert)
+    let heading = apple_string(if op == "siteForget" { "Forget $name?" } else { "$title for $name?" })
+    let body = apple_string(explain_site(b.sites.groups[index],op,b.temporary))
+    let cancel = apple_string("Cancel")
+    let confirm = apple_string(title)
+    let enter = apple_string("\r")
+    defer Apple.release(heading)
+    defer Apple.release(body)
+    defer Apple.release(cancel)
+    defer Apple.release(confirm)
+    defer Apple.release(enter)
+    Apple.alert_heading(alert,heading)
+    Apple.alert_body(alert,body)
+    let keep = Apple.alert_button(alert,cancel)
+    let remove = Apple.alert_button(alert,confirm)
+    Apple.set_key(keep,enter)
+    Apple.destructive(remove,true)
+    if Apple.event_window(alert) is .Some(sheet) { Apple.default_button(sheet,Apple.cell(keep)) }
+
+    b.sites.selected = index
+    b.sites.operation = op.clone()
+    b.sites.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.sites.document = b.site_document()
+    b.sites.address = b.site_url()
+    b.sites.phase = .Review
+    let number = Apple.window_number(b.window)
+    let ticket = site_ticket(b.window)
+    Apple.attach(b.window,Apple.selector(c"arterySiteAlert"),alert,1)
+    let reply = Apple.sheet_handler({ code =>
+        site_reply(number,ticket,if code == 1001 { 1 } else { 2 },.None)
+    })
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}
+
+priv fn NativeWindow.install_sites(mut b:NativeWindow,move groups:Vec<SiteGroup>,message:str) {
+    let list = SiteList { message:message.clone() }
+    b.sites.offset = b.site_serial
+    for group in groups {
+        b.site_serial += 1
+        list.rows.push(group.summary(b.site_serial))
+    }
+    b.sites.groups = move groups
+    b.sites.history_changed = false
+    b.sites.phase = .Ready
+    b.sites.operation = ""
+    b.sites.address = ""
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.replace_sites(list)
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn NativeWindow.review_current(b:NativeWindow,g:SiteGroup) -> bool needs { Apple } {
+    if b.sites.history_changed && (b.sites.operation == "siteVisits" || b.sites.operation == "siteForget") {
+        return false
+    }
+    b.sites.epoch == associated_number(b.window,Apple.selector(c"arteryFileEpoch")) &&
+    b.sites.document == b.site_document() && b.sites.address == b.site_url() &&
+    b.selected_action(b.sites.offset+b.sites.selected+1,b.sites.operation) &&
+    b.sites.groups[b.sites.selected].agrees(g,b.sites.operation)
+}
+
+priv fn NativeWindow.apply_site(mut b:NativeWindow,mut profile:Profile,records:Cocoa,move groups:Vec<SiteGroup>) needs { Apple,Archive,objc.BlockRuntime } {
+    let op = b.sites.operation.clone()
+    for group in groups {
+        if group.name != b.sites.groups[b.sites.selected].name || !b.review_current(group) { continue }
+        if (op == "siteForget" || op == "siteVisits") && !profile.clear_site_visits(b.handle,b.temporary,group.hosts) {
+            b.install_sites(move groups,"Couldn’t save history. Website data kept.")
+            return
+        }
+        if op == "siteVisits" {
+            b.sites.phase = .Refreshing
+            b.request_sites()
+            return
+        }
+        let record = Apple.at_index(records,group.record-1)
+        b.sites.removed = if op == "siteCache" { group.types & 3 } else { group.types }
+        b.sites.phase = .Removing
+        b.clear_record(record,b.sites.removed)
+        return
+    }
+    b.install_sites(move groups,"Site changed. Review it again.")
+}
+
+priv fn SitePicker.outcome(p:SitePicker,records:Vec<SiteGroup>) -> str {
+    if p.operation == "siteVisits" { return "Visits removed" }
+    let name = p.groups[p.selected].name
+    for g in records {
+        if g.name != name { continue }
+        if p.operation != "siteCache" || (g.types & 3) != 0 {
+            return "Some data remains. Close its tabs and retry."
+        }
+    }
+    if p.operation == "siteCache" { "Browser cache cleared" }
+    else if p.operation == "siteForget" { "Website data and visits cleared" }
+    else { "Website data cleared" }
+}
+
+// Run after the profile has collected any completed write. Re-fetch once
+// the writer is free so a stale response can never authorize a deletion.
+pub fn NativeWindow.poll_sites(mut b:NativeWindow,mut profile:Profile) needs { Apple,Archive,objc.BlockRuntime } {
+    if b.sites.phase is .Closed { return }
+    let visible = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        (d.state.palette.panel is .Search) && d.state.palette.search.scope == 6
+    }
+    if !b.covered || !visible { b.dismiss_sites(); return }
+    if b.sites.phase is .Ready { return }
+    let reply = associated_number(b.window,Apple.selector(c"arterySiteReply"))
+    if reply == 0 && !(b.sites.phase is .AwaitWriter) { return }
+    Apple.associate(b.window,Apple.selector(c"arterySiteReply"),.None,1)
+    if b.sites.phase is .Review {
+        Apple.associate(b.window,Apple.selector(c"arterySiteAlert"),.None,1)
+        if reply != 1 { b.sites.phase = .Ready; return }
+        b.sites.phase = .AwaitWriter
+    }
+    let wait = !b.temporary && profile.pending && (b.sites.operation == "siteVisits" || b.sites.operation == "siteForget")
+    if (b.sites.phase is .Checking) && wait { b.sites.phase = .AwaitWriter }
+    if b.sites.phase is .AwaitWriter {
+        if !wait {
+            b.sites.phase = .Checking
+            b.request_sites()
+        }
+        return
+    }
+    if b.sites.phase is .Removing {
+        b.sites.phase = .Refreshing
+        b.request_sites()
+        return
+    }
+    let key = Apple.selector(c"arterySiteRecords")
+    let .Some(records) = Apple.attached(b.window,key) else { return }
+    let retained = Apple.retain(records)
+    Apple.associate(b.window,key,.None,1)
+    defer Apple.release(retained)
+    let entries = site_records(records)
+    let result = if b.sites.phase is .Refreshing { b.sites.outcome(entries) } else { "" }
+    let visits = std.hot.with_box<Window,VisitHosts>(b.handle) { w => w.visit_hosts() }
+    let groups = group_sites(move entries,visits,visit_host(b.site_url()))
+    if b.sites.phase is .Checking { b.apply_site(mut profile,records,move groups) }
+    else { b.install_sites(move groups,result) }
+}

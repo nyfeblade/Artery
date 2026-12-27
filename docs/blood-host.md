@@ -1,4 +1,4 @@
-# Artery Blood 0.23.0 for macOS
+# Artery Blood 0.24.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -32,6 +32,24 @@ Open **Downloads** with **⌥⌘L**, Browse, ⌘K or the arrow that appears duri
 For uploads, check the requesting frame’s origin on the Open sheet. A website can read and send the files you choose. A folder can include nested files. [Artery’s picker](../native/file_picker.blood) uses [WebKit’s selection parameters](https://developer.apple.com/documentation/webkit/wkopenpanelparameters) and checks the selected tab, document and page URL again on return. Switch away or reload to invalidate a pending upload. WebKit manages subframe lifetime.
 
 The sandbox allows [read and write access to user-selected files](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write). The browser has no blanket Downloads folder entitlement.
+
+## Manage Site Data
+
+Press **⌘K**, type **site data**, and press Return. You can also choose **Manage Site Data…** in Browse or the ••• menu. The current site appears first if it has an entry. Type to filter the list, then press Return on a site. Pick an action with the arrows or Tab and press Return to review. Cancel is the default on the Mac sheet. Escape in the picker returns to the previous list and restores your filter.
+
+![Site Data in a 720 × 440 Blood window](results/blood-host/0.24/sites.png)
+![Reviewing the selected site](results/blood-host/0.24/actions.png)
+
+| Action | What changes |
+| --- | --- |
+| Clear Cache Only | Clears disk and memory caches. Keeps cookies, offline storage and visits. |
+| Clear Website Data | Clears the listed WebKit storage, cookies and caches. This can sign you out and erase offline work. |
+| Remove Visits | Removes matching history entries and recently closed tabs. Keeps WebKit storage. |
+| Forget Site | Clears both website data and visits. |
+
+Only applicable actions appear. Review the domain and window in the sheet. A WebKit group can include several subdomains, schemes and ports. A host listed only in history is an exact match. Open tabs, their back lists, pins, bookmarks, saved files and separate extension storage stay. A private window has its own WebKit store and its own recently closed tabs. An open page can recreate data immediately.
+
+The [WebKit adapter](../native/site_records.blood) requests record names and categories when you open the picker. It never requests cookie contents. It uses [record-specific removal](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/removedata%28oftypes%3Afor%3Acompletionhandler%3A%29?language=swift). Unknown storage types and ambiguous record names are omitted. [The picker](../native/sites.blood) checks the selection, page, group and relevant history and types again after approval. If the scope changed, review it again. A history write failure stops Forget Site before it can clear WebKit storage. The independent stores can still diverge if the app quits between steps. Artery checks the website records again after removal.
 
 ## New Tab and Appearance
 
@@ -123,9 +141,20 @@ python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
+python3 tests/blood_sites.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.24 verification
+
+All [57 core tests](results/blood-host/0.24/core.log) passed in both Blood engines. The [90 app checks](results/blood-host/0.24/host.log) include the site picker. [Local executable linkage](results/blood-host/0.24/linkage.txt) lists the dependencies and the development binary hash. The release rebuild has its own SHA256SUMS.
+
+The [test server](../tests/blood_sites.py) runs a re-signed copy in a new sandbox. [The in-app test](../native/site_checks.blood) drives the picker, opens actual confirmation sheets and selects buttons programmatically. [Site checks](results/blood-host/0.24/sites.log) cover the two local hosts, synthetic cookies and local storage, requesting a cached resource again, both history files, private isolation and stale approvals. [Minimum window checks](results/blood-host/0.24/minimum.log) captured the Blood UI layer shown above. The captures omit native macOS controls and the WebKit layer.
+
+In the [100-tab keyboard run](results/blood-host/0.24/palette-100.json) on a 32 GB M1 Pro on AC power with Low Power Mode off, ⌘K opened in 3.79 ms at the median and 8.58 ms at p95. Filtering a character took 8.89 ms at p95. All 100 local pages retained their drafts and each loaded once. Return through page confirmation took 15.81 ms at the median and 117.39 ms at p95, still above the 50 ms goal. See the [timing definitions](results/blood-host/0.23/timings.md).
+
+Real sign-ins, partitioned and offline stores, large profiles and VoiceOver still need verification.
 
 ## 0.23 verification
 
@@ -237,4 +266,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over site icons, data clearing, bookmark transfers, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while bringing over site icons, bookmark transfers, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.

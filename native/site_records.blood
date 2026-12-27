@@ -1,0 +1,101 @@
+namespace artery
+
+// Reuse the system-provided type objects. Ignore future categories until
+// the picker can describe their effects. FetchCache is offline site data.
+priv fn data_bit(item:Cocoa) -> u64 needs { Apple } {
+    match read_string(item,128) {
+        "WKWebsiteDataTypeDiskCache" => 1
+        "WKWebsiteDataTypeMemoryCache" => 2
+        "WKWebsiteDataTypeCookies" => 4
+        "WKWebsiteDataTypeLocalStorage" => 8
+        "WKWebsiteDataTypeSessionStorage" => 16
+        "WKWebsiteDataTypeIndexedDBDatabases" => 32
+        "WKWebsiteDataTypeWebSQLDatabases" => 64
+        "WKWebsiteDataTypeFetchCache" => 128
+        "WKWebsiteDataTypeServiceWorkerRegistrations" => 256
+        "WKWebsiteDataTypeFileSystem" => 512
+        "WKWebsiteDataTypeMediaKeys" => 1024
+        "WKWebsiteDataTypeHashSalt" => 2048
+        _ => 0
+    }
+}
+
+priv fn selected_types(bits:u64) -> Cocoa needs { Apple } {
+    let result = Apple.make(Apple.mutable_set())
+    let types = Apple.objects(Apple.available_types(Apple.store_class()))
+    for i in 0..Apple.count(types) {
+        let item = Apple.at_index(types,i)
+        if (bits & data_bit(item)) != 0 { Apple.push(result,item) }
+    }
+    result
+}
+
+pub fn site_name(display:str) -> str needs { Apple } {
+    if display.is_empty() || display.len() > 1024 { return "" }
+    for c in display.chars() {
+        if c <= 32 || c == 127 || c == 47 || c == 92 || c == 37 || c == 63 || c == 35 || c == 64 ||
+                c == 0x61c || (c >= 0x200b && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) ||
+                (c >= 0x2066 && c <= 0x2069) { return "" }
+    }
+    if display.contains(":") && !site_host(std.text.ascii_lower_str(display)) { return "" }
+    let text = apple_string("https://$display/")
+    defer Apple.release(text)
+    let .Some(url) = Apple.parse(Apple.url_class(),text) else { return "" }
+    let host = visit_host(read_string(Apple.address(url),2048))
+    if site_host(host) { host } else { "" }
+}
+
+pub fn site_records(records:Cocoa) -> Vec<SiteGroup> needs { Apple } {
+    let groups:Vec<SiteGroup> = []
+    for i in 0..Apple.count(records) {
+        let entry = Apple.at_index(records,i)
+        let .Some(display) = Apple.display_name(entry) else { continue }
+        let original = read_string(display,1024)
+        let name = site_name(original)
+        if name.is_empty() { continue }
+        let set = Apple.objects(Apple.record_types(entry))
+        let types = 0u64
+        for j in 0..Apple.count(set) { types = types | data_bit(Apple.at_index(set,j)) }
+        if types != 0 { groups.push(SiteGroup { name,original,record:i+1,types }) }
+    }
+    move groups
+}
+
+// Only numeric tickets cross callback boundaries. Never borrow a Blood
+// scene from a WebKit or AppKit callback. Retain records for one poll.
+pub fn site_ticket(window:Cocoa) -> u64 needs { Apple } {
+    let ticket = Apple.clock(8)
+    set_associated_number(window,Apple.selector(c"arterySiteTicket"),ticket)
+    Apple.associate(window,Apple.selector(c"arterySiteReply"),.None,1)
+    Apple.associate(window,Apple.selector(c"arterySiteRecords"),.None,1)
+    ticket
+}
+
+pub fn site_reply(number:u64,ticket:u64,value:u64,records:Option<Cocoa>) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if ticket == 0 || associated_number(window,Apple.selector(c"arterySiteTicket")) != ticket { return }
+    Apple.associate(window,Apple.selector(c"arterySiteTicket"),.None,1)
+    Apple.associate(window,Apple.selector(c"arterySiteRecords"),records,1)
+    set_associated_number(window,Apple.selector(c"arterySiteReply"),value)
+    wake_app()
+}
+
+pub fn NativeWindow.request_sites(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let types = selected_types(4095)
+    defer Apple.release(types)
+    let number = Apple.window_number(b.window)
+    let ticket = site_ticket(b.window)
+    let reply = Apple.find_handler({ records => site_reply(number,ticket,1,.Some(records)) })
+    Apple.fetch_sites(Apple.store(b.config),types,reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.clear_record(b:NativeWindow,record:Cocoa,bits:u64) needs { Apple,objc.BlockRuntime } {
+    let types = selected_types(bits)
+    defer Apple.release(types)
+    let number = Apple.window_number(b.window)
+    let ticket = site_ticket(b.window)
+    let reply = Apple.removal_handler(|| -> () { site_reply(number,ticket,1,.None) })
+    Apple.remove_site(Apple.store(b.config),types,Apple.single(Apple.list_class(),record),reply)
+    objc.block_release(move reply)
+}

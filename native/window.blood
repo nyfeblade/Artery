@@ -44,6 +44,8 @@ pub struct NativeWindow {
     open_editor:bool = false
     find_owner:u64 = 0
     find_document:u64 = 0
+    sites:SitePicker = SitePicker {}
+    site_serial:u64 = 0
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
@@ -71,6 +73,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply } {
     Apple.associate(b.window,Apple.selector(c"arteryPendingEditor"),.None,1)
+    b.dismiss_sites()
     b.stop_files()
     for page in move b.pages { page.retire() }
     Apple.remove(b.divider.view)

@@ -139,20 +139,22 @@ pub fn Palette.site_actions(mut p: Palette, item: Choice) {
     }
 }
 
+pub fn Desktop.replace_sites(mut d:Desktop,list:SiteList) {
+    d.state.palette.close_actions()
+    d.state.palette.search = list.search(d.state.palette.query.value)
+    d.state.palette.first = 0
+    d.state.palette.reveal = true
+    d.state.palette.site_message = list.message.clone()
+    d.scene.invalidate()
+}
+
 @export("artery_site_list")
 pub fn site_list(slot: u64, bytes: [u8]) -> bool {
     if bytes.is_empty() || bytes.len() > 16777216 { return false }
     let list = std.json.decode_bytes<SiteList>(bytes) ?? SiteList { message:"Couldn’t read site data" }
     let d = std.hot.box_take<Desktop>(slot)
     let opened = (d.state.palette.panel is .Search) && d.state.palette.search.scope == 6
-    if opened {
-        d.state.palette.search = list.search(d.state.palette.query.value)
-        d.state.palette.actions.clear()
-        d.state.palette.first = 0
-        d.state.palette.reveal = true
-        d.state.palette.site_message = list.message.clone()
-        d.scene.invalidate()
-    }
+    if opened { d.replace_sites(list) }
     std.hot.box_put(slot,move d)
     opened
 }

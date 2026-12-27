@@ -1,6 +1,6 @@
 # Manage Site Data
 
-Press **⌘K**, type **site data**, then press Return. The same picker opens from **Library → Manage Site Data…** or the **•••** menu. It works on a blank tab, inside a private window and on a loaded page.
+Press **⌘K**, type **site data**, then press Return. In the standalone Blood build, the same picker opens from **Browse → Manage Site Data…**. The desktop alpha uses **Library → Manage Site Data…**. Both support the **•••** menu. It works on a blank tab, inside a private window and on a loaded page.
 
 The current site appears first when it has a matching entry. Filter by domain or category, then select a site with a click or Return. Use the arrow keys or Tab to select an action. Escape steps back. Artery presents a Mac confirmation sheet with Cancel as the default.
 
@@ -21,7 +21,17 @@ Only actions that apply to the chosen group appear. If a site is misbehaving, cl
 - Open pages can write new data immediately. The picker checks WebKit again after removal and reports remaining data. Close the relevant tabs first if they keep recreating it. Clearing a site keeps open tabs, their back lists, bookmarks, snapshots, downloads and separate extension storage. It cannot remove server-side information or records in other applications.
 - Before applying an action, Artery checks the window, selection, page revision, group, operation, affected host list and relevant counts or types again. It asks for another review if those checks change. A failed history file write stops the combined action before the request to WebKit. The library and WebKit are independent stores. A crash between writes or incomplete WebKit removal can leave one step committed.
 
-## Verification
+## Standalone Blood build
+
+The [Blood host guide](blood-host.md#manage-site-data) shows the live picker at the minimum window size. Run `scripts/blood-host.sh --test` for the full suite, or use the isolated site check with an existing build.
+
+```sh
+python3 tests/blood_sites.py ".build/Artery Blood.app"
+```
+
+The [loopback driver](../tests/blood_sites.py) and [app checks](../native/site_checks.blood) exercise regular and private windows with two hosts. The test selects buttons on real confirmation sheets in a disposable sandbox. [Results](results/blood-host/0.24/sites.log) include a failed history write, reloading the same address while the dialog is open, replacement of a visit without changing its host or count, and a late reply after reopening the picker.
+
+## Desktop alpha verification
 
 Build with `scripts/build.sh --release --test` and run `ARTERY_SITES=1 python3 tests/web.py` on an Apple Silicon Mac. [SiteTests.swift](../tests/SiteTests.swift) runs in its own sandbox using a fresh named WebKit store, a temporary library and an independent private store. The local page sets synthetic cookies and storage markers and loads a cacheable resource. The test supplies responses to the actual alert model programmatically. It never opens the everyday profile.
 

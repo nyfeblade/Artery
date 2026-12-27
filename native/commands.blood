@@ -51,7 +51,7 @@ priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
 
 priv fn supported(command:str) -> bool {
     match command {
-        "devices" | "sites" => false
+        "devices" => false
         "importBookmarks" | "exportBookmarks" | "undoBookmarks" | "sessionFolder" => false
         _ => true
     }
@@ -77,7 +77,7 @@ priv fn limit_commands(mut p:Palette) {
 pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
     if visible == b.covered { return }
     b.covered = visible
-    if !visible { b.files.visible = false }
+    if !visible { b.files.visible = false; b.dismiss_sites() }
     // Blood UI puts its input-blocking Metal layer above the web views.
     // Keep both documents visible, including while filtering the palette.
     if visible { let _ = Apple.focus(b.window,b.editor) }
@@ -96,6 +96,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     if cmd == "restoreFocus" || cmd == "page" {
         b.overlay(false)
         b.focus_page()
+        return
+    }
+    if cmd == "sites" { b.open_sites(); return }
+    if cmd == "siteVisits" || cmd == "siteCache" || cmd == "siteWeb" || cmd == "siteForget" {
+        b.review_site(r.id,cmd)
         return
     }
     if cmd == "downloads" {
