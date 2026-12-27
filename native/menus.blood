@@ -75,12 +75,16 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Search Engine…",command:"chooseEngine" },
         Shortcut { title:"Export Settings…",command:"exportSettings" },
         Shortcut { title:"Import Settings…",command:"importSettings" },
+        Shortcut { title:"Search Open Tabs",command:"tabs",key:"A",mods:1179648 },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
         Shortcut { library:true,title:"Show History",command:"history",key:"y" },
         Shortcut { library:true,title:"Import Bookmarks…",command:"importBookmarks" },
         Shortcut { library:true,title:"Export Bookmarks…",command:"exportBookmarks" },
-        Shortcut { library:true,title:"Undo Last Bookmark Import…",command:"undoBookmarks" }
+        Shortcut { library:true,title:"Undo Last Bookmark Import…",command:"undoBookmarks" },
+        Shortcut { library:true,title:"Pause History",command:"pauseHistory" },
+        Shortcut { library:true,title:"Clear History…",command:"clearHistory" },
+        Shortcut { library:true,title:"Show Session Folder in Finder",command:"sessionFolder" }
     ]
     for n in 1..10 {
         let title = if n == 9 { "Last Tab" } else { "Tab $n" }
@@ -190,6 +194,10 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let item = Apple.menu_entry(b.menus.library,position)
                     let hide = b.temporary || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    if cmd == "pauseHistory" {
+                        let state = if b.pause_history { 1i64 } else { 0i64 }
+                        if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                    }
                     position += 1
                     continue
                 }

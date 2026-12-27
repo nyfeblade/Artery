@@ -20,6 +20,7 @@ pub struct SavedWindow {
     backdrop:u64 = 0
     memory_saver:bool = false
     ad_block:bool = false
+    pause_history:bool = false
     search_engine:u64 = 0
     pairs:Vec<TabSplit> = []
     space_name:str = ""
@@ -108,6 +109,7 @@ pub struct Profile {
     look:Look = Look {}
     memory_saver:bool = false
     ad_block:bool = false
+    pause_history:bool = false
     search_engine:u64 = 0
     revision:u64 = 1
     active:u64 = 1
@@ -144,6 +146,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.look = Look { mode:saved.mode,layout:saved.layout,backdrop:if saved.backdrop < 6 { saved.backdrop } else { 0 } }
         p.memory_saver = saved.memory_saver
         p.ad_block = saved.ad_block
+        p.pause_history = saved.pause_history
         p.search_engine = if saved.search_engine <= 2 { saved.search_engine } else { 0 }
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
@@ -268,7 +271,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(handle) { w => w.site_zooms.clone() }
         let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
-            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,search_engine:p.search_engine,
+            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,pause_history:p.pause_history,search_engine:p.search_engine,
             pairs:move pairs,space_name,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines })
     }
     if approved.is_some() {
@@ -297,6 +300,24 @@ pub fn Profile.clear_site_visits(mut p:Profile,handle:u64,temporary:bool,names:V
     std.hot.with_box_mut<Window,bool>(handle) { mut w => w.clear_hosts(names) }
 }
 
+// Persist an empty history to both library copies before clearing the in-memory
+// visits and closed-tab undo stack. Bookmarks stay untouched.
+pub fn Profile.clear_all_history(mut p:Profile,handle:u64) -> bool needs { Archive } {
+    if p.fd < 0 || p.pending || p.links.blocked { return false }
+    let candidate = std.hot.with_box<Window,Library>(handle) { w => w.library.clone() }
+    candidate.history.clear()
+    if !candidate.valid() { return false }
+    if !p.links.replace(std.json.encode(candidate)) {
+        p.links.dirty = true
+        return false
+    }
+    std.hot.with_box_mut<Window,()>(handle) { mut w =>
+        w.library.history.clear()
+        w.closed.clear()
+    }
+    true
+}
+
 // Coalesce edits while the single background writer is busy. The idle
 // loop only checks counters. Shutdown always drains before the last save.
 pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
@@ -321,10 +342,11 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     let space_count = std.hot.with_box<Window,u64>(handle) { w => w.parked_spaces.len()+1 }
     if pair_changed || revision != p.revision || active != p.active || space_id != p.space_id ||
             space_count != p.space_count || p.memory_saver != b.memory_saver ||
-            p.ad_block != b.ads.wanted() || p.search_engine != b.search_engine ||
+            p.ad_block != b.ads.wanted() || p.pause_history != b.pause_history || p.search_engine != b.search_engine ||
             p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {
         p.memory_saver = b.memory_saver
         p.ad_block = b.ads.wanted()
+        p.pause_history = b.pause_history
         p.search_engine = b.search_engine
         p.revision = revision
         p.active = active

@@ -53,6 +53,8 @@ pub struct NativeWindow {
     warm:WarmViews = WarmViews {}
     titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
+    pause_history:bool = false
+    clear_history_phase:u64 = 0
     ads:AdBlock = AdBlock {}
     ad_silent:bool = false
     ad_allowed:Vec<str> = []
@@ -115,7 +117,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy } {
     for key in [c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
         c"arteryTripView",c"arteryLinkPeer",c"arteryTripEscape",c"arteryTripHome",c"arteryTripReturn",c"arteryTripPress",
-        c"arteryLayout",c"arteryFillTicket",c"arteryCommand:"] {
+        c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
     clear_ad_request(b.window)
@@ -273,7 +275,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
         b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,wait)
     }
-    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.files.transferring() ||
+    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
         wait = std.num.min(150u64,wait)
     }
@@ -344,7 +346,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
             if b.titles.request(update,now) { b.dirty = true }
             let arrived = b.pages[i].visit
             b.pages[i].visit = false
-            if !b.temporary && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
+            if !b.temporary && !b.pause_history && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
         }
         b.sync_page_zoom(i)
         if active {
@@ -442,6 +444,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.inspectable = inspectable
         d.state.background_live_tabs = bg_live
         d.state.custom_engines = custom_engines.clone()
+        d.state.pause_history = b.pause_history
         d.state.sleepable_tabs = sleepable
     }
     b.project_ad_site()

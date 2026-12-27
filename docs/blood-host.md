@@ -1,4 +1,4 @@
-# Artery Blood 0.65.0 for macOS
+# Artery Blood 0.66.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,18 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.66 verification
+
+Artery Blood 0.66.0 (build 51) completes **0.16 library and navigation parity** in the standalone Blood host:
+
+- **Pause History (`Library → Pause History` and ⌘K)**: stops recording new visits in regular windows, persists in `window-v1.json` and portable settings snapshots (backward-compatibly defaulting to `false`), and shows its checkmark state in the Library menu.
+- **Clear History… (`Library → Clear History…` and ⌘K)**: presents a native destructive confirmation sheet (Cancel default) and commits an empty history to both `library-v1.json` and `.recovery` atomically before clearing in-memory history and recently closed tabs, leaving open tabs, bookmarks, back lists and WebKit site data untouched.
+- **Show Session Folder in Finder (`Library` & ⌘K)**: wired to `NSWorkspace.activateFileViewerSelectingURLs:` for the regular profile directory, refusing private windows.
+- **Search Open Tabs (`⇧⌘A`)** in Browse and **Trackpad Pinch Magnification (`setAllowsMagnification:`)** on `WKWebView`.
+- [Core checks](results/blood-host/0.66/core.log) passed 161/161 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.66/detached.log) verified normal visit recording, Pause History suppressing new visits and surviving `Profile.checkpoint` / `open_profile`, and `Profile.clear_all_history` persisting empty history on disk while preserving saved bookmarks and clearing closed tabs.
+- [Linkage inspection](results/blood-host/0.66/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive Clear History sheets, Finder reveal and physical pinch gestures remain pending desktop approval.
 
 ## 0.65 verification
 

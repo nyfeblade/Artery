@@ -23,7 +23,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
-ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom")
+ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -255,6 +255,7 @@ def profiles(root, port):
     (root / "zoom").mkdir(mode=0o700)
     (root / "settings").mkdir(mode=0o700)
     (root / "settings_profile").mkdir(mode=0o700)
+    (root / "history").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name
@@ -305,6 +306,8 @@ def main():
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1
     expected[("settings-zoom", "site", "")] = 1
+    expected[("history-1", "site", "")] = 1
+    expected[("history-2", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

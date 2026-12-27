@@ -1,0 +1,31 @@
+namespace artery
+
+test "history controls appear only in regular windows and toggle Pause/Resume labels" {
+    let s = Chrome { can_show_folder:true, pause_history:false }
+    let search = build_search(s,Library {},false,0)
+    search.filter("pause history")
+    assert search.result(0).command == "pauseHistory" && search.result(0).title == "Pause History"
+    search.filter("clear history")
+    assert search.result(0).command == "clearHistory"
+    search.filter("session folder")
+    assert search.result(0).command == "sessionFolder"
+
+    s.pause_history = true
+    let resumed = build_search(s,Library {},false,0)
+    resumed.filter("resume history")
+    assert resumed.result(0).command == "pauseHistory" && resumed.result(0).title == "Resume History"
+
+    s.private_mode = true
+    let hidden = build_search(s,Library {},false,0)
+    for row in hidden.rows {
+        assert row.command != "pauseHistory" && row.command != "clearHistory" && row.command != "sessionFolder"
+    }
+
+    // Portable settings preserve pause_history while defaulting to false for older snapshots.
+    let cfg = BrowserSettings { pause_history:true }
+    let encoded = encode_settings(cfg)
+    let .Some(decoded) = decode_settings(std.bytes.of_str(encoded)) else { assert false; return }
+    assert decoded.pause_history
+    let .Some(old) = decode_settings(std.bytes.of_str("{\"version\":1,\"ad_block\":true}")) else { assert false; return }
+    assert !old.pause_history && old.ad_block
+}

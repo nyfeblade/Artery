@@ -633,6 +633,77 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     std.sys.Stdio.eprintln("PASS Custom search keywords, portable settings export/import, live zoom apply and profile persistence verified")
 }
 
+// Pause History must prevent recording new visits and persist across restarts;
+// Clear History must atomically clear history on disk and in memory along with
+// recently closed tabs while preserving bookmarks.
+priv fn check_history_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    let p = open_profile("$root/history",mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    assert w.library.bookmark(Link { url:"https://keep-bookmark.test/",title:"Saved Keep" })
+    let extra = w.session.open(true)
+    assert w.session.update(extra,"https://closed.test/one","Closed One")
+    let _ = w.close(extra)
+    assert w.closed.len() == 1
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+
+    // Unpaused: visit records normally.
+    read_fixture(app,loop_ref,b.pages[0].view,local,"history-1")
+    let _ = b.pages[0].refresh(b.handle)
+    assert !b.pause_history && b.pages[0].remember(b.handle,true)
+    b.library_dirty = true
+    assert std.hot.with_box<Window,u64>(b.handle) { win => win.library.history.len() } == 1
+
+    // Paused: second visit is NOT recorded.
+    b.pause_history = true
+    read_fixture(app,loop_ref,b.pages[0].view,local,"history-2")
+    let _ = b.pages[0].refresh(b.handle)
+    if !b.pause_history { let _ = b.pages[0].remember(b.handle,true) }
+    assert std.hot.with_box<Window,u64>(b.handle) { win => win.library.history.len() } == 1
+
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+    close_model(move b)
+
+    // Reopen profile: pause_history persisted, 1 visit and 1 bookmark present.
+    let w2 = restore([])
+    let p2 = open_profile("$root/history",mut w2)
+    assert p2.fd >= 0 && p2.pause_history && w2.library.history.len() == 1 && w2.library.saved.len() == 1
+    let c2 = w2.session.open(true)
+    assert w2.session.update(c2,"https://closed.test/two","Closed Two")
+    let _ = w2.close(c2)
+    assert w2.closed.len() == 1
+    let h2 = std.hot.box_new(move w2)
+    assert p2.clear_all_history(h2)
+    let ok_cleared = std.hot.with_box<Window,bool>(h2) { win =>
+        win.library.history.is_empty() && win.closed.is_empty() && win.library.saved.len() == 1
+    }
+    assert ok_cleared
+    std.hot.box_drop<Window>(h2)
+    assert commit_file("$root/history/window.open",[]) && Archive.release(p2.fd) == 0
+
+    // Reopen again from disk: history is empty on disk while bookmark survived.
+    let w3 = restore([])
+    let p3 = open_profile("$root/history",mut w3)
+    assert p3.fd >= 0 && w3.library.history.is_empty() && w3.library.saved.len() == 1 && w3.library.saved[0].url == "https://keep-bookmark.test/"
+    assert commit_file("$root/history/window.open",[]) && Archive.release(p3.fd) == 0
+    std.sys.Stdio.eprintln("PASS Pause History persisted and blocked new visits; Clear History cleared visits and closed tabs while keeping bookmarks")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -729,6 +800,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_media_and_inspector(app,loop_ref,local)
             check_engines_and_settings(app,loop_ref,local,profiles)
+            check_history_controls(app,loop_ref,local,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

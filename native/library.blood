@@ -40,3 +40,82 @@ pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) nee
         b.until = Apple.clock(8)+1600000000
     } else if toggle { b.warning = "Couldn’t save this page" }
 }
+
+pub fn NativeWindow.confirm_clear_history(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.temporary { b.notify("No history in this window"); return }
+    if b.clear_history_phase != 0 || Apple.sheet(b.window).is_some() { return }
+    let alert = Apple.make(Apple.alert_class())
+    defer Apple.release(alert)
+    let heading = apple_string("Clear Artery history?")
+    let body = apple_string("This removes recent visits and the list of closed tabs. Open tabs, bookmarks, WebKit page navigation and site data stay on this Mac.")
+    let cancel = apple_string("Cancel")
+    let confirm = apple_string("Clear History")
+    let enter = apple_string("\r")
+    defer Apple.release(heading)
+    defer Apple.release(body)
+    defer Apple.release(cancel)
+    defer Apple.release(confirm)
+    defer Apple.release(enter)
+    Apple.alert_heading(alert,heading)
+    Apple.alert_body(alert,body)
+    let keep = Apple.alert_button(alert,cancel)
+    let remove = Apple.alert_button(alert,confirm)
+    Apple.set_key(keep,enter)
+    Apple.destructive(remove,true)
+    if Apple.event_window(alert) is .Some(sheet) { Apple.default_button(sheet,Apple.cell(keep)) }
+    let number = Apple.window_number(b.window)
+    let ticket = Apple.clock(8)
+    if ticket == 0 { ticket = 1 }
+    b.clear_history_phase = 1
+    set_associated_number(b.window,Apple.selector(c"arteryClearHistoryTicket"),ticket)
+    set_associated_number(b.window,Apple.selector(c"arteryClearHistoryReply"),0)
+    Apple.attach(b.window,Apple.selector(c"arteryClearHistoryAlert"),alert,1)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryClearHistoryTicket")) == ticket {
+                set_associated_number(w,Apple.selector(c"arteryClearHistoryReply"),if code == 1001 { 1 } else { 2 })
+                wake_app()
+            }
+        }
+    })
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.poll_clear_history(mut b:NativeWindow,mut profile:Profile) needs { Apple,Archive } {
+    if b.clear_history_phase == 0 { return }
+    if b.clear_history_phase == 1 {
+        let reply = associated_number(b.window,Apple.selector(c"arteryClearHistoryReply"))
+        if reply == 0 { return }
+        Apple.associate(b.window,Apple.selector(c"arteryClearHistoryAlert"),.None,1)
+        Apple.associate(b.window,Apple.selector(c"arteryClearHistoryReply"),.None,1)
+        Apple.associate(b.window,Apple.selector(c"arteryClearHistoryTicket"),.None,1)
+        if reply != 1 { b.clear_history_phase = 0; return }
+        b.clear_history_phase = 2
+    }
+    if b.clear_history_phase == 2 {
+        if profile.pending { return }
+        b.clear_history_phase = 0
+        if profile.clear_all_history(b.handle) {
+            b.notify("History cleared")
+            b.notice_kind = 1
+        } else {
+            b.notify("Couldn’t clear history")
+        }
+        b.dirty = true
+    }
+}
+
+pub fn NativeWindow.show_session_folder(mut b:NativeWindow) needs { Apple } {
+    if b.temporary { b.notify("No session files in this window"); return }
+    let folder = support_folder()
+    if folder.is_empty() { b.notify("Couldn’t open the session folder"); return }
+    let path = apple_string(folder)
+    defer Apple.release(path)
+    if !Apple.exists(Apple.manager(Apple.files_class()),path) {
+        b.notify("Couldn’t open the session folder")
+        return
+    }
+    let url = Apple.package_url(Apple.url_class(),path,true)
+    Apple.reveal(Apple.workspace(Apple.workspace_class()),Apple.single(Apple.list_class(),url))
+}
