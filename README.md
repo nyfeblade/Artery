@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.40.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.41.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -10,7 +10,7 @@ Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the
 
 Use **⌘1–⌘8** for the first eight tabs in order, starting with your pins. **⌘9** always goes to the last tab. Look for [shortcut hints in ⌘K](docs/blood-host.md#038-verification) or choose **Browse → Go to Tab**.
 
-While you switch quickly, Artery Blood keeps recent pages ready to show. It releases those extra views after a short pause. The [100-tab measurements](docs/blood-host.md#040-verification) distinguish seeing the page from seeing its first update.
+Artery Blood briefly keeps recent pages ready for fast switching. To use less memory, choose **Browse → Memory Saver** or type **memory saver** in ⌘K. It keeps your live tabs and drafts and limits how many views stay ready to display. See the [100-tab comparison](docs/blood-host.md#041-verification).
 
 If several numbered jumps or **⇧⌘]** and **⇧⌘[** presses arrive together, Artery opens just the destination. Skipped tabs stay asleep. Press **⌘K**, **⌘L** or **⌘T** and start typing while the page loads.
 

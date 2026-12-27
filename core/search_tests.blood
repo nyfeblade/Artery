@@ -288,6 +288,21 @@ test "palette tab key hints use display position even when recency changes resul
     }
 }
 
+test "memory saver search follows the active window and the host capability" {
+    for on in [false,true] {
+        let s = Chrome { memory_saver:.Some(on) }
+        let search = build_search(s,Library {},false,0)
+        for query in ["memory saver","ram","performance"] {
+            search.filter(query)
+            assert search.result(0).command == "memorySaver"
+            assert search.result(0).title == (if on { "Turn Off Memory Saver" } else { "Turn On Memory Saver" })
+        }
+    }
+    let other = build_search(Chrome {},Library {},false,0)
+    other.filter("memory saver")
+    for i in 0..other.order.len() { assert other.result(i).command != "memorySaver" }
+}
+
 test "Passwords is an explicit Mac app command even beside an identically titled page" {
     let s = Chrome { mac_passwords:true }
     let id = s.session.open(false)

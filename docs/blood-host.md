@@ -1,4 +1,4 @@
-# Artery Blood 0.40.0 for macOS
+# Artery Blood 0.41.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,14 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Memory Saver
+
+Open **Browse → Memory Saver** or press **⌘K**, type **memory saver** and press Return. A checkmark in Browse shows when it’s on. Choose it again to turn it off. The regular window remembers your choice. A private window copies it when it opens. Changes there last until you close that window.
+
+By default Artery keeps several recent tabs ready to display while you switch quickly. With Memory Saver on, it keeps up to one extra view when you alternate between two live pages. Opening a blank tab or moving on to a third tab releases the extra view. Returning to another tab may take longer. This setting leaves the documents open. It never reloads a page to save memory. An unsaved draft can still be lost if WebKit stops or the browser quits.
+
+Either way, Low Power Mode disables retention. When macOS reports elevated memory pressure, Artery stops keeping additional views until the system reports normal. The checkmark reflects your own preference.
 
 ## Camera and microphone
 
@@ -193,7 +201,7 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 
 The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
 
-- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. A 0.17 window without pair data opens with the original tabs. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
+- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
 - Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
@@ -205,6 +213,7 @@ The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read
 
 - [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
 - [Recent views](../core/warm_views.blood) stay hidden in the foreground window during quick switches. Artery detaches them after 1.5 seconds without another eligible switch. Each hidden view expires after 15 seconds even if switching continues. The live document stays in memory after detachment. Artery takes no screenshots of pages.
+- A [Blood callback](../native/pressure.blood) on the main queue listens for [macOS memory pressure](https://developer.apple.com/documentation/dispatch/dispatchsource/makememorypressuresource%28eventmask%3Aqueue%3A%29). It changes which views Artery can retain on the next switch. Existing views expire on schedule, in line with [Apple’s guidance](https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/dispatch/source.h). If the listener cannot start, Artery leaves retention off.
 - [cocoa.blood](../native/cocoa.blood) declares the Objective-C classes, messages and native functions. [events.blood](../native/events.blood) registers the menu target, navigation delegate and WebKit observers. Changes to the title, address, theme color or background wake the app, even when a page is detached. The callbacks queue one refresh per batch and preserve the order of navigation events. [pages.blood](../native/pages.blood) handles URLs, titles, view lifetimes and page colors.
 - [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and the three tab-switching shortcuts from the focused web window to the installed Browse commands. Artery holds any following key events from the same batch until it can [check the destination](../native/handoff_checks.blood). The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
 - [palette_input.blood](../native/palette_input.blood) routes navigation shortcuts from the Blood editor using the active window’s installed menu items. It also holds key events that follow Return on a highlighted live tab. It checks the selected tab against the visible result, lets WebKit process focus and repeats the document and responder checks before sending the events. A different selection cancels the handoff.
@@ -257,6 +266,63 @@ python3 tests/blood_bookmarks.py ".build/Artery Blood.app" library-keys.json
 python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
+```
+
+## 0.41 verification
+
+The default still favors quick returns. Memory Saver is optional. Both modes keep documents live and respect Low Power Mode. Neither mode uses snapshots or automatically unloads tabs.
+
+### What changed with 100 tabs
+
+One additional [window test](results/blood-host/0.41/incomplete.log) timed out after 150 seconds on tab 41 with a visible window and an empty title. No switches had started. We preserved the failure, reran the same configuration and used only completed runs for timing. The cause remains unresolved.
+
+These were separate launches of the [development executable](results/blood-host/0.41/linkage.txt) on an M1 Pro with 32 GB of memory, macOS 27.2.1, AC power and Low Power Mode off. The test opened the same 100 local pages in order. The first sample followed the last load. It can miss an earlier peak. The driver then waited 20 seconds before switching back to every tab and checking its draft.
+
+| Measurement | [Default](results/blood-host/0.41/idle-faster.json) | [Memory Saver](results/blood-host/0.41/idle-saver.json) |
+| --- | ---: | ---: |
+| At last load | 2,390 MiB | 1,448 MiB |
+| After about 3 seconds | 1,317 MiB | 1,304 MiB |
+| After about 16 seconds | 1,266 MiB | 1,262 MiB |
+| CPU time over about 6 seconds | 0.67 s | 0.19 s |
+| Interrupt wakeups per second | 361 | 268 |
+| Next Tab to page confirmation after the pause, p95 | 32.80 ms | 32.89 ms |
+
+The estimated footprint was **942 MiB smaller** with Memory Saver at the last load. The gap was about 4 MiB after 16 seconds. Each tab loaded once and all drafts survived.
+
+The measurements include Artery and estimated WebKit processes. Shared allocations can be counted twice. Each sample included all 100 WebContent processes. The short CPU interval starts about ten seconds after loading. It does not measure battery life. One pair of runs cannot establish a typical speed or memory cost.
+
+### What appeared on screen
+
+The [separate frame test](../tests/window_frames.py) used a temporary build with the same policy as the regular app. Each run visited every page once. It measured the first correct page marker and then the changed marker drawn on focus. Rapid tests issued the next shortcut after the previous document confirmed. Paced tests waited an additional 50 ms after confirmation. See the 0.40 method below for how the observer records overlapping and missing frames. Physical display latency remains unmeasured.
+
+| Next Tab | First p95 | Updated p95 | Confirmation p95 | Updates over 50 ms |
+| --- | ---: | ---: | ---: | ---: |
+| [Paced, default](results/blood-host/0.41/faster-paced.json) | 29.26 ms | 29.26 ms | 29.09 ms | 0 |
+| [Paced, saver](results/blood-host/0.41/saver-paced.json) | 36.86 ms | 36.86 ms | 33.62 ms | 0 |
+| [Rapid, default](results/blood-host/0.41/faster-burst.json) | 31.10 ms | 78.91 ms | 84.83 ms | 53 |
+| [Rapid, saver](results/blood-host/0.41/saver-burst.json) | 113.64 ms | 113.64 ms | 116.06 ms | 83 |
+
+The observer saw an updated marker for 396 of 400 switches. During rapid switching, the first marker arrived after the next shortcut began 36 times by default and 56 times with Memory Saver. The observer missed three rapid updates in the default run and one with Memory Saver. With Memory Saver the marker column went dark before 85 rapid and 26 paced destinations. Neither default run showed that transition. The paced runs had no overlaps. Percentiles use observed markers only.
+
+In a [separate typing test](results/blood-host/0.41/return-typing.json), Control–Tab alternated between two editors with 100 live tabs. All 100 edits arrived once in the intended drafts. Memory Saver kept at most one extra view and retained none while stepping in order through 100 different pages.
+
+### Why there are two modes
+
+We also [tried several policies](results/blood-host/0.41/experiments.json) on the same local workload before choosing the controls. The eight-view limit in `short` reached 153.07 ms for the first correct frame at p95 during rapid switching. Preparing the next three views in `neighbor` brought that number down to 32.10 ms among observations, but the observer missed seven pages and the updated marker took 171.24 ms at p95. A single-neighbor trial in `lean` lacked a fresh focus event on tab 2. Artery does no predictive attachment.
+
+The `paired` and `reserve` runs skipped retention for new tabs, with respective limits of eight and the full budget on live switches. Both took about 90 ms to show the first correct frame at p95 during rapid switching. The `deferred` build kept the first eight views until a slot opened. The first version of Memory Saver used one slot on every switch, even when no tab was revisited. In the `initial-saver-burst` run the first correct frame took 130.87 ms at p95. The `return-burst` prototype kept a slot only on a return to the last live page. It measured 24.49 ms, but 68 frames overlapped the following shortcut. The variation makes one run a poor predictor of the next. We picked the return policy because it skips unnecessary view changes and still keeps one page ready when moving back and forth. The tests above use the final implementation.
+
+### Verification and reproduction
+
+The [core checks](results/blood-host/0.41/core.log) passed all 78 tests in both Blood runners with the verdict cache off. The desktop interface was unchanged. All 269 [browser checks](results/blood-host/0.41/host.log) passed. The [app test](../native/memory_checks.blood) used ⌘K and the Browse menu and delivered synthetic warning, normal and critical signals through the same dispatch callback as the system listener. The test touched no other app and created no real system pressure. Live behavior under pressure still needs observation. The [profile check](../tests/blood_profile.py) exercised an isolated setting change, private windows, restart and a 100-tab archive without the preference. WebKit logged two empty-path diagnostics for declined downloads. The approved saves passed.
+
+Build with Blood 0.0.24. For each comparison run both commands with and without `--saver`, using distinct output paths. Add `--burst` for rapid switching in the frame test.
+
+```sh
+scripts/blood-host.sh --test
+exe=".build/Artery Blood.app/Contents/MacOS/ArteryBlood"
+python3 tests/blood_host.py "$exe" keys:100 .build/idle-saver.json --settle --family --saver
+scripts/blood-host.sh --test-frames keys:100 .build/frames-saver.json --saver
 ```
 
 ## 0.40 verification

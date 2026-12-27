@@ -52,6 +52,8 @@ Version 0.39.0 adds [download name recovery](blood-host.md#039-verification). Th
 
 Version 0.40.0 measures [what appears when changing tabs](blood-host.md#040-verification) and briefly keeps recently used WebKit views attached. Verify the cost on smaller Macs and larger displays. Investigate delayed page updates during rapid switching, WebKit wakeups after release and behavior under memory pressure.
 
+Version 0.41.0 adds [Memory Saver and a system pressure response](blood-host.md#041-verification). Compare both modes on smaller Macs with live calls, active media and large editors. Repeat under sustained real pressure and on battery before making energy or reliability claims.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -7,7 +7,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
     if check == "--verify" { assert port > 0 && port < 65536 }
     provide { std.Unsafe } {
-        provide { Apple, PaletteInput, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
+        provide { Apple, MemoryEvents, PaletteInput, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let temporary = check == "--private" || check == "--verify"
@@ -39,6 +39,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer Apple.release(navigation)
             let menu = install_menu(receiver,shortcuts(),navigation)
             let app = Apple.app(Apple.application_class())
+            let memory = pressure_source(false)
+            defer stop_pressure(memory)
+            if memory == 0 { set_pressure(2) }
+            if port != 0 { assert memory != 0 }
             let shortcuts_key = Apple.selector(c"arteryNavigationItems")
             Apple.attach(app,shortcuts_key,navigation,1)
             defer Apple.associate(app,shortcuts_key,.None,1)
@@ -62,11 +66,15 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             }
 
             let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
+            let signal = if workload == "memory" { pressure_source(true) } else { 0u64 }
+            defer stop_pressure(signal)
+            if workload == "memory" { assert signal != 0 }
             let test_port = if fixture == 0 { port } else { fixture }
             let via = if port != 0 { std.sys.Env.arg(3) ?? "" } else { "" }
             let trial = Trial {
                 base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,via,
                 settle:port != 0 && (std.sys.Env.arg(5) ?? "") == "settle",
+                signal,saver_test:port != 0 && (std.sys.Env.arg(7) ?? "") == "saver",
                 live_icons:port != 0 && (std.sys.Env.arg(4) ?? "") == "icons",
                 wake:workload == "wake",sweep:workload == "sweep",quick:workload == "quick",rapid:workload == "rapid",handoff:workload == "handoff",split_check:workload == "split",find_check:workload == "find",
                 navigation_check:workload == "navigation",art_check:workload == "art",icon_check:workload == "icons"
@@ -100,6 +108,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     defer Apple.drain(frame)
                     let quit = false
                     let add_private:Option<Look> = .None
+                    let private_saver = false
                     // Step-driven fixtures need regular turns. The wake, autosave,
                     // second window and live-page checks exercise production waits.
                     let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
@@ -171,6 +180,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             if windows[i].new_private && !windows[i].files.closing {
                                 windows[i].new_private = false
                                 add_private = .Some(windows[i].look)
+                                private_saver = windows[i].memory_saver
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 && !auth_test {
@@ -228,6 +238,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if other != 0 {
                             let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
                             view.look = look
+                            view.set_saver(private_saver)
                             view.update_menu()
                             view.refresh()
                             render(other)
@@ -263,6 +274,7 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
     browser.extension_supported = supported && !temporary
     if !temporary {
         browser.look = profile.look
+        browser.set_saver(profile.memory_saver)
         browser.warning = profile.warning.clone()
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored

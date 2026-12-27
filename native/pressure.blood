@@ -1,0 +1,56 @@
+namespace artery
+
+// The dispatch headers expose the source types and the main queue as
+// addresses of global objects. Resolve those constants once, at startup.
+extern service MemoryEvents {
+    fn object(scope:i64,name:std.ffi.CStr) -> u64 = "dlsym"
+    fn create(kind:u64,handle:u64,mask:u64,queue:u64) -> u64 = "dispatch_source_create"
+    fn context(source:u64,context:u64) = "dispatch_set_context"
+    @c_symbol("artery_memory_event") fn callback() -> std.ffi.CFn<fn(u64) -> ()>
+    fn handler(source:u64,callback:std.ffi.CFn<fn(u64) -> ()>) = "dispatch_source_set_event_handler_f"
+    fn flags(source:u64) -> u64 = "dispatch_source_get_data"
+    fn activate(source:u64) = "dispatch_activate"
+    fn cancel(source:u64) = "dispatch_source_cancel"
+    fn release(source:u64) = "dispatch_release"
+    fn merge(source:u64,flags:u64) = "dispatch_source_merge_data"
+}
+
+// Both the callback and the window code run on the main queue. Only change
+// admissions here. Let the normal timeout release previously hidden views.
+pub fn memory_pressure() -> bool needs { Apple } {
+    associated_number(Apple.app(Apple.application_class()),Apple.selector(c"arteryMemoryPressure")) != 0
+}
+
+pub fn set_pressure(flags:u64) needs { Apple } {
+    let elevated = pressure_state(memory_pressure(),flags)
+    set_associated_number(Apple.app(Apple.application_class()),Apple.selector(c"arteryMemoryPressure"),if elevated { 1 } else { 0 })
+}
+
+@c_fn("artery_memory_event")
+pub fn memory_event(source:u64) {
+    provide { Apple,MemoryEvents } {
+        set_pressure(MemoryEvents.flags(source))
+    }
+}
+
+// A separate data source exercises exactly this callback in the isolated
+// test window without generating any machine-wide pressure.
+pub fn pressure_source(fixture:bool) -> u64 needs { MemoryEvents } {
+    let queue = MemoryEvents.object(-2,c"_dispatch_main_q")
+    let kind = if fixture { MemoryEvents.object(-2,c"_dispatch_source_type_data_or") }
+        else { MemoryEvents.object(-2,c"_dispatch_source_type_memorypressure") }
+    if queue == 0 || kind == 0 { return 0 }
+    let source = MemoryEvents.create(kind,0,if fixture { 0 } else { 7 },queue)
+    if source != 0 {
+        MemoryEvents.context(source,source)
+        MemoryEvents.handler(source,MemoryEvents.callback())
+        MemoryEvents.activate(source)
+    }
+    source
+}
+
+pub fn stop_pressure(source:u64) needs { MemoryEvents } {
+    if source == 0 { return }
+    MemoryEvents.cancel(source)
+    MemoryEvents.release(source)
+}

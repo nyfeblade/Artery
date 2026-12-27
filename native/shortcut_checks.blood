@@ -104,6 +104,14 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
     let quick = t.via == "last" || t.via == "last-typing"
     let numbered = t.via == "number-typing"
     let typing = numbered || t.via == "typing" || t.via == "palette-typing" || t.via == "last-typing"
+    if t.saver_test && t.stage == 0 && t.loaded == 0 {
+        b.act(Request { name:"memorySaver" })
+    }
+    if t.saver_test {
+        assert b.memory_saver && b.warm.rows.len() <= 1
+        if t.loaded < t.live || (t.via == "keys" && t.live > 2) { assert b.warm.rows.is_empty() }
+        t.most_kept = std.num.max(t.most_kept,b.warm.rows.len())
+    }
     let palette = t.via == "palette" || t.via == "palette-typing"
     assert t.live == 2 || t.live == 10 || t.live == 100
     // Optional idle interval before the first return. Run the ordinary
@@ -281,6 +289,10 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         }
         if t.checked == t.live {
             assert b.pages.len() == t.live
+            if t.saver_test {
+                let count = t.most_kept
+                std.sys.Stdio.eprintln("SAVER $count")
+            }
             t.passed = true
             if quick || numbered {
                 for page in b.pages {

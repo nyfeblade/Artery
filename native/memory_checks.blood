@@ -1,0 +1,92 @@
+namespace artery
+
+// Deliver synthetic flags only to the isolated DATA_OR source. Real memory
+// warnings use the same main-queue callback and do not depend on the window.
+pub fn Trial.memory_checks(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,MemoryEvents,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let index = browse_index(b,"memorySaver")
+    let item = Apple.menu_entry(b.menu,index)
+    if t.ticks == 160 {
+        let stage = t.stage
+        std.sys.Stdio.eprintln("Waiting on Memory Saver at step $stage")
+    }
+    assert t.ticks < 350 && b.temporary && t.signal != 0
+    match t.stage {
+        0 => {
+            if !Apple.key(b.window) { return false }
+            assert !b.memory_saver && Apple.menu_state(item) == 0
+            press(b.window,"k",40,1048576)
+        }
+        1 => {
+            if !b.covered || !t.type_in(b,"memory saver",true) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.count() > 0 && d.state.palette.row(0).title == "Turn On Memory Saver"
+            }
+            press(b.window,"\r",36,0)
+        }
+        2 => {
+            if b.covered || !b.memory_saver { return false }
+            assert Apple.menu_state(item) == 1 && b.notice == "Memory Saver on"
+            b.load("$base/amber")
+        }
+        3 => {
+            if !ready(b,"amber ready") { return false }
+            b.act(Request { name:"new" })
+            assert Apple.parent(b.pages[0].view).is_none() && b.warm.rows.is_empty()
+            b.load("$base/basil")
+        }
+        4 => {
+            if !ready(b,"basil ready") { return false }
+            assert b.quick_tab == 1
+            b.act(Request { name:"select",id:1 })
+            assert b.warm.rows.len() <= 1
+            if Apple.key(b.window) && !Apple.low_power(Apple.process_info(Apple.process_class())) {
+                assert b.warm.rows.len() == 1
+            }
+            if !b.warm.rows.is_empty() {
+                assert b.warm.rows[0].id == 2 && Apple.hidden(b.pages[1].view)
+            }
+            std.sys.Stdio.eprintln("PASS ⌘K enabled Memory Saver, New Tab released the last view and returning kept at most one")
+            Apple.activate(b.menu,index)
+        }
+        5 => {
+            if b.memory_saver { return false }
+            assert Apple.menu_state(item) == 0 && b.notice == "Memory Saver off"
+            assert b.active == 1 && !memory_pressure()
+            std.sys.Stdio.eprintln("PASS Browse disabled Memory Saver and kept the original tab")
+            MemoryEvents.merge(t.signal,2)
+        }
+        6 => {
+            if !memory_pressure() { return false }
+            b.act(Request { name:"select",id:2 })
+            assert b.warm.rows.is_empty() && Apple.parent(b.pages[0].view).is_none()
+            MemoryEvents.merge(t.signal,1)
+        }
+        7 => {
+            if memory_pressure() { return false }
+            b.act(Request { name:"select",id:1 })
+            if Apple.key(b.window) && !Apple.low_power(Apple.process_info(Apple.process_class())) {
+                assert b.warm.rows.len() == 1 && b.warm.rows[0].id == 2
+            }
+            MemoryEvents.merge(t.signal,4)
+        }
+        8 => {
+            if !memory_pressure() { return false }
+            b.act(Request { name:"select",id:2 })
+            assert b.warm.rows.is_empty() && Apple.parent(b.pages[0].view).is_none()
+            MemoryEvents.merge(t.signal,1)
+        }
+        9 => {
+            if memory_pressure() { return false }
+            assert !b.memory_saver && b.active == 2 && b.pages.len() == 2
+            for page in b.pages { assert page.commits == 1 && page.finishes == 1 }
+            std.sys.Stdio.eprintln("PASS simulated warning and critical pressure stopped retention and normal restored it without a reload")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

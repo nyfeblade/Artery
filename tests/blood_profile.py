@@ -91,6 +91,7 @@ def check(app, port):
     assert marker.read_bytes() == b"" and path.read_bytes() == alt.read_bytes()
     assert saved["session"]["active"] == 2 and saved["session"]["tabs"][0]["pinned"]
     assert saved["mode"] == 2 and saved["layout"] == 1 and saved["backdrop"] == 3
+    assert saved["memory_saver"] is True
     assert all((f.stat().st_mode & 0o777) == 0o600 for f in root.iterdir())
     links = json.loads(library.read_bytes())
     assert links["history"][0]["url"].endswith("/first")
@@ -113,6 +114,8 @@ def check(app, port):
                 log.seek(0)
                 raise AssertionError(f"Private child failed, visits {visits}, log {log.read()[-1000:]}")
             assert visits == ["/second", "/private", "/isolated"], visits
+            assert json.loads(path.read_bytes())["memory_saver"] is True
+            print("PASS Memory Saver restored, inherited privately and changed without touching the regular profile", flush=True)
             assert proc.poll() is None and marker.read_bytes() == b"\1"
             before = {f.name: f.read_bytes() for f in root.iterdir()}
             run("locked")
@@ -187,6 +190,7 @@ def check(app, port):
     # Version 0.17 had no pairs field. Preserve the entire 100-tab window.
     saved.pop("pairs", None)
     saved.pop("backdrop", None)
+    saved.pop("memory_saver")
     saved["session"]["tabs"][84]["url"] = f"http://127.0.0.1:{port}/first?token=test#part"
     path.write_bytes(json.dumps(saved).encode())
     alt.write_bytes(path.read_bytes())

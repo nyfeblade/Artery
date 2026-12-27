@@ -259,7 +259,7 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 field.addEventListener("focus", report)
                 field.addEventListener("input", report)
                 requestAnimationFrame(() => field.focus())
-                </script>""".replace("QUICK_CHECK", "true" if workload in ("quick", "sweep") else "false")
+                </script>""".replace("QUICK_CHECK", "true" if workload in ("quick", "memory", "sweep") else "false")
         if self.path not in snippets:
             self.send_error(404)
             return
@@ -290,7 +290,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         import window_frames
         window_frames.validate(sys.argv[2:-1])
         marker = window_frames.MARKER
-    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick", "sweep")
+    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick", "memory", "sweep")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -317,7 +317,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert Pages.routes.count("/favicon.ico") == 2, Pages.routes
             assert [p for p in Pages.routes if p != "/favicon.ico"] == ["/amber", "/basil", "/deferred"], Pages.routes
             print("PASS 100 restored tabs, three page requests, two pin icon requests and none for skipped pages")
-        if workload == "quick":
+        if workload in ("quick", "memory"):
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "handoff":
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil", "/amber"]
@@ -354,6 +354,11 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                     if order[0] != count:
                         break
                 flags.append(",".join(map(str, order)))
+            saver = "--saver" in sys.argv[3:]
+            if saver:
+                if order is None:
+                    flags.append("")
+                flags.append("saver")
             measure = "--family" in sys.argv[3:]
             if measure:
                 import family
@@ -417,6 +422,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             print("Footprints at rest", counters["measurements"]["idle"])
             print("Idle counters", counters["interval"])
         result = {"order": [r[0] for r in records]}
+        if saver:
+            maxima = [int(line.split()[1]) for line in lines if line.startswith("SAVER ")]
+            assert len(maxima) == 1 and maxima[0] in (0, 1)
         if order is not None:
             assert result["order"] == order
         elif alternating:
@@ -491,6 +499,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
         if len(sys.argv) > 3 and not sys.argv[3].startswith("--"):
+            if saver:
+                result["memorySaver"] = {"maxKept": maxima[0]}
             if marker:
                 result["windowFrames"] = window_frames.analyze(lines, result["order"], sys.argv[4:])
             if measure:

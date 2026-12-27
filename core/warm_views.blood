@@ -26,6 +26,29 @@ pub fn WarmViews.deadline(views:WarmViews) -> u64 {
     if views.rows.is_empty() { 0 } else { std.num.min(views.idle,views.rows[0].expires) }
 }
 
+// Spend a single slot only when returning to a live tab. Stepping through a
+// list should not create and immediately evict a spare view on every key.
+pub fn recent_limit(allowance:u64,saver:bool,last:u64,target:u64) -> u64 {
+    if !saver { allowance } else if target != 0 && target == last && allowance != 0 { 1 } else { 0 }
+}
+
+pub fn pressure_state(previous:bool,flags:u64) -> bool {
+    if (flags & 6) != 0 { true } else if (flags & 1) != 0 { false } else { previous }
+}
+
+test "memory saver reserves only a live return and respects a zero allowance" {
+    assert recent_limit(72,false,0,0) == 72 && recent_limit(72,false,8,1) == 72
+    assert recent_limit(72,true,0,0) == 0 && recent_limit(72,true,8,8) == 1
+    assert recent_limit(72,true,8,1) == 0 && recent_limit(72,true,8,0) == 0
+    assert recent_limit(0,true,3,3) == 0 && recent_limit(0,false,1,2) == 0
+}
+
+test "pressure stays elevated until the system reports normal" {
+    assert pressure_state(false,2) && pressure_state(false,4)
+    assert pressure_state(false,5) && pressure_state(true,0)
+    assert !pressure_state(true,1) && !pressure_state(false,0)
+}
+
 pub fn WarmViews.forget(mut views:WarmViews,id:u64) {
     for i in 0..views.rows.len() {
         if views.rows[i].id == id {

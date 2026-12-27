@@ -6,6 +6,14 @@ pub fn NativeWindow.view_for(b:NativeWindow,id:u64) -> Option<Cocoa> {
     .Some(b.pages[i].view)
 }
 
+pub fn NativeWindow.set_saver(mut b:NativeWindow,enabled:bool) needs { Apple } {
+    if b.memory_saver == enabled { return }
+    b.memory_saver = enabled
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.memory_saver = .Some(enabled) }
+    if enabled && !b.warm.rows.is_empty() { b.arrange() }
+    b.dirty = true
+}
+
 // Keep the last displayed surface available while stepping rapidly between
 // tabs. WebKit still receives visibility changes. No page image is copied.
 priv fn NativeWindow.view_limit(b:NativeWindow,rect:Rect) -> u64 needs { Apple } {
@@ -69,14 +77,15 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
     let now = Apple.clock(8)
     b.warm.forget(left)
     b.warm.forget(right)
-    let ordinary = if b.index(left) is .Some(i) { b.pages[i].opener == 0 && b.pages[i].addon.is_none() } else { true }
+    let destination = b.index(left)
+    let ordinary = if destination is .Some(i) { b.pages[i].opener == 0 && b.pages[i].addon.is_none() } else { true }
     let limit = if ordinary && right == 0 && b.mounted_right == 0 && rect.w == b.bounds.w && rect.h == b.bounds.h {
-        b.view_limit(rect)
+        recent_limit(b.view_limit(rect),b.memory_saver,b.quick_tab,if destination.is_some() { left } else { 0 })
     } else { 0u64 }
     b.trim_views(now,limit)
     for old in [b.mounted_left,b.mounted_right] {
         if old != 0 && old != left && old != right {
-            b.leave_view(old,now,limit != 0)
+            b.leave_view(old,now,limit != 0 && !memory_pressure())
         }
     }
     b.trim_views(now,limit)

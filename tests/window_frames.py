@@ -32,8 +32,9 @@ MARKER = """<script>
 def validate(args):
     if (not __debug__ or len(args) < 2 or args[0] not in ("keys:100", "palette-icons:100")
             or args[1].startswith("-") or not args[1].endswith(".json")
-            or set(args[2:]) - {"--detach", "--burst", "--settle"}):
-        raise SystemExit("Use scripts/blood-host.sh --test-frames keys:100 output.json [--detach] [--burst] [--settle]")
+            or {"--detach", "--saver"}.issubset(args[2:])
+            or set(args[2:]) - {"--detach", "--burst", "--settle", "--saver"}):
+        raise SystemExit("Use scripts/blood-host.sh --test-frames keys:100 output.json [--detach | --saver] [--burst] [--settle]")
 
 
 def stage(root, options):
@@ -99,7 +100,7 @@ def analyze(lines, order, options):
     assert all(a[0] <= b[0] for a, b in zip(samples, samples[1:]))
     kept, = rows("KEPT")
     assert len(kept) == 1 and 0 <= kept[0] < 100
-    if "--detach" in options:
+    if "--detach" in options or "--saver" in options:
         assert not kept[0]
     result = dict(kept=kept[0], burst="--burst" in options, detached="--detach" in options,
                   sampleCount=len(samples), firstMs=[], updatedMs=[], darkBefore=[], lightBefore=[],
