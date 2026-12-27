@@ -1,8 +1,20 @@
-# Artery
+# Artery — an open-source Blood browser for macOS
 
-**macOS · Apple Silicon · Blood host 0.47.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+Artery is a web browser for Apple Silicon Macs written in [Blood](https://github.com/anomalyco/blood). Blood UI draws the interface. WebKit renders websites.
 
-Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
+**[Build Artery](#build-and-run) · [Browser guide](docs/blood-host.md) · [Development handoff](AGENTS.md) · [MIT license](LICENSE)**
+
+![Artery browser on macOS showing six sidebar pins, vertical tabs and the red Ribbon background](docs/results/blood-host/0.45/new-tab.png)
+
+Explore a link beside your work with **Side Trips**, keep favorite sites in the sidebar and open a URL, switch tabs or run a command with **⌘K**. The preview runs on macOS 15 or later. The screenshot shows a Blood UI test scene with sample tabs.
+
+## What runs in Blood?
+
+The **Artery Blood 0.47.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+
+Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
+
+## Using the Blood browser
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
@@ -52,12 +64,12 @@ The desktop alpha uses a Swift host in a separate sandbox. The feature guide bel
 
 ## Build and run
 
-Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.24 on your path.
+Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.25 on your path.
 
 ```sh
 git clone https://github.com/nyfeblade/Artery.git
 cd Artery
-blood pkg fetch
+blood pkg fetch --frozen
 ```
 
 Build the Blood host and run core checks without opening windows from a checkout containing `native/`.
@@ -204,7 +216,7 @@ The normal window saves URLs, titles, order, pins and selection in two local JSO
 
 ## Tests and packaging
 
-Use Blood 0.0.24, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
+Use Blood 0.0.25, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
 
 ```sh
 scripts/alpha.sh

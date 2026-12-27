@@ -1,10 +1,12 @@
 # Where Blood runs
 
-Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules and session model. WebKit renders sites. Swift starts the macOS process and connects those two parts to the operating system.
+The [primary macOS browser](blood-host.md) starts in [Blood](../native/main.blood). Blood 0.0.25 handles the app lifecycle, browser interface, session state and calls to macOS frameworks. WebKit handles page rendering and JavaScript. This target links the core directly into the executable.
+
+## Desktop alpha
+
+The older comparison target in `mac/` starts in Swift and loads the same Blood core. The rest of this document describes that target unless otherwise specified.
 
 [The build](../scripts/build.sh) compiles the Blood package into a native arm64 library inside the app at `Contents/Frameworks/libArtery.dylib`. A generated C header describes the calls from Swift. The local build signs the library and the bundle separately. There is no interpreter or server to start.
-
-The [separate Blood executable](blood-host.md) takes over from the Swift layer for a temporary browsing session. It links the core into the executable and registers its own menu and navigation callbacks. The descriptions below refer to the desktop alpha unless otherwise specified.
 
 ## Follow a keystroke
 

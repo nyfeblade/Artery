@@ -276,7 +276,7 @@ Blood 0.0.24 rejected the fetched `objc` package’s class-builder functions bec
 
 ## Build and verify
 
-Use the official Blood 0.0.24 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
+Use the official Blood 0.0.25 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
 
 ```sh
 blood pkg fetch
