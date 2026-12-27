@@ -1,0 +1,41 @@
+namespace artery
+
+test "portable settings encode, decode, validate strictly and omit browsing history or tabs" {
+    let settings = BrowserSettings {
+        mode:2,
+        layout:1,
+        backdrop:4,
+        memory_saver:true,
+        ad_block:true,
+        search_engine:1,
+        custom_engines:[SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" }],
+        site_zooms:[SiteZoom { host:"example.org",level:125 }]
+    }
+    assert settings.valid()
+    let encoded = encode_settings(settings)
+    assert !encoded.is_empty() && !encoded.contains("tabs") && !encoded.contains("history") && !encoded.contains("saved")
+    let .Some(decoded) = decode_settings(std.bytes.of_str(encoded)) else { assert false; return }
+    assert decoded.mode == 2 && decoded.layout == 1 && decoded.backdrop == 4
+    assert decoded.memory_saver && decoded.ad_block && decoded.search_engine == 1
+    assert decoded.custom_engines.len() == 1 && decoded.custom_engines[0].keyword == "gh"
+    assert decoded.site_zooms.len() == 1 && site_zoom_for(decoded.site_zooms,"example.org") == 125
+
+    // Minimal v1 JSON uses safe defaults for omitted fields.
+    let .Some(minimal) = decode_settings(std.bytes.of_str("{\"version\":1}")) else { assert false; return }
+    assert minimal.mode == 0 && minimal.layout == 0 && minimal.custom_engines.is_empty() && minimal.site_zooms.is_empty()
+
+    // Invalid versions, out-of-range fields, bad templates or unnormalized zoom entries are refused.
+    for bad in [
+        "",
+        "{",
+        "{\"version\":2}",
+        "{\"version\":1,\"mode\":9}",
+        "{\"version\":1,\"backdrop\":7}",
+        "{\"version\":1,\"search_engine\":5}",
+        "{\"version\":1,\"custom_engines\":[{\"keyword\":\"x\",\"name\":\"X\",\"template\":\"http://a.test/?q=%s\"}]}",
+        "{\"version\":1,\"site_zooms\":[{\"host\":\"example.org\",\"level\":100}]}"
+    ] {
+        assert decode_settings(std.bytes.of_str(bad)).is_none()
+    }
+    assert default_settings().valid()
+}

@@ -461,6 +461,43 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.set_search_engine(engine)
         let name = engine_name(engine)
         b.notify(if b.temporary { "$name for this window" } else { "Search with $name" })
+    } else if cmd == "addSearchEngine" {
+        if b.temporary { return }
+        let added_name = ""
+        for preset in preset_engines() {
+            if preset.keyword == r.value {
+                let ok = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+                    if add_custom_engine(mut w.custom_engines,preset) {
+                        w.tabs_revision += 1
+                        true
+                    } else { false }
+                }
+                if ok { added_name = preset.name.clone() }
+                break
+            }
+        }
+        if !added_name.is_empty() {
+            let kw = r.value.clone()
+            b.notify("Added $added_name search (?$kw)")
+        }
+    } else if cmd == "removeSearchEngine" {
+        if b.temporary { return }
+        let removed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+            if remove_custom_engine(mut w.custom_engines,r.value) {
+                w.tabs_revision += 1
+                true
+            } else { false }
+        }
+        if removed {
+            let kw = r.value.clone()
+            b.notify("Removed search shortcut ?$kw")
+        }
+    } else if cmd == "exportSettings" || cmd == "importSettings" {
+        b.begin_settings(cmd == "exportSettings")
+    } else if cmd == "resetPreferences" {
+        if b.apply_settings(default_settings()) {
+            b.notify("Preferences reset to defaults")
+        }
     } else if cmd == "retryAds" || cmd == "disableAds" {
         if b.ads.unavailable { b.set_ads(cmd == "retryAds",.User) }
     } else if cmd == "adBlock" {

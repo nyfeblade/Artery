@@ -548,6 +548,91 @@ priv fn check_media_and_inspector(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Media suspension, background media pause and per-tab Web Inspector verified on live WebKit views")
 }
 
+// Custom search engines, quick keywords and portable settings export/import must
+// validate strictly, refuse overwrites, apply live zoom immediately without disturbing
+// open tabs, round-trip through window-v1.json and reset cleanly to defaults.
+priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w1 = restore([])
+    assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" })
+    assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"docs",name:"Local Docs",template:"https://docs.example.test/search?q=%s" })
+    assert set_site_zoom(mut w1.site_zooms,"localhost",150)
+    assert set_site_zoom(mut w1.site_zooms,"127.0.0.1",90)
+    assert destination_with("?g blood lang",0,w1.custom_engines) == "https://www.google.com/search?q=blood%20lang"
+    assert destination_with("?gh artery",0,w1.custom_engines) == "https://github.com/search?q=artery"
+    assert destination_with("?docs macro",0,w1.custom_engines) == "https://docs.example.test/search?q=macro"
+    let b1 = detached_model(std.hot.box_new(move w1),false)
+    b1.look = Look { mode:2,layout:1,backdrop:3 }
+    b1.set_saver(true)
+    b1.set_search_engine(1)
+
+    let export_path = "$root/settings/exported.json"
+    assert b1.export_settings_file(export_path,"")
+    // Exclusive publish must refuse to overwrite an existing settings file.
+    assert !b1.export_settings_file(export_path,"")
+    close_model(move b1)
+
+    // Open a fresh window with an existing live page and an unrelated second tab.
+    let w2 = restore([])
+    let p = open_profile("$root/settings_profile",mut w2)
+    assert p.fd >= 0 && !p.tabs.blocked
+    let keep_tab = w2.session.open(true)
+    assert w2.session.update(keep_tab,"https://keep.test/work","Keep Me")
+    let b2 = detached_model(std.hot.box_new(move w2),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b2.config)
+    let observer = listener(b2.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b2.pages.push(move page)
+    read_fixture(app,loop_ref,b2.pages[0].view,local,"settings-zoom")
+    let _ = b2.pages[0].refresh(b2.handle)
+    b2.sync_page_zoom(0)
+    assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 100
+
+    // Import portable settings: preferences and live page zoom update immediately,
+    // while existing tabs stay untouched.
+    assert b2.import_settings_file(export_path)
+    assert b2.look.mode == 2 && b2.look.layout == 1 && b2.look.backdrop == 3
+    assert b2.memory_saver && b2.search_engine == 1
+    assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 150
+    let ok_tabs = std.hot.with_box<Window,bool>(b2.handle) { w =>
+        w.session.tabs.len() == 2 && w.session.tabs[1].url == "https://keep.test/work" &&
+            w.custom_engines.len() == 2 && site_zoom_for(w.site_zooms,"127.0.0.1") == 90
+    }
+    assert ok_tabs
+
+    // Reject a corrupt settings file without mutating current preferences.
+    let bad_path = "$root/settings/bad.json"
+    assert commit_file(bad_path,std.bytes.of_str("{\"version\":1,\"custom_engines\":[{\"keyword\":\"x\",\"name\":\"X\",\"template\":\"http://bad.test/?q=%s\"}]}"))
+    assert !b2.import_settings_file(bad_path)
+    assert b2.look.mode == 2 && b2.search_engine == 1
+
+    // Persist through Profile.checkpoint and verify custom_engines round-trip.
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b2,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+
+    // Reset Preferences to Defaults restores defaults and returns live zoom to 100%.
+    assert b2.apply_settings(default_settings())
+    assert b2.look.mode == 0 && b2.look.layout == 0 && !b2.memory_saver && b2.search_engine == 0
+    assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 100
+    close_model(move b2)
+
+    let reopened = restore([])
+    let p2 = open_profile("$root/settings_profile",mut reopened)
+    assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
+    assert site_zoom_for(reopened.site_zooms,"localhost") == 150
+    assert commit_file("$root/settings_profile/window.open",[]) && Archive.release(p2.fd) == 0
+    std.sys.Stdio.eprintln("PASS Custom search keywords, portable settings export/import, live zoom apply and profile persistence verified")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -643,6 +728,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_media_and_inspector(app,loop_ref,local)
+            check_engines_and_settings(app,loop_ref,local,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

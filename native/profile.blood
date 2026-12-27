@@ -25,6 +25,7 @@ pub struct SavedWindow {
     space_name:str = ""
     spaces:Vec<SavedSpace> = []
     site_zooms:Vec<SiteZoom> = []
+    custom_engines:Vec<SearchEngine> = []
 }
 
 priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
@@ -32,7 +33,8 @@ priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
     let saved = std.json.decode_bytes<SavedWindow>(bytes) catch { std.json.Bad { .. } => { return .None } }
     if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() ||
         !valid_saved_spaces(saved.session,saved.space_name,saved.spaces) ||
-        !valid_site_zooms(saved.site_zooms) { return .None }
+        !valid_site_zooms(saved.site_zooms) ||
+        !valid_custom_engines(saved.custom_engines) { return .None }
     for tab in saved.session.tabs {
         let pool = Apple.pool()
         defer Apple.drain(pool)
@@ -147,6 +149,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.session = move saved.session
         w.restore_spaces(saved.space_name,saved.spaces,p.recovery != 0)
         w.site_zooms = move saved.site_zooms
+        w.custom_engines = move saved.custom_engines
         p.active = w.session.active
         p.space_id = w.space_id
         p.space_count = w.parked_spaces.len()+1
@@ -263,9 +266,10 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             if w.parked_spaces.is_empty() && w.space_name == "Main" { "" } else { w.space_name.clone() }
         }
         let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(handle) { w => w.site_zooms.clone() }
+        let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,search_engine:p.search_engine,
-            pairs:move pairs,space_name,spaces:move spaces,site_zooms:move site_zooms })
+            pairs:move pairs,space_name,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines })
     }
     if approved.is_some() {
         job.reviewed = true

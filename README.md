@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.64.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.65.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -34,7 +34,7 @@ Hold **⌘K** to open the palette once. Release and press it again to see action
 
 To pin a tab while staying on the page you’re reading, press **⌘K**, find the tab, press **⌘K** again and type `pin`. Press Return. The [action filter](docs/blood-host.md#searchable-actions) also understands `split`, `copy link` and `clone`. Escape returns to your original search and selection.
 
-For [web search in the Blood app](docs/blood-host.md#web-search), try **⌘K** and type `? blue sky`. Press Return to use the default or Tab to choose a different engine once. Pick your default under **Browse → Search Engine…**.
+For [web search in the Blood app](docs/blood-host.md#web-search), try **⌘K** and type `? blue sky`. Press Return to use the default or Tab to choose a different engine once. Jump directly to an engine from **⌘K**, **⌘L** or New Tab with built-in quick keywords (`?ddg`, `?g`, `?sp`) or add custom search shortcuts such as `?gh` (GitHub), `?mdn` (MDN Web Docs), `?w` (Wikipedia) and `?yt` (YouTube) from **⌘K**. Pick your default under **Browse → Search Engine…**, or export/import preferences, custom engines and per-site zoom with **Export Settings…** / **Import Settings…** (excluding tabs, history, bookmarks and site data).
 
 Artery asks Blood UI to [synchronize the address bar with tab changes](docs/blood-host.md#043-verification). During very fast repeats, it [combines title updates with the next switch](docs/blood-host.md#044-verification). In two local runs with a 16 ms timer, the number of intervals with a mismatched frame fell from 77 to 21 out of 200. Most switches at that pace reached the screen after the next shortcut.
 

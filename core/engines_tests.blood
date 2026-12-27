@@ -1,0 +1,82 @@
+namespace artery
+
+test "custom search engines validate HTTPS templates, enforce caps and parse quick keywords" {
+    let presets = preset_engines()
+    assert presets.len() == 4 && valid_custom_engines(presets)
+    let custom:Vec<SearchEngine> = []
+    for p in presets { assert add_custom_engine(mut custom,p) }
+    assert !add_custom_engine(mut custom,presets[0])
+    assert custom.len() == 4
+
+    // Built-in quick keywords work without changing default engine.
+    let .Some(g) = parse_keyword_query("g blood lang",custom) else { assert false; return }
+    assert g.keyword == "g" && g.name == "Google" && g.url == "https://www.google.com/search?q=blood%20lang"
+    let .Some(ddg) = parse_keyword_query("DDG café #1",custom) else { assert false; return }
+    assert ddg.url == "https://duckduckgo.com/?q=caf%C3%A9%20%231"
+    let .Some(sp) = parse_keyword_query("sp macos",custom) else { assert false; return }
+    assert sp.url == "https://www.startpage.com/sp/search?query=macos"
+
+    // Custom quick keywords expand safely and support slashes/dots in query terms.
+    let .Some(gh) = parse_keyword_query("gh nyfeblade/Artery",custom) else { assert false; return }
+    assert gh.name == "GitHub" && gh.url == "https://github.com/search?q=nyfeblade%2FArtery"
+    assert destination_with("?gh blood ui",0,custom) == "https://github.com/search?q=blood%20ui"
+    assert destination_with("?g hello world",0,custom) == "https://www.google.com/search?q=hello%20world"
+    assert destination_with("hello world",0,custom) == "https://duckduckgo.com/?q=hello%20world"
+
+    // Reject built-in collisions, non-HTTPS templates, host-position placeholders and control chars.
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"g",name:"Fake",template:"https://a.test/?q=%s" })
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"bad",name:"HTTP",template:"http://a.test/?q=%s" })
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"host",name:"Host",template:"https://%s.example.test/q" })
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"two",name:"Two",template:"https://a.test/?a=%s&b=%s" })
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"none",name:"None",template:"https://a.test/search" })
+    assert !add_custom_engine(mut custom,SearchEngine { keyword:"BAD",name:"Caps",template:"https://a.test/?q=%s" })
+    assert parse_keyword_query("gh",custom).is_none()
+    assert parse_keyword_query("gh   ",custom).is_none()
+    assert parse_keyword_query("gh a\nb",custom).is_none()
+
+    // Removal and 16-engine cap.
+    assert remove_custom_engine(mut custom,"gh") && find_custom_engine(custom,"gh").is_none()
+    assert !remove_custom_engine(mut custom,"gh")
+    for i in 0..20 {
+        let _ = add_custom_engine(mut custom,SearchEngine { keyword:"e$i",name:"Engine $i",template:"https://e$i.test/?q=%s" })
+    }
+    assert custom.len() == 16 && valid_custom_engines(custom)
+}
+
+test "palette quick keywords route directly and offer preset engine management in regular windows" {
+    let s = Chrome { page:true,search_engine:.Some(0) }
+    s.custom_engines.push(SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" })
+    let search = build_search(s,Library {},false,0)
+
+    // Explicit quick keyword matches directly with a ?kw hint.
+    search.filter("?gh artery")
+    assert search.web && search.order.len() == 1
+    assert search.result(0).title == "GitHub" && search.result(0).hint == "?gh"
+    assert search.result(0).url == "https://github.com/search?q=artery"
+
+    search.filter("?g webkit")
+    assert search.web && search.order.len() == 1
+    assert search.result(0).title == "Google" && search.result(0).hint == "?g"
+    assert search.result(0).url == "https://www.google.com/search?q=webkit"
+
+    // Ordinary ? search includes built-in engines plus configured custom engines.
+    search.filter("? swift")
+    assert search.web && search.order.len() == 4
+    assert search.result(0).title == "DuckDuckGo" && search.result(3).title == "GitHub" && search.result(3).hint == "?gh"
+
+    // Regular windows offer adding missing presets and removing configured custom engines.
+    search.filter("add mdn search")
+    assert search.result(0).command == "addSearchEngine" && search.result(0).url == "mdn"
+    search.filter("remove github search")
+    assert search.result(0).command == "removeSearchEngine" && search.result(0).url == "gh"
+
+    // Private windows can use quick keywords but hide persistent engine add/remove and settings export/import.
+    s.private_mode = true
+    let priv_search = build_search(s,Library {},false,0)
+    priv_search.filter("?gh artery")
+    assert priv_search.web && priv_search.order.len() == 1 && priv_search.result(0).title == "GitHub"
+    for row in priv_search.rows {
+        assert row.command != "addSearchEngine" && row.command != "removeSearchEngine"
+        assert row.command != "exportSettings" && row.command != "importSettings"
+    }
+}

@@ -100,6 +100,8 @@ Version 0.63.0 adds [Per-Site Zoom Memory and Clean URL Copy (`⇧⌘C`)](blood-
 
 Version 0.64.0 adds [Native Media Suspension (`⇧⌘M`), Background Media Pause and Per-Tab Web Inspector](blood-host.md#064-verification). Per-tab media suspension uses paired WebKit `setAllMediaPlaybackSuspended:completionHandler:` calls with a clickable location-strip resume button, background pause uses one-shot `pauseAllMediaPlaybackWithCompletionHandler:` across committed background tabs, and per-tab Web Inspector toggles `WKWebView.isInspectable` while excluding extension tabs and clearing on tab close. Detached WebKit checks verified real `WKMediaPlaybackStateSuspended` transitions, background audio pause and `isInspectable` toggling.
 
+Version 0.65.0 adds [Custom Search Engines, Quick Keywords (`?ddg`, `?g`, `?sp`, `?kw`) and Portable Settings Export/Import](blood-host.md#065-verification). Quick keywords work across ⌘K, ⌘L and New Tab with HTTPS-only validated `%s` templates persisted in `window-v1.json`; portable settings snapshots export/import preferences, custom engines and per-site zoom (applying live zoom immediately and refusing overwrites or symlinks) while strictly excluding tabs, history, bookmarks and site data. Detached WebKit checks verified export/import, live zoom application, invalid file rejection, profile round-trip and Reset Preferences to Defaults.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

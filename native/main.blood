@@ -112,6 +112,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let private_saver = false
                     let private_ads = false
                     let private_engine = 0u64
+                    let private_custom:Vec<SearchEngine> = []
                     // Step-driven fixtures need regular turns. The wake, autosave,
                     // second window and live-page checks exercise production waits.
                     let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
@@ -172,6 +173,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             windows[i].update_menu()
                             if windows[i].pending.ticket != 0 { windows[i].poll_import(copies,copied,false) }
                             if !(windows[i].books.phase is .Idle) { windows[i].poll_books(books_in,books_out,false) }
+                            if windows[i].settings.phase != 0 { windows[i].poll_settings() }
                             if !windows[i].temporary && profile.checkpoint(mut windows[i],Apple.clock(8),false,input,output) {
                                 windows[i].warning = profile.warning.clone()
                                 windows[i].dirty = true
@@ -196,6 +198,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 private_saver = windows[i].memory_saver
                                 private_ads = windows[i].ads.wanted()
                                 private_engine = windows[i].search_engine
+                                private_custom = std.hot.with_box<Window,Vec<SearchEngine>>(windows[i].handle) { w => w.custom_engines.clone() }
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 && !auth_test {
@@ -256,6 +259,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             view.set_saver(private_saver)
                             view.set_ads(private_ads,.Restore)
                             view.set_search_engine(private_engine)
+                            std.hot.with_box_mut<Window,()>(view.handle) { mut w => w.custom_engines = private_custom.clone() }
                             view.update_menu()
                             view.refresh()
                             render(other)

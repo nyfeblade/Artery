@@ -53,6 +53,7 @@ pub struct Search {
     cursor: u64 = 0
     scope: u64 = 0
     engine: Option<u64> = .None
+    custom_engines: Vec<SearchEngine> = []
     web: bool = false
     login_rows: Vec<LoginRow> = []
     logins: bool = false
@@ -166,6 +167,14 @@ priv fn Search.engines(mut search: Search, value: str, current: u64) {
     let filter = ""
     if search.web {
         let input = value[1..value.len()].trim()
+        if parse_keyword_query(input,search.custom_engines) is .Some(hit) {
+            let kw = hit.keyword
+            search.order.push(search.rows.len()+search.saved.rows.len())
+            search.rows.push(Choice {
+                source:7,title:hit.name,command:"go",url:hit.url,symbol:"globe",hint:"?$kw"
+            })
+            return
+        }
         if !(target(input) is .Query) { return }
         terms = escape_terms(input)
         // Keep every choice within the host's address limit. Dropping the
@@ -184,6 +193,17 @@ priv fn Search.engines(mut search: Search, value: str, current: u64) {
             symbol:if search.web || i != 0 { "globe" } else { "checkmark" },
             hint:if i == 0 { "Default" } else { "" }
         })
+    }
+    if search.web {
+        for eng in search.custom_engines {
+            let url = format_engine_url(eng.template,terms)
+            if url.is_empty() { continue }
+            let kw = eng.keyword.clone()
+            search.order.push(search.rows.len()+search.saved.rows.len())
+            search.rows.push(Choice {
+                source:7,title:eng.name.clone(),command:"go",url,symbol:"globe",hint:"?$kw"
+            })
+        }
     }
 }
 
@@ -352,7 +372,7 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
 }
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
-    let search = Search { scope,engine:s.search_engine,beside:if s.page { s.session.active } else { 0 } }
+    let search = Search { scope,engine:s.search_engine,custom_engines:s.custom_engines.clone(),beside:if s.page { s.session.active } else { 0 } }
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     let seen = Set.new<u64>()
     let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
@@ -388,6 +408,24 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:engine_name(engine) },"web search online internet")
         search.command(Choice { title:"Search Engine…",command:"chooseEngine",symbol:"magnifyingglass",
             detail:engine_name(engine) },"change default search engine google duckduckgo startpage")
+        if !s.private_mode {
+            for preset in preset_engines() {
+                if find_custom_engine(s.custom_engines,preset.keyword).is_some() { continue }
+                let name = preset.name.clone()
+                let kw = preset.keyword.clone()
+                let host = visit_host(format_engine_url(preset.template,"test"))
+                search.command(Choice { title:"Add $name Search",command:"addSearchEngine",url:kw.clone(),
+                    symbol:"plus.magnifyingglass",detail:"?$kw · $host" },
+                    "custom search engine keyword add $name $kw")
+            }
+            for eng in s.custom_engines {
+                let name = eng.name.clone()
+                let kw = eng.keyword.clone()
+                search.command(Choice { title:"Remove $name Search",command:"removeSearchEngine",url:kw.clone(),
+                    symbol:"minus.magnifyingglass",detail:"?$kw" },
+                    "custom search engine keyword remove delete $name $kw")
+            }
+        }
     }
     if s.page {
         let paired = s.split.left != 0
@@ -488,6 +526,16 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")
     search.command(Choice { title:"Appearance…",command:"customize",symbol:"paintbrush",hint:"⌘," },"settings theme customize preferences layout")
+    if s.search_engine.is_some() {
+        if !s.private_mode {
+            search.command(Choice { title:"Export Settings…",command:"exportSettings",symbol:"square.and.arrow.up",
+                detail:"Save preferences, search engines and site zoom" },"export settings backup preferences json config")
+            search.command(Choice { title:"Import Settings…",command:"importSettings",symbol:"square.and.arrow.down",
+                detail:"Apply preferences, search engines and site zoom" },"import settings restore preferences json config")
+        }
+        search.command(Choice { title:"Reset Preferences to Defaults",command:"resetPreferences",symbol:"arrow.counterclockwise",
+            detail:"Keep open tabs, history and bookmarks" },"reset settings preferences defaults")
+    }
     if s.ad_block is .Some(on) {
         let title = if on { "Turn Off Ad Blocker" } else { "Turn On Ad Blocker" }
         search.command(Choice { title,command:"adBlock",symbol:"shield",

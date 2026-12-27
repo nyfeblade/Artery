@@ -42,6 +42,7 @@ pub struct NativeWindow {
     has_saved:bool = false
     has_import:bool = false
     books:BookmarkTransfer = BookmarkTransfer {}
+    settings:SettingsTransfer = SettingsTransfer {}
     pair_dirty:bool = false
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
@@ -120,6 +121,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
     b.clear_sleep()
+    b.end_settings("")
     b.dismiss_sites()
     reply_capture(b.window,false)
     b.stop_files()
@@ -179,7 +181,8 @@ pub fn NativeWindow.set_search_engine(mut b:NativeWindow,engine:u64) {
 }
 
 pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
-    let .Some(request) = request_for(input,b.search_engine) else { return }
+    let custom = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
+    let .Some(request) = request_for_engines(input,b.search_engine,custom) else { return }
     b.navigate(request)
 }
 
@@ -270,7 +273,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
         b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,wait)
     }
-    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.files.transferring() ||
+    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
         wait = std.num.min(150u64,wait)
     }
@@ -427,6 +430,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
     let sleepable = b.sleepable_count()
     let bg_live = b.background_live_count()
+    let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
     let zoom_level = if b.web() is .Some(view) { (Apple.zoom(view)*100.0+0.5).to_u64() } else { 100u64 }
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.rewind_label = rewind.clone()
@@ -437,6 +441,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.media_suspended = media_suspended
         d.state.inspectable = inspectable
         d.state.background_live_tabs = bg_live
+        d.state.custom_engines = custom_engines.clone()
         d.state.sleepable_tabs = sleepable
     }
     b.project_ad_site()

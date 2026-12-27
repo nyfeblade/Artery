@@ -1,4 +1,4 @@
-# Artery Blood 0.64.0 for macOS
+# Artery Blood 0.65.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.65 verification
+
+Artery Blood 0.65.0 (build 50) adds **Custom Search Engines & Quick Keywords** (`?ddg`, `?g`, `?sp`, plus up to 16 HTTPS-only custom engines) and **Portable Settings Export/Import & Reset Preferences**:
+
+- **Quick Keywords everywhere**: type `?g <query>`, `?ddg <query>`, `?sp <query>` or any custom `?<keyword> <query>` in **⌘K**, **⌘L** or **New Tab** to search that provider directly without changing your default engine. Add or remove curated presets (`?gh` GitHub, `?mdn` MDN Web Docs, `?w` Wikipedia, `?yt` YouTube) directly from **⌘K**; custom HTTPS `%s` templates reject non-HTTPS schemes and host-position placeholders, persist backward-compatibly in `window-v1.json`, and are inherited read-only by private windows.
+- **Portable Settings Export/Import & Reset Preferences**: **Export Settings…** and **Import Settings…** (in **⌘K** and **Browse**, regular windows only) read and write a validated ≤ 1 MiB JSON snapshot of appearance, Memory Saver, Ad Blocker, default search engine, custom search engines and per-site zoom using symlink-safe regular-file reads and exclusive atomic rename (`RENAME_EXCL`), deliberately excluding tabs, history, bookmarks, cookies, credentials and extensions. Importing applies per-site zoom immediately across live open tabs without reloading; **Reset Preferences to Defaults** resets preferences safely while preserving tabs and library data.
+- [Core checks](results/blood-host/0.65/core.log) passed 160/160 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.65/detached.log) verified quick keyword expansion (`?g`, `?gh`, custom `?docs`), exclusive settings export (refusing overwrite), import onto a second window (live `WKWebView` zoom immediately updated 100% → 150% while keeping existing tabs untouched), malformed/HTTP-template rejection, `Profile.checkpoint` / `open_profile` round-trip persistence and `Reset Preferences to Defaults` (returning live zoom to 100%).
+- [Linkage inspection](results/blood-host/0.65/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Native Save/Open sheet interaction outside the sandbox remains pending interactive verification.
 
 ## 0.64 verification
 

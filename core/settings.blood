@@ -1,0 +1,39 @@
+namespace artery
+
+// Portable browser preferences snapshot. Deliberately excludes open tabs,
+// browsing history, bookmarks, cookies, extensions and private window state.
+@derive(std.Json)
+pub struct BrowserSettings {
+    version: u64 = 1
+    mode: u64 = 0
+    layout: u64 = 0
+    backdrop: u64 = 0
+    memory_saver: bool = false
+    ad_block: bool = false
+    search_engine: u64 = 0
+    custom_engines: Vec<SearchEngine> = []
+    site_zooms: Vec<SiteZoom> = []
+}
+
+pub fn default_settings() -> BrowserSettings {
+    BrowserSettings {}
+}
+
+pub fn BrowserSettings.valid(s: BrowserSettings) -> bool {
+    s.version == 1 && s.mode <= 2 && s.layout <= 2 && s.backdrop < 6 && s.search_engine <= 2 &&
+        valid_custom_engines(s.custom_engines) && valid_site_zooms(s.site_zooms)
+}
+
+pub fn encode_settings(s: BrowserSettings) -> str {
+    if !s.valid() { return "" }
+    let text = std.json.encode(s)
+    if text.is_empty() || text.len() > 1048576 { return "" }
+    text
+}
+
+pub fn decode_settings(bytes: [u8]) -> Option<BrowserSettings> {
+    if bytes.is_empty() || bytes.len() > 1048576 { return .None }
+    let parsed = std.json.decode_bytes<BrowserSettings>(bytes) catch { std.json.Bad { .. } => { return .None } }
+    if !parsed.valid() { return .None }
+    .Some(move parsed)
+}

@@ -1,0 +1,148 @@
+namespace artery
+
+// Custom search engines with HTTPS-only templates and short quick keywords.
+// Built-in quick keywords (?ddg, ?g, ?sp) work everywhere alongside up to 16
+// user-configured engines persisted in window-v1.json and portable settings.
+@derive(std.Json)
+pub struct SearchEngine {
+    keyword: str
+    name: str
+    template: str
+}
+
+pub struct KeywordMatch {
+    keyword: str
+    name: str
+    url: str
+    builtin: Option<u64> = .None
+}
+
+priv fn valid_keyword(raw: str) -> bool {
+    if raw.is_empty() || raw.len() > 16 { return false }
+    if raw == "ddg" || raw == "g" || raw == "sp" { return false }
+    if raw.byte(0) == 45 || raw.byte(raw.len()-1) == 45 { return false }
+    for i in 0..raw.len() {
+        let b = raw.byte(i)
+        let ok = (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45
+        if !ok { return false }
+    }
+    true
+}
+
+priv fn valid_engine_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 32 || name.trim() != name { return false }
+    for c in name.chars() {
+        if c < 32 || c == 127 { return false }
+    }
+    true
+}
+
+priv fn valid_engine_template(template: str) -> bool {
+    if !template.starts_with("https://") || template.len() > 512 { return false }
+    let parts = template.split("%s")
+    if parts.len() != 2 { return false }
+    // The placeholder must come after the authority so query terms cannot steer the host.
+    let prefix = parts[0]
+    let after_scheme = prefix[8..prefix.len()].clone()
+    if !after_scheme.contains("/") { return false }
+    let sample = format_engine_url(template,"test")
+    !sample.is_empty() && restorable_address(sample) && !visit_host(sample).is_empty()
+}
+
+pub fn SearchEngine.valid(e: SearchEngine) -> bool {
+    valid_keyword(e.keyword) && valid_engine_name(e.name) && valid_engine_template(e.template)
+}
+
+pub fn valid_custom_engines(engines: Vec<SearchEngine>) -> bool {
+    if engines.len() > 16 { return false }
+    let seen = Set.new<str>()
+    for item in engines {
+        if !item.valid() || !seen.insert(item.keyword.clone()) { return false }
+    }
+    true
+}
+
+pub fn format_engine_url(template: str, terms: str) -> str {
+    let parts = template.split("%s")
+    if parts.len() != 2 { return "" }
+    let out = parts[0].clone()
+    out.push(terms)
+    out.push(parts[1])
+    if out.len() > 32768 { return "" }
+    out
+}
+
+pub fn preset_engines() -> Vec<SearchEngine> {
+    [
+        SearchEngine { keyword:"gh", name:"GitHub", template:"https://github.com/search?q=%s" },
+        SearchEngine { keyword:"mdn", name:"MDN Web Docs", template:"https://developer.mozilla.org/en-US/search?q=%s" },
+        SearchEngine { keyword:"w", name:"Wikipedia", template:"https://en.wikipedia.org/w/index.php?search=%s" },
+        SearchEngine { keyword:"yt", name:"YouTube", template:"https://www.youtube.com/results?search_query=%s" }
+    ]
+}
+
+pub fn find_custom_engine(engines: Vec<SearchEngine>, raw_keyword: str) -> Option<SearchEngine> {
+    let kw = std.text.ascii_lower_str(raw_keyword.trim())
+    for item in engines {
+        if item.keyword == kw { return .Some(item.clone()) }
+    }
+    .None
+}
+
+pub fn add_custom_engine(mut engines: Vec<SearchEngine>, engine: SearchEngine) -> bool {
+    if !engine.valid() { return false }
+    for i in 0..engines.len() {
+        if engines[i].keyword == engine.keyword {
+            if engines[i].name == engine.name && engines[i].template == engine.template { return false }
+            engines[i] = engine.clone()
+            return true
+        }
+    }
+    if engines.len() >= 16 { return false }
+    engines.push(engine.clone())
+    true
+}
+
+pub fn remove_custom_engine(mut engines: Vec<SearchEngine>, raw_keyword: str) -> bool {
+    let kw = std.text.ascii_lower_str(raw_keyword.trim())
+    for i in 0..engines.len() {
+        if engines[i].keyword == kw {
+            let _ = engines.try_remove(i)
+            return true
+        }
+    }
+    false
+}
+
+priv fn valid_keyword_terms(raw: str) -> bool {
+    if raw.is_empty() || raw.len() > 32768 { return false }
+    for c in raw.chars() {
+        if c < 32 || c == 127 { return false }
+    }
+    true
+}
+
+// Parse "<keyword> <query>" after a leading '?' prefix. Returns None if no
+// built-in (ddg, g, sp) or custom keyword matches or if the query is empty/invalid.
+pub fn parse_keyword_query(input: str, custom: Vec<SearchEngine>) -> Option<KeywordMatch> {
+    let trimmed = input.trim()
+    let split_at = trimmed.len()
+    for i in 0..trimmed.len() {
+        if trimmed.byte(i) == 32 { split_at = i; break }
+    }
+    if split_at == 0 || split_at >= trimmed.len() { return .None }
+    let kw = std.text.ascii_lower_str(trimmed[0..split_at].clone())
+    let raw_query = trimmed[split_at+1..trimmed.len()].trim()
+    if !valid_keyword_terms(raw_query) { return .None }
+    let terms = escape_terms(raw_query)
+    if kw == "ddg" || kw == "g" || kw == "sp" {
+        let id = if kw == "g" { 1u64 } else if kw == "sp" { 2u64 } else { 0u64 }
+        let url = search_url(terms,id)
+        if url.len() > 32768 { return .None }
+        return .Some(KeywordMatch { keyword:kw, name:engine_name(id), url, builtin:.Some(id) })
+    }
+    let .Some(engine) = find_custom_engine(custom,kw) else { return .None }
+    let url = format_engine_url(engine.template,terms)
+    if url.is_empty() { return .None }
+    .Some(KeywordMatch { keyword:engine.keyword, name:engine.name, url, builtin:.None })
+}
