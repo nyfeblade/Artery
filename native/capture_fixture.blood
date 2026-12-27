@@ -1,0 +1,71 @@
+namespace artery
+
+// The separately signed test bundle has no camera or microphone permission.
+// This class supplies the WKFrameInfo and WKSecurityOrigin properties read
+// by the installed delegate. No getUserMedia call or stream is created.
+extern service CaptureFixture {
+    @c_symbol("artery_fixture_port") fn port_imp() -> std.ffi.CFn<fn(u64,u64) -> u64>
+    @objc("webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:")
+    fn ask(target:Cocoa,web:Cocoa,source:Cocoa,frame:Cocoa,kind:u64,reply:objc.ObjcBlock<fn(i64) -> ()>)
+}
+
+@c_fn("artery_fixture_port")
+pub fn fixture_number(receiver:u64,sel:u64) -> u64 {
+    provide { Apple } { associated_number(Cocoa { raw:receiver },Cocoa { raw:sel }) }
+}
+
+pub fn register_capture_fixture() needs { Apple,LoginFixture,CaptureFixture } {
+    assert fixture_port() != 0
+    let cls = Apple.subclass(Apple.base(),c"ArteryCaptureFixture",0)
+    for key in [c"protocol",c"host",c"webView",c"securityOrigin"] {
+        assert LoginFixture.add_getter(cls,Apple.selector(key),LoginFixture.getter_imp(),c"@@:")
+    }
+    assert LoginFixture.add_getter(cls,Apple.selector(c"port"),CaptureFixture.port_imp(),c"q@:")
+    assert Apple.add_action(cls,Apple.selector(c"isMainFrame"),LoginFixture.ephemeral_imp(),c"B@:")
+    Apple.register(cls)
+}
+
+fn sample_origin(host:str,port:u64,scheme:str) -> Cocoa needs { Apple } {
+    let origin = Apple.make(Apple.class_named(c"ArteryCaptureFixture"))
+    let name = apple_string(host)
+    let proto = apple_string(scheme)
+    Apple.attach(origin,Apple.selector(c"host"),name,1)
+    Apple.attach(origin,Apple.selector(c"protocol"),proto,1)
+    Apple.release(name)
+    Apple.release(proto)
+    set_associated_number(origin,Apple.selector(c"port"),port)
+    origin
+}
+
+fn capture_count(window:Cocoa) -> u64 needs { Apple } {
+    associated_number(window,Apple.selector(c"arteryFixtureDecisions"))
+}
+
+fn capture_result(window:Cocoa) -> u64 needs { Apple } {
+    associated_number(window,Apple.selector(c"arteryFixtureDecision"))
+}
+
+pub fn simulate_request(b:NativeWindow,kind:u64,variant:str) needs { Apple,CaptureFixture,objc.BlockRuntime } {
+    let port = fixture_port()
+    assert port != 0
+    let .Some(i) = b.index(b.active) else { assert false; return }
+    let page = b.pages[i]
+    let window = b.window
+    let frame = Apple.make(Apple.class_named(c"ArteryCaptureFixture"))
+    let source = sample_origin("127.0.0.1",if variant == "port" { port+1 } else { port },"http")
+    let site = sample_origin(if variant == "origin" { "localhost" } else { "127.0.0.1" },port,"http")
+    defer Apple.release(frame)
+    defer Apple.release(site)
+    defer Apple.release(source)
+    set_associated_number(frame,Apple.selector(c"arteryCaptureFixture"),1)
+    set_associated_number(frame,Apple.selector(c"isMainFrame"),if variant == "frame" { 0 } else { 1 })
+    Apple.attach(frame,Apple.selector(c"webView"),if variant == "view" { b.editor } else { page.view },1)
+    Apple.attach(frame,Apple.selector(c"securityOrigin"),site,1)
+    let reply = Apple.sheet_handler({ code =>
+        assert code == 1 || code == 2
+        set_associated_number(window,Apple.selector(c"arteryFixtureDecision"),if code == 1 { 1 } else { 2 })
+        set_associated_number(window,Apple.selector(c"arteryFixtureDecisions"),capture_count(window)+1)
+    })
+    CaptureFixture.ask(page.observer,page.view,source,frame,kind,reply)
+    objc.block_release(move reply)
+}

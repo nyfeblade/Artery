@@ -1,0 +1,81 @@
+namespace artery
+
+// These fields belong to a single WebKit surface. Neither the session nor
+// the site library stores a grant. A muted stream is still a live stream.
+pub struct PageCapture {
+    origin:str = ""
+    granted:u64 = 0
+    blocked:bool = false
+    devices:u64 = 0
+    muted:u64 = 0
+    stopping:bool = false
+}
+
+pub fn Surface.end_streams(page:Surface) needs { Apple } {
+    // WKMediaCaptureStateNone ends the tracks.
+    Apple.end_camera(page.view,0,.None)
+    Apple.end_microphone(page.view,0,.None)
+}
+
+pub fn Surface.stop_capture(mut page:Surface) needs { Apple } {
+    page.capture.blocked = true
+    page.capture.granted = 0
+    if !page.capture.stopping {
+        page.capture.stopping = true
+        page.end_streams()
+    }
+}
+
+pub fn Surface.reset_capture(mut page:Surface) needs { Apple } {
+    if page.capture.granted != 0 || page.capture.devices != 0 { page.stop_capture() }
+    page.capture.blocked = false
+    if page.capture.devices == 0 { page.capture = PageCapture {} }
+}
+
+// The indicator follows the observed device states, including while a
+// stop is in progress. A new document cannot inherit the old label.
+pub fn Surface.observe_capture(mut page:Surface,camera:i64,mic:i64) -> bool needs { Apple } {
+    let devices = (if camera != 0 { 1u64 } else { 0u64 }) | (if mic != 0 { 2u64 } else { 0u64 })
+    let muted = (if camera == 2 { 1u64 } else { 0u64 }) | (if mic == 2 { 2u64 } else { 0u64 })
+    let changed = devices != page.capture.devices || muted != page.capture.muted
+    page.capture.devices = devices
+    page.capture.muted = muted
+    if devices == 0 {
+        page.capture.stopping = false
+        if page.capture.granted == 0 { page.capture.origin = "" }
+        return changed
+    }
+    // Old tracks can report another change while WebKit stops them.
+    // Do not apply the outgoing document's block to the new one.
+    if page.capture.stopping { return changed }
+    let url = Apple.url(page.view)
+    let origin = if url is .Some(link) { grant_origin(link) } else { "" }
+    if origin.is_empty() || page.capture.origin != origin || capture_commit(page.observer) == 0 ||
+        (devices & page.capture.granted) != devices || camera < 0 || camera > 2 || mic < 0 || mic > 2 {
+        page.stop_capture()
+    }
+    changed
+}
+
+pub fn NativeWindow.stop_devices(mut b:NativeWindow,id:u64) needs { Apple } {
+    for i in 0..b.pages.len() {
+        if (id == 0 || id == b.pages[i].id) && b.pages[i].capture.devices != 0 {
+            b.pages[i].stop_capture()
+        }
+    }
+}
+
+pub fn NativeWindow.project_devices(mut b:NativeWindow) {
+    let m = MediaState { ticket:b.prompt.ticket,origin:b.prompt.origin.clone(),
+        ready:b.prompt.ready,devices:b.prompt.devices }
+    for page in b.pages {
+        let use = page.capture
+        if use.devices == 0 { continue }
+        let origin = if use.origin.is_empty() { "Stopping capture" } else { use.origin.clone() }
+        m.rows.push(DeviceUse { id:page.id,origin:move origin,devices:use.devices,muted:use.muted })
+    }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.project_media(move m)
+    std.hot.box_put(b.slot,move d)
+    b.devices_dirty = false
+}

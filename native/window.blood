@@ -53,6 +53,8 @@ pub struct NativeWindow {
     find_document:u64 = 0
     sites:SitePicker = SitePicker {}
     site_serial:u64 = 0
+    prompt:CapturePrompt = CapturePrompt {}
+    devices_dirty:bool = false
 }
 
 pub fn appearance_names() -> Cocoa needs { Apple } {
@@ -86,10 +88,11 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
-pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply } {
+pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy } {
     Apple.associate(b.window,Apple.selector(c"arteryPendingKeys"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryIconJobs"),.None,1)
     b.dismiss_sites()
+    reply_capture(b.window,false)
     b.stop_files()
     for page in move b.pages { page.retire() }
     Apple.remove(b.divider.view)
@@ -188,9 +191,10 @@ priv fn authority(url:str) -> str {
     url.split("/")[2].split("?")[0].split("#")[0].clone()
 }
 
-pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
+pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.receive_pages()
     b.receive_files()
+    b.poll_capture()
     let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
     let dark = b.look.mode == 2
     if b.look.mode == 0 {

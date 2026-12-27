@@ -1,0 +1,94 @@
+namespace artery
+
+// WebKit invokes the delegate during AppKit dispatch. Do not borrow the
+// session, the tab list or Blood UI here. Retain one reply on its window.
+pub fn capture_commit(owner:Cocoa) -> u64 needs { Apple } {
+    associated_number(owner,Apple.selector(c"arteryCaptureCommit"))
+}
+
+pub fn capture_front(window:Cocoa) -> bool needs { Apple } {
+    let app = Apple.app(Apple.application_class())
+    Apple.app_active(app) && Apple.key(window) && Apple.visible(window) &&
+        !Apple.minimized(window) && (Apple.visibility(window) & 2) != 0 &&
+        Apple.sheet(window).is_none() && Apple.modal(app).is_none()
+}
+
+priv fn capture_origin(origin:Cocoa) -> str needs { Apple } {
+    let .Some(name) = Apple.host(origin) else { return "" }
+    let scheme = std.text.ascii_lower_str(read_string(Apple.origin_scheme(origin),16))
+    let host = std.text.ascii_lower_str(read_string(name,253))
+    let port = Apple.origin_port(origin)
+    if host.is_empty() || port < 0 || port > 65535 { return "" }
+    let suffix = if port == 0 || (scheme == "https" && port == 443) { "" } else { ":$port" }
+    let value = "$scheme://$host$suffix"
+    extension_origin(value,host,if scheme == "http" { fixture_port() } else { 0 })
+}
+
+pub fn capture_fits(origin:str) -> bool needs { Apple,SystemSessions } {
+    if origin.is_empty() { return false }
+    let font = SystemSessions.font(SystemSessions.font_class(),14.0,0.3)
+    let key = apple_string("NSFont")
+    let label = apple_string(origin)
+    defer Apple.release(label)
+    defer Apple.release(key)
+    let attributes = SystemSessions.attributes(Apple.dict_class(),font,key)
+    let width = SystemSessions.measure(label,attributes).x
+    width > 0.0 && width <= 326.0
+}
+
+priv fn capture_request(owner:Cocoa,view:Cocoa,source:Cocoa,frame:Cocoa,kind:u64) -> Option<Cocoa> needs { Apple,SystemSessions } {
+    if kind > 2 || !Apple.main_frame(frame) || capture_commit(owner) == 0 { return .None }
+    let .Some(sender) = Apple.frame_view(frame) else { return .None }
+    if sender.raw != view.raw || Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return .None }
+    let .Some(window) = Apple.event_window(view) else { return .None }
+    let request = Apple.selector(c"arteryCaptureRequest")
+    if Apple.attached(window,request).is_some() || !capture_front(window) { return .None }
+    let .Some(focus) = Apple.responder(window) else { return .None }
+    if focus.raw != view.raw && (!Apple.kind(focus,Apple.view_class()) || !Apple.inside(focus,view)) { return .None }
+    let .Some(url) = Apple.url(view) else { return .None }
+    let origin = grant_origin(url)
+    if !capture_fits(origin) || origin != capture_origin(source) || origin != capture_origin(Apple.origin(frame)) { return .None }
+    // Only the isolated delegate fixture can use a loopback test origin.
+    if fixture_port() != 0 && Apple.attached(frame,Apple.selector(c"arteryCaptureFixture")).is_none() { return .None }
+    let obj = Apple.make(Apple.base())
+    let label = apple_string(origin)
+    defer Apple.release(label)
+    Apple.attach(obj,Apple.selector(c"arteryCaptureOrigin"),label,1)
+    Apple.attach(obj,Apple.selector(c"arteryCaptureOwner"),owner,1)
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(obj,epoch,associated_number(window,epoch))
+    set_associated_number(obj,Apple.selector(c"arteryCaptureCommit"),capture_commit(owner))
+    set_associated_number(obj,Apple.selector(c"arteryCaptureDevices"),kind+1)
+    set_associated_number(obj,Apple.selector(c"arteryCaptureTime"),Apple.clock(8))
+    Apple.attach(window,request,obj,1)
+    Apple.release(obj)
+    .Some(obj)
+}
+
+@c_fn("artery_media_request")
+pub fn media_request(receiver:u64,_sel:u64,web:u64,source:u64,initiator:u64,kind:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple,SystemSessions,Policy } {
+            let invoke = reply.read().invoke.raw()
+            if capture_request(Cocoa {raw:receiver},Cocoa {raw:web},Cocoa {raw:source},Cocoa {raw:initiator},kind) is .Some(obj) {
+                set_associated_number(obj,Apple.selector(c"arteryCaptureInvoke"),invoke)
+                // OBJC_ASSOCIATION_COPY_NONATOMIC copies a stack block.
+                Apple.attach(obj,Apple.selector(c"arteryCaptureReply"),Cocoa { raw:reply.raw() },3)
+                wake_app()
+            } else { Policy.decide(invoke,reply.raw(),2) }
+        }
+    }
+}
+
+// Remove the request before calling the block. A nested callback can
+// never complete this decision twice. WKPermissionDecision is NSInteger.
+pub fn reply_capture(window:Cocoa,allow:bool) needs { Apple,Policy } {
+    let key = Apple.selector(c"arteryCaptureRequest")
+    let .Some(obj) = Apple.attached(window,key) else { return }
+    let .Some(block) = Apple.attached(obj,Apple.selector(c"arteryCaptureReply")) else { return }
+    let invoke = associated_number(obj,Apple.selector(c"arteryCaptureInvoke"))
+    let hold = Apple.retain(block)
+    Apple.associate(window,key,.None,1)
+    Policy.decide(invoke,hold.raw,if allow { 1 } else { 2 })
+    Apple.release(hold)
+}

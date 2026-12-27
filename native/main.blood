@@ -7,7 +7,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
     if check == "--verify" { assert port > 0 && port < 65536 }
     provide { std.Unsafe } {
-        provide { Apple, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply } {
+        provide { Apple, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let temporary = check == "--private" || check == "--verify"
@@ -20,13 +20,15 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let integration = (fixture == 0 && port == 0) || auth_test
             let sys = system_bridge(integration)
             let book_test = fixture != 0 && (scenario == "books" || scenario == "books-undo" || scenario == "books-scale")
+            let media_test = fixture != 0 && scenario == "media"
             let site_test = fixture != 0 && scenario == "sites"
             let file_test = fixture != 0 && (scenario == "files" || scenario == "file-sheets")
-            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test && !book_test { .Hidden } else { .Visible }
+            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test && !book_test && !media_test { .Hidden } else { .Visible }
             let slot = open_desktop(temporary,if integration { .Hidden } else { startup })
             assert slot != 0
             let auth_launch = sys.listen(slot,auth_test && scenario == "login-cold")
             if auth_test { register_login_fixture() }
+            if media_test { register_capture_fixture() }
             let target = native_class()
             register_divider()
             let supported = register_extension_target()
@@ -47,7 +49,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let browser = launch_browser(slot,temporary,target,menu,supported,mut profile,sys.links)
                 browser.files.fixture = file_test
                 browser.files.native_check = file_test && scenario == "file-sheets"
-                if integration {
+                if integration || media_test {
                     Apple.front(browser.window,.None)
                     SystemSessions.activate_app(Apple.app(Apple.application_class()))
                 }
@@ -145,6 +147,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             windows[i].poll_sites(mut profile)
                             render(current)
+                            windows[i].capture_rendered()
                             windows[i].finish_input()
                             if windows[i].files.draining && !windows[i].files.downloading() { windows[i].running = false }
                             if windows[i].new_private && !windows[i].files.closing {
@@ -153,7 +156,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 && !auth_test {
-                                if book_test {
+                                if media_test {
+                                    if windows[i].temporary { child.private_capture(mut windows[i]) }
+                                    else { trial.check_capture(mut windows[i],child.passed) }
+                                } else if book_test {
                                     if windows[i].temporary { child.check_private_books(mut windows[i]) }
                                     else { trial.check_books(mut windows[i],mut profile,scenario,child.passed) }
                                 } else if site_test {
@@ -231,7 +237,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
 }
 
 priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,links:Cocoa)
-    -> NativeWindow needs { Apple,Mac,Archive,FileReply,objc.BlockRuntime,ui.WindowHost } {
+    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     let w = restore([])
     if !temporary { profile = open_profile(support_folder(),mut w) }
     let handle = std.hot.box_new(move w)

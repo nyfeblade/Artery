@@ -1,12 +1,12 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.28.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.29.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
-Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **⇧⌘]** and **⇧⌘[** to step through tabs. You can [type immediately after switching](docs/blood-host.md#switch-and-type) between loaded editors. See the [100-tab timing results](docs/blood-host.md#028-verification) for command, input and page response times.
+Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **⇧⌘]** and **⇧⌘[** to step through tabs. You can [type immediately after switching](docs/blood-host.md#switch-and-type) between loaded editors. See the [100-tab timing results](docs/blood-host.md#029-verification) for command, input and page response times.
 
 Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.md#new-tab-and-appearance) includes Horizon, Ribbon, Bloom, Axis and two launch film stills. The Blood build uses the Split wordmark. Both Mac targets use its red initial in the Dock.
 
@@ -24,7 +24,9 @@ The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-
 
 The Blood build shows [site icons](docs/blood-host.md#site-icons) in pinned tiles, ordinary rows and top tabs. Use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The address bar stays borderless across layouts.
 
-The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for media permission controls. The feature guide below describes that alpha.
+Use **⌘K** → **Camera and Microphone** to [review active and muted devices](docs/blood-host.md#camera-and-microphone) in each Blood window. Stop one tab or all tabs in that window. Only simulated requests have been tested.
+
+The desktop alpha uses a Swift host in a separate sandbox. The feature guide below describes that alpha.
 
 ## Build and run
 

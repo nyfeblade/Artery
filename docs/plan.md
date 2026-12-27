@@ -26,6 +26,8 @@ Version 0.27.0 adds [site icons](blood-host.md#site-icons) to Blood. Pinned tile
 
 Version 0.28.0 fixes [typing immediately after a tab switch](blood-host.md#switch-and-type). Two web editors, a new tab, invalidated input and 100 distinct drafts have local coverage. Check rapid typing on other keyboard layouts, composition, split panes, accessibility and real editors. Keep measuring page reactivation separately from input delivery.
 
+Version 0.29.0 adds [camera and microphone controls](blood-host.md#camera-and-microphone) in Blood. Simulated requests cover document changes, separate windows, background use, timeouts and stopping multiple calls. Test macOS consent, real calls, cached WebKit decisions and assistive technology before relying on these controls.
+
 The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions and provider integration. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint

@@ -1,4 +1,4 @@
-# Artery Blood 0.28.0 for macOS
+# Artery Blood 0.29.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,18 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Camera and microphone
+
+A page can ask to use the camera, microphone or both. Check the full site address before deciding. **Return** defaults to **Block**. **Allow** becomes available 450 ms after the prompt first renders. Click it or press Tab and Return. Escape blocks the request. Reload to ask again after blocking.
+
+Artery accepts requests from a focused, top-level HTTPS page in the foreground window. It declines requests from frames inside a page, tabs running an extension, app sign-in windows and sites whose address cannot be shown in full. Switching away, changing documents, closing the tab or waiting 30 seconds dismisses an unanswered request. A decision belongs to that document. Artery saves no camera or microphone approvals to the profile.
+
+An approved page can keep using a device in the background. Select the toolbar indicator or open **Camera and Microphone** in **⌘K** or **Browse**. The list includes muted devices. If several tabs share an address, the list marks the current tab and numbers the others in tab order. Use the arrow keys and Return to stop the selected tab. With multiple calls, **Stop All in Window** stops them together. You can also search for **Stop All Capture in Window** in ⌘K while a device is in use. The indicator stays until WebKit reports that capture has ended.
+
+[Light prompt](results/blood-host/0.29/permission-light.png) · [Dark prompt](results/blood-host/0.29/permission-dark.png) · [One call](results/blood-host/0.29/one-call.png) · [Two calls](results/blood-host/0.29/two-calls.png)
+
+These previews show the Blood UI layer in a test window. WebKit content and macOS window controls render separately. The [test copy](../tests/blood_media.py) has no camera or microphone entitlements. It supplies simulated frame and site information to the installed delegate and simulates device state changes. Real hardware, macOS permission prompts, WebKit reuse of earlier decisions and calling sites still need testing.
 
 ## Switch and type
 
@@ -177,7 +189,7 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, icon, extension, file, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, icon, extension, file, camera and microphone, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
@@ -194,12 +206,21 @@ python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
 python3 tests/blood_host.py "$exe" handoff
 python3 tests/blood_host.py "$exe" typing:100 edits.json
+python3 tests/blood_media.py ".build/Artery Blood.app"
 python3 tests/blood_sites.py ".build/Artery Blood.app"
 python3 tests/blood_bookmarks.py ".build/Artery Blood.app"
 python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.29 verification
+
+The [161 browser checks](results/blood-host/0.29/host.log) include [14 simulated media checks](results/blood-host/0.29/capture.log). The [media tests](../native/capture_checks.blood) exercise stale approvals, tab and window isolation, Escape and Return, focus loss, timeouts and stopping background devices through ⌘K. We captured the Blood interface at 720 × 440 points in a separate test build. Both Blood engines passed the [59 core tests](results/blood-host/0.29/core.log), including the labels for calls to the same site. The desktop interface is unchanged. See the [development build identifiers](results/blood-host/0.29/linkage.txt).
+
+WebKit emitted ten empty-path sandbox diagnostics during download testing. File contents and cleanup checks passed. The localhost sign-in probe still reported no platform authenticator and no conditional mediation. It made no credential request.
+
+On a 32 GB M1 Pro on AC power, the [100-tab command run](results/blood-host/0.29/palette-icons-100.json) opened ⌘K in 9.32 ms at p95. Return to page confirmation reached 148.68 ms at p95, above the 50 ms target. The [command checks](results/blood-host/0.29/palette-icons-100.log) verified live drafts and icon requests. In a separate [typing run](results/blood-host/0.29/typing-100.json), every edit [reached its own draft](results/blood-host/0.29/typing-100.log). The first character arrived in an estimated 9.00 ms at p95. These measurements use local test pages and synthetic events. The page confirmation includes two animation callbacks and a title change. It does not measure display latency.
 
 ## 0.28 verification
 
@@ -375,4 +396,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over media permissions. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while comparing the two builds on the same tasks. Verify camera and microphone behavior on hardware with test accounts. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.

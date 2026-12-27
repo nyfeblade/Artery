@@ -33,6 +33,7 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     if close {
         if b.split.other(b.active) == id { b.present() }
         if b.index(id) is .Some(i) {
+            if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
             if b.pages.try_remove(i) is .Some(old) { old.retire() }
         }
     }
@@ -51,7 +52,6 @@ priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
 
 priv fn supported(command:str) -> bool {
     match command {
-        "devices" => false
         "sessionFolder" => false
         _ => true
     }
@@ -95,6 +95,22 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     }
     if cmd == "restoreFocus" || cmd == "page" {
         if b.covered { b.overlay(false) } else { b.focus_page() }
+        return
+    }
+    if cmd == "devices" {
+        if Apple.sheet(b.window).is_some() { return }
+        b.dismiss_sites()
+        b.files.visible = false
+        b.overlay(true)
+        show_palette(b.slot,b.handle,10)
+        return
+    }
+    // The palette closes before dispatching Stop All. Only the review
+    // panel can request a stop for an individual tab.
+    if cmd == "stopAllDevices" { b.stop_devices(0); return }
+    if cmd == "stopDevices" {
+        let review = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Devices }
+        if review && r.id != 0 { b.stop_devices(r.id) }
         return
     }
     if cmd == "sites" { b.open_sites(); return }
@@ -222,12 +238,17 @@ priv fn switches_tab(cmd:str) -> bool {
 
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
-priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
+priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    if item.name == "allowDevices" || item.name == "denyDevices" {
+        b.decide_capture(item.id,item.name == "allowDevices")
+        return
+    }
+    if b.prompt.ticket != 0 { b.finish_capture(false) }
     if b.dirty { b.refresh() }
     b.act(item)
 }
 
-pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
+pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.pane_input()
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox

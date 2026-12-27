@@ -19,6 +19,23 @@ test "device choices are tied to an armed request and exact input devices" {
     assert !m.valid()
 }
 
+test "only duplicate call sites need a tab label and it follows pins and selection" {
+    let s = Chrome {}
+    let first = s.session.open(false)
+    let other = s.session.open(false)
+    s.media.rows.push(DeviceUse { id:first,origin:"https://meet.test",devices:1,muted:0 })
+    s.media.rows.push(DeviceUse { id:other,origin:"https://chat.test",devices:1,muted:0 })
+    assert s.capture_detail(s.media.rows[0]) == "Camera on"
+    s.media.rows[1].origin = "https://meet.test"
+    assert s.capture_detail(s.media.rows[0]) == "Tab 1 · Camera on"
+    assert s.capture_detail(s.media.rows[1]) == "This tab · Camera on"
+    s.session.pin(other)
+    assert s.capture_detail(s.media.rows[0]) == "Tab 2 · Camera on"
+    let _ = s.session.select(first)
+    assert s.capture_detail(s.media.rows[0]) == "This tab · Camera on"
+    assert s.capture_detail(s.media.rows[1]) == "Tab 1 · Camera on"
+}
+
 test "a capture prompt fits under the address bar and a four-call review fits a short window" {
     let s = Chrome { page:true,media:MediaState { ticket:9,origin:"https://example.test",devices:3 } }
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
@@ -45,5 +62,12 @@ test "a capture prompt fits under the address bar and a four-call review fits a 
     assert r.y >= 0.0 && r.y+r.h <= 440.0
     assert scene.rect_of(panel.child("list").index(4)).is_some()
     assert scene.rect_of(panel.child("list").index(5)).is_none()
+    let all = panel.child("actions").child("all")
+    assert scene.rect_of(all).is_some()
+    s.media.rows = [DeviceUse { id:2,origin:"https://chat.test",devices:3,muted:3 }]
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(panel.child("list").index(2).child("stop")).is_some()
+    assert scene.rect_of(all).is_none()
     scene.close()
 }

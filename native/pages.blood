@@ -28,10 +28,11 @@ pub struct Surface {
     commits: u64 = 0
     icon:IconState = .Waiting
     icon_ticket:u64 = 0
+    capture:PageCapture = PageCapture {}
 }
 
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
-    for name in ["title","URL","themeColor","underPageBackgroundColor"] {
+    for name in ["title","URL","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
         let key = apple_string(name)
         if start { Apple.observe(page.view,page.observer,key,0,0) }
         else { Apple.unobserve(page.view,page.observer,key,0) }
@@ -42,6 +43,7 @@ pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
 pub fn Surface.retire(move page:Surface) needs { Apple } {
     invalidate_icon(page.observer)
     page.watch(false)
+    if page.capture.granted != 0 || page.capture.devices != 0 { page.end_streams() }
     Apple.delegate(page.view,.None)
     Apple.ui_delegate(page.view,.None)
     Apple.stop(page.view)
@@ -67,6 +69,7 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
             continue
         }
         if event == 4 || event == 1 || event == 3 || event == 6 {
+            page.reset_capture()
             invalidate_icon(page.observer)
             page.icon = .Waiting
             page.icon_ticket = 0

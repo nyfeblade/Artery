@@ -1,0 +1,110 @@
+namespace artery
+
+pub struct CapturePrompt {
+    ticket:u64 = 0
+    origin:str = ""
+    devices:u64 = 0
+    enable_at:u64 = 0
+    ready:bool = false
+}
+
+priv fn NativeWindow.capture_current(b:NativeWindow,obj:Cocoa,now:u64) -> bool needs { Apple } {
+    let issued = associated_number(obj,Apple.selector(c"arteryCaptureTime"))
+    if issued == 0 || now < issued || now-issued >= 30000000000 { return false }
+    let displayed = b.prompt.ticket != 0
+    if displayed && b.prompt.ticket != issued { return false }
+    if !b.running || b.files.closing || b.covered != displayed || b.find_owner != 0 ||
+        b.open_editor || !capture_front(b.window) || Apple.hidden(b.root) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    if !page.committed || page.failed || page.provisional || page.addon.is_some() ||
+        page.capture.blocked || page.capture.stopping || Apple.hidden(page.view) { return false }
+    let .Some(owner) = Apple.attached(obj,Apple.selector(c"arteryCaptureOwner")) else { return false }
+    let .Some(parent) = Apple.parent(page.view) else { return false }
+    let .Some(window) = Apple.event_window(page.view) else { return false }
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    if parent.raw != b.root.raw || window.raw != b.window.raw || owner.raw != page.observer.raw ||
+        capture_commit(owner) == 0 || capture_commit(owner) != capture_commit(obj) ||
+        associated_number(window,epoch) != associated_number(obj,epoch) { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    let .Some(label) = Apple.attached(obj,Apple.selector(c"arteryCaptureOrigin")) else { return false }
+    let origin = read_string(label,300)
+    if origin.is_empty() || origin != grant_origin(url) { return false }
+    let .Some(focus) = Apple.responder(window) else { return false }
+    if displayed {
+        return focus.raw == b.editor.raw && b.prompt.origin == origin &&
+            b.prompt.devices == associated_number(obj,Apple.selector(c"arteryCaptureDevices"))
+    }
+    focus.raw == page.view.raw || (Apple.kind(focus,Apple.view_class()) && Apple.inside(focus,page.view))
+}
+
+pub fn NativeWindow.finish_capture(mut b:NativeWindow,grant:bool) needs { Apple,Policy } {
+    if b.prompt.ticket != 0 {
+        b.prompt = CapturePrompt {}
+        b.devices_dirty = true
+        let uncover = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+            if d.state.palette.panel is .Permission { d.state.palette = Palette {} }
+            !d.state.palette.visible()
+        }
+        if uncover { b.overlay(false) }
+    }
+    reply_capture(b.window,grant)
+}
+
+pub fn NativeWindow.decide_capture(mut b:NativeWindow,ticket:u64,allow:bool) needs { Apple,Policy } {
+    if ticket == 0 || ticket != b.prompt.ticket { return }
+    let .Some(obj) = Apple.attached(b.window,Apple.selector(c"arteryCaptureRequest")) else { return }
+    let now = Apple.clock(8)
+    if !b.capture_current(obj,now) || b.prompt.enable_at == 0 {
+        b.finish_capture(false)
+        return
+    }
+    if allow && (!b.prompt.ready || now < b.prompt.enable_at) { return }
+    let .Some(i) = b.index(b.active) else { b.finish_capture(false); return }
+    if allow {
+        let matches = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.media.can_allow(ticket) && d.state.media.origin == b.prompt.origin &&
+                d.state.media.devices == b.prompt.devices
+        }
+        if !matches { b.finish_capture(false); return }
+        b.pages[i].capture.origin = b.prompt.origin.clone()
+        b.pages[i].capture.granted = b.pages[i].capture.granted | b.prompt.devices
+    } else { b.pages[i].capture.blocked = true }
+    b.finish_capture(allow)
+}
+
+pub fn NativeWindow.poll_capture(mut b:NativeWindow) needs { Apple,Policy } {
+    if Apple.attached(b.window,Apple.selector(c"arteryCaptureRequest")) is .Some(obj) {
+        let now = Apple.clock(8)
+        let displaced = b.prompt.ticket != 0 && !std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.palette.panel is .Permission
+        }
+        if displaced || !b.capture_current(obj,now) {
+            b.finish_capture(false)
+        } else if b.prompt.ticket == 0 {
+            let .Some(label) = Apple.attached(obj,Apple.selector(c"arteryCaptureOrigin")) else { b.finish_capture(false); return }
+            b.prompt = CapturePrompt { ticket:associated_number(obj,Apple.selector(c"arteryCaptureTime")),
+                origin:read_string(label,300),devices:associated_number(obj,Apple.selector(c"arteryCaptureDevices")) }
+            b.overlay(true)
+            b.project_devices()
+            show_palette(b.slot,b.handle,11)
+        } else if !b.prompt.ready && b.prompt.enable_at != 0 && now >= b.prompt.enable_at {
+            b.prompt.ready = true
+            b.devices_dirty = true
+        }
+    }
+    if b.devices_dirty { b.project_devices() }
+}
+
+// Start the accidental-click guard only after a frame with the actual
+// prompt. Return defaults to Block even once Allow becomes selectable.
+pub fn NativeWindow.capture_rendered(mut b:NativeWindow) needs { Apple } {
+    if b.prompt.ticket == 0 || b.prompt.enable_at != 0 || !b.covered { return }
+    let displayed = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let panel = ui.key("window").child("permission").child("anchor").child("panel")
+        d.state.palette.panel is .Permission && d.state.media.ticket == b.prompt.ticket &&
+            d.scene.rect_of(panel.child("source").child("site")).is_some() &&
+            d.scene.rect_of(panel.child("controls").child("allow")).is_some()
+    }
+    if displayed { b.prompt.enable_at = Apple.clock(8)+450000000 }
+}

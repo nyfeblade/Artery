@@ -41,6 +41,22 @@ pub fn DeviceUse.detail(row: DeviceUse) -> str {
     }
 }
 
+// Only add a tab label when the address alone is ambiguous. The
+// position follows the visible tab order, including pinned tiles.
+pub fn Chrome.capture_detail(s: Chrome, row: DeviceUse) -> str {
+    let detail = row.detail()
+    for other in s.media.rows {
+        if other.id == row.id || other.origin != row.origin { continue }
+        if row.id == s.session.active { return "This tab · $detail" }
+        if s.session.index(row.id) is .Some(index) {
+            let number = index+1
+            return "Tab $number · $detail"
+        }
+        break
+    }
+    move detail
+}
+
 pub fn MediaState.position(m: MediaState, id: u64, fallback: u64) -> u64 {
     if m.rows.is_empty() { return 0 }
     for i in 0..m.rows.len() { if m.rows[i].id == id { return i } }
@@ -58,23 +74,28 @@ pub enum MediaEvent {
     StopAll
 }
 
+// Keep the selected call when other tabs start or stop capturing.
+pub fn Desktop.project_media(mut d:Desktop,move m:MediaState) {
+    if d.state.palette.panel is .Devices {
+        let at = d.state.palette.control
+        let id = if at < d.state.media.rows.len() { d.state.media.rows[at].id } else { 0 }
+        d.state.palette.control = m.position(id,at)
+    }
+    d.state.media = move m
+    d.scene.invalidate()
+}
+
 @export("artery_media")
 pub fn update_media(slot: u64, bytes: [u8]) -> bool {
     if bytes.is_empty() || bytes.len() > 1048576 { return false }
     let m = std.json.decode_bytes<MediaState>(bytes) ?? MediaState { ticket:1 }
     if !m.valid() { return false }
     let d = std.hot.box_take<Desktop>(slot)
-    if d.state.palette.panel is .Devices {
-        let at = d.state.palette.control
-        let id = if at < d.state.media.rows.len() { d.state.media.rows[at].id } else { 0 }
-        d.state.palette.control = m.position(id,at)
-    }
     let expired = (d.state.palette.panel is .Permission) && m.ticket == 0
-    d.state.media = move m
+    d.project_media(move m)
     if expired {
         ui.dispatch_with(mut d.scene,mut d.state,Intent.Device {event:.Close},draw_chrome,on_intent)
     }
-    d.scene.invalidate()
     std.hot.box_put(slot,move d)
     true
 }
