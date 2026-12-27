@@ -290,7 +290,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         import window_frames
         window_frames.validate(sys.argv[2:-1])
         marker = window_frames.MARKER
-    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick", "memory", "sweep")
+    scripted = workload in ("wake", "split", "find", "navigation", "search", "art", "rapid", "handoff", "quick", "memory", "sweep")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -323,6 +323,9 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil", "/amber"]
         if workload == "rapid":
             assert [route for route in Pages.routes if route in ("/typing", "/one")] == ["/typing", "/one"] * 2
+        if workload == "search":
+            assert Pages.routes == ["/one"], Pages.routes
+            print("PASS search checks sent exactly one direct page request to the loopback server")
         if workload == "navigation":
             expected = {"/nav": 1, "/unsolicited": 0, "/child": 1, "/blank": 1,
                         "/unstable?attempt=one": 23, "/fresh": 22, "/attachment": 1,

@@ -117,7 +117,7 @@ priv fn popup_press(view:Cocoa,x:f64,y:f64) -> bool needs { Apple,std.sys.Stdio 
     true
 }
 
-pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,SystemSessions,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     let stage = t.stage
     if (stage == 30 || stage == 31 || stage == 35) && t.ticks == 225 {
@@ -380,7 +380,12 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
             // same foreground condition as a person returning to the page.
             if !foreground_window(b.window) {
                 assert !b.request_fill(b.fill.ticket)
-                if t.ticks == 75 || t.ticks == 150 { Apple.front(b.window,.None) }
+                // Ordering this window alone cannot reactivate the fixture
+                // app. Request activation and wait for real foreground state.
+                if t.ticks == 75 || t.ticks == 225 {
+                    Apple.front(b.window,.None)
+                    SystemSessions.activate_app(Apple.app(Apple.application_class()))
+                }
                 return false
             }
             assert check_grant(b)

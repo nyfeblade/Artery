@@ -177,7 +177,14 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
         reveal_tab(mut d,tiles,old_tiles != tiles)
     }
     update_tab_window(mut d)
-    if changed { d.state.find = FindField {} }
+    if changed || relayout {
+        d.state.drag_tab = 0
+        d.state.over_pins = false
+    }
+    if changed {
+        d.state.find = FindField {}
+        if flags.page { d.state.home_field.set("") }
+    }
     if changed || (flags.page && !flags.editor && d.state.editing) {
         d.state.editing = false
         d.state.field.set("")
@@ -291,7 +298,7 @@ priv fn reveal_tab(mut d: Desktop, tiles: u64, resized: bool) {
     if index < tiles && !resized { return }
     let count = d.state.session.tabs.len()-tiles
     // 20 pt padding at each end, lights, new tab, footer and three gaps.
-    let grid = if tiles == 0 { 0.0 } else if tiles <= 3 { 51.0 } else { 101.0 }
+    let grid = pin_grid_height(tiles)
     let height = d.scene.vp().h-145.0-grid
     let limit = std.num.max(0.0,count.to_f32()*37.0-2.0-height)
     let top = if index < tiles { 0.0 } else { (index-tiles).to_f32()*37.0 }

@@ -73,6 +73,7 @@ pub struct Trial {
     split_check:bool = false
     find_check:bool = false
     navigation_check:bool = false
+    search_check:bool = false
     art_check:bool = false
     icon_check:bool = false
     live_icons:bool = false
@@ -88,7 +89,9 @@ pub struct Trial {
 // next one. The test never edits a Blood model to simulate a key.
 pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple,std.sys.Stdio } {
     let value = std.hot.with_box<Desktop,str>(b.slot) { d =>
-        if palette { d.state.palette.query.value.clone() } else { d.state.field.value.clone() }
+        if palette { d.state.palette.query.value.clone() }
+        else if !d.state.page && !d.state.editing { d.state.home_field.value.clone() }
+        else { d.state.field.value.clone() }
     }
     if value.len() < t.typed { return false }
     if !text.starts_with(value) || value.len() != t.typed {
@@ -132,6 +135,7 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,MemoryEv
     if t.split_check { return t.exercise_panes(mut b) }
     if t.find_check { return t.exercise_find(mut b) }
     if t.navigation_check { return t.exercise_navigation(mut b) }
+    if t.search_check { return t.exercise_search(mut b) }
     if t.art_check { return t.exercise_art(mut b) }
     if t.icon_check { return t.exercise_icons(mut b) }
     if t.live != 0 { return t.exercise_tabs(mut b) }
@@ -144,8 +148,8 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,MemoryEv
     assert t.ticks < 1200
     match t.stage {
         0 => {
-            assert request_for("javascript:void(0)").is_none()
-            assert request_for("https://name@example.org").is_none()
+            assert request_for("javascript:void(0)",b.search_engine).is_none()
+            assert request_for("https://name@example.org",b.search_engine).is_none()
             press(b.window,"k",40,1048576)
         }
         1 => {
@@ -271,7 +275,7 @@ pub fn fixture_port() -> u64 needs { Apple } {
     if port > 1024 && port <= 65535 { port } else { 0 }
 }
 
-pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str) -> bool needs { Apple,SystemSessions,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     let stage = t.stage
     t.ticks += 1
@@ -289,6 +293,9 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
         }
         if stage == 0 {
             assert b.look.backdrop == 3 && b.memory_saver
+            assert b.search_engine == 2
+            b.act(Request { name:"setSearchEngine",value:"1" })
+            assert b.search_engine == 1
             b.act(Request { name:"memorySaver" })
             assert !b.memory_saver
             b.act(Request { name:"backdrop",value:"2" })
@@ -339,13 +346,18 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             }
             4 => {
                 if !p.memory_saver || p.due != 0 || p.pending || p.tabs.dirty { return false }
-                press(b.window,"f",3,1048576)
+                assert b.search_engine == 0 && p.search_engine == 0
+                b.act(Request { name:"setSearchEngine",value:"2" })
             }
             5 => {
+                if p.search_engine != 2 || p.due != 0 || p.pending || p.tabs.dirty { return false }
+                press(b.window,"f",3,1048576)
+            }
+            6 => {
                 if !find_state(b,"",.Idle) { return false }
                 enter_find_text(b,"silentneedle")
             }
-            6 => {
+            7 => {
                 if !find_state(b,"silentneedle",.Missing) { return false }
                 std.sys.Stdio.eprintln("FIND OPEN")
                 t.passed = true
@@ -354,6 +366,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             _ => return false
         }
     } else if scenario == "hundred" {
+        assert b.search_engine == 0 && p.search_engine == 0
         assert b.active == 42 && b.recovery == 0 && b.pages.len() == 1 && b.look.backdrop == 0 && !b.memory_saver
         if !ready(b,"Second") { return false }
         assert std.hot.with_box<Window,bool>(b.handle) { w =>
@@ -413,6 +426,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
         assert p.fd >= 0 && !b.temporary
         if stage == 0 {
             assert b.active == 2 && b.look.layout == 1 && b.look.mode == 2 && b.look.backdrop == 3 && b.memory_saver
+            assert b.search_engine == 2 && p.search_engine == 2
             assert std.hot.with_box<Window,bool>(b.handle) { w =>
                 w.session.tabs.len() == 2 && w.session.tabs[0].pinned && w.library.saved.len() == 1 &&
                 w.library.history.len() == 2 && w.library.history[0].url == "$base/first"

@@ -1,4 +1,4 @@
-# Artery Blood 0.44.0 for macOS
+# Artery Blood 0.45.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Web search
+
+Choose **Browse → Search Engine…** or type **search engine** in ⌘K. Choose DuckDuckGo, Google or Startpage. The checkmark shows your default for the address bar, New Tab and the first web result in ⌘K. New profiles start with DuckDuckGo.
+
+- **Search once.** In ⌘K under **All**, type `? blue sky` or run **Search the Web** and type your terms. Return uses the first engine. Tab, Shift-Tab and the arrow keys move between engines for this search. Your default stays the same.
+- **Keep this tab.** Press ⌘K again on a web result for **Open in New Tab** or **Open Beside Current Tab** when viewing a page. Escape returns to the selected engine.
+- **Stay local.** Ordinary typing filters local results. Artery builds search URLs locally without asking for suggestions. A recognized address goes in ⌘K without the `?`. The web picker declines recognized addresses and invalid input.
+
+The regular window remembers your engine. A new private window copies the current choice. Changes there end when the window closes. Launching the app directly with `--private` starts with DuckDuckGo. Opening a search sends the terms to that provider. The resulting URL can include your query in [saved tabs and bookmarks](#what-survives-a-restart).
 
 ## Memory Saver
 
@@ -50,7 +60,7 @@ Wait for a loading page to finish. If the destination is loading, changes docume
 
 ## Site icons
 
-Use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
+Click the pin beside a selected tab, hover over another tab to reveal its pin, or drag a tab up to **Pin here**. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
 
 ![Six pinned test sites in the light sidebar](results/blood-host/0.27/sidebar-light.png)
 ![Dark sidebar and the seventh pin in the scrolling list](results/blood-host/0.27/sidebar-dark.png)
@@ -176,11 +186,13 @@ Press **⌘,** or open **Appearance** from **⌘K**. Select a background to see 
 
 The regular window remembers your choice. A private window opened with ⇧⌘N starts with the same appearance. Changes there last until the window closes. Type in New Tab to open a location, or click **⌘K** inside the field to search commands and tabs.
 
-![Split wordmark and dark Ribbon artwork](results/blood-host/0.20/new-tab.png)
+On New Tab the wallpaper continues behind the address bar. Increased Contrast keeps a solid toolbar. The center search field keeps its own draft, including through changes to Appearance. Press ⌘L to edit a separate address, then Escape to return to the center field. Websites retain their own toolbar and page boundaries.
+
+![New Tab with the Ribbon wallpaper and a transparent toolbar](results/blood-host/0.45/new-tab.png)
 
 [Light Ribbon](results/blood-host/0.20/new-tab-light.png) · [Appearance panel](results/blood-host/0.20/appearance.png) · [Axis at 720 × 440](results/blood-host/0.20/axis-small.png)
 
-These are Blood UI renders of the app’s own window during a private test. They omit native macOS window buttons. The [art loader](../native/art.blood) reads PNGs from the app bundle. One full background, the selected Split wordmark and small tile previews can stay in a window’s texture cache. Websites never provide the filenames. The [layout](../core/art.blood) uses proportional cropping and leaves room for the sun or sphere.
+These Blood UI renders show example windows. The smaller linked views come from 0.20. They omit native macOS window buttons. The [art loader](../native/art.blood) reads PNGs from the app bundle. One full background, the selected Split wordmark and small tile previews can stay in a window’s texture cache. Websites never provide the filenames. The [layout](../core/art.blood) uses proportional cropping and leaves room for the sun or sphere.
 
 ## Links and recovery
 
@@ -215,7 +227,7 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 
 The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
 
-- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
+- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, default search engine, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
 - Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
@@ -242,9 +254,10 @@ Use the official Blood 0.0.24 compiler, the macOS SDK and command line tools. Py
 
 ```sh
 blood pkg fetch
-scripts/blood-host.sh --test
-open ".build/Artery Blood.app"
+scripts/blood-host.sh --no-windows
 ```
+
+This path runs the two core test runners, the fixture and frame-analysis unit tests and a signed build. It never starts the browser. In a full checkout, use `scripts/blood-alpha.sh --no-windows` to package a preview with the same checks. The separate `scripts/blood-host.sh --test` suite opens browser windows and can take keyboard focus.
 
 The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, icon, extension, file, camera and microphone, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
@@ -257,6 +270,7 @@ python3 tests/blood_icons.py "$exe"
 python3 tests/blood_host.py "$exe" palette-icons:100 icons.json
 python3 tests/blood_host.py "$exe" palette-typing:100 palette-edits.json
 python3 tests/blood_host.py "$exe" navigation
+python3 tests/blood_host.py "$exe" search
 python3 tests/blood_host.py "$exe" find
 python3 tests/blood_host.py "$exe" 2
 python3 tests/blood_host.py "$exe" 10
@@ -281,6 +295,26 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.45 verification
+
+[Pin a background tab](results/blood-host/0.45/pin-here.png) · [Six pins with the address editor open](results/blood-host/0.45/new-tab.png)
+
+The windowless [sidebar tests](../core/pins_tests.blood) check clicks, hovering, drop bounds and cancellation. The [New Tab tests](../core/appearance_tests.blood) cover all six backgrounds in three layouts and the transition from Appearance to the address editor and back to the center draft. The renders use synthetic tabs without network requests. Their initials are the fallback when a site icon is unavailable.
+
+[Default engine in light mode](results/blood-host/0.45/engine-light.png) · [One-off web search in dark mode](results/blood-host/0.45/search-dark.png)
+
+These are Blood UI captures from a disposable renderer that checked that it had no Mac window. The dark view shows Startpage selected for a single search with Google as the default.
+
+Both [Blood test runners](results/blood-host/0.45/core.log) passed 91 checks each. The tests cover UTF-8 escaping, rejected input, a 256-bookmark index and returning from a one-off search to local results. A query too long for any of the three engine URLs offers no choices, so Return can never skip the default because its URL was longer.
+
+The [native test](../native/search_checks.blood) opens the Browse menu and ⌘K picker, checks Escape and changes the engine using keyboard events. It dispatches the acceptance action and inspects the resulting Apple requests for Google in the address bar and Startpage as a one-off search. It consumes these requests before loading. A real Return on a direct local URL then reaches WebKit once. These checks leave live provider results and redirects unverified.
+
+The first full run closed during the synthetic autofill test. An isolated repeat reached the form with the test app inactive. Artery refused the request. The fixture now requests activation after the popup closes and waits for the real foreground checks before sending the shortcut. Production autofill checks are unchanged.
+
+The isolated synthetic ZIP extension test then passed. A later suite stopped when the command field received two bytes where the synthetic input expected one. The cause is unconfirmed. We stopped foreground runs to leave the desktop free. The 0.45 preview has targeted app results and a background build. The full suite and the packaged 100-tab performance run remain outstanding.
+
+The [profile tests](../tests/blood_profile.py) check a preference-only save, relaunch, a change in a private child, older profiles, and an unknown numeric ID with 100 restored tabs. The [host log](results/blood-host/0.45/host.log) and [linked libraries](results/blood-host/0.45/linkage.txt) cover the local development build. The app remains a locally signed alpha. See [autofill limits](#autofill-with-a-site-extension) before testing a sign-in.
 
 ## 0.44 verification
 

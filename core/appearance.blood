@@ -75,10 +75,18 @@ pub fn Look.background(t: Look, tint: u64) -> ui.Color {
     ui.Color.srgb(((tint >> 16) & 255).to_u8(),((tint >> 8) & 255).to_u8(),(tint & 255).to_u8(),1.0)
 }
 
+// Only Artery's own New Tab artwork may be painted behind navigation.
+pub fn Chrome.clear_toolbar(s: Chrome) -> bool {
+    !s.page && s.recovery == 0 && !s.sign_in && !s.look.contrast
+}
+
 pub fn Chrome.bar_look(s: Chrome) -> Look {
-    s.look.on_color(if s.tinted() { s.tint } else { 0 })
+    let look = s.look.on_color(if s.tinted() { s.tint } else { 0 })
+    if s.clear_toolbar() && look.backdrop >= 4 && !s.art.wallpaper.image.is_none() { look.dark = true }
+    look
 }
 
 pub fn Chrome.bar_color(s: Chrome) -> ui.Color {
+    if s.clear_toolbar() { return s.look.fill(0.0) }
     s.look.background(if s.tinted() { s.tint } else { 0 })
 }

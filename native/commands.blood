@@ -120,9 +120,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
     }
     if cmd == "chooseSplit" && b.web().is_none() { return }
-    if cmd == "chooseSplit" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
+    if cmd == "chooseSplit" || cmd == "chooseEngine" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
-        let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, _ => 5 }
+        let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, "chooseEngine" => 14, _ => 5 }
         b.files.visible = false
         b.overlay(true)
         if scope <= 4 { b.offer_extensions() }
@@ -149,6 +149,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if !b.temporary && b.books.phase is .Review { b.books.phase = .Approved; b.books.started = Apple.clock(8) }
     } else if cmd == "passwords" {
         if r.id == 0 && r.value.is_empty() { b.open_passwords() }
+    } else if cmd == "setSearchEngine" {
+        let engine:u64 = match r.value { "0" => 0, "1" => 1, "2" => 2, _ => return }
+        b.set_search_engine(engine)
+        let name = engine_name(engine)
+        b.notify(if b.temporary { "$name for this window" } else { "Search with $name" })
     } else if cmd == "memorySaver" {
         b.set_saver(!b.memory_saver)
         b.notify(if b.memory_saver { "Memory Saver on" } else { "Memory Saver off" })

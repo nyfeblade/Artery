@@ -60,6 +60,8 @@ Version 0.43.0 gives the displayed pages a [distinct surface in Blood UI](blood-
 
 Version 0.44.0 [combines title repaints during rapid tab changes](blood-host.md#044-verification). The new tests separate conflicts, late matches and missing observations. Repeat with changing origins, pages that update their title continuously, other refresh rates and real key repeat. Reduce the remaining mismatch and page reactivation delays without dropping frames or delaying input.
 
+Version 0.45.0 adds [sidebar pinning, a continuous New Tab background and web search](blood-host.md#045-verification) to the Blood host. Validate the sidebar drag on a physical trackpad and test the updated fields with an input method. Test provider result pages, redirects and real keyboard and VoiceOver use. Keep ordinary ⌘K text local. Verify existing login providers and passkeys with synthetic accounts before recommending a switch from Aside.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

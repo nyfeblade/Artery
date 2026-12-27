@@ -92,6 +92,7 @@ def check(app, port):
     assert saved["session"]["active"] == 2 and saved["session"]["tabs"][0]["pinned"]
     assert saved["mode"] == 2 and saved["layout"] == 1 and saved["backdrop"] == 3
     assert saved["memory_saver"] is True
+    assert saved["search_engine"] == 2
     assert all((f.stat().st_mode & 0o777) == 0o600 for f in root.iterdir())
     links = json.loads(library.read_bytes())
     assert links["history"][0]["url"].endswith("/first")
@@ -115,6 +116,8 @@ def check(app, port):
                 raise AssertionError(f"Private child failed, visits {visits}, log {log.read()[-1000:]}")
             assert visits == ["/second", "/private", "/isolated"], visits
             assert json.loads(path.read_bytes())["memory_saver"] is True
+            assert json.loads(path.read_bytes())["search_engine"] == 2
+            print("PASS separate engine change persisted, inherited privately and changed only in the child", flush=True)
             print("PASS Memory Saver restored, inherited privately and changed without touching the regular profile", flush=True)
             assert proc.poll() is None and marker.read_bytes() == b"\1"
             before = {f.name: f.read_bytes() for f in root.iterdir()}
@@ -191,6 +194,7 @@ def check(app, port):
     saved.pop("pairs", None)
     saved.pop("backdrop", None)
     saved.pop("memory_saver")
+    saved.pop("search_engine")
     saved["session"]["tabs"][84]["url"] = f"http://127.0.0.1:{port}/first?token=test#part"
     path.write_bytes(json.dumps(saved).encode())
     alt.write_bytes(path.read_bytes())
@@ -199,6 +203,13 @@ def check(app, port):
     assert visits == ["/second"], visits
     assert len(json.loads(path.read_bytes())["session"]["tabs"]) == 100
     print("PASS 100 restored tabs, six pins, one live web view and one page request", flush=True)
+    saved["search_engine"] = 99
+    path.write_bytes(json.dumps(saved).encode())
+    alt.write_bytes(path.read_bytes())
+    visits.clear()
+    run("hundred")
+    assert visits == ["/second"], visits
+    print("PASS missing and unknown engine IDs use DuckDuckGo without dropping tabs", flush=True)
     for phase, fraction in (("makePair", 620), ("restorePair", 575)):
         visits.clear()
         run(phase)

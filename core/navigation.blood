@@ -1,7 +1,7 @@
 namespace artery
 
-// Both fields recognize the same addresses. Only the location field turns
-// ordinary text into a web search. Never send rejected URLs to a provider.
+// Both fields recognize the same addresses. The palette needs an explicit
+// web search. Never send rejected URLs to a provider.
 pub enum Target {
     Address { url: str }
     Query
@@ -36,18 +36,30 @@ pub fn target(input: str) -> Target {
     .Query
 }
 
+pub fn engine_name(provider: u64) -> str {
+    match provider { 1 => "Google", 2 => "Startpage", _ => "DuckDuckGo" }
+}
+
 pub fn destination(input: str, provider: u64) -> str {
     match target(input) {
         .Invalid => return ""
         .Address { url } => return url
         .Query => {}
     }
-    let s = input.trim()
+    search_url(escape_terms(input.trim()),provider)
+}
+
+pub fn search_url(terms: str, provider: u64) -> str {
     let url = match provider {
         1 => "https://www.google.com/search?q=",
         2 => "https://www.startpage.com/sp/search?query=",
         _ => "https://duckduckgo.com/?q="
     }
+    url.push(terms)
+    url
+}
+
+pub fn escape_terms(s: str) -> str {
     let escaped = std.bytes.Bytes.new()
     let hex = "0123456789ABCDEF"
     for i in 0..s.len() {
@@ -61,8 +73,7 @@ pub fn destination(input: str, provider: u64) -> str {
             escaped.push_byte(hex.byte(b.to_u64() % 16))
         }
     }
-    url.push(escaped.to_str() ?? "")
-    url
+    escaped.to_str() ?? ""
 }
 
 pub fn write_text(text: str, mut out: [u8]) -> u64 {

@@ -15,7 +15,9 @@ pub fn mark(mut c: ui.canvas.Ctx, _time: ui.Time) {
     c.tri_solid(top,ui.canvas.Pt.new(32.4,40.0),ui.canvas.Pt.new(41.0,40.0),red,0)
 }
 
-pub fn home(mut v: ui.View<Intent>, s: Chrome) {
+// A single clipped crop spans the toolbar and body. Keep its geometry
+// independent from the field so that editing never rescales the artwork.
+priv fn new_tab_background(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let base = if t.dark { ui.Color.srgb(16,16,16,1.0) } else { t.paper() }
     let tint = if t.dark { ui.Color.srgb(7,7,7,1.0) } else { ui.Color.srgb(235,235,235,1.0) }
@@ -24,6 +26,22 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
         bg: .Some(base)
         gradient: .Some(ui.Gradient { from: base, to: tint, vertical: true })
     })
+    let left = page_left(t.layout).to_f32()
+    let top = if s.clear_toolbar() { 0.0 } else { page_top(t.layout).to_f32() }
+    let size = ui.Size { w:std.num.max(1.0,v.width()-left),h:std.num.max(1.0,v.height()-top) }
+    v.row("backdrop",ui.Box { h:.Fill,pad:ui.Insets { top } }) { mut v =>
+        if left > 0.0 { v.spacer("rail",.Fixed(left),.Fill) }
+        v.stack("paper",ui.Box { w:.Fill,h:.Fill,style }) { mut v =>
+            if s.recovery == 0 && !s.art.wallpaper.image.is_none() { draw_wallpaper(mut v,s.art.wallpaper,t.backdrop,size) }
+            else if t.dark { v.canvas("horizon",size,dark_horizons) }
+            else { v.canvas("horizon",size,horizons) }
+        }
+    }
+}
+
+pub fn home(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let style = v.style(ui.Style { clip_children:true })
     let title = v.style(ui.Style {
         font: ui.Font.sized(37.0,2)
         color: .Some(t.ink())
@@ -31,13 +49,11 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
     let size = ui.Size { w: std.num.max(1.0,v.width()-page_left(t.layout).to_f32()), h: std.num.max(1.0,v.height()-page_top(t.layout).to_f32()) }
     v.stack("home",ui.Box { h: .Fill, style }) { mut v =>
       let illustrated = !s.art.wallpaper.image.is_none() && s.recovery == 0
-      if illustrated { draw_wallpaper(mut v,s.art.wallpaper,t.backdrop,size) }
-      else if t.dark { v.canvas("horizon",size,dark_horizons) }
-      else { v.canvas("horizon",size,horizons) }
       if s.recovery != 0 { recovery(mut v,s) }
-      else if !s.palette.visible() || s.palette.panel is .Options {
+      else if !s.palette.visible() || s.palette.panel is .Options || s.palette.panel is .Design {
         let axis = illustrated && t.backdrop == 3
-        let field = start_position(size,if illustrated { t.backdrop } else { 0 })
+        let crop = ui.Size { w:size.w,h:if s.clear_toolbar() { v.height() } else { size.h } }
+        let field = start_position(crop,if illustrated { t.backdrop } else { 0 })
         let balance = if illustrated { size.h*(if axis { 0.31f32 } else { 0.17 }) } else { 54.0 }
         v.col("center",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:24.0,
             pad:ui.Insets { right:field.inset,bottom:balance } }) { mut v =>
@@ -51,12 +67,9 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
                   v.text("word","Artery",title)
               }
           }
-          if !s.editing {
-              if s.art.available { home_search(mut v,s,field.width) }
-              else { address_field(mut v,s,true) }
-          } else {
-              v.spacer("space",.Fixed(450.0),.Fixed(54.0))
-          }
+          if s.art.available { home_search(mut v,s,field.width) }
+          else if !s.editing { address_field(mut v,s,true) }
+          else { v.spacer("space",.Fixed(450.0),.Fixed(54.0)) }
 
         }
       }
@@ -67,9 +80,10 @@ pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
     if s.sign_in { draw_sign_in(mut v,s); return }
     let t = s.look
     let style = v.style(ui.Style { bg: .Some(t.frame()) })
-    v.stack("window",ui.Box { h:.Fill }) { mut v =>
+    v.stack("window",ui.Box { h:.Fill,style }) { mut v =>
+        if !s.page { new_tab_background(mut v,s) }
         if t.layout == 0 {
-            v.row("root",ui.Box { h:.Fill,style }) { mut v =>
+            v.row("root",ui.Box { h:.Fill }) { mut v =>
                 sidebar(mut v,s)
                 v.col("content",ui.Box { w:.Fill,h:.Fill }) { mut v =>
                     page_bar(mut v,s)
@@ -78,7 +92,7 @@ pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
                 }
             }
         } else {
-            v.col("root",ui.Box { h:.Fill,style }) { mut v =>
+            v.col("root",ui.Box { h:.Fill }) { mut v =>
                 top_bar(mut v,s)
                 draw_find(mut v,s)
                 if s.page { v.surface("web",s.web_slot,.Fill,.Fill) } else { home(mut v,s) }

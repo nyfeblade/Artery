@@ -8,7 +8,8 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         hover_bg: .Some(t.tone(0.048)), radius: 10.0, clip_children:true
     })
     let primary = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,if current { 2 } else { 1 }) })
-    let tone = if item.command == "autofillExtension" || item.command == "switchExtension" { 0.87 } else { 0.61 }
+    let tone = if item.command == "autofillExtension" || item.command == "switchExtension" { 0.87 }
+        else if t.dark { 0.68 } else { 0.84 }
     let secondary = v.style(ui.Style { color:.Some(t.tone(tone)),font:ui.Font.sized(12.0,0) })
     v.row_ix(position+1,ui.Box { h:.Fixed(48.0),gap:12.0,align:.Center,pad:ui.Insets.xy(12.0,0.0),style }) { mut v =>
         v.system_symbol("icon",item.symbol,21.0,15.0,1,.Color(if current { blood_red(1.0) } else { t.tone(0.78) }))
@@ -21,7 +22,10 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         if !item.hint.is_empty() { v.text("hint",item.hint,secondary) }
     }
     v.on_click(pick(.Click { position }))
-    v.describe_click_label(item.title)
+    let name = item.title
+    v.describe_click_label(if item.source != 7 { name }
+        else if item.command == "go" { "Search with $name" }
+        else if !item.hint.is_empty() { "$name, default search engine" } else { "Set $name as default" })
     if current { v.describe_live_polite() }
 }
 
@@ -38,6 +42,8 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         } else if actions { "Actions" }
         else if p.search.scope == 6 { "Filter sites" }
         else if p.search.scope == 12 { "Choose a tab or enter a URL" }
+        else if p.search.scope == 14 { "Choose a default search engine" }
+        else if p.search.scope == 0 && p.search.engine.is_some() { "URL, tabs, commands or ? to search the web" }
         else if p.search.scope == 0 { "Enter a URL or search tabs and commands" }
         else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
@@ -51,18 +57,18 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Tab,ui.Mods { shift:true },pick(.Source { reverse:true }))
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
-            v.text("label",if actions { "Actions" } else { scope_name(p.search.scope) },hint)
+            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else { scope_name(p.search.scope) },hint)
             if p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
         if p.search.scope < 6 {
             v.on_click(pick(.Source {}))
-            v.describe_click_label("Change search category")
+            v.describe_click_label(if p.search.web { "Next search engine" } else { "Change search category" })
         }
     }
 }
 
 priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
-    let muted = v.style(ui.Style { color:.Some(t.tone(0.64)),font:ui.Font.sized(12.0,1) })
+    let muted = v.style(ui.Style { color:.Some(t.tone(if t.dark { 0.68 } else { 0.84 })),font:ui.Font.sized(12.0,1) })
     let strong = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,2) })
     let total = p.count()
     let at = if total == 0 { 0 } else { p.cursor()+1 }
@@ -91,16 +97,17 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         if total > 0 {
             let selected = p.row(at-1)
             let verb = if p.search.scope == 12 { "Pair" } else if nested && p.search.scope == 6 { "Review" } else { match selected.source {
-                1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions", _ => "Run"
+                1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions",
+                7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
             } }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
-            if p.search.scope != 12 && selected.source != 4 && selected.source != 6 {
+            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 {
                 v.text("more","Actions  ⌘K",muted)
                 v.on_click(pick(.More))
             }
         }
-        if nested || p.nested_split {
+        if nested || p.nested_picker {
             v.text("return","Back  esc",muted)
             v.on_click(pick(.Escape))
         }
@@ -114,7 +121,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
         shadow_blur:34.0,shadow_alpha:0.20,shadow_dy:12.0
     })
     let divider = v.style(ui.Style { bg:.Some(t.tone(0.10)) })
-    let muted = v.style(ui.Style { color:.Some(t.tone(0.61)),font:ui.Font.sized(14.0,1) })
+    let muted = v.style(ui.Style { color:.Some(t.tone(if t.dark { 0.68 } else { 0.84 })),font:ui.Font.sized(14.0,1) })
     // Keep the input and first row anchored when a URL narrows the list.
     let rows_h = std.num.max(1u64,std.num.min(6u64,p.count())).to_f32()*48.0
     let inset = ui.Insets { top:0.0, right:0.0, bottom:288.0-rows_h, left:0.0 }
@@ -131,6 +138,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.spacer("topPad",.Fixed(1.0),.Fixed(8.0))
                 if n == 0 {
                     let message = if !p.site_message.is_empty() && p.search.scope == 6 { p.site_message }
+                        else if p.search.web && p.query.value.trim() == "?" { "Type a search after ?" }
+                        else if p.search.web { "Use a short search phrase or enter an address without ?" }
                         else if !p.query.value.is_empty() { "No matching results" }
                         else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }

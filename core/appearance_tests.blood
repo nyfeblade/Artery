@@ -211,3 +211,79 @@ test "login key stays beside the address in all layouts and disappears with its 
     }
     scene.close()
 }
+
+test "one New Tab background spans the toolbar with both editors in every layout" {
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { art:Art { available:true },editing:true }
+    let _ = s.session.open(false)
+    let paper = ui.key("window").child("backdrop").child("paper")
+    for layout in 0..3 {
+        for i in 0..6 {
+            s.look = Look { layout,backdrop:i }
+            s.art.wallpaper = if i == 0 { Picture {} }
+                else { Picture { image:ui.ImageId { raw:1u32 },width:1600,height:1000 } }
+            assert s.clear_toolbar() && s.bar_look().dark == (i >= 4)
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(rect) = scene.rect_of(paper) else { assert false; return }
+            assert rect.x == page_left(layout).to_f32() && rect.y == 0.0
+            assert rect.x+rect.w == 720.0 && rect.h == 440.0
+            assert scene.rect_of(address_id(s)).is_some()
+            let .Some(field) = scene.rect_of(start_query(s)) else { assert false; return }
+            assert field.y >= page_top(layout).to_f32() && field.y+field.h <= 440.0
+        }
+    }
+    s.look.contrast = true
+    assert !s.clear_toolbar()
+    s.look.contrast = false
+    s.recovery = 1
+    assert !s.clear_toolbar()
+    s.page = true
+    s.recovery = 0
+    assert !s.clear_toolbar()
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(paper).is_none() && scene.rect_of(start_query(s)).is_none()
+    scene.close()
+}
+
+test "Appearance, another wallpaper and location editing keep the center query and focus" {
+    let scene = ui.Scene.open<Intent>(512,960.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { art:Art { available:true } }
+    let _ = s.session.open(false)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    ui.dispatch_with(mut scene,mut s,Intent.FocusHome,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"morning sky",composed:true },draw_chrome,on_intent)
+    assert s.home_field.value == "morning sky"
+    ui.dispatch_with(mut scene,mut s,Intent.FocusAddress,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"example.test",composed:true },draw_chrome,on_intent)
+    assert s.field.value == "example.test" && s.home_field.value == "morning sky"
+    s.palette = Palette { panel:.Design }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+    for i in 0..6 {
+        ui.dispatch_with(mut scene,mut s,Intent.Design { event:.Select { index:i+8 } },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "backdrop" && s.outbox[0].value == "$i"
+        s.outbox.clear()
+        s.look.backdrop = i
+        s.look.layout = i%3
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(start_query(s)).is_some() && scene.rect_of(address_id(s)).is_some()
+    }
+    ui.dispatch_with(mut scene,mut s,Intent.Design { event:.Close },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.field.value == "example.test" && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+    s.outbox.clear()
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert !s.editing && s.home_field.value == "morning sky" && scene.rect_of(start_query(s)).is_some()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "go" && s.outbox[0].value == "morning sky"
+    scene.close()
+}

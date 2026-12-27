@@ -30,7 +30,7 @@ pub struct Palette {
     parent_query: str = ""
     parent_scope: u64 = 0
     parent_cursor: u64 = 0
-    nested_split: bool = false
+    nested_picker: bool = false
 }
 
 pub fn Palette.visible(p: Palette) -> bool { !(p.panel is .Closed) }
@@ -66,7 +66,7 @@ pub fn Palette.more(mut p: Palette) {
     }
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
-    if item.source == 4 || p.search.scope == 12 { return }
+    if item.source == 4 || p.search.scope == 12 || p.search.scope == 14 { return }
     p.action_cursor = 0
     if item.source == 6 {
         p.parent_query = p.query.value.clone()
@@ -74,7 +74,7 @@ pub fn Palette.more(mut p: Palette) {
         p.site_actions(item)
         return
     }
-    if item.source == 5 {
+    if item.source == 5 || p.search.web {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
     } else if item.source == 1 {
@@ -137,12 +137,19 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.search.scope == 12 {
         name = if selected.source == 1 { "pairTab" } else { "pairURL" }
     }
-    if name == "chooseSplit" {
+    if name == "searchWeb" {
+        s.palette.search.scope = 0
+        s.palette.query.set("? ")
+        s.palette.search.filter(s.palette.query.value)
+        cmds.focus(palette_id())
+        return
+    }
+    if name == "chooseSplit" || name == "chooseEngine" {
         s.palette.parent_query = s.palette.query.value.clone()
         s.palette.parent_scope = s.palette.search.scope
         s.palette.parent_cursor = s.palette.search.cursor
-        s.palette.nested_split = true
-        s.palette.search.scope = 12
+        s.palette.nested_picker = true
+        s.palette.search.scope = if name == "chooseSplit" { 12 } else { 14 }
         s.palette.query.set("")
         s.palette.search.filter("")
         s.palette.reveal = true
@@ -166,8 +173,8 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
         .Escape => {
-            if s.palette.nested_split {
-                s.palette.nested_split = false
+            if s.palette.nested_picker {
+                s.palette.nested_picker = false
                 s.palette.search.scope = s.palette.parent_scope
                 s.palette.query.set(s.palette.parent_query)
                 s.palette.search.filter(s.palette.query.value)
@@ -195,7 +202,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Source { reverse } => {
             let scope = s.palette.search.scope
-            if scope == 6 || scope == 12 {
+            if scope == 6 || scope == 12 || scope == 14 || s.palette.search.web {
                 let n = s.palette.count()
                 if n > 0 {
                     let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n
@@ -250,6 +257,11 @@ pub fn show_palette(slot: u64, handle: u64, scope: u64) {
         d.state.palette = Palette { panel:.Review,control:2 }
     } else if scope == 5 {
         d.state.palette = Palette { panel:.Design,control:7 }
+    } else if scope == 14 {
+        d.state.close_palette()
+        let search = Search { scope,engine:d.state.search_engine }
+        search.filter("")
+        d.state.palette = Palette { panel:.Search, search:move search }
     } else if (d.state.palette.panel is .Search) && scope == 0 && d.state.palette.search.scope != 6 {
         d.state.palette.more()
     } else {

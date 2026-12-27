@@ -375,3 +375,84 @@ test "only an explicit autofill query offers a document-bound login action" {
         for row in other.rows { assert row.command != "autofillExtension" }
     }
 }
+
+test "only explicit web terms offer a search and only in All on a supporting host" {
+    for engine in 0..3 {
+        let s = Chrome { page:true,search_engine:.Some(engine) }
+        let search = build_search(s,Library {},false,0)
+        let count = search.rows.len()
+        search.filter("café #1&+?")
+        assert !search.web && search.order.is_empty()
+        search.filter(" ? café #1&+? ")
+        assert search.web && search.order.len() == 3 && search.rows.len() == count+3
+        for i in 0..3 {
+            let id = (engine+i)%3
+            let row = search.result(i)
+            assert row.source == 7 && row.command == "go" && row.hint.is_empty() == (i != 0)
+            assert row.url == destination("café #1&+?",id) && row.url.ends_with("caf%C3%A9%20%231%26%2B%3F")
+            assert !row.detail.contains("?") && !row.title.contains("café")
+        }
+        search.filter("?Tokyo")
+        assert search.order.len() == 3 && search.result(0).url == destination("Tokyo",engine)
+        for bad in ["?", "?  ", "? https://a.test?q=1", "? example.org", "? localhost:8080", "? https://a:b@site.test",
+                    "? user:secret@example.org", "? javascript:alert(1)", "? file:///tmp", "? a\nb"] {
+            search.filter(bad)
+            assert search.web && search.order.is_empty() && search.rows.len() == count
+        }
+        search.filter("site.test/q?MixedCase")
+        assert !search.web && search.result(0).url == "https://site.test/q?MixedCase"
+        search.scope = 1
+        search.filter("?hello")
+        assert !search.web && search.order.is_empty() && search.rows.len() == count
+    }
+    let other = build_search(Chrome {},Library {},false,0)
+    other.filter("?hello")
+    assert !other.web && other.order.is_empty()
+    for row in other.rows { assert row.command != "searchWeb" && row.command != "chooseEngine" }
+}
+
+test "changing engines and opening a one-off search keep the cached library separate" {
+    let w = Window {}
+    let s = Chrome { page:true,search_engine:.Some(2) }
+    let _ = s.session.open(false)
+    for i in 0..256 { w.library.saved.push(Link { title:"Note $i",url:"https://notes.test/$i" }) }
+    let search = w.open_search(mut s,0)
+    assert search.saved.rows.len() == 256
+    search.filter("search engine")
+    assert search.result(0).command == "chooseEngine"
+    search.scope = 14
+    search.filter("")
+    assert search.order.len() == 3 && search.result(0).title == "Startpage" && search.result(0).url == "2"
+    search.filter("GOOG")
+    assert search.order.len() == 1 && search.result(0).command == "setSearchEngine" && search.result(0).url == "1"
+    search.filter("Note 255")
+    assert search.order.is_empty()
+    search.scope = 0
+    search.filter("Note 255")
+    assert search.result(0).url == "https://notes.test/255"
+    search.filter("? Note 255")
+    assert search.order.len() == 3 && search.result(0).url == "https://www.startpage.com/sp/search?query=Note%20255"
+    let p = Palette { panel:.Search,search:move search }
+    p.select(1)
+    p.more()
+    assert p.actions.len() == 4 && p.actions[0].command == "go" && p.actions[1].command == "visit"
+    assert p.actions[2].command == "pairURL" && p.actions[3].command == "copy"
+    for row in p.actions { assert row.url == "https://duckduckgo.com/?q=Note%20255" }
+    p.close_actions()
+    assert p.cursor() == 1 && p.search.engine == .Some(2)
+    s.palette = move p
+    s.close_palette()
+    let again = w.open_search(mut s,0)
+    assert again.saved.rows.len() == 256 && !again.web && again.previous.is_empty()
+    for row in again.rows { assert row.source != 7 }
+}
+
+test "a long escaped query cannot skip the default engine" {
+    let search = Search { engine:.Some(2) }
+    let value = "? "
+    for _ in 0..10912 { value.push("&") }
+    search.filter(value)
+    assert search.web && search.order.is_empty()
+    search.filter("? cat")
+    assert search.order.len() == 3 && search.result(0).title == "Startpage"
+}

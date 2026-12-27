@@ -63,3 +63,86 @@ test "site icons use tab ids in rows and top tabs and preserve the split indicat
     assert scene.rect_of(top).is_none()
     scene.close()
 }
+
+test "sidebar pin button, tile selection and hover unpin send one action for the correct tab" {
+    let s = Chrome { page:true }
+    let one = s.session.open(false)
+    let two = s.session.open(false)
+    assert s.session.update(one,"https://a.test/","First")
+    assert s.session.update(two,"https://b.test/","Second")
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let row = tab_scroll_id().index(two)
+    let .Some(pin) = scene.rect_of(row.child("tools").child("pin")) else { assert false; return }
+    let x = pin.x+pin.w/2.0
+    let y = pin.y+pin.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "pin" && s.outbox[0].id == two
+    s.session.pin(two)
+    s.outbox.clear()
+    s.revision += 1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = ui.key("window").child("root").child("sidebar").child("pins").index(0).index(two)
+    let .Some(tile) = scene.rect_of(key) else { assert false; return }
+    assert scene.rect_of(row).is_none() && s.session.active == two
+    let left = tile.x+tile.w/2.0
+    let mid = tile.y+tile.h/2.0
+    scene.input_with(mut s,.Move { x:left,y:mid },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Down { x:left,y:mid },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:left,y:mid },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "select" && s.outbox[0].id == two
+    s.outbox.clear()
+    let .Some(unpin) = scene.rect_of(key.child("actions").child("unpin")) else { assert false; return }
+    let u = unpin.x+unpin.w/2.0
+    let v = unpin.y+unpin.h/2.0
+    scene.input_with(mut s,.Move { x:u,y:v },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Down { x:u,y:v },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:u,y:v },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "pin" && s.outbox[0].id == two
+    s.session.pin(two)
+    assert s.session.tile_count() == 0 && s.session.active == two && s.session.tabs[0].url == "https://b.test/"
+    scene.close()
+}
+
+test "drag a background tab to the pin target without changing selection or swallowing clicks" {
+    let s = Chrome { page:true }
+    let one = s.session.open(false)
+    let two = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let row = tab_scroll_id().index(one)
+    let .Some(rect) = scene.rect_of(row) else { assert false; return }
+    let x = rect.x+40.0
+    let y = rect.y+15.0
+    scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("tools").child("pin")).is_some()
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "select" && s.outbox[0].id == one
+    s.outbox.clear()
+    for mode in 0..3 {
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x,y:56.0 },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.drag_tab == one && s.over_pins && s.outbox.is_empty()
+        assert scene.rect_of(ui.key("window").child("root").child("sidebar").child("pinTarget")).is_some()
+        if mode == 0 { scene.input_with(mut s,.Cancel,draw_chrome,on_intent) }
+        else { scene.input_with(mut s,.Up { x:if mode == 1 { 300.0 } else { x },y:56.0 },draw_chrome,on_intent) }
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.drag_tab == 0 && !s.over_pins
+        if mode != 2 { assert s.outbox.is_empty() }
+    }
+    assert s.outbox.len() == 1 && s.outbox[0].name == "pin" && s.outbox[0].id == one
+    s.session.pin(one)
+    assert s.session.active == two && s.session.tile_count() == 1
+    scene.close()
+}

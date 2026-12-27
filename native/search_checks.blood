@@ -1,0 +1,129 @@
+namespace artery
+
+// Dispatch the same acceptance intent as Return, then consume the emitted
+// request here. No search provider should receive the fixture's text.
+priv fn inspect_search(b:NativeWindow,palette:bool,expected:str) needs { Apple } {
+    let d = std.hot.box_take<Desktop>(b.slot)
+    assert d.state.outbox.is_empty()
+    let action = if palette { Intent.Pick { event:.Choose } } else { Intent.Submit }
+    ui.dispatch_with(mut d.scene,mut d.state,move action,draw_chrome,on_intent)
+    let events = move d.state.outbox
+    d.state.outbox = []
+    std.hot.box_put(b.slot,move d)
+    assert events.len() == (if palette { 2 } else { 1 })
+    if palette { assert events[0].name == "restoreFocus" }
+    let last = events[events.len()-1]
+    assert last.name == "go"
+    let .Some(request) = request_for(last.value,b.search_engine) else { assert false; return }
+    let .Some(url) = Apple.url(request) else { assert false; return }
+    assert read_string(Apple.address(url),65536) == expected
+}
+
+priv fn choosing_engine(b:NativeWindow) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.palette.panel is .Search && d.state.palette.search.scope == 14
+    }
+}
+
+pub fn Trial.exercise_search(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let stage = t.stage
+    let base = t.base
+    if t.ticks == 590 { std.sys.Stdio.eprintln("Search waiting at step $stage") }
+    assert t.ticks < 600
+    if stage < 16 { assert b.pages.is_empty() }
+    match stage {
+        0 => {
+            assert b.temporary && b.search_engine == 0
+            Apple.activate(b.menu,browse_index(b,"chooseEngine"))
+        }
+        1 => {
+            if !choosing_engine(b) || !t.submit(b,"start",true) { return false }
+        }
+        2 => {
+            if b.covered || b.search_engine != 2 { return false }
+            b.act(Request { name:"setSearchEngine",value:"99" })
+            assert b.search_engine == 2
+            press(b.window,"k",40,1048576)
+        }
+        3 => {
+            if !b.covered || !t.submit(b,"search engine",true) { return false }
+        }
+        4 => {
+            if !choosing_engine(b) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.row(0).title == "Startpage" && d.state.palette.row(0).hint == "Default"
+            }
+            press(b.window,"\u{1b}",53,0)
+        }
+        5 => {
+            if choosing_engine(b) { return false }
+            assert b.covered && b.search_engine == 2
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.query.value == "search engine" && d.state.palette.row(0).command == "chooseEngine"
+            }
+            press(b.window,"\r",36,0)
+        }
+        6 => {
+            if !choosing_engine(b) || !t.submit(b,"google",true) { return false }
+        }
+        7 => {
+            if b.covered || b.search_engine != 1 { return false }
+            std.sys.Stdio.eprintln("PASS Browse picker, nested engine selection, Escape restores the command and invalid IDs do nothing")
+            press(b.window,"l",37,1048576)
+        }
+        8 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { return false }
+            if !t.type_in(b,"blue sky",false) { return false }
+            inspect_search(b,false,"https://www.google.com/search?q=blue%20sky")
+            press(b.window,"k",40,1048576)
+        }
+        9 => {
+            if !b.covered || !t.submit(b,"search the web",true) { return false }
+        }
+        10 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.query.value == "? " }) { return false }
+            t.typed = 2
+        }
+        11 => {
+            if !t.type_in(b,"? blue sky",true) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let p = d.state.palette
+                p.count() == 3 && p.cursor() == 0 && p.row(0).title == "Google"
+            }
+            press(b.window,"\t",48,0)
+        }
+        12 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.cursor() == 1 }) { return false }
+            press(b.window,"k",40,1048576)
+        }
+        13 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.palette.actions.is_empty() }) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.row(1).command == "visit" && d.state.palette.row(1).url == "https://www.startpage.com/sp/search?query=blue%20sky"
+            }
+            press(b.window,"\u{1b}",53,0)
+        }
+        14 => {
+            if !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.actions.is_empty() }) { return false }
+            inspect_search(b,true,"https://www.startpage.com/sp/search?query=blue%20sky")
+            b.act(Request { name:"restoreFocus" })
+            assert b.search_engine == 1
+            std.sys.Stdio.eprintln("PASS address and palette requests inspected before loading, Tab chose Startpage once and Google stayed the default")
+            press(b.window,"k",40,1048576)
+        }
+        15 => {
+            if !b.covered || !t.submit(b,"$base/one",true) { return false }
+        }
+        16 => {
+            if !ready(b,"Field Notes 42") { return false }
+            assert b.search_engine == 1 && b.pages.len() == 1 && b.pages[0].address == "$base/one"
+            std.sys.Stdio.eprintln("PASS direct URL in the palette reached WebKit after an engine change")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+    false
+}

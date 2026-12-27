@@ -77,7 +77,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 signal,saver_test:port != 0 && (std.sys.Env.arg(7) ?? "") == "saver",
                 live_icons:port != 0 && (std.sys.Env.arg(4) ?? "") == "icons",
                 wake:workload == "wake",sweep:workload == "sweep",quick:workload == "quick",rapid:workload == "rapid",handoff:workload == "handoff",split_check:workload == "split",find_check:workload == "find",
-                navigation_check:workload == "navigation",art_check:workload == "art",icon_check:workload == "icons"
+                navigation_check:workload == "navigation",search_check:workload == "search",
+                art_check:workload == "art",icon_check:workload == "icons"
             }
             if port != 0 && trial.live != 0 {
                 let order = std.sys.Env.arg(6) ?? ""
@@ -109,6 +110,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let quit = false
                     let add_private:Option<Look> = .None
                     let private_saver = false
+                    let private_engine = 0u64
                     // Step-driven fixtures need regular turns. The wake, autosave,
                     // second window and live-page checks exercise production waits.
                     let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
@@ -181,6 +183,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].new_private = false
                                 add_private = .Some(windows[i].look)
                                 private_saver = windows[i].memory_saver
+                                private_engine = windows[i].search_engine
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 && !auth_test {
@@ -239,6 +242,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
                             view.look = look
                             view.set_saver(private_saver)
+                            view.set_search_engine(private_engine)
                             view.update_menu()
                             view.refresh()
                             render(other)
@@ -275,6 +279,7 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
     if !temporary {
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
+        browser.set_search_engine(profile.search_engine)
         browser.warning = profile.warning.clone()
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored

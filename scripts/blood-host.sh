@@ -4,6 +4,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/toolchain.sh
+if [[ "${1:-}" == "--no-windows" ]]; then
+    echo "Background checks only. No browser windows will open."
+    blood test --frozen
+    blood test --frozen --engine native
+    python3 tests/test_fixture_server.py
+    python3 tests/test_window_frames.py
+fi
 mkdir -p .build
 stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -68,6 +75,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin" split
     python3 tests/blood_host.py "$bin" find
     python3 tests/blood_host.py "$bin" navigation
+    python3 tests/blood_host.py "$bin" search
     python3 tests/blood_host.py "$bin" art
     python3 tests/blood_icons.py "$bin"
     python3 tests/blood_host.py "$bin" palette-icons:10

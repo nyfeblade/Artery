@@ -4,7 +4,11 @@ namespace artery
 // operations only after poll_inputs_with releases the scene.
 pub enum Intent {
     Action { name: str, id: u64 = 0 }
+    PinDrag { id:u64, event:ui.DragEvent }
     Edit { change: ui.FieldChange }
+    HomeEdit { change: ui.FieldChange }
+    HomeSubmit
+    HomeCancel
     FocusPalette
     FocusFind
     RetainFind
@@ -47,6 +51,8 @@ pub struct Chrome {
     companion_https: bool = false
     revision: u64 = 0
     tab_first: u64 = 0
+    drag_tab: u64 = 0
+    over_pins: bool = false
     palette: Palette = Palette {}
     saved_cache: SavedRows = SavedRows {}
     can_show_folder: bool = false
@@ -58,6 +64,7 @@ pub struct Chrome {
     notice_kind: u64 = 0
     find: FindField = FindField {}
     field: ui.TextField = ui.TextField {}
+    home_field: ui.TextField = ui.TextField {}
     editing: bool = false
     private_mode: bool = false
     sign_in: bool = false
@@ -70,6 +77,7 @@ pub struct Chrome {
     app_extensions: bool = false
     mac_passwords: bool = false
     memory_saver: Option<bool> = .None
+    search_engine: Option<u64> = .None
     extension_tabs: Vec<ExtensionShortcut> = []
     page: bool = false
     recovery: u64 = 0
@@ -82,6 +90,7 @@ pub struct Chrome {
 pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) -> ui.Cmds<Intent> {
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
+        .PinDrag { id,event } => s.drag_to_pin(id,event)
         .RetainFind => cmds.focus(find_id(s.look.layout))
         .FocusFind => {
             s.begin_find()
@@ -107,11 +116,33 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .FocusHome => {
             s.editing = false
             s.field.set("")
+            s.home_field.set("")
             if s.recovery != 0 { cmds.focus(ui.Id.none()) }
             else { cmds.focus(start_query(s)) }
         }
         .Edit { change } => {
             let _ = s.field.apply_change(change)
+        }
+        .HomeEdit { change } => {
+            if s.editing {
+                s.editing = false
+                s.field.set("")
+                cmds.focus(start_query(s))
+            }
+            let _ = s.home_field.apply_change(change)
+        }
+        .HomeCancel => {
+            s.home_field.set("")
+            s.editing = false
+            s.field.set("")
+            cmds.focus(start_query(s))
+        }
+        .HomeSubmit => {
+            if !s.home_field.value.trim().is_empty() {
+                s.outbox.push(Request { name:"go",value:s.home_field.value.clone() })
+                s.editing = false
+                cmds.focus(ui.Id.none())
+            }
         }
         .Cancel => {
             s.editing = false
@@ -152,6 +183,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         v.on_click(.Action { name: name.clone(), id })
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
+            "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
             "exitSplit" => "Exit split view", "swapPanes" => "Swap panes", "tabs" => "Search tabs",
             "findNext" => "Next match", "findPrevious" => "Previous match", "endFind" => "Close Find",
@@ -214,9 +246,18 @@ pub fn tab_row(mut v: ui.View<Intent>, tab: Tab, selected: bool, companion: u64,
         }
         let label = if !tab.title.is_empty() { tab.title.clone() } else if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)
-        if selected { icon_button(mut v,t, "close", "xmark", true, id) }
+        let key = v.scope_id()
+        if t.layout == 0 && (selected || v.hover_within(key)) {
+            v.row("tools",ui.Box { w:.Hug,h:.Fill,align:.Center }) { mut v =>
+                icon_button(mut v,t,"pin",if tab.pinned { "pin.slash" } else { "pin" },true,id)
+                if selected { icon_button(mut v,t,"close","xmark",true,id) }
+            }
+        } else if selected { icon_button(mut v,t,"close","xmark",true,id) }
     }
     v.on_click(.Action { name: "select", id })
+    if t.layout == 0 && !tab.pinned {
+        v.on_drag(|ev:ui.DragEvent| -> Option<Intent> { .Some(.PinDrag { id,event:ev }) })
+    }
     v.describe_click_label(if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab" })
 }
 
@@ -279,12 +320,15 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         v.spacer("lights",.Fill,.Fixed(16.0))
         pins(mut v,s)
         let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.paper()) })
-        v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
-            v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
-            v.text_box("label","New tab",.Fill,.Hug,text)
-            v.text("shortcut","⌘T",text)
+        if s.drag_tab != 0 { pin_target(mut v,s) }
+        else {
+            v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
+                v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
+                v.text_box("label","New tab",.Fill,.Hug,text)
+                v.text("shortcut","⌘T",text)
+            }
+            v.on_click(.Action { name: "new" })
         }
-        v.on_click(.Action { name: "new" })
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
             if s.session.tabs.len() > 1 || s.page || s.recovery != 0 {
                 if v.begin_memo("tabRows",s.revision) is .Some(cache) {

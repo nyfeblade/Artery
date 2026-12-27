@@ -49,6 +49,7 @@ pub struct NativeWindow {
     warm:WarmViews = WarmViews {}
     titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
+    search_engine:u64 = 0
     peer_busy:bool = false
     peer_tint:u64 = 0
     extension_supported:bool = false
@@ -81,6 +82,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         d.state.app_extensions = true
         d.state.mac_passwords = true
         d.state.memory_saver = .Some(false)
+        d.state.search_engine = .Some(0)
     }
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
@@ -161,8 +163,15 @@ priv fn NativeWindow.saved_link(b:NativeWindow,id:u64) -> str {
     }
 }
 
+pub fn NativeWindow.set_search_engine(mut b:NativeWindow,engine:u64) {
+    if engine > 2 || engine == b.search_engine { return }
+    b.search_engine = engine
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.search_engine = .Some(engine) }
+    b.dirty = true
+}
+
 pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
-    let .Some(request) = request_for(input) else { return }
+    let .Some(request) = request_for(input,b.search_engine) else { return }
     b.navigate(request)
 }
 

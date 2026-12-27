@@ -149,7 +149,9 @@ pub fn NativeWindow.open_links(mut b:NativeWindow,queue:Cocoa) needs { Apple,obj
     if !room { b.notify("Too many open tabs"); return }
     // Never let a sender replace an in-progress page, sign-in or editor.
     let blank = b.web().is_none() && b.recovery == 0 && !b.covered &&
-        std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.editing && d.state.field.value.is_empty() } &&
+        std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            !d.state.editing && d.state.field.value.is_empty() && d.state.home_field.value.is_empty()
+        } &&
         std.hot.with_box<Window,bool>(b.handle) { w =>
             let tab = w.session.tabs[w.session.index(w.session.active) ?? 0]
             tab.url.is_empty() && !tab.pinned

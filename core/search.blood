@@ -9,6 +9,7 @@ pub fn scope_name(scope: u64) -> str {
         4 => "Commands",
         6 => "Site Data",
         12 => "Split View",
+        14 => "Search Engine",
         _ => "All"
     }
 }
@@ -47,6 +48,8 @@ pub struct Search {
     order: Vec<u64> = []
     cursor: u64 = 0
     scope: u64 = 0
+    engine: Option<u64> = .None
+    web: bool = false
 }
 
 pub fn Search.add(mut search: Search, move row: Choice, aliases: str) {
@@ -150,17 +153,52 @@ priv fn password_match(row:Choice,q:str) -> u64 {
     0
 }
 
+// Web choices live only for this edit. The explicit prefix is the only way
+// into this mode. Never derive terms from a local hit or from a selected tab.
+priv fn Search.engines(mut search: Search, value: str, current: u64) {
+    let terms = ""
+    let filter = ""
+    if search.web {
+        let input = value[1..value.len()].trim()
+        if !(target(input) is .Query) { return }
+        terms = escape_terms(input)
+        // Keep every choice within the host's address limit. Dropping the
+        // first row alone could silently redirect Return to another engine.
+        if terms.len()+search_url("",2).len() > 32768 { return }
+    } else { filter = std.text.ascii_lower_str(value) }
+    for i in 0..3 {
+        let id = (current+i)%3
+        let name = engine_name(id)
+        if !filter.is_empty() && fuzzy(std.text.ascii_lower_str(name),filter) == 0 { continue }
+        search.order.push(search.rows.len()+search.saved.rows.len())
+        search.rows.push(Choice {
+            source:7,title:name,
+            command:if search.web { "go" } else { "setSearchEngine" },
+            url:if search.web { search_url(terms,id) } else { "$id" },
+            symbol:if search.web || i != 0 { "globe" } else { "checkmark" },
+            hint:if i == 0 { "Default" } else { "" }
+        })
+    }
+}
+
 // Sorting integers preserves the source order on ties without moving or
 // re-encoding titles and URLs on every keystroke.
 pub fn Search.filter(mut search: Search, value: str) {
-    let q = std.text.ascii_lower_str(value.trim())
+    let input = value.trim()
     search.order.clear()
     search.cursor = 0
-    // A single transient row follows the snapshot. Remove it before
-    // rescoring so a prior address can never match the next query.
-    if !search.rows.is_empty() && search.rows[search.rows.len()-1].source == 5 {
+    while !search.rows.is_empty() {
+        let source = search.rows[search.rows.len()-1].source
+        if source != 5 && source != 7 { break }
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
+    search.web = search.scope == 0 && search.engine.is_some() && input.starts_with("?")
+    if search.web || search.scope == 14 {
+        search.previous = ""
+        if search.engine is .Some(id) { search.engines(input,id) }
+        return
+    }
+    let q = std.text.ascii_lower_str(input)
     let candidates = search.rows.len()+search.saved.rows.len()
     if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
@@ -292,7 +330,7 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
 }
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
-    let search = Search { scope,beside:if s.page { s.session.active } else { 0 } }
+    let search = Search { scope,engine:s.search_engine,beside:if s.page { s.session.active } else { 0 } }
     let seen = Set.new<u64>()
     let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
     for age in 0..s.recent.len() {
@@ -317,6 +355,12 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
     search.command(Choice { title:"Open Location",command:"location",symbol:"magnifyingglass",hint:"⌘L" },"url address search")
+    if s.search_engine is .Some(engine) {
+        search.command(Choice { title:"Search the Web",command:"searchWeb",symbol:"globe",hint:"?  …",
+            detail:engine_name(engine) },"web search online internet")
+        search.command(Choice { title:"Search Engine…",command:"chooseEngine",symbol:"magnifyingglass",
+            detail:engine_name(engine) },"change default search engine google duckduckgo startpage")
+    }
     if s.page {
         let paired = s.split.left != 0
         search.command(Choice { title:if paired { "Change Split View…" } else { "Split View…" },command:"chooseSplit",symbol:"rectangle.split.2x1",hint:if paired { "" } else { "⌘\\" } },"beside side by side compare another tab open together")

@@ -19,6 +19,7 @@ pub struct SavedWindow {
     layout:u64
     backdrop:u64 = 0
     memory_saver:bool = false
+    search_engine:u64 = 0
     pairs:Vec<TabSplit> = []
 }
 
@@ -91,6 +92,7 @@ pub struct Profile {
     recovery:u64 = 0
     look:Look = Look {}
     memory_saver:bool = false
+    search_engine:u64 = 0
     revision:u64 = 1
     active:u64 = 1
     due:u64 = 0
@@ -123,6 +125,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     if chosen is .Some(saved) {
         p.look = Look { mode:saved.mode,layout:saved.layout,backdrop:if saved.backdrop < 6 { saved.backdrop } else { 0 } }
         p.memory_saver = saved.memory_saver
+        p.search_engine = if saved.search_engine <= 2 { saved.search_engine } else { 0 }
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
         p.active = w.session.active
@@ -235,7 +238,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
-            backdrop:p.look.backdrop,memory_saver:p.memory_saver,pairs:move pairs })
+            backdrop:p.look.backdrop,memory_saver:p.memory_saver,search_engine:p.search_engine,pairs:move pairs })
     }
     if approved.is_some() {
         job.reviewed = true
@@ -284,8 +287,10 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     if pair_changed || revision != p.revision || active != p.active || p.memory_saver != b.memory_saver ||
+            p.search_engine != b.search_engine ||
             p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {
         p.memory_saver = b.memory_saver
+        p.search_engine = b.search_engine
         p.revision = revision
         p.active = active
         p.look = look

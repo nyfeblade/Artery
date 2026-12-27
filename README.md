@@ -1,12 +1,14 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.44.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.45.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
 Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **Control–Tab** in the Blood app to switch back and forth between your two most recent tabs. **⇧⌘]** and **⇧⌘[** still step through tabs in order. Choose an open tab in ⌘K, press Return and [keep typing in its editor](docs/blood-host.md#switch-and-type). On New Tab, open ⌘K while entering an address and press Escape to return to the draft. See the [100-tab and 10,000-bookmark results](docs/blood-host.md#031-verification).
+
+For [web search in the Blood app](docs/blood-host.md#web-search), try **⌘K** and type `? blue sky`. Press Return to use the default or Tab to choose a different engine once. Pick your default under **Browse → Search Engine…**.
 
 Artery asks Blood UI to [synchronize the address bar with tab changes](docs/blood-host.md#043-verification). During very fast repeats, it [combines title updates with the next switch](docs/blood-host.md#044-verification). In two local runs with a 16 ms timer, the number of intervals with a mismatched frame fell from 77 to 21 out of 200. Most switches at that pace reached the screen after the next shortcut.
 
@@ -38,7 +40,7 @@ Choose **Library → Import Bookmarks…** or search **Import Bookmarks** in ⌘
 
 The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-and-app-sign-in). They go to the regular window. It also has a separate sign-in window for requests from macOS. Tests used simulated calling apps with local accounts. Real system sign-in delivery still needs verification.
 
-The Blood build shows [site icons](docs/blood-host.md#site-icons) in pinned tiles, ordinary rows and top tabs. Use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The address bar stays borderless across layouts.
+Drag a sidebar tab up to **Pin here** or use the pin beside its title. Hover over a tile to unpin it. The first six [pinned sites](docs/blood-host.md#site-icons) appear above New Tab. On New Tab, the wallpaper extends behind the toolbar and the center field keeps your draft through background changes.
 
 Use **⌘K** → **Camera and Microphone** to [review active and muted devices](docs/blood-host.md#camera-and-microphone) in each Blood window. Stop one tab or all tabs in that window. Only simulated requests have been tested.
 
@@ -54,14 +56,15 @@ cd Artery
 blood pkg fetch
 ```
 
-Build and test the Blood host from a checkout containing `native/`.
+Build the Blood host and run core checks without opening windows from a checkout containing `native/`.
 
 ```sh
-scripts/blood-host.sh --test
-open ".build/Artery Blood.app"
+scripts/blood-host.sh --no-windows
 ```
 
-To package the Blood build from a full checkout, run `scripts/blood-alpha.sh` after fetching dependencies. It packages the Git index, including staged changes. It extracts the source ZIP, builds offline, runs the app tests, then verifies the signed app inside the binary ZIP. The last line gives the new output folder under `.build/`. Unstaged edits and untracked files stay out of the package.
+Run `scripts/blood-alpha.sh --no-windows` to package a local preview from the Git index. The script extracts the source ZIP, builds offline and verifies the signed app inside the binary ZIP. The last line gives the output folder under `.build/`. Unstaged edits and untracked files stay out of the package.
+
+The full app tests open windows and can take keyboard focus. On a test Mac, use `scripts/blood-host.sh --test` to run them or `scripts/blood-alpha.sh` to include them in packaging.
 
 To build the desktop alpha, run
 
@@ -72,7 +75,7 @@ open .build/Artery.app
 
 ## Browse
 
-Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries go to DuckDuckGo on Return. Choose Google or Startpage in **Go → Search Engine**. The browser does not call an AI service.
+Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries go to DuckDuckGo by default on Return. Choose Google or Startpage in **Browse → Search Engine…** in Artery Blood or **Go → Search Engine** in the desktop alpha. The browser does not call an AI service.
 
 | Task | Shortcut |
 | --- | --- |
@@ -143,7 +146,7 @@ Press **⌘K**, type `example.com/docs` and press **Return** to open it in the c
 
 In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
 
-Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches.
+Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches in either app. In Artery Blood you can also start a query with `?` in **All** and select an engine.
 
 ## Move bookmarks between browsers
 
