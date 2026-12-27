@@ -10,6 +10,8 @@ Artery Blood 0.33.0 adds a Mac app as a source for a single Safari web extension
 
 Artery Blood 0.35.0 accepts a Firefox XPI directly. From another tab in the same regular window, type **password manager** in ⌘K and choose the approved site. The [extension tests](blood-host.md#035-verification) verify account selection in the popup after returning, rejection of an outdated result, and retry after a timeout. The extension receives the same limited permissions whichever package format you choose. A successful permission review says nothing about vault compatibility.
 
+Artery Blood 0.37.0 adds **⌥⌘P** and **Browse → Open Passwords**. The [system app handoff](blood-host.md#open-passwords) leaves the website in place. Artery has no access to a selected item. The [Dashlane test](blood-host.md#037-verification) runs in its own Blood test app and uses an empty site. No XPI ships with Artery.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.
@@ -50,8 +52,9 @@ Measured on an M1 Pro running macOS 27.2.1. A fresh test identity and local loop
 | --- | --- | --- |
 | Test WebExtension | Native consent, two account buttons, content script, action popup and temporary local storage worked. An original tab, duplicate and reopened page received no injection. | No real authentication or trusted system UI. The open-file picker and real HTTPS provider flows need separate interactive verification. |
 | WebAuthn | The sandboxed app reported a secure context, PublicKeyCredential and credentials.create/get. Platform authentication and conditional mediation reported false. | No registration or assertion was attempted. A capability result on the loopback origin does not establish the cause or represent every site. |
-| Apple Passwords | No passwords accessed. No managed browser entitlement on the local signature. | Test fill, save, change, multi-account and WebAuthn with approved signing on independent test domains. |
-| 1Password | Candidate paths are [system AutoFill](https://support.1password.com/macos-autofill/) and [Universal Autofill](https://support.1password.com/mac-universal-autofill/). | Artery recognition, host matching, unlock, save and passkeys are unverified. |
+| Apple Passwords | The signed test copy resolved the installed app via ⌥⌘P, Browse and ⌘K. The test stopped before launch. No passwords accessed. No managed browser entitlement on the local signature. | Test fill, save, change, multi-account and WebAuthn with approved signing on independent test domains. |
+| Dashlane | Firefox 6.2651.2 showed a sign-in button on two openings with ten context errors in the restricted [Blood test](results/blood-host/0.37/controls.log). | No click, activation, authentication, fill or passkey request. |
+| 1Password | Firefox 8.12.50.20 had no declared popup and displayed none in the [isolated test](results/blood-host/0.37/startup.json). Candidate paths are [system AutoFill](https://support.1password.com/macos-autofill/) and [Universal Autofill](https://support.1password.com/mac-universal-autofill/). | Artery recognition, host matching, unlock, save and passkeys are unverified. |
 | Bitwarden | The Chrome, Firefox and Safari extension samples reached review. None showed sign-in controls in the isolated startup test. See the [runtime results](#isolated-startup-results). | [Autofill](https://bitwarden.com/help/auto-fill-browser/), background services, account unlock and [passkeys](https://bitwarden.com/help/storing-passkeys/) are unverified. |
 | Proton Pass | [Firefox 1.46.0](https://addons.mozilla.org/en-US/firefox/addon/proton-pass/versions/) reached review. A separate offline test rendered a popup with text and controls. | No sign-in option detected. [Mac integration](https://proton.me/support/set-up-proton-pass-macos), vault access, fill, save and passkeys remain unverified. |
 
@@ -83,6 +86,16 @@ The [Proton Pass for Firefox](https://proton.me/pass/download/firefox) sample wa
 
 ```text
 7fa431629d8ca37227179f692ec9f9208943ae1eace29ca90f1075d8f0aeb409  proton_pass-1.46.0.xpi
+```
+
+### Dashlane and 1Password package evidence
+
+The test driver checks local files against the [pinned hashes](../tests/provider_samples.py). These matched Mozilla’s metadata for [Dashlane 6.2651.2](https://addons.mozilla.org/en-US/firefox/addon/dashlane/versions/) and [1Password 8.12.50.20](https://addons.mozilla.org/en-US/firefox/addon/1password-x-password-manager/versions/). The [signed Blood copy](results/blood-host/0.37/manifests.log) withheld nine and fifteen permissions respectively and canceled at review. The [desktop test host](results/blood-host/0.37/startup.json) loaded each sample separately. Both reported errors. Only Dashlane showed a detected sign-in option. No conclusion about desktop integrations follows from these extension tests.
+
+To repeat the desktop check after building the test target, supply the two original packages.
+
+```sh
+python3 tests/providers.py --dashlane /path/to/dashlane.xpi --1password /path/to/1password.xpi
 ```
 
 ### Isolated startup results

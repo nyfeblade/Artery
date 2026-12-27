@@ -22,6 +22,9 @@ cp native/Art/*.png "$app/Contents/Resources/Art/"
 cp -R native/Art/Small "$app/Contents/Resources/Art/"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
 cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
+if [[ "${1:-}" == "--test-provider" ]]; then
+    python3 tests/blood_providers.py --stage "$stage/src/app"
+fi
 (
     cd "$stage/src"
     blood check --frozen
@@ -34,6 +37,11 @@ if otool -L "$bin" | grep -Eq 'libswift|libArtery'; then
 fi
 codesign --force --sign - --entitlements native/Artery.entitlements "$app"
 codesign --verify --deep --strict --verbose "$app"
+if [[ "${1:-}" == "--test-provider" ]]; then
+    shift
+    python3 tests/blood_providers.py "$app" "$@"
+    exit 0
+fi
 if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" wake

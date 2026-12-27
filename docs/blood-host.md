@@ -1,4 +1,4 @@
-# Artery Blood 0.36.0 for macOS
+# Artery Blood 0.37.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -79,9 +79,17 @@ The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmar
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
 
+## Open Passwords
+
+Press **⌥⌘P** or choose **Browse → Open Passwords**. You can also type **passwords** in ⌘K and choose **Open Passwords**. Use the Mac app to unlock and search your saved accounts. The browser keeps the current tab in place. The same command works in a private window. Opening an external app takes you outside the private window.
+
+The [command](../native/passwords.blood) accepts no site or search text. It checks the bundle identifier at the fixed system path, then passes that app’s file URL to NSWorkspace. It never asks for a list of accounts, reads a vault or copies a password. Artery cannot fill a form or request a passkey with this shortcut.
+
+Type **password manager** in ⌘K to see the current tab’s approved extension first, followed by approved tabs in this window and the Mac app. Exact requests take precedence over conflicting page titles. Type a full URL to navigate as usual.
+
 ## Extensions for one site
 
-Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K and type **password manager** or **Safari extension**. Choose **Open Site With Extension**. The same command is in Browse. Select a WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Selecting an app reads its web resources without launching the app. A native AutoFill plug-in alone cannot supply a web extension.
+Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, load an HTTPS test page in a regular tab. Press ⌘K and type **extension**. Choose **Open Site With Extension**. The same command is in Browse. Select a WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Selecting an app reads its web resources without launching the app. A native AutoFill plug-in alone cannot supply a web extension.
 
 1. Review the site and unverified package name. Cancel is the default. The sheet reports withheld permissions and the subset WebKit did not recognize.
 2. **Allow in New Tab** requests the address again. Your original document stays open. Artery discards the approval if the source tab or document changed.
@@ -240,6 +248,44 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.37 verification
+
+### Getting to a saved login
+
+The [core checks](results/blood-host/0.37/core.log) include a tab called “Passwords”, a second tab called “Open Passwords”, an approved extension, private mode, tab-only search and a typed address. All 69 tests ran with caching disabled on each Blood runner. The desktop interface stayed unchanged.
+
+The [browser checks](results/blood-host/0.37/host.log) exercised ⌥⌘P on a web page, ⌘K and the Browse menu. All three paths resolved the installed system Passwords bundle. The test stopped before [NSWorkspace](https://developer.apple.com/documentation/appkit/nsworkspace/open%28_%3A%29) opened it. Passing in a URL or tab ID did nothing. The original page stayed selected. Test launch, unlock, focus on return, keyboard layouts and assistive technology separately on a test account.
+
+A second, disposable build directed the same launch call to a sandboxed Blood test receiver. An early attempt using an external development folder did not resolve the test bundle. Embedding the receiver in the test copy let the call through. The receiver created its marker only when launched with no command-line arguments. The shipping path and bundle identifier stayed fixed. Neither test opened Apple Passwords or attempted a vault operation.
+
+The suite passed 247 browser checks. WebKit emitted ten empty-path sandbox diagnostics during downloads. Contents, quarantine metadata and cleanup passed.
+
+### Signed-out provider checks
+
+The [permission check](results/blood-host/0.37/manifests.log) used a separately signed copy of the release app. It reached review with three Bitwarden packages and the Firefox packages for Proton Pass, [Dashlane](https://addons.mozilla.org/en-US/firefox/addon/dashlane/versions/) and [1Password](https://addons.mozilla.org/en-US/firefox/addon/1password-x-password-manager/versions/). It canceled before any of their scripts ran.
+
+A [separate desktop comparison](results/blood-host/0.37/startup.json) detected sign-in controls in Dashlane. 1Password did not declare a popup and none appeared. Both produced WebKit errors. The following [Blood results](results/blood-host/0.37/controls.log) used a separate offline test build on this Mac.
+
+| Popup | After ⌘K → password manager | After dismissal and ⇧⌘E | WebKit errors |
+| --- | --- | --- | ---: |
+| Disabled button and hidden email field | Neither counted | Neither counted | 0 |
+| Enabled control and hidden email field | Button detected | Button detected | 0 |
+| Dashlane Firefox 6.2651.2 | Button detected | Button detected | 10 |
+
+The [observer](../tests/extensions/offline.blood.in) checked the extension’s own popup after 1.8 seconds. It looked for a visible, enabled control with a sign-in label and a hit target at its center. It never clicked the provider or read input values. The two openings shared the same document. Closing the extension tab removed its grant. Nine named permissions were withheld. The diagnostic categories report matching words, which may overlap. They do not establish the cause of the errors.
+
+The [driver](../tests/blood_providers.py) instruments a temporary source tree, signs each test copy with a separate sandbox identifier and uses an empty loopback page. WebKit content rules restrict HTTP and WebSocket requests. Both stores have a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener rejects connections without forwarding. Each test control triggered two refusals, one per opening. This checks a particular network path. Other transports remain unaudited.
+
+To repeat the tests, provide the [exact local XPI files](../tests/provider_samples.py). Omit the Dashlane path on the last line to run just the controls. The script discards the instrumented app. It leaves the standard build unchanged.
+
+```sh
+scripts/blood-host.sh --test
+python3 tests/blood_extensions.py ".build/Artery Blood.app" --dashlane /path/to/dashlane.xpi --1password /path/to/1password.xpi
+scripts/blood-host.sh --test-provider /path/to/dashlane.xpi
+```
+
+No account sign-in, password saving, autofill, MFA or passkey flow has been verified with a real provider. See [development binary details](results/blood-host/0.37/linkage.txt) and the separate packaged checksums.
 
 ## 0.36 verification
 

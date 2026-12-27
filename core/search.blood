@@ -134,6 +134,22 @@ pub fn Search.result(search: Search, pos: u64) -> view Choice from { search } {
     search.item(search.index(pos))
 }
 
+// Only exact requests for these actions outrank a page with a matching
+// title. Keep the command order when several sites have approved actions.
+priv fn password_match(row:Choice,q:str) -> u64 {
+    if q == "password manager" {
+        return match row.command {
+            "showExtension" => 640,
+            "switchExtension" => 620,
+            "passwords" => 600,
+            _ => 0
+        }
+    }
+    if row.command == "passwords" && (q == "passwords" || q == "open passwords" ||
+        q == "apple passwords" || q == "open apple passwords" || q == "saved passwords" || q == "passkeys") { return 600 }
+    0
+}
+
 // Sorting integers preserves the source order on ties without moving or
 // re-encoding titles and URLs on every keystroke.
 pub fn Search.filter(mut search: Search, value: str) {
@@ -175,6 +191,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         let primary = fuzzy(row.label,q)
         let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
+        if row.source == 4 && q.len() >= 8 { relevance = std.num.max(relevance,password_match(row,q)) }
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
         if !narrowing || relevance == 0 { search.missed[i] = relevance == 0 }
         if relevance == 0 { continue }
@@ -327,6 +344,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",hint:"⌘0" },"reset zoom")
     }
     if !s.page { search.add_extensions(s) }
+    if s.mac_passwords {
+        search.command(Choice { title:"Open Passwords",command:"passwords",symbol:"key.fill",detail:"Apple · Mac app",hint:"⌥⌘P" },
+            "apple passwords saved passwords passkeys logins password manager")
+    }
     let pinned = if s.session.index(s.session.active) is .Some(i) { s.session.tabs[i].pinned } else { false }
     search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")

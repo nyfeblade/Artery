@@ -11,7 +11,7 @@ from threading import Thread
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from provider_samples import BROWSERS, PROTON_FIREFOX, checked, sample_zip, safari_resources
+from provider_samples import BROWSERS, FIREFOX_SAMPLES, checked, sample_zip, safari_resources
 
 
 def sample(path, name):
@@ -34,8 +34,9 @@ def sample(path, name):
                 })
             """)
         return
-    if name == "proton":
-        path.write_bytes(checked(sys.argv[sys.argv.index("--proton") + 1], PROTON_FIREFOX))
+    if "--" + name in FIREFOX_SAMPLES:
+        flag = "--" + name
+        path.write_bytes(checked(sys.argv[sys.argv.index(flag) + 1], FIREFOX_SAMPLES[flag][2]))
     elif name == "safari":
         safari_resources(sys.argv[sys.argv.index("--safari") + 1], path)
     else:
@@ -118,8 +119,9 @@ if __name__ == "__main__":
     if len(sys.argv) >= 2:
         modes = ["baseline", "timers", "identity", "navigation"] if "--matrix" in sys.argv else ["baseline"]
         samples = ["safari"] if "--safari" in sys.argv else BROWSERS
-        if "--proton" in sys.argv:
-            samples = ["proton"]
+        selected = [flag[2:] for flag in FIREFOX_SAMPLES if flag in sys.argv]
+        if selected:
+            samples = selected
         for mode in modes:
             report[mode] = {key: probe(key, mode) for key in samples}
         Path(".build/providers.json").write_text(json.dumps(report, indent=2) + "\n")

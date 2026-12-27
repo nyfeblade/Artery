@@ -262,3 +262,50 @@ test "last tab follows live IDs across pinning and closed entries without crossi
     let legacy = build_search(s,Library {},false,0)
     for row in legacy.rows { assert row.hint != "⌃⇥" }
 }
+
+test "Passwords is an explicit Mac app command even beside an identically titled page" {
+    let s = Chrome { mac_passwords:true }
+    let id = s.session.open(false)
+    let other = s.session.open(false)
+    assert s.session.update(id,"https://example.org/p?private=1","Passwords")
+    assert s.session.update(other,"https://example.org/other","Open Passwords")
+    let search = build_search(s,Library {},false,0)
+    for term in ["Passwords","open passwords","saved passwords","apple passwords","open apple passwords","passkeys"] {
+        search.filter(term)
+        let row = search.result(0)
+        assert row.command == "passwords" && row.source == 4 && row.url.is_empty() && row.id == 0
+        assert row.detail == "Apple · Mac app" && row.hint == "⌥⌘P"
+    }
+    search.filter("passwords.example.org")
+    assert search.result(0).command == "go"
+    search.scope = 1
+    search.filter("passwords")
+    assert search.result(0).source == 1
+    s.private_mode = true
+    let hidden = build_search(s,Library {},false,0)
+    hidden.filter("apple passwords")
+    assert hidden.result(0).command == "passwords" && hidden.result(0).url.is_empty()
+    let desktop = build_search(Chrome {},Library {},false,0)
+    desktop.filter("apple passwords")
+    assert desktop.order.is_empty()
+}
+
+test "an approved site extension takes priority for password manager, Passwords remains distinct" {
+    let s = Chrome { page:true,mac_passwords:true,addon_available:true,app_extensions:true }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://example.org","Password Manager")
+    let local = build_search(s,Library {},false,0)
+    local.filter("password manager")
+    assert local.result(0).command == "passwords"
+    let _ = s.session.open(false)
+    s.extension_tabs.push(ExtensionShortcut { id,document:1,origin:"https://example.org" })
+    let grant = build_search(s,Library {},false,0)
+    grant.filter("password manager")
+    assert grant.result(0).command == "switchExtension" && grant.result(1).command == "passwords"
+    s.addon_active = true
+    let search = build_search(s,Library {},false,0)
+    search.filter("password manager")
+    assert search.result(0).command == "showExtension"
+    search.filter("passwords")
+    assert search.result(0).command == "passwords"
+}

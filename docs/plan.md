@@ -44,6 +44,8 @@ Version 0.35.0 adds Firefox XPI import and a [⌘K shortcut to an approved exten
 
 Version 0.36.0 [preserves rapid tab shortcuts](blood-host.md#036-verification) when a restored page has yet to load. The test checks the actual server requests, pinned order, both editors and the last displayed tab. Shuffling the order of 100 live tabs reproduced long page delays without ⌘K. Investigate WebKit scheduling with real documents and randomized intervals, measure first visible pixels, and keep physical key repeat and composition in the input matrix.
 
+Version 0.37.0 adds [direct access to Apple Passwords](blood-host.md#open-passwords). The [isolated Dashlane popup](blood-host.md#037-verification) reached a visible sign-in control after both ⌘K and ⇧⌘E. Verify the next step on a controlled test site, identify the WebKit errors and test real provider authentication before evaluating one-click login. Verify passkeys separately.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -1,0 +1,205 @@
+fn offline_owner() -> Cocoa needs { Apple } {
+    assert fixture_port() != 0
+    Apple.app(Apple.application_class())
+}
+
+fn restrict_store(store:Cocoa) needs { Apple } {
+    // This loopback server rejects CONNECT. It never forwards requests.
+    let port = fixture_port()
+    assert port != 0
+    let endpoint = Apple.probe_endpoint(c"127.0.0.1",std.bytes.of_str("$port\0"))
+    assert endpoint != 0
+    defer Apple.release(Cocoa { raw:endpoint })
+    let proxy = Apple.probe_connect(endpoint,0)
+    assert proxy != 0
+    defer Apple.release(Cocoa { raw:proxy })
+    Apple.probe_failover(proxy,false)
+    assert !Apple.probe_failover_allowed(proxy)
+    Apple.probe_use_proxy(store,Apple.single(Apple.list_class(),Cocoa { raw:proxy }))
+    let .Some(proxies) = Apple.probe_proxies(store) else { assert false; return }
+    assert Apple.count(proxies) == 1 && !Apple.probe_failover_allowed(Apple.at_index(proxies,0).raw)
+}
+
+fn compile_blocker() needs { Apple,objc.BlockRuntime } {
+    let name = apple_string("ArteryOffline")
+    defer Apple.release(name)
+    let source = apple_string(r#"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}},
+        {"trigger":{"url-filter":"^http://127[.]0[.]0[.]1:[0-9]+/signin$","resource-type":["document"]},"action":{"type":"ignore-previous-rules"}},
+        {"trigger":{"url-filter":"^https://example[.]invalid/check$"},"action":{"type":"ignore-previous-rules"}}]"#)
+    defer Apple.release(source)
+    let reply = Apple.object_error_handler({ list,error =>
+        assert error == 0 && list != 0
+        Apple.attach(offline_owner(),Apple.selector(c"offlineRules"),Cocoa { raw:list },1)
+    })
+    Apple.probe_compile(Apple.probe_rules(Apple.class_named(c"WKContentRuleListStore")),name,source,reply)
+    objc.block_release(move reply)
+}
+
+fn offline_rules(config:Cocoa) needs { Apple } {
+    let .Some(rules) = Apple.attached(offline_owner(),Apple.selector(c"offlineRules")) else { assert false; return }
+    Apple.probe_apply(Apple.probe_content(config),rules)
+}
+
+fn offline_controller(settings:Cocoa) needs { Apple } {
+    let store = Apple.probe_storage(settings)
+    assert !Apple.persistent(store)
+    restrict_store(store)
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    Apple.use_store(config,store)
+    offline_rules(config)
+    Apple.probe_configure(settings,config)
+}
+
+// Return only a bit mask of visible controls. Never collect labels, values,
+// form contents or account data. Never interact with a provider control.
+priv fn audit_control(view:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let source = apple_string(r#"
+    (() => {
+      const visible = e => {
+        const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+        if (r.width < 4 || r.height < 4 || s.visibility !== 'visible' ||
+            +s.opacity === 0 || e.matches(':disabled,[aria-disabled=true]')) return false;
+        const hit = document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+        return !!hit && e.contains(hit);
+      };
+      const buttons = [...document.querySelectorAll('button,a[href],[role=button]')].filter(visible);
+      const email = [...document.querySelectorAll('input[type=email]')].some(visible);
+      const login = buttons.some(el => /^(log\s?in|sign\s?in)(\b|$)/i.test(el.innerText.trim()));
+      return 1 + (email ? 2 : 0) + (login ? 4 : 0);
+    })()
+    "#)
+    defer Apple.release(source)
+    let world = apple_string("dev.artery.offline-check")
+    defer Apple.release(world)
+    set_associated_number(offline_owner(),Apple.selector(c"offlineResult"),0)
+    let reply = Apple.object_error_handler({ value,error =>
+        let code = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+            Apple.value(Cocoa { raw:value })
+        } else { 1u64 }
+        set_associated_number(offline_owner(),Apple.selector(c"offlineResult"),code)
+    })
+    Apple.read_focus(view,source,.None,Apple.world(Apple.world_class(),world),reply)
+    objc.block_release(move reply)
+}
+
+priv fn observed_popup(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return .None }
+    let .Some(addon) = b.pages[i].addon else { return .None }
+    let .Some(pop) = Apple.attached(addon.target,Apple.selector(c"arteryPopover")) else { return .None }
+    if !Apple.shown(pop) { return .None }
+    let .Some(action) = Apple.tab_action(addon.context,addon.target) else { return .None }
+    let .Some(view) = Apple.popup_view(action) else { return .None }
+    if Apple.loading(view) { return .None }
+    let .Some(url) = Apple.url(view) else { return .None }
+    let base = read_string(Apple.address(Apple.probe_base(addon.context)),512)
+    assert base.ends_with("/") && read_string(Apple.address(url),4096).starts_with(base)
+    .Some(view)
+}
+
+pub fn Trial.exercise_offline(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let owner = offline_owner()
+    let stage = t.stage
+    let base = t.base
+    let now = Apple.clock(8)
+    match stage {
+        0 => {
+            assert b.extension_supported && b.pages.is_empty()
+            restrict_store(Apple.store(b.config))
+            compile_blocker()
+        }
+        1 => {
+            if Apple.attached(owner,Apple.selector(c"offlineRules")).is_none() { return false }
+            offline_rules(b.config)
+            b.load("$base/signin")
+        }
+        2 => {
+            if !ready(b,"Offline") { return false }
+            check_package(mut b,"Offline")
+        }
+        3 => {
+            assert b.pending.ticket != 0
+            if !t.answer_sheet(b,.Allow) { return false }
+        }
+        4 => {
+            if !ready(b,"Offline") || !b.has_extension() { return false }
+            assert b.pages.len() == 2 && b.pages[0].addon.is_none()
+            let .Some(addon) = b.pages[1].addon else { assert false; return false }
+            let context = addon.context
+            assert !Apple.private_data(context) && !Apple.all_urls(context)
+            for name in ["storage","tabs","cookies","clipboardRead","clipboardWrite","nativeMessaging","webNavigation","webRequest","scripting"] {
+                let permission = apple_string(name)
+                defer Apple.release(permission)
+                assert Apple.permitted(context,permission) == (name == "storage")
+            }
+            let withheld = addon.access.withheld
+            let unknown = addon.access.unrecognized
+            std.sys.Stdio.eprintln("CHECK withheld $withheld unknown $unknown")
+            t.selection = b.active
+            t.began = now
+        }
+        5 => {
+            if now-t.began < 800000000 { return false }
+            press(b.window,"k",40,1048576)
+        }
+        6 => {
+            if !b.covered || !t.submit(b,"password manager",true) { return false }
+        }
+        7 | 11 => {
+            if b.covered || observed_popup(b).is_none() { return false }
+            t.began = now
+        }
+        8 | 12 => {
+            if now-t.began < 1800000000 { return false }
+            let .Some(view) = observed_popup(b) else { assert false; return false }
+            audit_control(view)
+        }
+        9 | 13 => {
+            let result = associated_number(owner,Apple.selector(c"offlineResult"))
+            if result == 0 { return false }
+            let .Some(addon) = b.pages[1].addon else { assert false; return false }
+            let errors = Apple.count(Apple.errors(addon.context))
+            // Log only the names of API categories found in the diagnostic.
+            // No raw WebKit error text, provider URLs or script contents.
+            if stage == 9 {
+                let terms = ["cookies","tabs","alarms","contextmenus","scripting","privacy","webrequest",
+                    "notifications","runtime","storage","action","webnavigation","typeerror","permission","network"]
+                for term in terms {
+                    let count = 0u64
+                    for i in 0..errors {
+                        let error = Apple.at_index(Apple.errors(addon.context),i)
+                        let message = read_string(Apple.probe_description(error),4096)
+                        if std.text.ascii_lower_str(message).contains(term) { count += 1 }
+                    }
+                    if count != 0 { std.sys.Stdio.eprintln("CATEGORY $term $count") }
+                }
+            }
+            let status = addon.update(true)
+            let login = (result & 4) != 0
+            let email = (result & 2) != 0
+            std.sys.Stdio.eprintln("CHECK popup login $login email $email errors $errors status $status")
+            assert b.active == t.selection && b.pages[1].commits == 1
+            assert observed_popup(b).is_some()
+            b.act(Request { name:"showExtension" })
+            assert observed_popup(b).is_none()
+            t.began = now
+        }
+        10 => {
+            if now-t.began < 400000000 { return false }
+            press(b.window,"E",14,1179648)
+        }
+        14 => {
+            if now-t.began < 300000000 { return false }
+            b.act(Request { name:"endExtension" })
+            assert !b.has_extension() && b.pages.len() == 1 && ready(b,"Offline")
+            std.sys.Stdio.eprintln("PASS dismissed and reopened the popup, then removed the grant")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

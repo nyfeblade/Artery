@@ -12,7 +12,7 @@ import tempfile
 import threading
 import zipfile
 
-from provider_samples import BROWSERS, PROTON_FIREFOX, checked, sample_zip, safari_resources
+from provider_samples import BROWSERS, FIREFOX_SAMPLES, checked, sample_zip, safari_resources
 
 FORM = b"""<!doctype html><meta charset=utf-8>
 <meta http-equiv=Content-Security-Policy content="form-action 'none';connect-src 'none';img-src 'none'">
@@ -162,12 +162,13 @@ def check(app, port):
     fixtures.mkdir()
     inspect = len(sys.argv) > 2 and sys.argv[2] not in ("--app", "--xpi")
     if inspect:
-        if sys.argv[2] != "--proton":
+        if not sys.argv[2].startswith("--"):
             for name in BROWSERS:
                 (fixtures / (name.title() + ".zip")).write_bytes(sample_zip(sys.argv[2], name))
-        if "--proton" in sys.argv:
-            source = sys.argv[sys.argv.index("--proton") + 1]
-            (fixtures / "Proton.xpi").write_bytes(checked(source, PROTON_FIREFOX))
+        for flag, (name, _, digest) in FIREFOX_SAMPLES.items():
+            if flag in sys.argv:
+                source = sys.argv[sys.argv.index(flag) + 1]
+                (fixtures / (name + ".xpi")).write_bytes(checked(source, digest))
         if "--safari" in sys.argv:
             safari_resources(sys.argv[sys.argv.index("--safari") + 1], fixtures / "Safari.app")
     else:
@@ -201,13 +202,16 @@ def check(app, port):
         assert requests == expected, requests
         if "--safari" in sys.argv:
             assert "PASS Bitwarden Safari MV2" in result.stderr
-        if "--proton" in sys.argv:
-            assert "PASS Proton Pass Firefox MV3" in result.stderr
-        if inspect and sys.argv[2] != "--proton":
+        for flag, (_, label, _) in FIREFOX_SAMPLES.items():
+            if flag in sys.argv:
+                assert "PASS " + label in result.stderr
+        if inspect and not sys.argv[2].startswith("--"):
             assert all("PASS Bitwarden " + name.title() in result.stderr for name in BROWSERS)
         if "--xpi" in sys.argv:
             assert "PASS XPI reached consent" in result.stderr
         if not inspect:
+            for entry in ("PASS ⌘K Passwords", "PASS Browse resolved", "PASS ⌥⌘P targeted"):
+                assert entry in result.stderr
             assert len(capabilities) == 1 and capabilities[0].startswith("1"), capabilities
             names = ("secure", "create", "get", "publicKey", "platform", "conditional")
             labels = {"1": "yes", "0": "no", "n": "missing", "e": "rejected"}
@@ -218,7 +222,8 @@ def check(app, port):
             if not f.is_file():
                 continue
             for forbidden in (b'@example.invalid', b'demo-art', b'demo-studio',
-                              b'Artery Fixture Provider', b'Provider.zip', b'Provider.app', b'Provider.xpi', b'Proton.xpi', b'.webextension', b'Fixtures/'):
+                              b'Artery Fixture Provider', b'Provider.zip', b'Provider.app', b'Provider.xpi', b'Proton.xpi',
+                              b'OnePassword.xpi', b'Dashlane.xpi', b'.webextension', b'Fixtures/'):
                 assert forbidden not in f.read_bytes()
         assert not list((container / "Data/tmp").glob("Artery-*"))
         assert original == {p: sha256(p.read_bytes()).digest() for p in fixtures.rglob("*") if p.is_file()}

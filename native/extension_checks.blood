@@ -385,8 +385,37 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
             if !ready(b,"Clean") { return false }
             assert !b.has_extension() && b.pages[0].commits == 2 && b.pages[0].title == "Clean"
             std.sys.Stdio.eprintln("PASS new grant starts fresh, closing and reopening it does not restore authority")
-            t.passed = true
-            return true
+            // Stop at the handoff boundary. Leave the user's vault closed.
+            let key = Apple.selector(c"arteryPasswordsCheck")
+            b.act(Request { name:"passwords",value:"https://example.invalid/" })
+            b.act(Request { name:"passwords",id:b.active })
+            assert Apple.attached(b.window,key).is_none()
+            t.selection = b.active
+            press(b.window,"k",40,1048576)
+        }
+        35 => {
+            if !b.covered || !t.submit(b,"passwords",true) { return false }
+        }
+        36 | 37 | 38 => {
+            if b.covered { return false }
+            let key = Apple.selector(c"arteryPasswordsCheck")
+            let .Some(url) = Apple.attached(b.window,key) else { return false }
+            assert Apple.is_file(url)
+            let .Some(path) = Apple.path(url) else { assert false; return false }
+            assert read_string(path,256) == "/System/Applications/Passwords.app"
+            assert b.active == t.selection && ready(b,"Clean") && !b.has_extension()
+            Apple.associate(b.window,key,.None,1)
+            if stage == 36 {
+                std.sys.Stdio.eprintln("PASS ⌘K Passwords resolved only the system app and rejected supplied URLs and tab IDs")
+                Apple.activate(b.menu,browse_index(b,"passwords"))
+            } else if stage == 37 {
+                std.sys.Stdio.eprintln("PASS Browse resolved the same Passwords app and kept the original page selected")
+                press(b.window,"p",35,1572864)
+            } else {
+                std.sys.Stdio.eprintln("PASS ⌥⌘P targeted only the verified Mac app from the web page")
+                t.passed = true
+                return true
+            }
         }
         _ => assert false
     }
@@ -395,57 +424,64 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
     false
 }
 
+priv struct ManifestSample { file:str,format:str,name:str,version:u64,withheld:u64 }
+
 // Manifest-only integration test. Never press Allow for third-party inputs.
 // Only the dedicated test bundle contains the digest-checked samples.
 pub fn Trial.inspect_manifests(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let stage = t.stage
     let base = t.base
     assert fixture_port() != 0 && !b.has_extension() && b.pages.len() <= 1
-    match stage {
-        0 => b.load("$base/signin")
-        1 | 3 | 5 | 7 => {
-            if !ready(b,"Clean") || b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
-            let index = (stage-1)/2
-            let names = ["Chrome","Firefox","Safari","Proton"]
-            let types = ["zip","zip","app","xpi"]
-            if fixture_package(names[index],types[index]).is_none() {
-                t.stage += 2
-                return false
-            }
-            check_package(mut b,names[index])
-            b.pending.inspect_only = true
+    if stage == 0 {
+        b.load("$base/signin")
+        t.stage = 1
+        return false
+    }
+    let samples = [
+        ManifestSample { file:"Chrome",format:"zip",name:"Bitwarden Chrome",version:3,withheld:15 },
+        ManifestSample { file:"Firefox",format:"zip",name:"Bitwarden Firefox",version:2,withheld:11 },
+        ManifestSample { file:"Safari",format:"app",name:"Bitwarden Safari",version:2,withheld:11 },
+        ManifestSample { file:"Proton",format:"xpi",name:"Proton Pass Firefox",version:3,withheld:7 },
+        ManifestSample { file:"Dashlane",format:"xpi",name:"Dashlane Firefox",version:2,withheld:9 },
+        ManifestSample { file:"OnePassword",format:"xpi",name:"1Password Firefox",version:2,withheld:15 }
+    ]
+    let index = (stage-1)/2
+    if index >= samples.len() {
+        assert t.checked != 0
+        if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+        assert ready(b,"Clean") && b.pages[0].commits == 1
+        t.passed = true
+        return true
+    }
+    let sample = samples[index]
+    if stage%2 == 1 {
+        if !ready(b,"Clean") || b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
+        if fixture_package(sample.file,sample.format).is_none() {
+            t.stage += 2
+            return false
         }
-        2 | 4 | 6 | 8 => {
-            if b.pending.ticket == 0 {
-                let notice = b.notice
-                std.sys.Stdio.eprintln("Manifest review stopped: $notice")
-                assert false
-            }
-            if !(b.pending.phase is .Approval) { return false }
-            let .Some(ext) = Apple.attached(b.window,Apple.selector(c"arteryPackage")) else { assert false; return false }
-            let .Some(url) = b.current_source() else { assert false; return false }
-            let .Some(access) = inspect_package(ext,url) else { assert false; return false }
-            if !t.answer_sheet(b,.Cancel) { return false }
-            let names = ["Bitwarden Chrome","Bitwarden Firefox","Bitwarden Safari","Proton Pass Firefox"]
-            let name = names[stage/2-1]
-            assert b.pending.app == (stage == 6)
-            let version = Apple.manifest_version(ext).to_u64()
-            let unknown = access.unrecognized
-            let withheld = access.withheld
-            assert access.storage && access.origin == base
-            assert version == (if stage == 2 || stage == 8 { 3u64 } else { 2u64 })
-            assert withheld == (if stage == 2 { 15u64 } else if stage == 8 { 7u64 } else { 11u64 })
-            t.checked += 1
-            std.sys.Stdio.eprintln("PASS $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
+        check_package(mut b,sample.file)
+        b.pending.inspect_only = true
+    } else {
+        if b.pending.ticket == 0 {
+            let notice = b.notice
+            std.sys.Stdio.eprintln("Manifest review stopped: $notice")
+            assert false
         }
-        9 => {
-            assert t.checked != 0
-            if b.pending.ticket != 0 || Apple.sheet(b.window).is_some() { return false }
-            assert ready(b,"Clean") && b.pages[0].commits == 1
-            t.passed = true
-            return true
-        }
-        _ => assert false
+        if !(b.pending.phase is .Approval) { return false }
+        let .Some(ext) = Apple.attached(b.window,Apple.selector(c"arteryPackage")) else { assert false; return false }
+        let .Some(url) = b.current_source() else { assert false; return false }
+        let .Some(access) = inspect_package(ext,url) else { assert false; return false }
+        if !t.answer_sheet(b,.Cancel) { return false }
+        let name = sample.name
+        assert b.pending.app == (sample.format == "app")
+        let version = Apple.manifest_version(ext).to_u64()
+        let unknown = access.unrecognized
+        let withheld = access.withheld
+        assert access.storage && access.origin == base
+        assert version == sample.version && withheld == sample.withheld
+        t.checked += 1
+        std.sys.Stdio.eprintln("PASS $name MV$version reached consent, $withheld withheld, $unknown unrecognized, canceled before load")
     }
     t.stage += 1
     t.ticks = 0
