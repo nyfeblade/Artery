@@ -197,3 +197,88 @@ pub fn Window.move_tab(mut w: Window, id: u64, earlier: bool) -> bool {
     w.tabs_revision += 1
     true
 }
+
+pub fn Session.duplicate_tab_count(s: Session) -> u64 {
+    let kept = Set.new<str>()
+    for tab in s.tabs {
+        if (tab.pinned || tab.id == s.active) && !tab.url.is_empty() {
+            let _ = kept.insert(tab.url.clone())
+        }
+    }
+    let dups = 0u64
+    for tab in s.tabs {
+        if tab.pinned || tab.id == s.active || tab.url.is_empty() { continue }
+        if !kept.insert(tab.url.clone()) { dups += 1 }
+    }
+    dups
+}
+
+pub fn Window.close_duplicate_tabs(mut w: Window) -> Vec<u64> {
+    if w.session.duplicate_tab_count() == 0 { return [] }
+    w.record_rewind("close duplicate tabs")
+    let kept = Set.new<str>()
+    for tab in w.session.tabs {
+        if (tab.pinned || tab.id == w.session.active) && !tab.url.is_empty() {
+            let _ = kept.insert(tab.url.clone())
+        }
+    }
+    let drop_ids = Set.new<u64>()
+    for tab in w.session.tabs {
+        if tab.pinned || tab.id == w.session.active || tab.url.is_empty() { continue }
+        if !kept.insert(tab.url.clone()) { let _ = drop_ids.insert(tab.id) }
+    }
+    let removed:Vec<u64> = []
+    let i = w.session.tabs.len()
+    while i > 0 {
+        i -= 1
+        let id = w.session.tabs[i].id
+        if !drop_ids.contains(id) { continue }
+        if w.session.tabs.try_remove(i) is .Some(old) {
+            let _ = w.separate(id)
+            w.remove_from_shelves(id)
+            if !old.url.is_empty() {
+                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+                w.closed.push(move old)
+            }
+            removed.push(id)
+        }
+    }
+    w.tabs_revision += 1
+    move removed
+}
+
+priv fn tab_domain_key(tab: Tab) -> str {
+    if tab.url.is_empty() { return "~" }
+    let host = std.text.ascii_lower_str(visit_host(tab.url))
+    let bare = if host.starts_with("www.") && host.len() > 4 { host[4..host.len()].clone() } else { host }
+    let url = tab.url.clone()
+    "$bare\t$url"
+}
+
+pub fn Session.can_sort_by_domain(s: Session) -> bool {
+    let first = 0u64
+    while first < s.tabs.len() && s.tabs[first].pinned { first += 1 }
+    if first + 2 > s.tabs.len() { return false }
+    for i in first..(s.tabs.len()-1) {
+        if tab_domain_key(s.tabs[i]) > tab_domain_key(s.tabs[i+1]) { return true }
+    }
+    false
+}
+
+pub fn Window.sort_tabs_by_domain(mut w: Window) -> bool {
+    if !w.session.can_sort_by_domain() { return false }
+    w.record_rewind("sort tabs by domain")
+    let first = 0u64
+    while first < w.session.tabs.len() && w.session.tabs[first].pinned { first += 1 }
+    let i = first + 1
+    while i < w.session.tabs.len() {
+        let j = i
+        while j > first && tab_domain_key(w.session.tabs[j-1]) > tab_domain_key(w.session.tabs[j]) {
+            w.session.tabs.swap(j-1,j)
+            j -= 1
+        }
+        i += 1
+    }
+    w.tabs_revision += 1
+    true
+}

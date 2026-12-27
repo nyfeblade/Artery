@@ -478,6 +478,8 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Copy URL",command:"copyCurrent",symbol:"link",hint:"" },"copy link address")
         search.command(Choice { title:"Copy Clean URL",command:"copyCleanCurrent",symbol:"sparkles",
             detail:"Strip tracking parameters",hint:"⇧⌘C" },"copy clean link url address strip tracking utm")
+        search.command(Choice { title:"Copy Markdown Link",command:"copyMarkdownCurrent",symbol:"doc.text",
+            detail:"[Title](clean URL)",hint:"⌥⌘C" },"copy markdown link md title url cite")
         search.command(Choice { title:"Save Page as PDF…",command:"exportPDF",symbol:"doc.richtext",
             detail:"Export rendered page as PDF",hint:"⇧⌘P" },"print save pdf document")
         search.command(Choice { title:"Save Web Archive…",command:"exportWebArchive",symbol:"doc.zipper",
@@ -692,6 +694,17 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.has_unpinned_below(s.session.active) {
         search.command(Choice { title:"Close Tabs Below",command:"closeBelow",id:s.session.active,symbol:"arrow.down.to.line",
             detail:"Keeps pinned tabs" },"close tabs after right below")
+    }
+    let dups = s.session.duplicate_tab_count()
+    if dups > 0 {
+        search.command(Choice { title:"Close Duplicate Tabs",command:"closeDuplicates",symbol:"doc.on.doc",
+            detail:if dups == 1 { "1 duplicate tab" } else { "$dups duplicate tabs" } },
+            "close duplicate tabs dedupe clean up repeated")
+    }
+    if s.session.can_sort_by_domain() {
+        search.command(Choice { title:"Sort Tabs by Domain",command:"sortTabsDomain",symbol:"arrow.up.arrow.down",
+            detail:"Keep pins fixed, group unpinned tabs by host" },
+            "sort organize group tabs by domain host website")
     }
     if s.session.can_move_tab(s.session.active,true) {
         search.command(Choice { title:"Move Tab Up",command:"moveTabUp",id:s.session.active,symbol:"arrow.up" },"reorder tab earlier left")

@@ -61,3 +61,34 @@ pub fn clean_tracking_url(raw: str) -> CleanUrlResult {
     out.push_str(fragment)
     CleanUrlResult { url:out.finish(),removed }
 }
+
+pub fn markdown_link(title: str, raw_url: str) -> str {
+    if !restorable_address(raw_url) { return "" }
+    let cleaned = clean_tracking_url(raw_url).url
+    let label_buf = std.text.Builder.new()
+    let prev_space = false
+    for c in title.chars() {
+        if c < 32 || c == 127 || c == 32 {
+            if label_buf.len() > 0 && !prev_space {
+                label_buf.push_str(" ")
+                prev_space = true
+            }
+            continue
+        }
+        prev_space = false
+        if c == 91 { label_buf.push_str("(") }
+        else if c == 93 { label_buf.push_str(")") }
+        else {
+            let ch = ""
+            ch.push_char(c)
+            label_buf.push_str(ch)
+        }
+    }
+    let label = label_buf.finish().trim()
+    if label.is_empty() {
+        let host = visit_host(cleaned)
+        label = if host.is_empty() { cleaned.clone() } else { host }
+    }
+    let safe_url = cleaned.replace("(","%28").replace(")","%29")
+    "[$label]($safe_url)"
+}

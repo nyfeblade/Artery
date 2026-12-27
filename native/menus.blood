@@ -81,6 +81,9 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Clean Links",command:"toggleCleanLinks" },
         Shortcut { title:"Reload Without Cache",command:"reloadOrigin",key:"R",mods:1179648 },
         Shortcut { title:"Reader View",command:"toggleReader",key:"r",mods:1572864 },
+        Shortcut { title:"Copy Markdown Link",command:"copyMarkdownCurrent",key:"c",mods:1572864 },
+        Shortcut { title:"Close Duplicate Tabs",command:"closeDuplicates" },
+        Shortcut { title:"Sort Tabs by Domain",command:"sortTabsDomain" },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
         Shortcut { library:true,title:"Show History",command:"history",key:"y" },
@@ -206,7 +209,7 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     position += 1
                     continue
                 }
-                let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "reloadOrigin" || is_find(cmd)
+                let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "copyMarkdownCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "reloadOrigin" || is_find(cmd)
                 if cmd == "adBlock" {
                     let item = Apple.menu_entry(b.menu,i)
                     let state = if b.ads.waiting() { -1i64 } else if b.ads.enabled { 1i64 } else { 0i64 }
@@ -273,10 +276,12 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let empty = std.hot.with_box<Window,bool>(b.handle) { w => w.rewind_stack.is_empty() }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != empty { Apple.hide(item,empty) }
-                } else if cmd == "closeOthers" || cmd == "closeBelow" || cmd == "moveTabUp" || cmd == "moveTabDown" {
+                } else if cmd == "closeOthers" || cmd == "closeBelow" || cmd == "closeDuplicates" || cmd == "sortTabsDomain" || cmd == "moveTabUp" || cmd == "moveTabDown" {
                     let allowed = std.hot.with_box<Window,bool>(b.handle) { w =>
                         if cmd == "closeOthers" { w.session.has_other_unpinned(b.active) }
                         else if cmd == "closeBelow" { w.session.has_unpinned_below(b.active) }
+                        else if cmd == "closeDuplicates" { w.session.duplicate_tab_count() > 0 }
+                        else if cmd == "sortTabsDomain" { w.session.can_sort_by_domain() }
                         else { w.session.can_move_tab(b.active,cmd == "moveTabUp") }
                     }
                     let item = Apple.menu_entry(b.menu,i)
@@ -320,6 +325,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
 pub fn copy_link(link:str) needs { Apple } {
     if !restorable_address(link) { return }
     let _ = copy_text(Apple.clipboard(Apple.clipboard_class()),link)
+}
+
+pub fn copy_plain_text(text:str) needs { Apple } {
+    if text.is_empty() { return }
+    let _ = copy_text(Apple.clipboard(Apple.clipboard_class()),text)
 }
 
 fn copy_text(board:Cocoa,text:str) -> bool needs { Apple } {

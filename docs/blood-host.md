@@ -1,4 +1,4 @@
-# Artery Blood 0.71.0 for macOS
+# Artery Blood 0.72.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,17 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.72 verification
+
+Artery Blood 0.72.0 (build 57) adds **Tab Organization (`Close Duplicate Tabs`, `Sort Tabs by Domain`)** and **`Copy Markdown Link` (`⌥⌘C`)**:
+
+- **Close Duplicate Tabs (Browse & ⌘K)**: detects and closes duplicate unpinned tabs sharing an exact non-empty URL while always protecting pinned tabs, the active tab, the earliest unpinned copy and blank New Tabs; pushes a Rewind Window snapshot (`"close duplicate tabs"`) so `⌥⌘Z` restores closed duplicates in one step.
+- **Sort Tabs by Domain (Browse & ⌘K)**: stably sorts unpinned tabs by normalized domain (grouping `www.` with apex hosts and placing blank New Tabs last) while keeping pinned tabs fixed and every tab ID intact for zero reloads; pushes a Rewind Window snapshot (`"sort tabs by domain"`).
+- **Copy Markdown Link (`⌥⌘C`, Browse & ⌘K)**: strips tracking parameters via `clean_tracking_url`, sanitizes title brackets and control characters, percent-encodes URL parentheses and copies `[Title](clean URL)` cleanly to the pasteboard.
+- [Core checks](results/blood-host/0.72/core.log) passed 170/170 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests, C ABI header comparison against `tests/api.txt` and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.72/detached.log) verified closing duplicate tabs, sorting unpinned tabs by domain with pinned tab locked and active live editor untouched (zero reloads, draft/selection/400px scroll preserved through two resizes), two-step Rewind restoring both operations cleanly, and Markdown link formatting copied onto an isolated pasteboard.
+- [Linkage inspection](results/blood-host/0.72/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive `⌥⌘C` clipboard copy and Browse menu triggers remain pending desktop approval.
 
 ## 0.71 verification
 

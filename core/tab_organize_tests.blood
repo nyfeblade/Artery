@@ -1,0 +1,83 @@
+namespace artery
+
+test "Copy Markdown Link strips trackers, sanitizes brackets and encodes URL parens" {
+    assert markdown_link("Artery [Preview]","https://example.org/docs?utm_source=hn&id=7") ==
+        "[Artery (Preview)](https://example.org/docs?id=7)"
+    assert markdown_link("Blood (lang)","https://en.wikipedia.org/wiki/Blood_(programming_language)?fbclid=1") ==
+        "[Blood (lang)](https://en.wikipedia.org/wiki/Blood_%28programming_language%29)"
+    assert markdown_link("  Line 1\n\tLine 2  ","https://docs.test/guide") ==
+        "[Line 1 Line 2](https://docs.test/guide)"
+    assert markdown_link("","https://docs.test/guide") == "[docs.test](https://docs.test/guide)"
+    assert markdown_link("Bad","about:blank").is_empty()
+}
+
+test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and Rewind" {
+    let w = restore([])
+    assert w.session.update(1,"https://z.test/home","Pinned Z")
+    w.session.pin(1)
+    let t2 = w.session.open(false)
+    let t3 = w.session.open(false)
+    let t4 = w.session.open(false)
+    let t5 = w.session.open(false)
+    let t6 = w.session.open(false)
+    let t7 = w.session.open(false)
+    assert w.session.update(t2,"https://z.test/home","Dup of Pin")
+    assert w.session.update(t3,"https://www.b.test/page","B First")
+    assert w.session.update(t4,"https://a.test/1","A Page")
+    assert w.session.update(t5,"https://www.b.test/page","B Active")
+    assert w.session.update(t6,"https://a.test/1","A Dup")
+    // t7 remains a blank New Tab.
+    assert w.session.select(t5) == t5
+
+    // Duplicates: t2 (matches pin), t3 (matches active t5), t6 (matches earlier t4). Blank t7 stays.
+    assert w.session.duplicate_tab_count() == 3
+    let closed = w.close_duplicate_tabs()
+    assert closed.len() == 3 && w.session.active == t5 && w.session.tabs.len() == 4
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
+    assert w.session.tabs[1].id == t4 && w.session.tabs[2].id == t5 && w.session.tabs[3].id == t7
+    assert w.rewind_label() == "close duplicate tabs"
+
+    // Rewind restores all 3 closed duplicates cleanly.
+    let live = Set.new<u64>()
+    for tab in w.session.tabs { let _ = live.insert(tab.id) }
+    let .Some(r1) = w.rewind(live) else { assert false; return }
+    assert r1.label == "close duplicate tabs" && r1.reloaded == 3 && w.session.tabs.len() == 7
+
+    // Close duplicates again, add a c.test tab at index 1 to test sorting across www. and blank tabs.
+    let _ = w.close_duplicate_tabs()
+    let t8 = w.session.open(false)
+    assert w.session.update(t8,"https://alpha.test/","Alpha")
+    assert w.session.can_sort_by_domain()
+    assert w.sort_tabs_by_domain()
+    assert !w.session.can_sort_by_domain()
+    // Pin stays at 0, then a.test, alpha.test, www.b.test (bare "b.test"), and blank t7 last.
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
+    assert w.session.tabs[1].id == t4
+    assert w.session.tabs[2].id == t8
+    assert w.session.tabs[3].id == t5
+    assert w.session.tabs[4].id == t7
+    assert w.rewind_label() == "sort tabs by domain"
+
+    // Rewinding sort keeps all 5 tabs live (0 reloads) and restores exact pre-sort order.
+    let live2 = Set.new<u64>()
+    for tab in w.session.tabs { let _ = live2.insert(tab.id) }
+    let .Some(r2) = w.rewind(live2) else { assert false; return }
+    assert r2.label == "sort tabs by domain" && r2.reloaded == 0 && w.session.tabs[4].id == t8
+
+    // Command palette visibility and shortcut hints.
+    let s = Chrome { page:true,url:"https://docs.test/guide",site:"docs.test" }
+    let a = s.session.open(false)
+    let b = s.session.open(false)
+    let c = s.session.open(false)
+    assert s.session.update(a,"https://z.test/","Z")
+    assert s.session.update(b,"https://a.test/","A")
+    assert s.session.update(c,"https://a.test/","A2")
+    assert s.session.select(a) == a
+    let search = build_search(s,Library {},false,0)
+    search.filter("copy markdown")
+    assert search.result(0).command == "copyMarkdownCurrent" && search.result(0).hint == "⌥⌘C"
+    search.filter("close duplicate")
+    assert search.result(0).command == "closeDuplicates" && search.result(0).detail == "1 duplicate tab"
+    search.filter("sort tabs")
+    assert search.result(0).command == "sortTabsDomain"
+}

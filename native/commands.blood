@@ -165,6 +165,29 @@ priv fn NativeWindow.reorder_tab(mut b:NativeWindow,id:u64,earlier:bool) {
     if moved { b.dirty = true }
 }
 
+pub fn NativeWindow.close_duplicates(mut b:NativeWindow) -> u64 needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    let closed = w.close_duplicate_tabs()
+    let active = w.session.active
+    std.hot.box_put(b.handle,move w)
+    if closed.is_empty() { return 0 }
+    let count = closed.len()
+    b.active = active
+    b.retire_ids(closed)
+    b.pair_dirty = true
+    b.dirty = true
+    b.notify(if count == 1 { "Closed 1 duplicate tab" } else { "Closed $count duplicate tabs" })
+    count
+}
+
+pub fn NativeWindow.sort_tabs_domain(mut b:NativeWindow) -> bool needs { Apple } {
+    let sorted = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.sort_tabs_by_domain() }
+    if !sorted { return false }
+    b.dirty = true
+    b.notify("Sorted tabs by domain")
+    true
+}
+
 pub fn NativeWindow.activate_workspace(mut b:NativeWindow,frame:Rect) needs { Apple } {
     let active = std.hot.with_box<Window,u64>(b.handle) { w => w.session.active }
     let split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
@@ -628,6 +651,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.apply_rewind()
     } else if cmd == "closeOthers" || cmd == "closeBelow" {
         b.close_group(cmd == "closeBelow",id)
+    } else if cmd == "closeDuplicates" {
+        let _ = b.close_duplicates()
+    } else if cmd == "sortTabsDomain" {
+        let _ = b.sort_tabs_domain()
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {
         b.reorder_tab(id,cmd == "moveTabUp")
     } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
@@ -705,6 +732,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             if n == 0 { b.notify("Copied URL") }
             else if n == 1 { b.notify("Copied clean URL · Removed 1 tracker") }
             else { b.notify("Copied clean URL · Removed $n trackers") }
+        }
+    } else if cmd == "copyMarkdownCurrent" {
+        if b.index(b.active) is .Some(i) {
+            let md = markdown_link(b.pages[i].caption(),b.pages[i].address)
+            if !md.is_empty() {
+                copy_plain_text(md)
+                b.notify("Copied Markdown link")
+            }
         }
     } else if cmd == "back" || cmd == "forward" || cmd == "reload" || cmd == "reloadOrigin" || cmd == "jumpHistory" || cmd.starts_with("zoom") {
         if b.web() is .Some(view) {

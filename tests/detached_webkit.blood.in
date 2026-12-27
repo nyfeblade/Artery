@@ -1062,6 +1062,79 @@ priv fn check_custom_ad_rules(app:Cocoa,loop_ref:Cocoa,local:str,store:Cocoa,roo
     std.sys.Stdio.eprintln("PASS Custom blocklist and 14-domain tracker preset compiled in WebKit, blocked third-party loads and persisted")
 }
 
+// Close Duplicate Tabs and Sort Tabs by Domain must protect pins and the active
+// live editor (zero reloads, draft/selection/400px scroll intact), support
+// one-step Rewind, and Copy Markdown Link must strip trackers cleanly on an
+// isolated pasteboard.
+priv fn check_tab_organize_and_markdown(app:Cocoa,loop_ref:Cocoa,local:str,target:str)
+    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$local/org-main","Editor [Main]")
+    let pin = w.session.open(true)
+    assert w.session.update(pin,"$local/org-pin","Pinned Z")
+    w.session.pin(pin)
+    let d1 = w.session.open(true)
+    let d2 = w.session.open(true)
+    let other = w.session.open(true)
+    assert w.session.update(d1,"$target/org-dup","Dup 1")
+    assert w.session.update(d2,"$target/org-dup","Dup 2")
+    assert w.session.update(other,"$local/org-other","Other")
+    assert w.session.select(1) == 1
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+
+    let .Some(req) = page_request("$local/org-main") else { assert false; return }
+    let _ = Apple.navigate(b.pages[0].view,req)
+    await_title(app,loop_ref,b.pages[0].view,"draft")
+    let _ = b.pages[0].refresh(b.handle)
+
+    // Close Duplicate Tabs closes only d2, leaves pin + active + d1 + other intact.
+    assert b.close_duplicates() == 1
+    assert b.notice == "Closed 1 duplicate tab"
+    assert std.hot.with_box<Window,u64>(b.handle) { win => win.session.tabs.len() } == 4
+
+    // Sort Tabs by Domain puts 127.0.0.1 (d1) before localhost (1, other) with pin fixed at index 0.
+    assert b.sort_tabs_domain()
+    assert b.notice == "Sorted tabs by domain"
+    let sorted_ok = std.hot.with_box<Window,bool>(b.handle) { win =>
+        win.session.tabs[0].id == pin && win.session.tabs[0].pinned &&
+        win.session.tabs[1].id == d1 && win.session.tabs[2].id == 1 && win.session.tabs[3].id == other
+    }
+    assert sorted_ok
+
+    // Active editor stayed on the exact same live WebKit view with 0 reloads and intact draft/scroll.
+    let .Some(ai) = b.index(1) else { assert false; return }
+    assert b.pages[ai].view.raw == view.raw
+    Apple.set_frame(b.pages[ai].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[ai].view,"narrow")
+    Apple.set_frame(b.pages[ai].view,frame)
+    await_title(app,loop_ref,b.pages[ai].view,"back")
+
+    // Two Rewinds restore pre-sort order then the closed duplicate while keeping dormant tabs cold.
+    let .Some(rw1) = b.rewind_window(frame) else { assert false; return }
+    assert rw1.label == "sort tabs by domain" && rw1.reloaded == 3 && b.pages.len() == 1
+    let .Some(rw2) = b.rewind_window(frame) else { assert false; return }
+    assert rw2.label == "close duplicate tabs" && rw2.reloaded == 4 && b.pages.len() == 1
+    assert std.hot.with_box<Window,u64>(b.handle) { win => win.session.tabs.len() } == 5
+
+    // Verify Markdown link formatting + isolated pasteboard copy without touching user clipboard.
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let md = markdown_link("Artery [Notes]","$local/org-main?utm_source=feed&id=9")
+    assert md == "[Artery (Notes)]($local/org-main?id=9)"
+    assert copy_text(board,md)
+    assert read_test_board(board) == md
+
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Close Duplicate Tabs and Sort Tabs by Domain preserved live editor, rewound cleanly and copied Markdown link")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -1164,6 +1237,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_navigation_controls(app,loop_ref,local)
             check_reader_view(app,loop_ref,local)
             check_custom_ad_rules(app,loop_ref,local,store,profiles)
+            check_tab_organize_and_markdown(app,loop_ref,local,target)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)
