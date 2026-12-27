@@ -23,6 +23,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
+ZOOMS = ("zoom-a", "zoom-b", "zoom-c")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -163,7 +164,7 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "revisit"
         elif stage == "revisit" and not name:
             return self.send_error(400)
-        if stage not in PAGES + TRIP + UNSENT + ("passage", "queued", "signin", "signin?locked", "signin?private"):
+        if stage not in PAGES + TRIP + ZOOMS + UNSENT + ("passage", "queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -181,6 +182,8 @@ class Fixture(BaseHTTPRequestHandler):
             data = EDITOR if name == "draft" else ARTICLE
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
+        elif stage in ZOOMS and not name:
+            data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
             if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home"):
                 data = EDITOR
@@ -248,6 +251,7 @@ class Fixture(BaseHTTPRequestHandler):
 def profiles(root, port):
     root.mkdir(mode=0o700)
     (root / "spaces").mkdir(mode=0o700)
+    (root / "zoom").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name
@@ -294,6 +298,9 @@ def check_profile(root):
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
     expected[("sleep-clean", "site", "")] = 2
+    expected[("zoom-a", "site", "")] = 1
+    expected[("zoom-b", "target", "")] = 1
+    expected[("zoom-c", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

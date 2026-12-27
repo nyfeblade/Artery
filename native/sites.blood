@@ -162,6 +162,18 @@ priv fn NativeWindow.apply_site(mut b:NativeWindow,mut profile:Profile,records:C
             b.install_sites(move groups,"Couldn’t save history. Website data kept.")
             return
         }
+        if op == "siteForget" {
+            let cleared = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+                if clear_site_zooms(mut w.site_zooms,group.hosts) {
+                    w.tabs_revision += 1
+                    true
+                } else { false }
+            }
+            if cleared {
+                for i in 0..b.pages.len() { b.pages[i].zoom_host = "" }
+                b.dirty = true
+            }
+        }
         if op == "siteVisits" {
             b.sites.phase = .Refreshing
             b.request_sites()

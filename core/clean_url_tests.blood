@@ -1,0 +1,28 @@
+namespace artery
+
+test "Clean URL Copy strips tracking parameters while preserving real queries and fragments" {
+    let r1 = clean_tracking_url("https://example.org/post?utm_source=hn&id=42&fbclid=abc#comments")
+    assert r1.url == "https://example.org/post?id=42#comments" && r1.removed == 2
+
+    let r2 = clean_tracking_url("https://example.org/page?UTM_MEDIUM=email&gclid=123&si=xyz")
+    assert r2.url == "https://example.org/page" && r2.removed == 3
+
+    let r3 = clean_tracking_url("https://example.org/search?q=blood+lang&page=2#top")
+    assert r3.url == "https://example.org/search?q=blood+lang&page=2#top" && r3.removed == 0
+
+    let r4 = clean_tracking_url("https://example.org/docs#utm_source=keep-fragment")
+    assert r4.url == "https://example.org/docs#utm_source=keep-fragment" && r4.removed == 0
+
+    let r5 = clean_tracking_url("file:///tmp/a?utm_source=1")
+    assert r5.url == "file:///tmp/a?utm_source=1" && r5.removed == 0
+}
+
+test "Copy Clean URL and current zoom percentage appear in command palette" {
+    let s = Chrome { page:true,url:"https://docs.test/guide?utm_source=x",site:"docs.test",zoom_level:125 }
+    let _ = s.session.open(false)
+    let search = build_search(s,Library {},false,0)
+    search.filter("clean url")
+    assert search.result(0).command == "copyCleanCurrent" && search.result(0).hint == "⇧⌘C"
+    search.filter("actual size")
+    assert search.result(0).command == "zoomReset" && search.result(0).detail == "125% on docs.test"
+}

@@ -438,6 +438,8 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             search.command(Choice { title:if stored { "Remove Bookmark" } else { "Save Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite")
         }
         search.command(Choice { title:"Copy URL",command:"copyCurrent",symbol:"link",hint:"" },"copy link address")
+        search.command(Choice { title:"Copy Clean URL",command:"copyCleanCurrent",symbol:"sparkles",
+            detail:"Strip tracking parameters",hint:"⇧⌘C" },"copy clean link url address strip tracking utm")
         search.command(Choice { title:"Find on Page",command:"find",symbol:"text.magnifyingglass",hint:"⌘F" },"search text")
         search.command(Choice { title:if s.loading { "Stop Loading" } else { "Reload Page" },command:"reload",symbol:"arrow.clockwise",hint:"⌘R" },"refresh")
         if s.back { search.command(Choice { title:"Go Back",command:"back",symbol:"chevron.left",hint:"⌘[" },"previous page") }
@@ -445,7 +447,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Duplicate Tab",command:"duplicateCurrent",symbol:"plus.square.on.square",hint:"" },"clone copy tab")
         search.command(Choice { title:"Zoom In",command:"zoomIn",symbol:"plus.magnifyingglass",hint:"⌘=" },"bigger enlarge")
         search.command(Choice { title:"Zoom Out",command:"zoomOut",symbol:"minus.magnifyingglass",hint:"⌘−" },"smaller shrink")
-        search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",hint:"⌘0" },"reset zoom")
+        let zoom_detail = if s.zoom_level != 100 {
+            let z = s.zoom_level
+            if !s.site.is_empty() { let host = s.site.clone(); "$z% on $host" } else { "$z%" }
+        } else { "" }
+        search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",detail:zoom_detail,hint:"⌘0" },"reset zoom")
     }
     if !s.page { search.add_extensions(s) }
     if s.mac_passwords {

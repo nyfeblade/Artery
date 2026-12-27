@@ -1,4 +1,4 @@
-# Artery Blood 0.62.0 for macOS
+# Artery Blood 0.63.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.63 verification
+
+**Per-Site Zoom Memory** persists exact-host zoom levels (`50%–300%`, up to 512 hosts) in `window-v1.json` for regular windows (isolated and in-memory only for private windows). Zooming with **⌘=**, **⌘−** or **⌘0** updates all open tabs on the same host, reapplies automatically when revisiting that host, resets to 100% when navigating to another host, shows the active percentage on **Actual Size** in **⌘K**, and clears matching host and subdomain zoom entries when **Manage Site Data → Forget Site** runs. **Copy Clean URL** (**⇧⌘C**, **Browse → Copy Clean URL** or `clean url` in **⌘K**) strips common tracking query parameters (`utm_*`, `fbclid`, `gclid`, `gbraid`, `wbraid`, `msclkid`, `mc_eid`, `si`, etc.) in pure Blood while preserving functional parameters and fragments.
+
+[Both Blood runners](results/blood-host/0.63/core.log) passed 155 checks each, covering exact-host zoom normalization, 100% pruning, Forget Site subdomain clearing, 512-host cap, archive validation, tracking-parameter stripping and ⌘K commands. In the [detached WebKit run](results/blood-host/0.63/detached.log), `check_site_zoom` applied 125% zoom on `localhost`, verified reset to 100% when navigating to `127.0.0.1`, confirmed automatic restoration to 125% on returning to `localhost`, and round-tripped the saved zoom table through `Profile.checkpoint` and `open_profile`. See the [arm64 build](results/blood-host/0.63/linkage.txt). Interactive `⇧⌘C` pasteboard verification and foreground zoom shortcuts remain pending an approved foreground run.
 
 ## 0.62 verification
 

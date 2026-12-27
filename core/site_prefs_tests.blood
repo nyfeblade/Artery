@@ -1,0 +1,35 @@
+namespace artery
+
+test "per-site zoom normalizes exact hosts, persists safely and clears on Forget Site" {
+    let zooms:Vec<SiteZoom> = []
+    assert site_zoom_for(zooms,"Example.ORG") == 100
+    assert set_site_zoom(mut zooms,"Example.ORG.",125)
+    assert !set_site_zoom(mut zooms,"example.org",125)
+    assert site_zoom_for(zooms,"EXAMPLE.ORG") == 125
+    assert site_zoom_for(zooms,"sub.example.org") == 100
+    assert valid_site_zooms(zooms)
+    // Setting back to 100% removes the stored entry cleanly.
+    assert set_site_zoom(mut zooms,"example.org",100)
+    assert zooms.is_empty() && !set_site_zoom(mut zooms,"example.org",100)
+    // Out-of-range zoom levels or bad hosts are rejected.
+    assert !set_site_zoom(mut zooms,"example.org",49)
+    assert !set_site_zoom(mut zooms,"example.org",301)
+    assert !set_site_zoom(mut zooms,"bad/host",125)
+    // Forget Site removes exact and subdomain zoom records while keeping unrelated sites.
+    assert set_site_zoom(mut zooms,"example.org",150)
+    assert set_site_zoom(mut zooms,"docs.example.org",110)
+    assert set_site_zoom(mut zooms,"other.test",90)
+    let clear_list:Vec<str> = ["example.org"]
+    assert clear_site_zooms(mut zooms,clear_list)
+    assert zooms.len() == 1 && site_zoom_for(zooms,"other.test") == 90 && site_zoom_for(zooms,"docs.example.org") == 100
+    // Cap at 512 entries by evicting oldest.
+    for i in 0..520 {
+        assert set_site_zoom(mut zooms,"s$i.test",125)
+    }
+    assert zooms.len() == 512 && valid_site_zooms(zooms)
+    // Validation rejects duplicate, unnormalized or 100% entries.
+    let bad:Vec<SiteZoom> = [SiteZoom { host:"example.org",level:100 }]
+    assert !valid_site_zooms(bad)
+    let bad2:Vec<SiteZoom> = [SiteZoom { host:"Example.ORG",level:125 }]
+    assert !valid_site_zooms(bad2)
+}

@@ -234,6 +234,35 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
     }
 }
 
+pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return 100 }
+    let view = b.pages[i].view
+    let old = (Apple.zoom(view)*100.0+0.5).to_u64()
+    let level = if cmd == "zoomReset" { 100u64 } else { next_zoom(old,cmd == "zoomIn") }
+    Apple.set_zoom(view,level.to_f64()/100.0)
+    let host = ad_site_host(visit_host(b.pages[i].visible_address()))
+    if !host.is_empty() {
+        b.pages[i].zoom_host = host.clone()
+        let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+            if set_site_zoom(mut w.site_zooms,host,level) {
+                w.tabs_revision += 1
+                true
+            } else { false }
+        }
+        if changed {
+            for j in 0..b.pages.len() {
+                if j == i { continue }
+                if ad_site_host(visit_host(b.pages[j].address)) == host {
+                    b.pages[j].zoom_host = host.clone()
+                    Apple.set_zoom(b.pages[j].view,level.to_f64()/100.0)
+                }
+            }
+        }
+    }
+    b.notify(if level == 100 { "Actual size · 100%" } else { "Zoom $level%" })
+    level
+}
+
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
@@ -467,6 +496,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "copy" { copy_link(r.value) }
     else if cmd == "copyCurrent" {
         if b.index(b.active) is .Some(i) { copy_link(b.pages[i].address) }
+    } else if cmd == "copyCleanCurrent" {
+        if b.index(b.active) is .Some(i) {
+            let cleaned = clean_tracking_url(b.pages[i].address)
+            copy_link(cleaned.url)
+            let n = cleaned.removed
+            if n == 0 { b.notify("Copied URL") }
+            else if n == 1 { b.notify("Copied clean URL · Removed 1 tracker") }
+            else { b.notify("Copied clean URL · Removed $n trackers") }
+        }
     } else if cmd == "back" || cmd == "forward" || cmd == "reload" || cmd.starts_with("zoom") {
         if b.web() is .Some(view) {
             if cmd == "back" { let _ = Apple.back(view) }
@@ -478,9 +516,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
                     if b.pages[i].failed { b.retry_page() } else { let _ = Apple.reload(view) }
                 }
             } else {
-                let old = (Apple.zoom(view)*100.0+0.5).to_u64()
-                let level = if cmd == "zoomReset" { 100u64 } else { next_zoom(old,cmd == "zoomIn") }
-                Apple.set_zoom(view,level.to_f64()/100.0)
+                let _ = b.apply_zoom(cmd)
             }
         }
     } else { tab_change(mut b,cmd,id) }

@@ -1,0 +1,63 @@
+namespace artery
+
+// Strip common cross-site tracking query parameters locally in pure Blood
+// while preserving functional query parameters, encoding and URL fragments.
+pub struct CleanUrlResult {
+    url: str = ""
+    removed: u64 = 0
+}
+
+priv fn tracking_param(raw_key: str) -> bool {
+    let key = std.text.ascii_lower_str(raw_key)
+    if key.starts_with("utm_") { return true }
+    match key {
+        "fbclid" | "gclid" | "gbraid" | "wbraid" | "dclid" | "msclkid" |
+        "yclid" | "twclid" | "ttclid" | "igshid" | "mc_cid" | "mc_eid" |
+        "_hsenc" | "_hsmi" | "hsctatracking" | "mkt_tok" | "vero_id" |
+        "vero_conv" | "oly_enc_id" | "oly_anon_id" | "_openstat" |
+        "rb_clickid" | "s_cid" | "icid" | "ref_src" | "ref_url" | "si" => true
+        _ => false
+    }
+}
+
+pub fn clean_tracking_url(raw: str) -> CleanUrlResult {
+    if !restorable_address(raw) { return CleanUrlResult { url:raw.clone(),removed:0 } }
+    let hash_pos = raw.len()
+    for i in 0..raw.len() {
+        if raw.byte(i) == 35 { hash_pos = i; break }
+    }
+    let q_pos = hash_pos
+    for i in 0..hash_pos {
+        if raw.byte(i) == 63 { q_pos = i; break }
+    }
+    if q_pos == hash_pos {
+        return CleanUrlResult { url:raw.clone(),removed:0 }
+    }
+    let base = raw[0..q_pos]
+    let query = raw[q_pos+1..hash_pos].clone()
+    let fragment = raw[hash_pos..raw.len()]
+    let kept = std.text.Builder.new()
+    let removed = 0u64
+    for part in query.split("&") {
+        let eq = part.len()
+        for i in 0..part.len() {
+            if part.byte(i) == 61 { eq = i; break }
+        }
+        let key = part[0..eq]
+        if tracking_param(key) {
+            removed += 1
+        } else {
+            if kept.len() > 0 { kept.push_str("&") }
+            kept.push_str(part)
+        }
+    }
+    if removed == 0 { return CleanUrlResult { url:raw.clone(),removed:0 } }
+    let out = std.text.Builder.new()
+    out.push_str(base)
+    if kept.len() > 0 {
+        out.push_str("?")
+        out.push_str(kept.finish())
+    }
+    out.push_str(fragment)
+    CleanUrlResult { url:out.finish(),removed }
+}

@@ -96,6 +96,8 @@ Version 0.61.0 adds [Read in Place](blood-host.md#061-verification) (Side Trip r
 
 Version 0.62.0 adds [Named Workspaces](blood-host.md#062-verification) (up to 8 per regular window, persisted backward-compatibly in `window-v1.json`, strictly isolated from private windows). Each workspace keeps its own tabs, pins, split pairs, Side Trips, reading shelves and Rewind history while sharing a monotonic tab ID space so live WebKit views survive workspace switches and tab moves with zero reloads. Detached WebKit checks verified live editor survival across workspace switches and `window-v1.json` round-trip persistence.
 
+Version 0.63.0 adds [Per-Site Zoom Memory and Clean URL Copy (`⇧⌘C`)](blood-host.md#063-verification). Zoom adjustments save per exact host across navigations and restarts, stay isolated in private windows and clear on Forget Site; Clean URL Copy strips common tracking query parameters locally in pure Blood while keeping real parameters and fragments intact. Detached WebKit checks verified 125% → 100% → 125% cross-host zoom transitions and `window-v1.json` round-trip persistence.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

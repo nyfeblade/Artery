@@ -1,0 +1,79 @@
+namespace artery
+
+// Per-site page zoom preferences keyed by exact normalized HTTP(S) host.
+// Persisted in regular window-v1.json, kept temporary in private windows,
+// and cleared alongside site data when the user forgets a site.
+@derive(std.Json)
+pub struct SiteZoom {
+    host: str
+    level: u64
+}
+
+pub fn valid_zoom_level(level: u64) -> bool {
+    level >= 50 && level <= 300
+}
+
+pub fn valid_site_zooms(zooms: Vec<SiteZoom>) -> bool {
+    if zooms.len() > 512 { return false }
+    let seen = Set.new<str>()
+    for item in zooms {
+        let host = ad_site_host(item.host)
+        if host.is_empty() || host != item.host || !valid_zoom_level(item.level) || item.level == 100 { return false }
+        if !seen.insert(host) { return false }
+    }
+    true
+}
+
+pub fn site_zoom_for(zooms: Vec<SiteZoom>, raw_host: str) -> u64 {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return 100 }
+    for item in zooms {
+        if item.host == host && valid_zoom_level(item.level) { return item.level }
+    }
+    100
+}
+
+pub fn set_site_zoom(mut zooms: Vec<SiteZoom>, raw_host: str, level: u64) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() || !valid_zoom_level(level) { return false }
+    for i in 0..zooms.len() {
+        if zooms[i].host == host {
+            if level == 100 {
+                let _ = zooms.try_remove(i)
+                return true
+            }
+            if zooms[i].level == level { return false }
+            zooms[i].level = level
+            return true
+        }
+    }
+    if level == 100 { return false }
+    if zooms.len() >= 512 { let _ = zooms.try_remove(0) }
+    zooms.push(SiteZoom { host,level })
+    true
+}
+
+pub fn clear_site_zooms(mut zooms: Vec<SiteZoom>, hosts: Vec<str>) -> bool {
+    if zooms.is_empty() || hosts.is_empty() { return false }
+    let targets:Vec<str> = []
+    for raw in hosts {
+        let host = ad_site_host(raw)
+        if !host.is_empty() { targets.push(host) }
+    }
+    if targets.is_empty() { return false }
+    let removed = false
+    let i = zooms.len()
+    while i > 0 {
+        i -= 1
+        let item = zooms[i].host
+        let hit = for target in targets {
+            if item == target || (item.len() > target.len() && item.ends_with(target) &&
+                item.byte(item.len()-target.len()-1) == 46) { break true }
+        } else { false }
+        if hit {
+            let _ = zooms.try_remove(i)
+            removed = true
+        }
+    }
+    removed
+}
