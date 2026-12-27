@@ -13,6 +13,7 @@ extern service LoadCheck {
     @objc("currentRunLoop") fn current(cls:ObjcClass) -> Cocoa
     @objc("runUntilDate:") fn run(loop_ref:Cocoa,date:Cocoa)
     @objc("dateWithTimeIntervalSinceNow:") fn later(cls:ObjcClass,seconds:f64) -> Cocoa
+    @objc("requestMediaPlaybackStateWithCompletionHandler:") fn media_state(view:Cocoa,reply:objc.ObjcBlock<fn(i64) -> ()>)
 }
 
 // Link this in place of the distribution's domain list. Only synthetic
@@ -445,6 +446,108 @@ priv fn check_site_zoom(app:Cocoa,loop_ref:Cocoa,local:str,target:str,root:str)
     std.sys.Stdio.eprintln("PASS Per-site zoom applied 125% on localhost, reset to 100% on 127.0.0.1, restored on return and persisted")
 }
 
+priv fn read_media_state(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa) -> i64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryTestMediaState")
+    Apple.associate(observer,key,.None,1)
+    let reply = Apple.sheet_handler({ state =>
+        set_associated_number(observer,key,(state+1).to_u64())
+    })
+    LoadCheck.media_state(view,reply)
+    objc.block_release(move reply)
+    let deadline = Apple.clock(8)+5000000000
+    while Apple.attached(observer,key).is_none() && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+    }
+    let raw = associated_number(observer,key)
+    Apple.associate(observer,key,.None,1)
+    if raw == 0 { -1 } else { (raw-1).to_i64() }
+}
+
+priv fn read_sleep_mask(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,address:str) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let ticket = Apple.clock(8)
+    if ticket == 0 { ticket = 1 }
+    clear_sleep_probe(observer)
+    set_associated_number(observer,Apple.selector(c"arterySleepTicket"),ticket)
+    let reply = Apple.object_error_handler({ value,error =>
+        let _ = receive_sleep_result(observer,ticket,value,error)
+    })
+    probe_sleep_view(view,address,reply)
+    objc.block_release(move reply)
+    let deadline = Apple.clock(8)+5000000000
+    while associated_number(observer,Apple.selector(c"arterySleepDone")) != ticket && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+    }
+    let code = associated_number(observer,Apple.selector(c"arterySleepResult"))
+    clear_sleep_probe(observer)
+    if code == 0 { 4u64 } else { code-1 }
+}
+
+// Media suspension, background media pause and per-tab Web Inspector must act
+// directly on real WebKit views without disturbing unrelated tabs or reloading.
+priv fn check_media_and_inspector(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let bg = w.session.open(true)
+    assert w.session.update(1,"$base/media-ctrl","Media Active")
+    assert w.session.update(bg,"$base/media-bg","Media Background")
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let stages = ["media-ctrl","media-bg"]
+    let ids = [1u64,bg]
+    for idx in 0..2 {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:ids[idx],view,observer,committed:true }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,b.pages[idx].view,base,stages[idx])
+        let _ = b.pages[idx].refresh(b.handle)
+    }
+    assert b.background_live_count() == 1
+    assert !Apple.inspectable(b.pages[0].view)
+    assert read_sleep_mask(app,loop_ref,b.pages[0].view,b.pages[0].observer,b.pages[0].address) == 2
+    assert read_sleep_mask(app,loop_ref,b.pages[1].view,b.pages[1].observer,b.pages[1].address) == 2
+
+    // Suspend media in the active tab -> WebKit reports WKMediaPlaybackStateSuspended (3).
+    assert b.toggle_media_suspend() && b.pages[0].media_suspended
+    let state = -1i64
+    let deadline = Apple.clock(8)+5000000000
+    while state != 3 && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+        state = read_media_state(app,loop_ref,b.pages[0].view,b.pages[0].observer)
+    }
+    assert state == 3
+    // Resume media in strict pair -> WebKit clears WKMediaPlaybackStateSuspended.
+    assert !b.toggle_media_suspend() && !b.pages[0].media_suspended
+    let resumed = 3i64
+    let r_deadline = Apple.clock(8)+5000000000
+    while resumed == 3 && Apple.clock(8) < r_deadline {
+        tick(loop_ref,app)
+        resumed = read_media_state(app,loop_ref,b.pages[0].view,b.pages[0].observer)
+    }
+    assert resumed != 3
+
+    // Pause media in background tabs -> background tab pauses cleanly without reloading.
+    assert b.pause_background_media() == 1
+    let bg_mask = 2u64
+    let p_deadline = Apple.clock(8)+5000000000
+    while bg_mask != 0 && Apple.clock(8) < p_deadline {
+        tick(loop_ref,app)
+        bg_mask = read_sleep_mask(app,loop_ref,b.pages[1].view,b.pages[1].observer,b.pages[1].address)
+    }
+    assert bg_mask == 0
+
+    // Per-tab Web Inspector toggles real WKWebView.inspectable and resets on retire.
+    assert b.toggle_inspector() && b.pages[0].inspectable && Apple.inspectable(b.pages[0].view)
+    assert !b.toggle_inspector() && !b.pages[0].inspectable && !Apple.inspectable(b.pages[0].view)
+    assert b.toggle_inspector() && b.pages[0].inspectable && Apple.inspectable(b.pages[0].view)
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Media suspension, background media pause and per-tab Web Inspector verified on live WebKit views")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -539,6 +642,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_read_shelf(app,loop_ref,local)
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
+            check_media_and_inspector(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

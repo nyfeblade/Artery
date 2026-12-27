@@ -69,6 +69,9 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Allow Ads on This Site",command:"toggleSiteAds" },
         Shortcut { title:"Memory Saver",command:"memorySaver" },
         Shortcut { title:"Sleep Inactive Tabs",command:"sleepInactive" },
+        Shortcut { title:"Suspend Media in Tab",command:"toggleMediaSuspend",key:"M",mods:1179648 },
+        Shortcut { title:"Pause Media in Background Tabs",command:"pauseBackgroundMedia" },
+        Shortcut { title:"Web Inspector for Tab",command:"toggleInspector" },
         Shortcut { title:"Search Engine…",command:"chooseEngine" },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
@@ -208,6 +211,24 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.sleepable_count() == 0
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "toggleMediaSuspend" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let active_idx = b.index(b.active)
+                    let hide = active_idx.is_none()
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if active_idx is .Some(idx) && b.pages[idx].media_suspended { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "pauseBackgroundMedia" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.background_live_count() == 0
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "toggleInspector" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let active_idx = b.index(b.active)
+                    let hide = if active_idx is .Some(idx) { b.pages[idx].addon.is_some() } else { true }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if !hide && active_idx is .Some(idx) && b.pages[idx].inspectable { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "lastTab" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.quick_tab == 0

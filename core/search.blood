@@ -452,6 +452,15 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             if !s.site.is_empty() { let host = s.site.clone(); "$z% on $host" } else { "$z%" }
         } else { "" }
         search.command(Choice { title:"Actual Size",command:"zoomReset",symbol:"1.magnifyingglass",detail:zoom_detail,hint:"⌘0" },"reset zoom")
+        let media_title = if s.media_suspended { "Resume Media in Tab" } else { "Suspend Media in Tab" }
+        let media_symbol = if s.media_suspended { "speaker.wave.2" } else { "speaker.slash" }
+        let media_detail = if s.media_suspended { "Audio and video suspended" } else { "Suspend audio and video in this tab" }
+        search.command(Choice { title:media_title,command:"toggleMediaSuspend",symbol:media_symbol,detail:media_detail,hint:"⇧⌘M" },"mute silence pause audio video media suspend resume")
+        if !s.addon_active {
+            let insp_title = if s.inspectable { "Disable Web Inspector for Tab" } else { "Enable Web Inspector for Tab" }
+            let insp_detail = if s.inspectable { "Safari Develop menu enabled on this tab" } else { "Allow Safari Develop menu on this tab" }
+            search.command(Choice { title:insp_title,command:"toggleInspector",symbol:"wrench.and.screwdriver",detail:insp_detail },"devtools developer tools inspect element web inspector console")
+        }
     }
     if !s.page { search.add_extensions(s) }
     if s.mac_passwords {
@@ -504,6 +513,12 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Sleep Inactive Tabs",command:"sleepInactive",symbol:"moon.zzz",
             detail:if n == 1 { "1 background tab" } else { "$n background tabs" } },
             "sleep tabs hibernate suspend free memory ram inactive background")
+    }
+    if s.background_live_tabs > 0 {
+        let n = s.background_live_tabs
+        search.command(Choice { title:"Pause Media in Background Tabs",command:"pauseBackgroundMedia",symbol:"pause.circle",
+            detail:if n == 1 { "1 background tab" } else { "$n background tabs" } },
+            "mute pause audio video background media silence")
     }
     search.command(Choice { title:if s.look.layout == 2 { "Leave Compact Mode" } else { "Enter Compact Mode" },command:"compact",symbol:"rectangle.compress.vertical",hint:"⌃⌘S" },"minimal focus hide sidebar")
     if s.look.layout != 0 { search.command(Choice { title:"Use Sidebar",command:"layout",url:"0",symbol:"sidebar.left" },"vertical tabs") }

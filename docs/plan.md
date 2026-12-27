@@ -98,6 +98,8 @@ Version 0.62.0 adds [Named Workspaces](blood-host.md#062-verification) (up to 8 
 
 Version 0.63.0 adds [Per-Site Zoom Memory and Clean URL Copy (`⇧⌘C`)](blood-host.md#063-verification). Zoom adjustments save per exact host across navigations and restarts, stay isolated in private windows and clear on Forget Site; Clean URL Copy strips common tracking query parameters locally in pure Blood while keeping real parameters and fragments intact. Detached WebKit checks verified 125% → 100% → 125% cross-host zoom transitions and `window-v1.json` round-trip persistence.
 
+Version 0.64.0 adds [Native Media Suspension (`⇧⌘M`), Background Media Pause and Per-Tab Web Inspector](blood-host.md#064-verification). Per-tab media suspension uses paired WebKit `setAllMediaPlaybackSuspended:completionHandler:` calls with a clickable location-strip resume button, background pause uses one-shot `pauseAllMediaPlaybackWithCompletionHandler:` across committed background tabs, and per-tab Web Inspector toggles `WKWebView.isInspectable` while excluding extension tabs and clearing on tab close. Detached WebKit checks verified real `WKMediaPlaybackStateSuspended` transitions, background audio pause and `isInspectable` toggling.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

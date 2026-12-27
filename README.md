@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.63.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.64.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -128,6 +128,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Find, next, previous | ⌘F, ⌘G, ⇧⌘G |
 | Zoom in, zoom out, reset (saved per site) | ⌘=, ⌘−, ⌘0 |
 | Copy clean URL (strip tracking parameters) | ⇧⌘C |
+| Suspend or resume media in tab | ⇧⌘M |
 | New private window | ⇧⌘N |
 | Show the extension in its authorized tab | ⇧⌘E |
 | Pin or duplicate the current tab | Tabs menu or the sidebar’s ••• button |

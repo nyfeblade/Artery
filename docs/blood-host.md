@@ -1,4 +1,4 @@
-# Artery Blood 0.63.0 for macOS
+# Artery Blood 0.64.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,17 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.64 verification
+
+Artery Blood 0.64.0 (build 49) adds **Native Media Suspension (`⇧⌘M`)**, **Pause Media in Background Tabs** and **Per-Tab Web Inspector** directly on `WKWebView`:
+
+- **Suspend / Resume Media in Tab (`⇧⌘M`)**: calls WebKit’s `setAllMediaPlaybackSuspended:completionHandler:` in strict suspend/resume pairs tracked per `Surface`. When suspended, a subtle clickable muted-speaker button (`speaker.slash`) appears in the location strip to resume playback in one click.
+- **Pause Media in Background Tabs**: calls WebKit’s one-shot `pauseAllMediaPlaybackWithCompletionHandler:` across all committed live background tabs (including parked workspaces) without disturbing visible split panes or blocking future playback.
+- **Per-Tab Web Inspector**: opts a single non-extension tab in or out of Safari’s Develop menu via WebKit’s `isInspectable` property (`setInspectable:`), refuses single-site extension tabs (`addon_active`), and clears inspectability automatically on tab retirement.
+- [Core checks](results/blood-host/0.64/core.log) passed 157/157 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.64/detached.log) verified real `WKMediaPlaybackStateSuspended` transitions (`3` on suspend, cleared on paired resume), background tab audio pause (`0` playing mask via `pauseAllMediaPlaybackWithCompletionHandler:`) and live `WKWebView.isInspectable` toggling (`false → true → false`).
+- [Linkage inspection](results/blood-host/0.64/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Foreground interactive audio playback, Safari Develop menu attachment and VoiceOver checks remain pending desktop approval.
 
 ## 0.63 verification
 

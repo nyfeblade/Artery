@@ -22,7 +22,7 @@ REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
 ZOOMS = ("zoom-a", "zoom-b", "zoom-c")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
@@ -36,11 +36,12 @@ SLEEP_CLEAN = b"<!doctype html><meta charset=utf-8><textarea>initial</textarea><
 SLEEP_DIRTY = (b"<!doctype html><meta charset=utf-8><textarea>initial</textarea><script>"
                b"document.querySelector('textarea').value='unsent draft';"
                b"document.title='ready-sleep-dirty';</script>")
-SLEEP_MEDIA = (
-    f"<!doctype html><meta charset=utf-8><audio id=a muted loop src=\"data:audio/wav;base64,{SILENT_WAV}\"></audio>"
-    f"<script>const a=document.getElementById('a');a.play().catch(()=>{{}});"
-    f"setTimeout(()=>{{document.title=(!a.paused&&!a.ended)?'ready-sleep-media':'paused-'+a.paused+'-'+a.readyState}},50)</script>"
-).encode()
+def media_fixture(stage):
+    return (
+        f"<!doctype html><meta charset=utf-8><audio id=a muted loop src=\"data:audio/wav;base64,{SILENT_WAV}\"></audio>"
+        f"<script>const a=document.getElementById('a');a.play().catch(()=>{{}});"
+        f"setTimeout(()=>{{document.title=(!a.paused&&!a.ended)?'ready-{stage}':'paused-'+a.paused+'-'+a.readyState}},50)</script>"
+    ).encode()
 QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
 ARTICLE = """<!doctype html><meta charset=utf-8>
 <article id=story>The <em>café</em> is open.   第二章</article>
@@ -191,8 +192,8 @@ class Fixture(BaseHTTPRequestHandler):
                 data = SLEEP_CLEAN
             elif stage == "sleep-dirty":
                 data = SLEEP_DIRTY
-            elif stage == "sleep-media":
-                data = SLEEP_MEDIA
+            elif stage in ("sleep-media", "media-ctrl", "media-bg"):
+                data = media_fixture(stage)
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif not name:

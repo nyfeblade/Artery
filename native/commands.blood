@@ -234,6 +234,51 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
     }
 }
 
+pub fn NativeWindow.background_live_count(b:NativeWindow) -> u64 {
+    let peer = b.split.other(b.active)
+    let count = 0u64
+    for page in b.pages {
+        if page.committed && page.id != b.active && page.id != peer { count += 1 }
+    }
+    count
+}
+
+pub fn NativeWindow.toggle_media_suspend(mut b:NativeWindow) -> bool needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return false }
+    let next = !b.pages[i].media_suspended
+    Apple.suspend_media(b.pages[i].view,next,.None)
+    b.pages[i].media_suspended = next
+    b.notify(if next { "Media suspended in tab" } else { "Media resumed in tab" })
+    next
+}
+
+pub fn NativeWindow.pause_background_media(mut b:NativeWindow) -> u64 needs { Apple } {
+    let peer = b.split.other(b.active)
+    let count = 0u64
+    for i in 0..b.pages.len() {
+        if !b.pages[i].committed || b.pages[i].id == b.active || b.pages[i].id == peer { continue }
+        Apple.pause_media(b.pages[i].view,.None)
+        count += 1
+    }
+    if count == 1 { b.notify("Paused media in 1 background tab") }
+    else if count > 1 { b.notify("Paused media in $count background tabs") }
+    count
+}
+
+pub fn NativeWindow.toggle_inspector(mut b:NativeWindow) -> bool needs { Apple } {
+    let .Some(i) = b.index(b.active) else { return false }
+    if b.pages[i].addon.is_some() {
+        b.notify("Web Inspector unavailable on extension tab")
+        return false
+    }
+    let next = !b.pages[i].inspectable
+    Apple.set_inspectable(b.pages[i].view,next)
+    let actual = Apple.inspectable(b.pages[i].view)
+    b.pages[i].inspectable = actual
+    b.notify(if actual { "Web Inspector enabled for tab" } else { "Web Inspector disabled for tab" })
+    actual
+}
+
 pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
     let .Some(i) = b.index(b.active) else { return 100 }
     let view = b.pages[i].view
@@ -427,6 +472,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.notify(if b.memory_saver { "Memory Saver on" } else { "Memory Saver off" })
     } else if cmd == "sleepInactive" {
         b.sleep_inactive()
+    } else if cmd == "toggleMediaSuspend" {
+        let _ = b.toggle_media_suspend()
+    } else if cmd == "pauseBackgroundMedia" {
+        let _ = b.pause_background_media()
+    } else if cmd == "toggleInspector" {
+        let _ = b.toggle_inspector()
     } else if cmd == "addExtension" {
         if id == b.active { b.choose_package(.None) }
     } else if cmd == "autofillExtension" {

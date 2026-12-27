@@ -1,0 +1,56 @@
+namespace artery
+
+test "media suspension and Web Inspector commands track tab state and extension isolation" {
+    let blank = Chrome {}
+    let s0 = build_search(blank,Library {},false,0)
+    for row in s0.rows {
+        assert row.command != "toggleMediaSuspend" && row.command != "toggleInspector" && row.command != "pauseBackgroundMedia"
+    }
+
+    let active = Chrome { page:true,background_live_tabs:2 }
+    let s1 = build_search(active,Library {},false,0)
+    s1.filter("suspend media")
+    assert s1.result(0).command == "toggleMediaSuspend" && s1.result(0).title == "Suspend Media in Tab" && s1.result(0).hint == "⇧⌘M"
+    s1.filter("pause media background")
+    assert s1.result(0).command == "pauseBackgroundMedia" && s1.result(0).detail == "2 background tabs"
+    s1.filter("web inspector")
+    assert s1.result(0).command == "toggleInspector" && s1.result(0).title == "Enable Web Inspector for Tab"
+    s1.filter("devtools")
+    assert s1.result(0).command == "toggleInspector"
+
+    let suspended = Chrome { page:true,media_suspended:true,inspectable:true,background_live_tabs:1 }
+    let s2 = build_search(suspended,Library {},false,0)
+    s2.filter("resume media")
+    assert s2.result(0).command == "toggleMediaSuspend" && s2.result(0).title == "Resume Media in Tab"
+    s2.filter("web inspector")
+    assert s2.result(0).command == "toggleInspector" && s2.result(0).title == "Disable Web Inspector for Tab"
+    s2.filter("pause media background")
+    assert s2.result(0).command == "pauseBackgroundMedia" && s2.result(0).detail == "1 background tab"
+
+    // Single-site extension tabs must never expose Web Inspector.
+    let ext = Chrome { page:true,addon_active:true,inspectable:false }
+    let s3 = build_search(ext,Library {},false,0)
+    for row in s3.rows { assert row.command != "toggleInspector" }
+}
+
+test "suspended media shows a clickable resume button in the location strip" {
+    let s = Chrome { page:true,url:"https://media.test/watch",site:"media.test" }
+    let scene = ui.Scene.open<Intent>(512,920.0,600.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let btn = toolbar_id(0).child("locationStrip").child("toggleMediaSuspend")
+    assert scene.rect_of(btn).is_none()
+
+    s.media_suspended = true
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(r) = scene.rect_of(btn) else { assert false; return }
+    assert r.w == 28.0 && r.h == 28.0
+    let x = r.x+r.w/2.0
+    let y = r.y+r.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "toggleMediaSuspend"
+    scene.close()
+}

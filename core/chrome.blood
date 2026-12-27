@@ -89,6 +89,9 @@ pub struct Chrome {
     space_name: str = "Main"
     spaces: Vec<SpaceSummary> = []
     zoom_level: u64 = 100
+    media_suspended: bool = false
+    inspectable: bool = false
+    background_live_tabs: u64 = 0
     search_engine: Option<u64> = .None
     extension_tabs: Vec<ExtensionShortcut> = []
     page: bool = false
@@ -198,6 +201,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
             "pinHome" => "Return pin to home",
+            "toggleMediaSuspend" => "Resume media in tab",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
             "returnTrip" => "Return to original page", "keepTrip" => "Keep as split view",
             "tripPrev" => "Previous shelf item", "tripNext" => "Next shelf item",
@@ -323,6 +327,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 } else if !s.page { v.text("hint","⌘L",text) }
             }
             v.on_click(.Action { name:"location" })
+            if s.page && s.media_suspended { icon_button(mut v,t,"toggleMediaSuspend","speaker.slash",true,0) }
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
             if s.addon_active && !s.private_mode {
                 if s.can_fill() { icon_button(mut v,t,"autofillExtension","key.fill",true,s.fill_ticket) }
