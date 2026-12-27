@@ -1,0 +1,153 @@
+namespace artery
+
+@derive(Copy)
+pub enum BookmarkEvent { Cancel, Toggle, Confirm, Apply, Next, Previous }
+
+pub struct ReviewLink {
+    title: str
+    detail: str
+}
+pub struct BookmarkPreview {
+    undo: bool = false
+    count: u64 = 0
+    summary: str = ""
+    links: Vec<ReviewLink> = []
+}
+
+pub fn BookmarkPlan.preview(plan: BookmarkPlan) -> BookmarkPreview {
+    let n = plan.rows.len()
+    let preview = BookmarkPreview { count:n,undo:plan.undo }
+    let duplicates = plan.duplicates
+    let ignored = plan.skipped
+    let full = plan.excess
+    preview.summary = if plan.undo { "Only pages still saved from the last import will be removed." }
+        else if full > 0 { "$duplicates already saved  ·  $ignored skipped  ·  $full over the library limit" }
+        else if duplicates+ignored == 0 { "You can undo this from the Library menu." }
+        else { "$duplicates duplicates  ·  $ignored unsupported" }
+    for row in plan.rows {
+        let host = visit_host(row.url)
+        let detail = if row.folder.is_empty() { host.clone() } else {
+            let path = folder_label(row.folder)
+            "$host  ·  $path"
+        }
+        preview.links.push(ReviewLink { title:if row.title.is_empty() { host.clone() } else { row.title.clone() },detail })
+    }
+    move preview
+}
+
+pub fn bookmark_event(mut s: Chrome, move event: BookmarkEvent, mut cmds: ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Bookmarks) || s.private_mode { return }
+    let n = s.palette.books.count
+    match move event {
+        .Cancel => { palette_dismiss(mut s,mut cmds); return }
+        .Confirm => { if s.palette.control == 0 { palette_dismiss(mut s,mut cmds); return } }
+        .Apply => {}
+        .Toggle => {
+            if n > 0 { s.palette.control = 1-s.palette.control }
+            s.palette.key_focus = true
+            return
+        }
+        .Next => { if s.palette.first+4 < n { s.palette.first += 4 }; return }
+        .Previous => { if s.palette.first >= 4 { s.palette.first -= 4 }; return }
+    }
+    if n > 0 { s.outbox.push(Request { name:"applyBookmarks" }) }
+    palette_dismiss(mut s,mut cmds)
+}
+
+priv fn book_button(mut v: ui.View<Intent>, t: Look, p: Palette, label: str, approve: bool) {
+    let selected = p.key_focus && (p.control == 1) == approve
+    let style = v.style(ui.Style {
+        bg:.Some(if approve { t.ink() } else { t.tone(0.055) })
+        hover_bg:.Some(t.tone(if approve { 0.85 } else { 0.11 }))
+        border:if selected { .Some(blood_red(1.0)) } else { .None }
+        border_w:if selected { 2.0 } else { 0.0 },radius:9.0
+    })
+    let text = v.style(ui.Style { color:.Some(if approve { t.frame() } else { t.ink() }),font:ui.Font.sized(13.0,2) })
+    v.row(if approve { "apply" } else { "cancel" },ui.Box { w:.Hug,h:.Fixed(34.0),align:.Center,pad:ui.Insets.xy(17.0,0.0),style }) { mut v =>
+        v.text("label",label,text)
+    }
+    if approve { v.on_click(.Books { event:.Apply }) }
+    else { v.on_click(.Books { event:.Cancel }) }
+    v.describe_click_label(label)
+}
+
+priv fn more_links(mut v: ui.View<Intent>, t: Look, next: bool, n: u64, first: u64) {
+    let enabled = if next { first+4 < n } else { first > 0 }
+    let style = v.style(ui.Style { hover_bg:.Some(t.tone(0.08)),radius:8.0 })
+    v.row(if next { "next" } else { "previous" },ui.Box { w:.Fixed(28.0),h:.Fixed(28.0),justify:.Center,align:.Center,style }) { mut v =>
+        v.system_symbol("arrow",if next { "chevron.right" } else { "chevron.left" },15.0,12.0,1,.Color(t.tone(if enabled { 0.86 } else { 0.23 })))
+    }
+    if enabled {
+        if next { v.on_click(.Books { event:.Next }) } else { v.on_click(.Books { event:.Previous }) }
+        v.describe_click_label(if next { "Next four bookmarks" } else { "Previous four bookmarks" })
+    }
+}
+
+pub fn draw_bookmarks(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let p = s.palette
+    let n = p.books.count
+    let undo = p.books.undo
+    let first = p.first
+    let end = std.num.min(first+4,n)
+    let start = first+1
+    let amount = if n == 1 { "1 bookmark" } else { "$n bookmarks" }
+    let title = if n == 0 { if undo { "Nothing to undo" } else { "No new bookmarks" } }
+        else if undo { "Remove $amount?" } else { "Import $amount?" }
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.12)),border_w:1.0,radius:20.0,
+        shadow_blur:34.0,shadow_alpha:0.20,shadow_dy:12.0 })
+    let large = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(20.0,2) })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,1) })
+    let sub = v.style(ui.Style { color:.Some(t.tone(if t.dark { 0.72 } else { 0.84 })),font:ui.Font.sized(12.0,0) })
+    let line = v.style(ui.Style { bg:.Some(t.tone(0.10)) })
+    let height = std.num.min(4u64,n).to_f32()*49.0
+    v.stack("books",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(.Books { event:.Cancel })
+        v.decorative()
+        v.key(.Escape,ui.Mods {},.Books { event:.Cancel })
+        v.key(.Tab,ui.Mods {},.Books { event:.Toggle })
+        v.key(.Tab,ui.Mods { shift:true },.Books { event:.Toggle })
+        v.key(.Right,ui.Mods {},.Books { event:.Next })
+        v.key(.Left,ui.Mods {},.Books { event:.Previous })
+        v.key(.PageDown,ui.Mods {},.Books { event:.Next })
+        v.key(.PageUp,ui.Mods {},.Books { event:.Previous })
+        v.key(.Enter,ui.Mods {},.Books { event:.Confirm })
+        v.key(.Space,ui.Mods {},.Books { event:.Confirm })
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(548.0),h:.Fixed(166.0+height),gap:8.0,pad:ui.Insets.all(22.0),style:card }) { mut v =>
+                v.describe_pane_title(title)
+                v.row("head",ui.Box { h:.Fixed(28.0),gap:11.0,align:.Center }) { mut v =>
+                    v.system_symbol("icon",if undo { "arrow.uturn.backward" } else { "bookmark.fill" },20.0,17.0,1,.Color(blood_red(1.0)))
+                    v.text("title",title,large)
+                }
+                v.text_box("summary",p.books.summary,.Fill,.Fixed(18.0),sub)
+                v.rect("line",ui.Box { h:.Fixed(1.0),style:line })
+                v.col("preview",ui.Box { h:.Fixed(height) }) { mut v =>
+                    for i in first..end {
+                        let link = p.books.links[i]
+                        v.row_ix(i+1,ui.Box { h:.Fixed(49.0),gap:12.0,align:.Center }) { mut v =>
+                            v.system_symbol("icon","globe",20.0,15.0,0,.Color(t.tone(0.56)))
+                            v.col("link",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
+                                v.text_box("name",link.title,.Fill,.Fixed(18.0),text)
+                                v.text_box("detail",link.detail,.Fill,.Fixed(16.0),sub)
+                            }
+                        }
+                    }
+                }
+                v.row("buttons",ui.Box { h:.Fixed(36.0),gap:8.0,align:.Center }) { mut v =>
+                    if n > 4 {
+                        more_links(mut v,t,false,n,first)
+                        v.text("page","$start–$end of $n",sub)
+                        v.describe_live_polite()
+                        more_links(mut v,t,true,n,first)
+                    }
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    book_button(mut v,t,p,if n == 0 { "Done" } else { "Cancel" },false)
+                    if n > 0 { book_button(mut v,t,p,if undo { "Remove" } else { "Import" },true) }
+                }
+            }
+        }
+    }
+}

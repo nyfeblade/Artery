@@ -39,6 +39,12 @@ The [model and layout tests](../core/split_tests.blood) cover pairing, reassignm
 
 [site_data.blood](../core/site_data.blood) extracts visit hosts, builds the local site list and decides which actions apply. [SiteData.swift](../mac/SiteData.swift) maps those hosts to WebKit records, assigns temporary IDs and handles the native confirmation. The desktop receives the list only at a synchronization boundary. Blood prepares a candidate library before the host commits changes to disk. The app removes the matching visits and undo entries in memory after that write succeeds. See [site controls](site-data.md).
 
+## Follow a bookmark
+
+The [Mac host](../mac/Bookmarks.swift) asks for a file and passes [parsed values](../mac/BookmarkHTML.swift) to Blood. [The import plan](../core/bookmark_import.blood) owns duplicate checks, limits and undo. [Blood UI](../core/bookmark_review.blood) shows the affected rows. Only confirmation requests a candidate archive. [BrowserLibrary](../mac/Library.swift) saves it before installing the result.
+
+[Search](../core/search.blood) keeps prepared rows for collections of at least 256 saved pages. Approval of a large import or removal prepares the rows immediately. Other saved-page changes discard the index. Ordinary startup leaves indexing to the first search. Tab titles, recency, commands and history refresh whenever the palette opens.
+
 ## Follow a file
 
 [downloads.blood](../core/downloads.blood) draws up to four rows at a time, tracks the selected download by ID across updates, and maps keys and clicks to explicit actions. [Transfers.swift](../mac/Transfers.swift) retains the WebKit objects in the originating window and validates each operation against its current status. Local paths stay in the Mac adapter. A timer samples progress four times a second only while a saving transfer and its panel are both present. [Files.swift](../mac/Files.swift) owns the WebKit navigation and file input callbacks. See [file tests](files.md).

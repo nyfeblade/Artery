@@ -12,11 +12,12 @@ pub enum PickerEvent {
 }
 
 @derive(Copy)
-pub enum Panel { Closed, Search, Design, Review, Downloads, Options, Permission, Devices }
+pub enum Panel { Closed, Search, Design, Review, Downloads, Options, Permission, Devices, Bookmarks }
 
 pub struct Palette {
     panel: Panel = .Closed
     files: Downloads = Downloads {}
+    books: BookmarkPreview = BookmarkPreview {}
     site_message: str = ""
     control: u64 = 7
     key_focus: bool = false
@@ -203,7 +204,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if scope == 11 {
+    if scope == 13 && !d.state.private_mode {
+        let preview = std.hot.with_box<Window,BookmarkPreview>(handle) { w => w.draft.preview() }
+        d.state.palette = Palette { panel:.Bookmarks,control:0,books:move preview }
+    } else if scope == 11 {
         d.state.palette = Palette { panel:.Permission,control:0 }
     } else if scope == 10 {
         d.state.palette = Palette { panel:.Devices,control:0 }
@@ -221,8 +225,8 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     } else if (d.state.palette.panel is .Search) && scope == 0 && d.state.palette.search.scope != 6 {
         d.state.palette.more()
     } else {
-        let search = std.hot.with_box<Window,Search>(handle) { w =>
-            build_search(d.state,w.library,!w.closed.is_empty(),scope)
+        let search = std.hot.with_box_mut<Window,Search>(handle) { mut w =>
+            w.open_search(d.state,scope)
         }
         d.state.palette = Palette { panel:.Search, search:move search }
     }

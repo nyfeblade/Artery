@@ -31,6 +31,7 @@ The first two stages have working evidence. The local alpha uses WebKit and ad-h
 | 0.13 | Adaptive top address bar, sidebar pin grid, site icons and per-document camera and microphone controls | Complex site headers, third-party icons, real device permissions, calling apps and VoiceOver |
 | 0.14 | [Mac app sign-in](sign-in.md#mac-app-sign-in) in a separate Blood window, temporary sessions, callback routing and cancellation with synthetic requests | Real system dispatch to a signed default browser, provider compatibility and interactive testing |
 | 0.15 | [Split View](../README.md#work-side-by-side), multiple tab pairs, independent site colors, keyboard controls, pointer resizing and private 1,000-tab selection | Live accessibility and input methods, demanding real sites and persistence of pairs across restarts |
+| 0.16 | [Bookmark import and export](bookmarks.md), review in Blood UI, selective undo across restarts and folder search with 10,000 saved pages | Files exported by real browser versions, native dialogs outside the container, other encodings and screen reader navigation |
 
 Keep credential integration and first-use latency high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 

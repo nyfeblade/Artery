@@ -2,6 +2,41 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.16.0
+
+### Switching among live pages
+
+The [live trial](results/alpha-0160/live-commands-100.json) kept all 100 local pages loaded on a single origin. Every page retained its draft and DOM marker. Opening ⌘K took 19.29 ms the first time and 5.31 ms at p95 across all openings. From the start of the search, selection took 6.56 ms at p95. Including the edit and two page frame callbacks took 36.12 ms at p95 and 51.22 ms at worst. These figures use the Swift desktop host. The separate Rust experiment checks interoperability without measuring speed.
+
+The full suite passed on rerun. One earlier toolbar test timed out waiting for a WebKit snapshot. It passed in isolation and in the final suite with its original timeout. The file tests still emitted eight sandbox file warnings. Transfer assertions passed with generated fixtures. Real file panel access outside the container remains unverified.
+
+### Finding an imported page
+
+[Scale.swift](../tests/Scale.swift) creates 1,000 restored tab records, 512 history items and 10,001 bookmark candidates in nested folders. It confirms that 10,000 are admitted and the extra address stays out. The timer covers opening ⌘K, entering `project 993` and processing the UI events. Three WebKit views are live during timing. After timing, a folder search in Saved Pages opens bookmark 10,000. This last check tests correctness only.
+
+The final [release checks](results/alpha-0160/checks.txt) recorded these elapsed times. Each scale test has 60 switches, one first open, 12 repeat opens and 143 typed keys. With 12 repeat opens nearest-rank p95 is the maximum. The three development trials below are separate.
+
+| Saved pages | Switch and draw p95, ms | First ⌘K, ms | Warm p95, ms | Key median, ms | Key p95, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [1,000](results/alpha-0160/packaged-1000.json) | 15.18 | 19.87 | 10.19 | 8.27 | 9.53 |
+| [10,000](results/alpha-0160/large-library.json) | 19.80 | 29.07 | 21.13 | 8.41 | 33.33 |
+
+With the larger library, 15 of 143 keys took over 30 ms. Key p95 on the main-thread CPU clock was 2.26 ms. The elapsed time includes two event-loop steps. The sample does not isolate the cause of the remaining latency. The [100-record command run](results/alpha-0160/commands.json) measured a first open of 18.91 ms and p95 of 11.06 ms for subsequent opens.
+
+### Choosing when to index
+
+These development trials used one M1 Pro, the same optimized Swift test host and three versions of the Blood search code. The first six runs alternated in pairs, reversing the order for the middle pair. The final three ran later, so differences in scheduling and frame cadence are possible. The table pools 36 repeat opens and 429 typed keys for each version. It uses nearest-rank p95 and reports main-thread CPU separately from elapsed time. Each row includes three first opens after import. A normal launch builds its index on demand.
+
+| Implementation | First opens, ms | Warm open p95, ms | Key p95, ms | Median warm open CPU, ms | Median key CPU, ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Rebuild on every open | 30.24, 33.16, 28.82 | 24.95 | 33.20 | 8.40 | 2.10 |
+| Cache on first open and skip previous misses | 33.00, 33.33, 36.93 | 25.02 | 25.07 | 3.77 | 1.20 |
+| Also index on import confirmation | 27.46, 26.03, 25.59 | 17.16 | 17.37 | 4.05 | 1.45 |
+
+Moving indexing into confirmation cost time once. Median confirmation rose from 19.38 ms with lazy caching to 30.09 ms with preparation. This timer includes the Return event, persistence, index preparation when enabled and two event-loop steps. Parsing the source HTML and choosing the file happen before measurement. Results vary across runs. The timings do not measure photons on screen or compare Artery against another browser.
+
+The [raw trials](results/alpha-0160/) use `base`, `cached` and `ready` in table order. [Blood regression tests](../core/bookmark_import_tests.blood) compare cached and full search results through edits, scope changes and invalidation. To run the current version after `scripts/test.sh`, use `ARTERY_LARGE_LIBRARY=1 ARTERY_SCALE=1000 python3 tests/web.py`.
+
 ## Alpha 0.15.0
 
 Split View changes how the Mac host attaches pages. The [100-page run](results/alpha-0150/live-commands-100.json) exercised ordinary ⌘K switches with the new host. All 100 local pages kept their drafts and DOM markers. The run used one origin and no active pairs.

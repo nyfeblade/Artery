@@ -1,0 +1,127 @@
+namespace artery
+
+test "authority checks keep query punctuation and reject embedded identities" {
+    let lib = Library {}
+    let batch = BookmarkBatch { links:[
+        Link { title:"Address",url:"HTTPS://a.test?q=@label" },
+        Link { title:"Encoded host",url:"https://%61.test/" },
+        Link { title:"User",url:"https://guest@a.test" }
+    ] }
+    let plan = lib.plan_import(batch)
+    assert plan.rows.len() == 1 && plan.rows[0].url == "HTTPS://a.test?q=@label"
+    assert plan.skipped == 2
+    assert batch.links[1].valid()
+}
+
+test "import is one reversible batch and does not overwrite live work" {
+    let lib = Library {}
+    assert lib.bookmark(Link { title:"First",url:"https://a.test/" })
+    let batch = BookmarkBatch { links:[
+        Link { title:"Other",url:"https://a.test/" },
+        Link { title:"Page",url:"https://b.test/1?a=b#hello",folder:"Notes\nResearch" },
+        Link { title:"Copy",url:"https://b.test/1?a=b#hello" },
+        Link { title:"Local",url:"file:///tmp/test" },
+        Link { title:"One more",url:"https://b.test/2" }
+    ] }
+    let plan = lib.plan_import(batch)
+    assert plan.valid && !plan.undo && plan.duplicates == 2 && plan.skipped == 1 && plan.rows.len() == 2
+    assert lib.saved.len() == 1 && !lib.can_undo_import()
+    let preview = plan.preview()
+    assert preview.count == 2 && preview.links[0].detail == "b.test  ·  Notes › Research"
+    assert lib.record(Link { title:"Visit",url:"https://history.test/" })
+    let result = lib.after_review(plan)
+    assert result.saved.len() == 3 && result.valid() && result.history.len() == 1
+    assert result.saved[0].title == "First" && !result.saved[0].imported
+    assert result.saved[1].url == "https://b.test/1?a=b#hello" && result.saved[1].imported
+    let _ = result.saved.try_remove(1)
+    assert result.bookmark(Link { title:"Choice",url:"https://b.test/1?a=b#hello" })
+    let undo = result.plan_removal()
+    assert undo.undo && undo.rows.len() == 1
+    let final = result.after_review(undo)
+    assert !final.can_undo_import() && final.saved.len() == 2
+    assert final.saved[1].title == "Choice" && final.history.len() == 1
+}
+
+test "new import supersedes prior undo and folders are searchable without query strings" {
+    let articles = BookmarkBatch { links:[Link { title:"Main",url:"https://example.org/?q=secret",folder:"Studio\nGraphite" }] }
+    let papers = BookmarkBatch { links:[Link { title:"Other",url:"https://paper.test/" }] }
+    let lib = Library {}
+    let a = lib.after_review(lib.plan_import(articles))
+    let b = a.after_review(a.plan_import(papers))
+    let c = b.after_review(b.plan_removal())
+    assert c.saved.len() == 1 && !c.can_undo_import() && c.saved[0].title == "Main"
+    let normal = build_search(Chrome {},b,false,0)
+    normal.filter("graphite")
+    assert normal.order.len() == 1 && normal.rows[normal.index(0)].source == 2
+    normal.filter("secret")
+    assert normal.order.is_empty()
+    normal.filter("undo last bookmark")
+    assert normal.rows[normal.index(0)].command == "undoBookmarks"
+    let secret = build_search(Chrome { private_mode:true },b,false,0)
+    for item in secret.rows {
+        assert item.command != "importBookmarks" && item.command != "exportBookmarks" && item.command != "undoBookmarks"
+        assert item.source != 2 && item.source != 3
+    }
+}
+
+test "bookmark review fits at minimum size and omits confirmation for an empty batch" {
+    let s = Chrome {}
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    let root = ui.key("window").child("books").child("position").child("panel")
+    for n in [0u64,1u64,4u64,5u64] {
+        let plan = BookmarkPlan { valid:true }
+        for i in 0..n {
+            plan.rows.push(Link { title:"Example",url:"https://test.example/$i" })
+        }
+        s.palette = Palette { panel:.Bookmarks,books:plan.preview(),control:0 }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(card) = scene.rect_of(root) else { assert false; return }
+        let .Some(cancel) = scene.rect_of(root.child("buttons").child("cancel")) else { assert false; return }
+        assert card.y >= 12.0 && card.y+card.h <= 428.0
+        assert cancel.y+cancel.h < card.y+card.h
+        assert scene.rect_of(root.child("buttons").child("apply")).is_some() == (n > 0)
+        assert scene.rect_of(root.child("buttons").child("next")).is_some() == (n > 4)
+    }
+    scene.close()
+}
+
+test "a cached library stays equivalent through query edits, categories and bookmark changes" {
+    let w = Window {}
+    for i in 1..301 {
+        let row = Link { title:"Reading group $i",url:"https://reader.example/$i?hidden",folder:"Reading\nArticles",imported:true }
+        w.library.saved.push(move row)
+    }
+    let state = Chrome { page:true }
+    let _ = state.session.open(false)
+    let search = w.open_search(state,0)
+    assert w.saved_index.len() == 300
+    let second = w.open_search(state,0)
+    assert second.rows.len() == search.rows.len()
+    let fresh = build_search(state,w.library,false,0)
+    for scope in [0u64,2u64,1u64,12u64,0u64] {
+        search.scope = scope
+        for q in ["","r","re","rea","reading group 2","reading group 29","none","none.example","read","art","arti","new tab","n","n t",""] {
+            search.filter(q)
+            fresh.previous = ""
+            fresh.scope = scope
+            fresh.filter(q)
+            assert search.order.len() == fresh.order.len()
+            for j in 0..fresh.order.len() {
+                assert search.order[j] == fresh.order[j]
+                assert search.rows[search.index(j)].url == fresh.rows[fresh.index(j)].url
+            }
+        }
+    }
+    let internal = w.open_search(Chrome { private_mode:true },0)
+    for row in internal.rows { assert row.source != 2 }
+    w.draft = w.library.plan_removal()
+    w.library.saved.clear()
+    w.invalidate_bookmarks()
+    assert w.saved_index.is_empty() && !w.draft.valid
+    let changed = w.open_search(state,0)
+    changed.filter("reading group")
+    assert changed.order.is_empty()
+}

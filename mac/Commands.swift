@@ -33,6 +33,7 @@ extension Browser {
         isPrivate ? "History and bookmarks are off in private windows." : "Library unavailable.")
       return
     }
+    if scope != 13 { library.discardReview() }
     if scope != MediaAccess.permissionScope { media.cancel() }
     pendingPalette = scope
     requestEditor()
@@ -41,6 +42,7 @@ extension Browser {
   func preparePalette() {
     guard let scope = pendingPalette else { return }
     pendingPalette = nil
+    if scope == 13 && library.reviewingImport == nil { return }
     if scope == MediaAccess.permissionScope && media.ticket == nil { return }
     if scope == 6 {
       guard sendAccess() else { return }
@@ -193,6 +195,17 @@ extension Browser {
     case "duplicateCurrent": duplicateTab()
     case "copyCurrent": copyAddress(page?.url)
     case "copy": copyAddress(URL(string: value))
+    case "importBookmarks": importBookmarks()
+    case "exportBookmarks": exportBookmarks()
+    case "undoBookmarks": undoBookmarkImport()
+    case "applyBookmarks":
+      guard paletteVisible, paletteTab == session.active, let undo = library.reviewingImport else {
+        return
+      }
+      if library.applyReview() {
+        dirty = true
+        notify(undo ? "Import undone" : "Bookmarks imported", .done)
+      }
     case "bookmark": bookmark()
     case "unsave":
       if let url = Bridge.safe(URL(string: value)), library.setBookmark(url, title: nil) {

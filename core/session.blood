@@ -20,6 +20,8 @@ pub struct Window {
     // Changes to row data are independent of selection. Kept out of archives.
     tabs_revision: u64 = 1
     library: Library = Library {}
+    draft: BookmarkPlan = BookmarkPlan {}
+    saved_index: Vec<Choice> = []
     session: Session = Session {}
     closed: Vec<Tab> = []
     pairs: Vec<TabSplit> = []
@@ -122,6 +124,12 @@ pub fn Session.valid(s: Session) -> bool {
 // Reject user info and empty authorities before the host's URL parser.
 // An @ in the path or query is unrelated to the authority.
 pub fn restorable_address(url: str) -> bool {
+    web_link(url,false)
+}
+
+// Older library files may contain percent-encoded hosts. Continue to
+// read them while retaining the stricter check for new imports and tabs.
+pub fn web_link(url: str, allow_encoded_host: bool) -> bool {
     let prefix = if url.starts_with("https://") { 8u64 }
     else if url.starts_with("http://") { 7u64 }
     else {
@@ -136,7 +144,7 @@ pub fn restorable_address(url: str) -> bool {
         if b <= 32 || b == 127 || b == 92 { return false }
         if b == 47 || b == 63 || b == 35 { authority = false }
         if authority {
-            if b == 64 || b == 37 || (i == prefix && b == 58) { return false }
+            if b == 64 || (b == 37 && !allow_encoded_host) || (i == prefix && b == 58) { return false }
             host = true
         }
     }

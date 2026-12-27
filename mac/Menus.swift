@@ -81,6 +81,10 @@ extension Application {
     }
     let library = bar.section("Library")
     library.command("Save or Remove Bookmark", #selector(Browser.bookmark), "d")
+    library.command("Import Bookmarks…", #selector(Browser.importBookmarks))
+    library.command("Export Bookmarks…", #selector(Browser.exportBookmarks))
+    library.command("Undo Last Bookmark Import…", #selector(Browser.undoBookmarkImport))
+    library.addItem(.separator())
     library.command("Saved Pages", #selector(Browser.savedPages), "b", [.command, .option])
     library.command("History", #selector(Browser.history), "y")
     library.command("Downloads", #selector(Browser.downloads), "l", [.command, .option])
@@ -198,6 +202,9 @@ extension Application {
 extension Browser: NSMenuItemValidation {
   func validateMenuItem(_ item: NSMenuItem) -> Bool {
     switch item.action {
+    case #selector(importBookmarks): return library.available && !readingBookmarks
+    case #selector(exportBookmarks): return library.bookmarkCount > 0
+    case #selector(undoBookmarkImport): return library.canUndoImport && !readingBookmarks
     case #selector(toggleSplit):
       item.title = surface.paired ? "Exit Split View" : "Split View…"
       return page != nil

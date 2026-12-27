@@ -26,12 +26,15 @@ pub struct Choice {
     boost: u64 = 0
     label: str = ""
     terms: str = ""
+    missed: bool = false
     site_options: SiteOptions = SiteOptions {}
 }
 
 pub struct Search {
     rows: Vec<Choice> = []
     beside: u64 = 0
+    previous: str = ""
+    previous_scope: u64 = 0
     order: Vec<u64> = []
     cursor: u64 = 0
     scope: u64 = 0
@@ -132,17 +135,26 @@ pub fn Search.filter(mut search: Search, value: str) {
             search.order.push(candidates)
         }
     }
+    // Extending a query cannot turn a failed substring or subsequence
+    // into a match. Always rescore commands because multiword aliases
+    // use a different rule, and start over on edits or category changes.
+    let narrowing = search.previous_scope == search.scope && !search.previous.is_empty() &&
+        q.starts_with(search.previous)
+    search.previous_scope = search.scope
+    search.previous = q.clone()
     let stride = search.rows.len()+1
     for i in 0..candidates {
         let row = search.rows[i]
         if search.scope == 12 {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
+        if narrowing && row.source != 4 && row.missed { continue }
         let primary = fuzzy(row.label,q)
         let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
-        if relevance == 0 { continue }
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
+        if !narrowing || relevance == 0 { search.rows[i].missed = relevance == 0 }
+        if relevance == 0 { continue }
         let penalty = 1000 - std.num.min(1000,relevance+bonus)
         search.order.push(penalty*stride+i)
     }
@@ -173,17 +185,40 @@ priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
     for i in 0..links.len() {
         let item = links[links.len()-1-i]
         let clean = search_detail(item.url)
+        let label = if item.folder.is_empty() { clean.clone() } else {
+            let path = folder_label(item.folder)
+            "$path  ·  $clean"
+        }
         search.add(Choice {
             title: if item.title.is_empty() { clean.clone() } else { item.title.clone() }
             symbol: if saved { "bookmark" } else { "clock" }
-            command: "visit", url: item.url.clone(), detail: clean.clone(), source
+            command: "visit", url: item.url.clone(), detail: label.clone(), source
             hint: if saved { "Saved" } else { "History" }
             boost: if saved { 9 } else { 3 }
-        },clean)
+        },label)
     }
 }
 
+// Keep only the expensive, rarely changing part between openings. Tab
+// titles, visits, recency and commands always come from the live window.
+pub fn Window.prepare_index(mut w: Window) {
+    if w.library.saved.len() >= 256 && w.saved_index.is_empty() {
+        let indexed = Search {}
+        add_links(mut indexed,w.library.saved,2)
+        w.saved_index = move indexed.rows
+    }
+}
+
+pub fn Window.open_search(mut w: Window, s: Chrome, scope: u64) -> Search {
+    if !s.private_mode { w.prepare_index() }
+    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,w.saved_index)
+}
+
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
+    build_indexed_search(s,lib,can_reopen,scope,[])
+}
+
+priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, saved: Vec<Choice>) -> Search {
     let search = Search { scope,beside:if s.page { s.session.active } else { 0 } }
     let seen = Set.new<u64>()
     for age in 0..s.recent.len() {
@@ -259,7 +294,15 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
         search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
         search.command(Choice { title:"Show Saved Pages",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"bookmarks favorites")
         search.command(Choice { title:"Show History",command:"history",symbol:"clock",hint:"⌘Y" },"recent visits")
-        add_links(mut search,lib.saved,2)
+        search.command(Choice { title:"Import Bookmarks…",command:"importBookmarks",symbol:"square.and.arrow.down" },"bring saved pages html favorites")
+        if !lib.saved.is_empty() {
+            search.command(Choice { title:"Export Bookmarks…",command:"exportBookmarks",symbol:"square.and.arrow.up" },"backup favorites saved pages html")
+        }
+        if lib.can_undo_import() {
+            search.command(Choice { title:"Undo Last Bookmark Import…",command:"undoBookmarks",symbol:"arrow.uturn.backward" },"remove imported saved pages")
+        }
+        if saved.is_empty() { add_links(mut search,lib.saved,2) }
+        else { for row in saved { search.rows.push(row.clone()) } }
         add_links(mut search,lib.history,3)
     }
     if s.page || s.recovery != 0 || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }

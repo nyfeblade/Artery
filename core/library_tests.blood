@@ -26,3 +26,10 @@ test "saving a page preserves the chosen deep link and survives history removal"
     assert decoded.saved[0].url == "https://site.test/?page=2#section"
     assert decoded.valid()
 }
+
+test "legacy libraries default to ungrouped manually saved pages" {
+    let text = "{\"version\":1,\"history\":[],\"saved\":[{\"url\":\"https://a.test/\",\"title\":\"Sample\"}]}"
+    let lib = std.json.decode_bytes<Library>(std.bytes.of_str(text)) ?? Library { version:0 }
+    assert lib.valid() && lib.saved.len() == 1
+    assert lib.saved[0].folder.is_empty() && !lib.saved[0].imported
+}

@@ -24,6 +24,11 @@ final class Browser: NSWindowController {
   let session: Session
   var revealFolder: (URL) -> Bool = { NSWorkspace.shared.open($0) }
   let library: BrowserLibrary
+  var readingBookmarks = false
+  #if TESTING
+    var bookmarkChooser: ((Bool) -> URL?)?
+    var exportingBookmarks = false
+  #endif
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
   private weak var displayedAddon: TabExtension?
@@ -41,6 +46,7 @@ final class Browser: NSWindowController {
       if !paletteVisible {
         transfers.visible = false
         siteData.dismiss()
+        library.discardReview()
       }
     }
   }
@@ -183,6 +189,7 @@ final class Browser: NSWindowController {
     siteData.browser = nil
     transfers.shutdown()
     AppearancePreferences.shared.unregister(self)
+    library.discardReview()
     library.flush()
     session.finish()
     window?.makeFirstResponder(nil)

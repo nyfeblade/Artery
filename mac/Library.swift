@@ -8,6 +8,7 @@ final class BrowserLibrary {
   private let file: URL?
   private var pending: DispatchWorkItem?
   private var changed = false
+  private(set) var reviewingImport: Bool?
   private(set) var damaged = false
   var onFailure: ((String) -> Void)?
   var available: Bool { file != nil && !damaged }
@@ -90,6 +91,69 @@ final class BrowserLibrary {
     }
     return false
   }
+  var bookmarkCount: UInt64 {
+    available ? artery_bookmark_count(session.handle, false) : 0
+  }
+
+  var canUndoImport: Bool {
+    available && artery_bookmark_count(session.handle, true) > 0
+  }
+
+  func exportData() -> Data? {
+    guard bookmarkCount > 0 else { return nil }
+    let json = Bridge.string { artery_export_bookmarks(session.handle, $0, $1) }
+    return json.isEmpty ? nil : Data(json.utf8)
+  }
+
+  func review(_ data: Data, undo: Bool) -> Bool {
+    guard available, !undo || canUndoImport else { return false }
+    discardReview()
+    let ready = data.withUnsafeBytes {
+      artery_stage_bookmarks(
+        session.handle, undo, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+    }
+    if ready { reviewingImport = undo }
+    return ready
+  }
+
+  func discardReview() {
+    guard reviewingImport != nil else { return }
+    artery_discard_bookmarks(session.handle)
+    reviewingImport = nil
+  }
+
+  // A live history write can be pending while the review panel is open.
+  // Keep it in the candidate and leave its timer intact on a failed write.
+  func applyReview() -> Bool {
+    guard available, let file, reviewingImport != nil else { return false }
+    defer { discardReview() }
+    let json = Bridge.string { artery_bookmark_candidate(session.handle, $0, $1) }
+    guard !json.isEmpty else {
+      onFailure?("Check for changes or try a smaller bookmark file.")
+      return false
+    }
+    let data = Data(json.utf8)
+    do {
+      try Session.persist(data, to: file)
+    } catch {
+      onFailure?("Couldn’t save the bookmark changes.")
+      return false
+    }
+    pending?.cancel()
+    pending = nil
+    changed = false
+    guard
+      data.withUnsafeBytes({
+        artery_read_library(session.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+      })
+    else {
+      damaged = true
+      onFailure?("Couldn’t reopen the saved library.")
+      return false
+    }
+    return true
+  }
+
   struct VisitHosts: Decodable {
     var history: [String] = []
     var closed: [String] = []

@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Alpha 0.15.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Alpha 0.16.0 · [MIT](LICENSE)**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -91,6 +91,16 @@ In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑
 
 Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches.
 
+## Move bookmarks between browsers
+
+1. Export bookmarks as UTF-8 HTML in your other browser. In a regular Artery window, press **⌘K**, choose **Import Bookmarks…** and select the file.
+2. Review the sites and folders. Use **←** and **→** to page through them. **Return** defaults to Cancel. Click **Import** or press **Tab** then **Return** to add the new links. Existing bookmarks win when addresses match.
+3. Search by title, folder or address with **⌘K**. Press **⌥⌘B** to narrow the results to saved pages.
+
+**Library → Undo Last Bookmark Import…** lets you review and remove the remaining pages from the most recent import, even after restarting. **Export Bookmarks…** writes a new HTML file. Keep it private. Full URLs, folder names and titles can reveal personal details.
+
+Artery reads only the file you choose. It skips unsupported addresses and has no password or cookie importer. See [file limits and test coverage](docs/bookmarks.md).
+
 ## Downloads and file sharing
 
 Press **⌥⌘L**, type **Downloads** in ⌘K, or click the download arrow while a file is transferring. Choose a new filename in the Mac save dialog. You can close the tab while the file finishes. Closing its window or quitting asks before interrupting an active download.
@@ -127,7 +137,7 @@ Choose **Extensions → Extension Access…** or type **extension access** in �
 
 ## What stays on this Mac
 
-The regular window keeps the last 512 unique visited addresses and up to 1,000 saved pages in `library-v1.json`. Automatic history drops the query and fragment. Bookmarks keep the exact link you save. Site titles and paths can still contain sensitive information. A history result may therefore reopen a more general page. **Library → Pause History** stops recording new visits. **Clear History** removes recorded visits and the closed-tab list, leaving open tabs, bookmarks, per-page back lists and site data intact. Private windows have no access to the regular library.
+The regular window keeps the last 512 unique visited addresses and up to 10,000 saved pages in `library-v1.json`. Automatic history drops the query and fragment. Bookmarks keep the exact link you save. Site titles and paths can still contain sensitive information. A history result may therefore reopen a more general page. **Library → Pause History** stops recording new visits. **Clear History** removes recorded visits and the closed-tab list, leaving open tabs, bookmarks, per-page back lists and site data intact. Private windows have no access to the regular library.
 
 The normal window saves URLs, titles, order, pins and selection in two local JSON files in the app's Application Support container. URLs may include sensitive query strings. WebKit maintains site data separately. A normal restart loads the active page first. Other tabs load when selected. Unsaved edits, back lists, login state and live media are not guaranteed to survive quitting. A private window has its own nonpersistent WebKit store and no session file. This does not make network traffic anonymous.
 
@@ -141,7 +151,7 @@ scripts/alpha.sh
 
 Run this in a dedicated checkout. The script writes `Artery.app` and `Artery-mac-arm64.zip` in the parent directory and may replace an earlier build of Artery there. Set `ARTERY_OUTPUT_DIR` to an absolute path to package into a separate folder while an earlier app is open. The alpha command checks the compiler version, runs both Blood test engines, checks the generated interface, exercises a native test window, packages a local app, verifies an isolated sandboxed copy and creates the ZIP. Run `scripts/test.sh --bench` to measure session restore separately. Run `scripts/compare-search.sh` to compare the actual Blood scorer with three Swift variants. See [the measurements](docs/performance.md) for scope and raw results.
 
-The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages, or `scripts/live.sh --commands` to switch between them using ⌘K. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with a full local library. Do not interpret host memory as total browser memory.
+The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures. A separate sandboxed extension test uses its own regular WebKit store. The packaged app excludes the test harness. Run `scripts/live.sh` separately to exercise up to 100 loaded pages, or `scripts/live.sh --commands` to switch between them using ⌘K. It consumes significant resources and stops on memory pressure. Results go to `.build`. Run `scripts/scale.sh` for 100 and 1,000 restored records with 1,000 saved pages. The alpha suite also exercises a 10,001-link import and folder search with 1,000 restored tabs. Do not interpret host memory as total browser memory.
 
 ## Development limits
 

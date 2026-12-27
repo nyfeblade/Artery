@@ -1,0 +1,126 @@
+namespace artery
+
+// The host parses a local export into inert values. One window owns the draft.
+// No source file, script, icon or authorization data enters the library.
+@derive(std.Json)
+pub struct BookmarkBatch {
+    links: Vec<Link> = []
+    skipped: u64 = 0
+}
+
+pub struct BookmarkPlan {
+    valid: bool = false
+    undo: bool = false
+    duplicates: u64 = 0
+    skipped: u64 = 0
+    excess: u64 = 0
+    rows: Vec<Link> = []
+}
+
+pub fn folder_label(path: str) -> str {
+    if !path.contains("\n") { return path.clone() }
+    let title = ""
+    for part in path.split("\n") {
+        title = if title.is_empty() { part.clone() } else { "$title › $part" }
+    }
+    move title
+}
+
+pub fn Library.can_undo_import(lib: Library) -> bool {
+    for link in lib.saved { if link.imported { return true } }
+    false
+}
+
+pub fn Library.plan_import(lib: Library, batch: BookmarkBatch) -> BookmarkPlan {
+    let plan = BookmarkPlan { valid:true,skipped:batch.skipped }
+    let known = Set.new<str>()
+    for item in lib.saved { let _ = known.insert(item.url.clone()) }
+    for item in batch.links {
+        if !item.valid() || !restorable_address(item.url) {
+            plan.skipped += 1
+        } else if !known.insert(item.url.clone()) {
+            plan.duplicates += 1
+        } else if lib.saved.len()+plan.rows.len() >= saved_limit() {
+            plan.excess += 1
+        } else {
+            let row = item.clone()
+            row.imported = true
+            plan.rows.push(move row)
+        }
+    }
+    move plan
+}
+
+pub fn Library.plan_removal(lib: Library) -> BookmarkPlan {
+    let plan = BookmarkPlan { valid:true,undo:true }
+    for item in lib.saved {
+        if item.imported { plan.rows.push(item.clone()) }
+    }
+    move plan
+}
+
+// History is allowed to grow during review. Always prepare the candidate
+// against the current library. Any change to saved pages invalidates the plan.
+pub fn Library.after_review(lib: Library, plan: BookmarkPlan) -> Library {
+    let next = Library { history:lib.history.clone() }
+    for link in lib.saved {
+        if plan.undo && link.imported { continue }
+        let row = link.clone()
+        row.imported = false
+        next.saved.push(move row)
+    }
+    if !plan.undo {
+        for link in plan.rows { next.saved.push(link.clone()) }
+    }
+    move next
+}
+
+@export("artery_stage_bookmarks")
+pub fn stage_bookmarks(handle: u64, undo: bool, input: [u8]) -> bool {
+    let w = std.hot.box_take<Window>(handle)
+    w.draft = BookmarkPlan {}
+    if undo {
+        w.draft = w.library.plan_removal()
+    } else if input.len() > 0 && input.len() <= 16777216 {
+        let batch = std.json.decode_bytes<BookmarkBatch>(input) ?? BookmarkBatch { skipped:std.u64.MAX }
+        if batch.links.len() <= 20000 && batch.skipped <= 20000 {
+            w.draft = w.library.plan_import(batch)
+        }
+    }
+    let ready = w.draft.valid
+    std.hot.box_put(handle,move w)
+    ready
+}
+
+@export("artery_discard_bookmarks")
+pub fn discard_bookmarks(handle: u64) {
+    std.hot.with_box_mut<Window,()>(handle) { mut w => w.draft = BookmarkPlan {} }
+}
+
+@export("artery_bookmark_candidate")
+pub fn bookmark_candidate(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window,str>(handle) { w =>
+        if !w.draft.valid || w.draft.rows.is_empty() { return "" }
+        let next = w.library.after_review(w.draft)
+        // Leave room for a full 512-entry history under the 16 MiB file limit.
+        if std.json.encode(next.saved).len() > 10485760 { return "" }
+        std.json.encode(next)
+    }
+    write_text(json,mut out)
+}
+
+@export("artery_export_bookmarks")
+pub fn export_bookmarks(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window,str>(handle) { w => std.json.encode(w.library.saved) }
+    write_text(json,mut out)
+}
+
+@export("artery_bookmark_count")
+pub fn bookmark_count(handle: u64, imported: bool) -> u64 {
+    std.hot.with_box<Window,u64>(handle) { w =>
+        if !imported { return w.library.saved.len() }
+        let count = 0u64
+        for link in w.library.saved { if link.imported { count += 1 } }
+        count
+    }
+}

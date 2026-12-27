@@ -7,6 +7,12 @@ Use [WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) for 
 
 [Apple's browser guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) puts WebAuthentication handling in WebKit. [Arbitrary relying-party access](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential) has a managed capability with organization and review requirements. Validate real signed behavior on unrelated test domains before claiming support. [Secure Enclave](https://developer.apple.com/documentation/security/protecting-keys-with-the-secure-enclave) protects keys. Evaluate [Keychain items](https://developer.apple.com/documentation/security/adding-a-password-to-the-keychain) separately. Never request, copy or log a daily-driver vault during development.
 
+## Could the Mac host use Rust?
+
+A separate Apple Silicon experiment linked a Rust program against the compiled Blood library. It created an AppKit application with a temporary WebKit view, received navigation commit and finish callbacks in Rust, read a title set by JavaScript, updated a Blood tab, verified the archive and applied Blood’s zoom change. With 0.16 it also staged synthetic bookmarks, exported a folder and undid the batch in memory. Eight further pending local navigations were stopped immediately. Weak references to each WebKit view and delegate cleared. The experiment used hidden views and no Swift host code. WebKit process lifetime was outside this test.
+
+This makes a gradual port plausible. The main app keeps Swift and has no Cargo dependency. A switch would still need window and event-loop integration, text input, accessibility, sheet and download lifetimes, cancellation, media, extensions and authentication. Test one vertical slice against both hosts with the same Blood library and local pages. Compare release builds for first input, memory, main-thread work, tab closure and page response. The current experiment makes no speed claim.
+
 ## Boundaries
 - **Blood core** owns navigation intent, tab identities, ordering, active selection, recovery, persisted model, search, action definitions and behavior. Exercise invariants without a running window. Keep platform handles, arbitrary file access, networking and secrets out of session and navigation logic.
 - **Blood desktop** owns the window, scene, text fields, sidebar, tab rows, new-tab canvas, Metal presentation and input loop. Emit commands for the Mac host to consume after polling.

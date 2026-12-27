@@ -267,12 +267,14 @@ enum SiteTests {
     verify(!b.library.visitHosts().history.contains("127.0.0.1"))
     verify(b.library.visitHosts().closed == ["localhost"])
     verify(b.library.contains(bookmark))
-    let archive = try String(contentsOf: folder.appending(path: "library-v1.json"), encoding: .utf8)
-    let json = try JSONSerialization.jsonObject(with: Data(archive.utf8)) as! [String: Any]
-    let saved = json["saved"] as! [[String: String]]
-    let history = json["history"] as! [[String: String]]
-    verify(saved.count == 1 && saved[0]["url"] == bookmark.absoluteString)
-    verify(history.count == 1 && history[0]["url"] == localhost + "storage")
+    struct LibraryRows: Decodable {
+      struct Entry: Decodable { let url: String }
+      let saved, history: [Entry]
+    }
+    let archive = try Data(contentsOf: folder.appending(path: "library-v1.json"))
+    let rows = try JSONDecoder().decode(LibraryRows.self, from: archive)
+    verify(rows.saved.map(\.url) == [bookmark.absoluteString])
+    verify(rows.history.map(\.url) == [localhost + "storage"])
     escape()
     verify(!picker.visible)
     verify(b.session.reopen())

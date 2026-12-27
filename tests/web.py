@@ -147,6 +147,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         app = Path('.build/ReferenceTests.app')
     sandbox_suites = {
         'ARTERY_SITES': 'SiteTests',
+        'ARTERY_BOOKMARKS': 'BookmarkTests',
         'ARTERY_TRANSFERS': 'TransferTests',
         'ARTERY_SIGN_IN': 'SignInTests',
         'ARTERY_EXTENSIONS': 'ExtensionTests',

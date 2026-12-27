@@ -168,6 +168,10 @@ final class Application: NSObject, NSApplicationDelegate {
           MediaTests.run(url)
           return
         }
+        if ProcessInfo.processInfo.environment["ARTERY_BOOKMARKS"] == "1" {
+          try! BookmarkTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_SPLIT"] == "1" {
           SplitTests.run(url)
           return

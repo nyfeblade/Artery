@@ -15,6 +15,7 @@ ARTERY_SITES=1 python3 tests/web.py
 ARTERY_APPEARANCE=1 python3 tests/web.py
 ARTERY_TOOLBAR=1 python3 tests/web.py
 ARTERY_SPLIT=1 python3 tests/web.py
+ARTERY_BOOKMARKS=1 python3 tests/web.py
 ARTERY_MEDIA=1 python3 tests/web.py
 ARTERY_SIGN_IN=1 python3 tests/web.py
 ARTERY_RECOVERY=1 python3 tests/web.py
@@ -22,6 +23,7 @@ ARTERY_EXTENSIONS=1 python3 tests/web.py
 python3 tests/providers.py
 ARTERY_WAKE=1 python3 tests/web.py
 ARTERY_SCALE=1000 python3 tests/web.py
+ARTERY_SCALE=1000 ARTERY_LARGE_LIBRARY=1 python3 tests/web.py
 if [[ "$*" == *--bench* ]]; then
     for n in 1 10 100; do ARTERY_BENCH=$n python3 tests/web.py; done
 fi
