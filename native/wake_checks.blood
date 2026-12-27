@@ -1,0 +1,63 @@
+namespace artery
+
+// Run these checks with normal app waits. The page title is changed by a
+// timer in WebKit. A separate AppKit timer delivers the browser shortcut.
+pub fn Trial.wake_checks(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
+    assert t.ticks < 3000
+    let base = t.base
+    let now = Apple.clock(8)
+    match t.stage {
+        0 => b.load("$base/wake")
+        1 => {
+            if !ready(b,"Quiet") { return false }
+            t.began = now
+        }
+        2 => {
+            if b.event_wait(1000,now,Profile {}) == 1000 { t.checked += 1 }
+            let title = b.pages[0].title
+            if !title.starts_with("Awake ") { return false }
+            let sent = std.num.parse_u64(title.split(" ")[1]) ?? 0
+            let wall = Apple.clock(0)/1000000
+            assert t.checked >= 1 && now > t.began+500000000 && sent > 0 && wall >= sent && wall-sent < 350
+            let ms = wall-sent
+            std.sys.Stdio.eprintln("Wake title delay $ms ms")
+            std.sys.Stdio.eprintln("PASS a WebKit title callback interrupted the ordinary idle wait")
+            let text = apple_string("k")
+            defer Apple.release(text)
+            let app = Apple.app(Apple.application_class())
+            for kind in [10u64,11u64] {
+                let event = Apple.key_event(Apple.event_class(),kind,Point { x:0.0,y:0.0 },1048576,
+                    now.to_f64()/1000000000.0,Apple.window_number(b.window),.None,text,text,false,40)
+                Apple.delayed(app,Apple.selector(c"sendEvent:"),event,if kind == 10 { 0.2 } else { 0.21 })
+            }
+            t.began = now
+        }
+        3 => {
+            if !b.covered { return false }
+            let ms = (now-t.began)/1000000
+            std.sys.Stdio.eprintln("Wake command with 200 ms timer $ms ms")
+            assert ms >= 175 && ms < 550
+            std.sys.Stdio.eprintln("PASS delayed ⌘K opened the palette before the idle timeout")
+            press(b.window,"\u{1b}",53,0)
+        }
+        4 => {
+            if b.covered { return false }
+            b.notify("Temporary notice")
+            b.until = now+275000000
+            t.began = now
+        }
+        5 => {
+            if !b.notice.is_empty() { return false }
+            let ms = (now-t.began)/1000000
+            std.sys.Stdio.eprintln("Wake notice with 275 ms timer $ms ms")
+            assert ms >= 275 && ms < 625 && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS a short notice expired on time without input or a reload")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

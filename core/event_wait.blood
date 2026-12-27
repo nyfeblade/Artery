@@ -1,0 +1,22 @@
+namespace artery
+
+// The wait is an upper bound for the next AppKit event. A timer uses
+// monotonic nanoseconds, the shell accepts only whole milliseconds.
+pub fn wait_until(limit:u64,now:u64,deadline:u64) -> u64 {
+    if deadline == 0 { return limit }
+    if deadline <= now { return 0 }
+    std.num.min(limit,(deadline-now-1)/1000000+1)
+}
+
+test "event waits round up once and respect the earliest window or save" {
+    let now = 8015000000u64
+    assert wait_until(1000,now,0) == 1000
+    let save = wait_until(1000,now,now+400000000)
+    assert save == 400
+    assert wait_until(save,now,now+10500001) == 11
+    assert wait_until(16,now,now+999000000) == 16
+    assert wait_until(0,now,now+1) == 0
+    assert wait_until(1000,now,now+1) == 1
+    assert wait_until(1000,now,now) == 0
+    assert wait_until(1000,now,now-1) == 0
+}

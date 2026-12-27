@@ -38,6 +38,8 @@ Version 0.32.0 adds [Control–Tab](blood-host.md#switch-and-type) and a focus c
 
 Version 0.33.0 lets you select a [Mac app with a Safari web extension](blood-host.md#extensions-for-one-site). The sandboxed Blood app passed the synthetic two-account workflow from both package types. The three Bitwarden packages reached review. Its [Safari startup test](sign-in.md#isolated-startup-results) still showed no sign-in controls. Check the system file picker with a separately signed test app and test provider recognition on controlled sites before any daily-use recommendation.
 
+Version 0.34.0 changes how quiet windows wait for work and checks WebKit document focus before sending text queued with a tab switch. The [idle comparison](blood-host.md#034-verification) includes the WebKit helpers and every draft after reactivation. Repeat on sites with timers, video and collaborative editors, with battery power and with multiple displays. Fast switches after a pause leave the separate delay immediately after loading 100 tabs unresolved.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

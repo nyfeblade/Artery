@@ -68,7 +68,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,via,
                 settle:port != 0 && (std.sys.Env.arg(5) ?? "") == "settle",
                 live_icons:port != 0 && (std.sys.Env.arg(4) ?? "") == "icons",
-                quick:workload == "quick",rapid:workload == "rapid",handoff:workload == "handoff",split_check:workload == "split",find_check:workload == "find",
+                wake:workload == "wake",quick:workload == "quick",rapid:workload == "rapid",handoff:workload == "handoff",split_check:workload == "split",find_check:workload == "find",
                 navigation_check:workload == "navigation",art_check:workload == "art",icon_check:workload == "icons"
             }
             let child = Trial { base:trial.base.clone() }
@@ -96,15 +96,15 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     defer Apple.drain(frame)
                     let quit = false
                     let add_private:Option<Look> = .None
-                    let wait = if test_port != 0 && trial.live == 0 { 6u64 } else { 150u64 }
+                    // Step-driven fixtures need regular turns. The wake, autosave,
+                    // second window and live-page checks exercise production waits.
+                    let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
+                    let wait = if scripted { 6u64 } else { 1000u64 }
+                    if sys.waiting != 0 || sys.active.is_some() { wait = std.num.min(150u64,wait) }
+                    let now = Apple.clock(8)
                     for view in windows {
-                        // A later window's poll can also enqueue a command
-                        // for one we have already visited in this pass.
-                        if view.dirty || view.defer_keys || view.has_commands() { wait = 0 }
-                        if view.busy || view.peer_busy || view.books.phase is .Working ||
-                            view.books.phase is .Approved || view.books.phase is .Writing {
-                            wait = std.num.min(16u64,wait)
-                        }
+                        wait = view.event_wait(wait,now,profile)
+                        if wait == 0 { break }
                     }
                     // A queued fixture command is ready input. While waiting for
                     // a page confirmation, use the regular app's wait policy.

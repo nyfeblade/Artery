@@ -171,7 +171,17 @@ pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,
             if b.covered { return false }
             // Invalidate the exact target while its keys await delivery.
             assert b.defer_keys && b.pages[1].id == b.active
+            // Start the real request, then replace the document before
+            // its reply can be consumed. A late reply cannot authorize J.
+            b.finish_input()
+            let key = Apple.selector(c"arteryPendingKeys")
+            let .Some(events) = Apple.attached(b.window,key) else { assert false; return false }
+            let ticket = associated_number(events,Apple.selector(c"arteryFocusTicket"))
+            assert ticket != 0 && input_wait(b.window,1000,ticket+150000000) == 0
             advance_document(b.pages[1].observer)
+            b.finish_input()
+            assert Apple.attached(b.window,key).is_none()
+            std.sys.Stdio.eprintln("PASS a changed document canceled input while WebKit focus was pending")
         }
         21 => {
             if !ready(b,"amber x 1") { return false }

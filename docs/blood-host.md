@@ -1,4 +1,4 @@
-# Artery Blood 0.33.0 for macOS
+# Artery Blood 0.34.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -30,7 +30,7 @@ Put the cursor in a text box and switch to another tab. Open **⌘K**, find the 
 
 You can also type straight after **⇧⌘]** or **⇧⌘[** to continue in the next or previous tab’s editor. **⌘T** followed by text starts a query on a new tab. If you open **⌘K** partway through an address and change your mind, press Escape to return to the unfinished address.
 
-Wait for a loading page to finish. If the destination is loading, changes document, closes or loses focus, Artery can discard the characters that arrived with the shortcut. A live page can also handle typing itself. The tests cover synthetic Mac keystrokes and plain text areas. Other keyboard layouts, input methods, accessibility tools and complex editors need testing.
+Wait for a loading page to finish. If the destination is loading, changes document, closes or loses focus, Artery can discard the characters that arrived with the shortcut. The same applies if the focus check fails or takes 150 ms, or if more than 128 events arrive in that batch. A live page can also handle typing itself. The tests cover synthetic Mac keystrokes and plain text areas. Other keyboard layouts, input methods, accessibility tools and complex editors need testing.
 
 ## Site icons
 
@@ -184,7 +184,7 @@ The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read
 
 - [main.blood](../native/main.blood) starts a Blood UI window, controls the app event loop and releases each frame’s temporary native objects. [window.blood](../native/window.blood) attaches the selected WebKit view alongside the Metal surface. Switching tabs detaches the old view while keeping the live document. The command palette intercepts input above the live pages. [panes.blood](../native/panes.blood) and [divider.blood](../native/divider.blood) mount a pair and keep it aligned with the Blood toolbar.
 - [cocoa.blood](../native/cocoa.blood) declares the Objective-C classes, messages and native functions. [events.blood](../native/events.blood) registers the menu target, navigation delegate and WebKit observers. Changes to the title, address, theme color or background wake the app, even when a page is detached. The callbacks queue one refresh per batch and preserve the order of navigation events. [pages.blood](../native/pages.blood) handles URLs, titles, view lifetimes and page colors.
-- [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and both tab-switching shortcuts from the focused web window to the installed Browse commands. Artery holds any following key events from the same batch until it can [check the destination](../native/handoff_checks.blood). The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
+- [input.blood](../native/input.blood) routes ⌘K, ⌘L, ⌘T and the three tab-switching shortcuts from the focused web window to the installed Browse commands. Artery holds any following key events from the same batch until it can [check the destination](../native/handoff_checks.blood). The [typing check](../native/shortcut_checks.blood) includes a page with its own ⌘K handler and a focused text area.
 - [palette_input.blood](../native/palette_input.blood) routes navigation shortcuts from the Blood editor using the active window’s installed menu items. It also holds key events that follow Return on a highlighted live tab. It checks the selected tab against the visible result, lets WebKit process focus and repeats the document and responder checks before sending the events. A different selection cancels the handoff.
 - [commands.blood](../native/commands.blood) consumes typed requests from the existing [Blood UI](../core/chrome.blood). The tab model, navigation parser, appearance, zoom rules and command search share code with the desktop alpha. The host declares which commands it supports before ranking the results. [Search](../core/search.blood) reuses the saved-page index between openings until the bookmarks change.
 - The compiler builds a single executable. Artery’s host and interface code in this target are Blood. The official Blood UI package has Objective-C platform sources. Apple provides AppKit, WebKit, Metal and other system frameworks. Artery does not implement its own web engine here.
@@ -221,7 +221,8 @@ python3 tests/blood_host.py "$exe" handoff
 python3 tests/blood_host.py "$exe" quick
 python3 tests/blood_host.py "$exe" last:100 last.json
 python3 tests/blood_host.py "$exe" last-typing:100 last-edits.json
-python3 tests/blood_host.py "$exe" keys:100 next-after-idle.json --settle
+python3 tests/blood_host.py "$exe" wake
+python3 tests/blood_host.py "$exe" keys:100 next-after-idle.json --settle --family
 python3 tests/blood_host.py "$exe" palette-icons:100 palette-after-idle.json --settle
 python3 tests/blood_host.py "$exe" typing:100 edits.json
 python3 tests/blood_media.py ".build/Artery Blood.app"
@@ -231,6 +232,41 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.34 verification
+
+Quiet windows wait for an AppKit event for up to one second. The previous limit was 150 ms. Keyboard input, menu actions and WebKit changes can wake Artery earlier. Each window shortens the shared wait for pending work. The [deadline calculation](../core/event_wait.blood) accounts for notice expiry and the profile’s 400 ms save timer. A loading page, an animation or an active bookmark worker limits the wait to 16 ms. Transfers, permission prompts and several other tasks keep their shorter checks.
+
+The [wake test](../native/wake_checks.blood) runs the ordinary event loop. A delayed change to the page title wakes the browser, a synthetic ⌘K arrives through an AppKit timer and a 275 ms notice expires without more input. The [201 browser checks](results/blood-host/0.34/host.log) also exercise regular-window autosave and a second, private window with production waits. Some other scripted fixtures advance every 6 ms. [64 core tests](results/blood-host/0.34/core.log) passed with verdict caching disabled on the default and native runners. The exported desktop interface stayed unchanged. WebKit emitted ten empty-path sandbox diagnostics during download tests. File contents, quarantine and cleanup checks passed. See [development build details](results/blood-host/0.34/linkage.txt).
+
+### Typing during a switch
+
+One of 15 repeated runs caught a character reaching the right editor while its document still reported that it lacked focus. The [input monitor](../native/input.blood) now asks WebKit for `document.hasFocus()` in an isolated world if a key-down is waiting when the tab changes. The script receives no typed characters. AppKit delivers the original keystrokes after confirmation. Switching without typing skips this query.
+
+The [extended test](../native/quick_checks.blood) switches between two editors 40 times, with each shortcut and character posted together. It checks the exact draft, focus count, focused field and trusted input. The first build with the focus check completed all 15 runs, including 600 alternating edits. The [cancellation test](../native/handoff_checks.blood) in the final suite advances the document revision during a pending check. The held key is discarded and the next fresh key reaches the editor.
+
+### Idle cost with 100 live pages
+
+In two pairs of runs, Artery’s average interrupt wakeup rate fell from **69.61 to 10.72 per second**. Including WebKit, the estimated rate fell from **322.23 to 269.64 per second**. That is a reduction of about 85% for the host and 16% for the process group. The group’s estimated footprint stayed near 1.23 GiB. The tests ran on AC power and did not measure battery life.
+
+| Build in run order | Sample (s) | Host wakeups/s | Web content wakeups/s | Group wakeups/s | Group MiB | Return p95 (ms) | Slowest (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [0.33 A](results/blood-host/0.34/prior-a.json) | 6.01 | 70.39 | 250.60 | 322.99 | 1261.5 | 30.55 | 38.71 |
+| [0.34 A](results/blood-host/0.34/current-a.json) | 5.76 | 11.29 | 257.18 | 269.69 | 1261.0 | 27.10 | 33.35 |
+| [0.34 B](results/blood-host/0.34/current-b.json) | 6.01 | 10.16 | 257.27 | 269.60 | 1262.6 | 32.51 | 40.47 |
+| [0.33 B](results/blood-host/0.34/prior-b.json) | 6.00 | 68.83 | 251.49 | 321.48 | 1262.6 | 30.29 | 32.36 |
+
+Each launch loaded 100 separate loopback pages in a temporary window, paused for 20 seconds, then visited every page using Next Tab. All 400 visits preserved the draft and document marker with one request per page. Return time runs from a synthetic shortcut through two page animation callbacks and delivery of the updated title. Measuring the physical display requires separate instrumentation.
+
+The [driver](../tests/blood_host.py) samples at roughly 10 and 16 seconds into the pause. The [process counter](../tests/family.py) measures the host directly and estimates WebKit membership by excluding helpers present before launch or still running two seconds after exit. Each interval included 100 web content processes, one GPU process and one networking process. An unrelated short-lived helper could affect the estimate. The sum of per-process memory footprints can count shared allocations more than once. Rates use the observed sample duration. Each launch has equal weight in the comparison.
+
+The test Mac was an M1 Pro with 32 GB, macOS 27.2.1 and Low Power Mode off. The previous binary was the packaged 0.33.0 app at ba68c3d. The 0.34 measurements used a release-mode build with the new wait policy before the additional typing check. No text was queued during the switches in this comparison. Use the same 0.34 driver against both. Run `keys:100` with `--settle --family` as shown above. Omit both flags to measure immediate returns.
+
+### Where the delay remains
+
+Immediately after loading 100 pages, the [0.33 packaged run](results/blood-host/0.34/fresh-prior.json) reached focus within 3 ms at p95. The visibility callback took 102 ms at p95 and page confirmation took 116.17 ms. Upstream WebKit [updates focus as part of an activity change](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/page/Page.cpp) and [queues the visibility event](https://github.com/WebKit/WebKit/blob/main/Source/WebCore/dom/Document.cpp). These are separate observations. The timings do not identify the cause of the delay on this Mac.
+
+Three exploratory changes each left immediate page confirmation above 95 ms at p95. [Attaching the incoming page first](results/blood-host/0.34/attach-first.json), [forcing display](results/blood-host/0.34/redraw.json) and [polling every 8 ms](results/blood-host/0.34/short-wait.json) were each tried in a separate build. None shipped. Single runs cannot rank these approaches. The 50 ms target remains open for freshly loaded pages, and the idle comparison needs repetition with active sites, calls and media.
 
 ## 0.33 verification
 

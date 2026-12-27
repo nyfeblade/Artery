@@ -198,6 +198,27 @@ priv fn authority(url:str) -> str {
     url.split("/")[2].split("?")[0].split("#")[0].clone()
 }
 
+// A single blocking poll serves every window. AppKit input and WebKit
+// callbacks wake it directly. Use the earliest timer across windows and
+// keep short waits for work that relies on sampling or worker channels.
+pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile) -> u64 needs { Apple } {
+    if b.dirty || b.defer_keys || b.has_commands() { return 0 }
+    let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
+    if !b.temporary {
+        if profile.pending { wait = std.num.min(150u64,wait) }
+        else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
+    }
+    if b.busy || b.peer_busy || b.books.phase is .Working || b.books.phase is .Approved ||
+        b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
+        return std.num.min(16u64,wait)
+    }
+    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.files.downloading() ||
+        b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
+        wait = std.num.min(150u64,wait)
+    }
+    wait
+}
+
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.receive_pages()
     b.receive_files()

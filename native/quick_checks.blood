@@ -79,8 +79,27 @@ pub fn Trial.quick_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,ob
             press(b.window,"a",0,0)
         }
         10 => {
-            if !ready(b,"amber a 0") { return false }
-            assert b.active == 1 && b.quick_tab == 2 && b.pages[1].title == "basil bc 1"
+            if t.checked == 0 {
+                if !ready(b,"amber a 0") { return false }
+                assert b.active == 1 && b.quick_tab == 2 && b.pages[1].title == "basil bc 1"
+            } else {
+                let basil = t.checked%2 == 1
+                let count = (t.checked+1)/2
+                let returns = if basil { count+1 } else { count }
+                let expected = if basil { "basil bc" } else { "amber a" }
+                for _ in 0..count { expected = "${expected}x" }
+                if !ready(b,"$expected $returns") { return false }
+                assert b.active == (if basil { 2u64 } else { 1u64 })
+            }
+            if t.checked < 40 {
+                // No pause between the shortcut and the next character.
+                press(b.window,"	",48,262144)
+                press(b.window,"x",7,0)
+                t.checked += 1
+                t.ticks = 0
+                return false
+            }
+            std.sys.Stdio.eprintln("PASS 40 immediate Control-Tab edits arrived trusted and focused in order")
             b.act(Request { name:"close",id:2 })
         }
         11 => {

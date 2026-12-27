@@ -22,7 +22,8 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     // original events until the command has chosen its destination.
     let pending = Apple.selector(c"arteryPendingKeys")
     if Apple.attached(window,pending) is .Some(events) {
-        Apple.push(events,event)
+        if Apple.count(events) < 128 { Apple.push(events,event) }
+        else { set_associated_number(events,Apple.selector(c"arteryInputOverflow"),1) }
         return .None
     }
     if kind != 10 { return .Some(event) }
@@ -75,13 +76,81 @@ priv fn NativeWindow.accepts_key(b:NativeWindow,view:Cocoa) -> bool needs { Appl
     focus.raw == view.raw || (Apple.kind(focus,Apple.view_class()) && Apple.inside(focus,view))
 }
 
-pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
+// AppKit can have the right responder before the WebContent process
+// has received its focus change. Only ask for a boolean, never send
+// a keystroke or any page data to the isolated script.
+priv fn focus_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    let .Some(events) = Apple.attached(window,Apple.selector(c"arteryPendingKeys")) else { return }
+    if associated_number(events,Apple.selector(c"arteryFocusTicket")) != ticket { return }
+    let result = Apple.selector(c"arteryFocusResult")
+    let flag = Cocoa { raw:value }
+    if error != 0 || value == 0 || !Apple.kind(flag,Apple.number_class()) {
+        set_associated_number(events,result,2)
+    } else if Apple.value(flag) == 1 {
+        set_associated_number(events,result,1)
+    } else {
+        // Let the activity update run before another focus check.
+        set_associated_number(events,Apple.selector(c"arteryFocusRetry"),Apple.clock(8)+4000000)
+    }
+    wake_app()
+}
+
+priv fn input_deadline(ticket:u64) -> u64 { ticket+150000000 }
+
+pub fn input_wait(window:Cocoa,limit:u64,now:u64) -> u64 needs { Apple } {
+    let .Some(events) = Apple.attached(window,Apple.selector(c"arteryPendingKeys")) else { return limit }
+    let ticket = associated_number(events,Apple.selector(c"arteryFocusTicket"))
+    if ticket == 0 || associated_number(events,Apple.selector(c"arteryFocusResult")) != 0 { return 0 }
+    let retry = associated_number(events,Apple.selector(c"arteryFocusRetry"))
+    wait_until(wait_until(limit,now,input_deadline(ticket)),now,retry)
+}
+
+priv fn focused_batch(window:Cocoa,view:Cocoa,events:Cocoa) -> bool needs { Apple,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryFocusTicket")
+    let retry = Apple.selector(c"arteryFocusRetry")
+    let ticket = associated_number(events,key)
+    let now = Apple.clock(8)
+    if ticket == 0 {
+        let down = for i in 0..Apple.count(events) {
+            if Apple.event_type(Apple.at_index(events,i)) == 10 { break true }
+        } else { false }
+        if !down { return true }
+        ticket = now
+        set_associated_number(events,key,ticket)
+    } else {
+        if now >= input_deadline(ticket) { return false }
+        let result = associated_number(events,Apple.selector(c"arteryFocusResult"))
+        if result != 0 { return result == 1 }
+        let next = associated_number(events,retry)
+        if next == 0 || next > now {
+            Apple.attach(window,Apple.selector(c"arteryPendingKeys"),events,1)
+            return false
+        }
+        Apple.associate(events,retry,.None,1)
+    }
+    // Only one outstanding check per batch. A click, document change
+    // or closed window removes the batch and invalidates the callback.
+    Apple.attach(window,Apple.selector(c"arteryPendingKeys"),events,1)
+    let number = Apple.window_number(window)
+    let body = apple_string("document.hasFocus()")
+    let name = apple_string("dev.artery.input-focus")
+    defer Apple.release(name)
+    defer Apple.release(body)
+    let reply = Apple.object_error_handler({ value,error => focus_reply(number,ticket,value,error) })
+    Apple.read_focus(view,body,.None,Apple.world(Apple.world_class(),name),reply)
+    objc.block_release(move reply)
+    false
+}
+
+pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let pending = Apple.selector(c"arteryPendingKeys")
     let .Some(held) = Apple.attached(b.window,pending) else { return }
     let events = Apple.retain(held)
     defer Apple.release(events)
     Apple.associate(b.window,pending,.None,1)
     let count = Apple.count(events)
+    if associated_number(events,Apple.selector(c"arteryInputOverflow")) != 0 { return }
     if count == 0 || b.active != associated_number(events,Apple.selector(c"arteryInputTab")) { return }
     let code = associated_number(events,pending)
     if code > b.keys.len() { return }
@@ -102,6 +171,7 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
             for j in 0..count {
                 if !b.accepts_key(page.view) || Apple.loading(page.view) ||
                     revision != associated_number(page.observer,doc) { return }
+                if j == 0 && !focused_batch(b.window,page.view,events) { return }
                 Apple.send_event(app,Apple.at_index(events,j))
             }
             return

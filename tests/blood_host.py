@@ -2,6 +2,7 @@
 import http.server
 import json
 import math
+import os
 import re
 import statistics
 import tempfile
@@ -56,6 +57,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
         if self.path == "/three":
             self.detached.set()
         snippets = {
+            "/wake": """<title>Quiet</title><script>
+                setTimeout(() => { document.title = 'Awake ' + Date.now() }, 1300)
+                </script>""",
             "/nav": """<title>Starting</title>
                 <style>body{margin:0}button,a{display:block;box-sizing:border-box;width:240px;height:56px}</style>
                 <button onclick="window.open('/child','login')">Sign in</button>
@@ -272,7 +276,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("split", "find", "navigation", "art", "rapid", "handoff", "quick")
+    scripted = workload in ("wake", "split", "find", "navigation", "art", "rapid", "handoff", "quick")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -291,6 +295,8 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
+        if workload == "wake":
+            assert Pages.routes == ["/wake"], Pages.routes
         if workload == "quick":
             assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "handoff":
@@ -310,6 +316,14 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
             flags = [str(count), via, "icons" if with_icons else "", "settle" if settled else ""]
+            measure = "--family" in sys.argv[3:]
+            if measure:
+                import family
+                if not settled or via != "keys" or count < 10 or len(sys.argv) < 5 or sys.argv[3].startswith("--"):
+                    raise ValueError("Use keys:N output.json --settle --family")
+                existing = set(family.snapshot())
+                samples = {}
+                loaded = None
             process = subprocess.Popen(args + flags, stderr=log)
             try:
                 while process.poll() is None:
@@ -320,6 +334,17 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                         raise RuntimeError("Live test stopped for memory pressure")
                     if time.monotonic() > deadline:
                         raise RuntimeError("Live test timed out after 150 seconds")
+                    if measure and len(samples) < 2:
+                        # pread leaves the child's stderr offset untouched. Observe
+                        # the existing settling period without polling the pages.
+                        now = time.monotonic()
+                        if loaded is None:
+                            marker = f"Loaded {count} temporary pages".encode()
+                            if marker in os.pread(log.fileno(), 65536, 0):
+                                loaded = now
+                        elif now - loaded >= (16 if samples else 10):
+                            name = "idle" if samples else "settled"
+                            samples[name] = (now, family.snapshot(process.pid, existing))
                     time.sleep(0.25)
             finally:
                 if process.poll() is None:
@@ -339,6 +364,13 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             assert len(idle) == 1 and idle[0] >= 20_000_000_000
         else:
             assert not idle
+        if measure:
+            assert len(samples) == 2 and loaded is not None
+            assert samples["idle"][0] - loaded < 19
+            time.sleep(2)
+            counters = family.summarize(samples, set(family.snapshot()))
+            print("Footprints at rest", counters["measurements"]["idle"])
+            print("Idle counters", counters["interval"])
         result = {"order": [r[0] for r in records]}
         if alternating:
             assert result["order"] == [count, count // 2] * (count // 2)
@@ -402,5 +434,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
             pct = sorted(values)[math.ceil(len(values) * 0.95) - 1]
             print(name, "median/p95/max", *(round(v, 2) for v in (statistics.median(values), pct, max(values))))
         if len(sys.argv) > 3 and sys.argv[3] != "--settle":
+            if measure:
+                result["familyEstimate"] = counters
             Path(sys.argv[3]).write_text(json.dumps(result, indent=2) + "\n")
     server.shutdown()
