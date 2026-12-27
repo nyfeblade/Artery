@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.26.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.27.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -22,7 +22,9 @@ Choose **Library → Import Bookmarks…** or search **Import Bookmarks** in ⌘
 
 The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-and-app-sign-in). They go to the regular window. It also has a separate sign-in window for requests from macOS. Tests used simulated calling apps with local accounts. Real system sign-in delivery still needs verification.
 
-The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including site icons and media permission controls. The feature guide below describes that alpha.
+The Blood build shows [site icons](docs/blood-host.md#site-icons) in pinned tiles, ordinary rows and top tabs. Use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. The address bar stays borderless across layouts.
+
+The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for media permission controls. The feature guide below describes that alpha.
 
 ## Build and run
 

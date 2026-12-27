@@ -91,6 +91,7 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         let id = b.active
         let title = b.pages[id-1].title
         if !title.starts_with("Draft $id frame ") || !ready(b,title) { return false }
+        if t.live_icons && !icon_loaded(b,id) { return false }
         t.loaded += 1
         if t.loaded%10 == 0 { std.sys.Stdio.eprintln("Loaded $id temporary pages") }
         t.stage = if t.loaded < t.live { 0 } else { 2 }
@@ -157,6 +158,21 @@ pub fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple
         let chrome = t.chrome
         std.sys.Stdio.eprintln("TIMING $id $selection $total $first $second $chrome")
         t.checked += 1
+        if t.live_icons {
+            let count = icon_count(b)
+            let limit = (Apple.bounds(b.root).h/37.0).to_u64()+7
+            if !icon_loaded(b,id) || !has_row_icon(b,id) || count != std.num.min(t.live,limit) {
+                let loaded = icon_loaded(b,id)
+                let row = has_row_icon(b,id)
+                let start = b.icon_first
+                std.sys.Stdio.eprintln("Tab $id loaded $loaded, row $row, first $start, count $count, limit $limit")
+                assert false
+            }
+            if t.checked == t.live {
+                for page in b.pages { assert page.icon is .Loaded }
+                std.sys.Stdio.eprintln("PASS icons stayed with every live draft, $count sidebar textures in use")
+            }
+        }
         if t.checked == t.live {
             assert b.pages.len() == t.live
             t.passed = true

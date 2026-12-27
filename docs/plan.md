@@ -22,7 +22,9 @@ Version 0.25.0 adds [bookmark transfers](blood-host.md#move-bookmarks) to the Bl
 
 Version 0.26.0 adds [external web links and Mac app sign-in](blood-host.md#web-links-and-app-sign-in) in Blood. macOS opened ordinary links in a test copy across launch, an existing session and a private-only window. The sign-in tests simulate the caller. Verify actual system delivery on a separate test account as well as real provider behavior and passkeys.
 
-The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions, site icons and provider integration. Keep the two profiles separate during development.
+Version 0.27.0 adds [site icons](blood-host.md#site-icons) to Blood. Pinned tiles, regular rows and top tabs share the live document’s image. The 100-tab test tracks individual icon requests, drafts and the number of textures in use. Test sites that replace their icon after loading, other displays, accessibility and long sessions next.
+
+The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions and provider integration. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint
 

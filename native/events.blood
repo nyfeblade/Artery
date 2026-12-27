@@ -128,6 +128,14 @@ priv fn current_navigation(target:Cocoa,navigation:u64) -> bool needs { Apple } 
     Apple.value(token) == navigation
 }
 
+// Invalidate document-scoped icon reads and outstanding file requests
+// before any later delegate method can complete.
+pub fn advance_document(observer:Cocoa) needs { Apple } {
+    invalidate_icon(observer)
+    let revision = Apple.selector(c"arteryFileDocument")
+    set_associated_number(observer,revision,associated_number(observer,revision)+1)
+}
+
 @c_fn("artery_view_callback")
 pub fn load_callback(receiver:u64, sel:u64, _web:u64, navigation:u64) {
     provide { Apple } {

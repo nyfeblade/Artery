@@ -23,6 +23,14 @@ class Pages(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.routes.append(self.path)
+        if with_icons and re.fullmatch(r"/icons/[1-9]\d{0,2}\.png", self.path):
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(art)))
+            self.end_headers()
+            self.wfile.write(art)
+            return
         # Exhaust WebKit’s redirect limit on the first visit. The next
         # explicit request succeeds. A dropped GET can be retried silently.
         if self.path in ("/unstable?attempt=one", "/fresh") and self.routes.count(self.path) <= 21:
@@ -171,6 +179,9 @@ class Pages(http.server.BaseHTTPRequestHandler):
         if self.path not in snippets:
             self.send_error(404)
             return
+        if with_icons and self.path.startswith("/live/"):
+            tab = self.path.split("/")[-1]
+            snippets[self.path] = f'<link rel="icon" href="/icons/{tab}.png">' + snippets[self.path]
         body = (f"<!doctype html><meta charset=utf-8><meta name=theme-color content={color}>"
                 + snippets[self.path] + "<body style='background:#13141b;color:white'>"
                 + "<h1>Test page</h1><input name=note>").encode()
@@ -194,6 +205,10 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
+    with_icons = via == "palette-icons"
+    if with_icons:
+        art = Path("native/Art/Small/Bloom Light.png").read_bytes()
+        via = "palette"
     if via in ("palette", "keys"):
         count = int(size)
     else:
@@ -215,7 +230,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         assert count in (2, 10, 100)
         deadline = time.monotonic() + 150
         with tempfile.TemporaryFile(mode="w+t") as log:
-            process = subprocess.Popen(args + [str(count), via], stderr=log)
+            process = subprocess.Popen(args + [str(count), via] + (["icons"] if with_icons else []), stderr=log)
             try:
                 while process.poll() is None:
                     level = subprocess.check_output(
@@ -248,6 +263,11 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         assert sorted(p for p in Pages.routes if p.startswith("/live/")) == sorted(
             f"/live/{i}" for i in result["order"]
         )
+        if with_icons:
+            assert sorted(p for p in Pages.routes if p.startswith("/icons/")) == sorted(
+                f"/icons/{i}.png" for i in result["order"]
+            )
+            print(f"PASS each of {count} icon URLs loaded once, including after scrolling away and back")
         if via:
             print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
         measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]

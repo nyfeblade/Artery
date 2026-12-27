@@ -29,3 +29,37 @@ test "pins occupy two rows without duplicate tabs and overflow stays selectable"
     assert bar.x == 238.0 && bar.y == 0.0 && bar.h == 44.0 && bar.w == 482.0
     scene.close()
 }
+
+test "site icons use tab ids in rows and top tabs and preserve the split indicator" {
+    let s = Chrome { page:true }
+    let a = s.session.open(false)
+    let b = s.session.open(false)
+    assert s.session.update(a,"https://a.test","First")
+    assert s.session.update(b,"https://b.test","Second")
+    let shell = ui.FakeShell {}
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let row = tab_scroll_id().index(a)
+    let top = ui.key("window").child("root").child("sidebar").child("horizontal").index(a)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("glyph")).is_some()
+    s.tab_images.push(TabImage { id:a,ticket:7,image:ui.ImageId { raw:1u32 } })
+    s.revision += 1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("icon")).is_some() && s.tab_image(b).is_none()
+    s.split = TabSplit { left:a,right:b }
+    s.revision += 1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("icon")).is_none() && scene.rect_of(row.child("glyph")).is_some()
+    s.split = TabSplit {}
+    s.look.layout = 1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(top.child("icon")).is_some()
+    s.look.layout = 2
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(top).is_none()
+    scene.close()
+}

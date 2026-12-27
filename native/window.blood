@@ -16,6 +16,8 @@ pub struct NativeWindow {
     menus:NativeMenus
     new_private:bool = false
     pages:Vec<Surface> = []
+    icon_jobs:Cocoa
+    icon_first:u64 = 0
     active:u64
     look:Look = Look {}
     dirty:bool = true
@@ -72,17 +74,21 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     let queue = Apple.make(Apple.array())
     Apple.attach(window,Apple.selector(c"arteryCommand:"),queue,1)
     Apple.release(queue)
+    let icon_jobs = Apple.make(Apple.array())
+    Apple.attach(window,Apple.selector(c"arteryIconJobs"),icon_jobs,1)
+    Apple.release(icon_jobs)
     let keys = shortcuts()
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let editor = Apple.last(Apple.children(root))
     Apple.attach(window,Apple.selector(c"makeFirstResponder:"),editor,1)
     let _ = Apple.focus(window,editor)
     let themes = appearance_names()
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply } {
     Apple.associate(b.window,Apple.selector(c"arteryPendingEditor"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryIconJobs"),.None,1)
     b.dismiss_sites()
     b.stop_files()
     for page in move b.pages { page.retire() }
@@ -244,7 +250,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,objc.Blo
         b.peer_busy = peer_busy
         b.peer_tint = peer_tint
     }
-    if !b.dirty { return }
+    if !b.dirty { b.project_icons(false); return }
     b.dirty = false
     let host = ""
     let url = ""
@@ -298,6 +304,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,objc.Blo
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
     b.project_access()
     b.project_files()
+    b.project_icons(true)
     b.prepare_art()
     if b.open_editor {
         b.open_editor = false

@@ -1,0 +1,207 @@
+namespace artery
+
+// A fixed function in an isolated WebKit world, scoped to one loaded
+// document. No page-provided string is interpolated into the program.
+// Only an explicit pin can cause a request for an undeclared favicon.
+priv fn icon_source() -> str {
+    r#"
+    if (!['http:', 'https:'].includes(location.protocol)) return null;
+    const links = document.querySelectorAll('link[rel~="icon" i][href],link[rel~="apple-touch-icon" i][href]');
+    let url, score = -1;
+    for (let i = 0; i < Math.min(links.length, 32); ++i) {
+        const link = links[i];
+        if (!link.getAttribute('href').trim() || link.href.length > 180000) continue;
+        if (link.media && !matchMedia(link.media).matches) continue;
+        let candidate;
+        try { candidate = new URL(link.href, location.href); } catch { continue; }
+        const embedded = /^data:image\//i.test(candidate.href);
+        if (!embedded && (candidate.origin !== location.origin || candidate.protocol !== location.protocol ||
+            candidate.username || candidate.password || candidate.href.split('#')[0] === location.href.split('#')[0])) continue;
+        const priority = (link.rel.toLowerCase().includes('apple-touch-icon') ? 0 : 4)
+            + (/\b(32|40|48|64)x|any/i.test(link.sizes.value) ? 2 : 0) + (embedded ? 1 : 0);
+        if (priority > score) { url = candidate; score = priority; }
+    }
+    if (!url) {
+        if (links.length) return null;
+        if (!pinned) return '-';
+        url = new URL('/favicon.ico', location.href);
+        if (url.href === location.href) return null;
+    }
+    const response = await fetch(url, {credentials:'omit', redirect:'error', mode:'same-origin',
+        referrerPolicy:'no-referrer', signal:AbortSignal.timeout(2500)});
+    const type = response.headers.get('Content-Type') || '';
+    if (!response.ok || !/^image\//i.test(type) || Number(response.headers.get('Content-Length')) > 131072) return null;
+    const reader = response.body.getReader(), chunks = [];
+    let bytes = 0;
+    for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        bytes += chunk.value.byteLength;
+        if (bytes > 131072) { await reader.cancel(); return null; }
+        chunks.push(chunk.value);
+    }
+    const image = await createImageBitmap(new Blob(chunks,{type}), {resizeWidth:40,resizeHeight:40});
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    const context = canvas.getContext('2d');
+    context.drawImage(image,0,0,40,40);
+    image.close();
+    const rgba = context.getImageData(0,0,40,40).data;
+    if (!rgba.some((v,i) => i%4 === 3 && v > 0)) return null;
+    return btoa(String.fromCharCode(...rgba));
+    "#
+}
+
+@derive(Copy)
+pub enum IconState { Waiting, Ready, Pending, Absent, Missing, Loaded }
+
+pub fn invalidate_icon(observer:Cocoa) needs { Apple } {
+    Apple.associate(observer,Apple.selector(c"arteryIconTicket"),.None,1)
+    Apple.associate(observer,Apple.selector(c"arteryIconPixels"),.None,1)
+    Apple.associate(observer,Apple.selector(c"arteryIconResult"),.None,1)
+}
+
+// Completions hold two integers. Never borrow a scene, model or live
+// renderer here. Validate both the response type and its exact byte count.
+priv fn icon_result(target:Cocoa,value:u64,error:u64) -> u64 needs { Apple } {
+    if error != 0 || value == 0 { return 1 }
+    let text = Cocoa { raw:value }
+    if !Apple.kind(text,Apple.string_class()) { return 1 }
+    let length = Apple.length(text,4)
+    if length == 1 && read_string(text,1) == "-" { return 2 }
+    if length != 8536 { return 1 }
+    let .Some(data) = Apple.decode_icon(Apple.alloc(Apple.data_class()),text,0) else { return 1 }
+    defer Apple.release(data)
+    if Apple.byte_count(data) != 6400 { return 1 }
+    Apple.attach(target,Apple.selector(c"arteryIconPixels"),data,1)
+    3
+}
+
+pub fn icon_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    let .Some(jobs) = Apple.attached(window,Apple.selector(c"arteryIconJobs")) else { return }
+    for i in 0..Apple.count(jobs) {
+        let observer = Apple.at_index(jobs,i)
+        if ticket == 0 || associated_number(observer,Apple.selector(c"arteryIconTicket")) != ticket { continue }
+        let result = Apple.selector(c"arteryIconResult")
+        if associated_number(observer,result) != 0 { return }
+        set_associated_number(observer,result,icon_result(observer,value,error))
+        wake_app()
+        return
+    }
+}
+
+priv fn Surface.request_icon(mut page:Surface,number:u64,jobs:Cocoa,pinned:bool) needs { Apple,objc.BlockRuntime } {
+    let ticket = Apple.clock(8)
+    let target = page.observer
+    invalidate_icon(target)
+    set_associated_number(target,Apple.selector(c"arteryIconTab"),page.id)
+    set_associated_number(target,Apple.selector(c"arteryIconTicket"),ticket)
+    page.icon = .Pending
+    page.icon_ticket = ticket
+    Apple.push(jobs,target)
+    let body = apple_string(icon_source())
+    let name = apple_string("dev.artery.site-icon")
+    let key = apple_string("pinned")
+    defer Apple.release(key)
+    defer Apple.release(name)
+    defer Apple.release(body)
+    let flag = Apple.number(Apple.number_class(),if pinned { 1 } else { 0 })
+    let args = Apple.icon_args(Apple.dict_class(),flag,key)
+    let reply = Apple.object_error_handler({ value,error => icon_reply(number,ticket,value,error) })
+    Apple.icon_read(page.view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+    objc.block_release(move reply)
+}
+
+// Keep no more than four outstanding reads per window. Invalidate on
+// provisional navigation, failure, process termination and view replacement.
+priv fn NativeWindow.drain_icons(mut b:NativeWindow) -> bool needs { Apple } {
+    let count = Apple.count(b.icon_jobs)
+    let i = count
+    while i > 0 {
+        i -= 1
+        let target = Apple.at_index(b.icon_jobs,i)
+        let ticket = associated_number(target,Apple.selector(c"arteryIconTicket"))
+        let id = associated_number(target,Apple.selector(c"arteryIconTab"))
+        if ticket != 0 && b.index(id) is .Some(j) && b.pages[j].icon_ticket == ticket && b.pages[j].icon is .Pending {
+            let code = associated_number(target,Apple.selector(c"arteryIconResult"))
+            if code == 0 && Apple.clock(8) < ticket+5000000000 { continue }
+            b.pages[j].icon = match code { 3 => .Loaded, 2 => .Absent, _ => .Missing }
+            Apple.associate(target,Apple.selector(c"arteryIconTicket"),.None,1)
+        }
+        Apple.pop(b.icon_jobs,i)
+    }
+    Apple.count(b.icon_jobs) != count
+}
+
+@derive(Copy)
+pub struct IconRead { page:u64,pinned:bool }
+
+// Keep CPU pixels on the live document. Upload textures only for tiles,
+// realized sidebar rows (including overscan) or the current top tab page.
+priv fn Desktop.icon_tabs(d:Desktop,width:f32,height:f32) -> Vec<u64> {
+    let ids:Vec<u64> = []
+    let s = d.state.session
+    let layout = d.state.look.layout
+    if layout == 2 { return move ids }
+    let pins = if layout == 0 { s.tile_count() } else { 0u64 }
+    for i in 0..pins { ids.push(s.tabs[i].id) }
+    let rows = if layout == 0 { tab_range(s.tabs.len()-pins,d.state.tab_first,height) }
+        else { top_tabs(s.tabs.len(),s.index(s.active) ?? 0,width) }
+    for i in rows.start..rows.end {
+        if ids.len() >= 128 { break }
+        ids.push(s.tabs[i+pins].id)
+    }
+    move ids
+}
+
+priv fn Desktop.show_icon(mut d:Desktop,page:Surface) needs { Apple,ui.WindowHost } {
+    if !d.state.tab_image(page.id).is_none() { return }
+    let .Some(data) = Apple.attached(page.observer,Apple.selector(c"arteryIconPixels")) else { return }
+    if Apple.byte_count(data) != 6400 { return }
+    let rgba = Vec.filled<u8>(6400,0)
+    Apple.copy_bytes(data,mut rgba.slice_mut(0,6400),6400)
+    let _ = d.add_tab_image(page.id,page.icon_ticket,rgba)
+}
+
+pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime } {
+    let completed = b.drain_icons()
+    // Scrolling can change the realized rows without a navigation event.
+    let first = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        if !changed { update_tab_window(mut d) }
+        d.state.tab_first
+    }
+    if !changed && !completed && first == b.icon_first { return }
+    b.icon_first = first
+    let d = std.hot.box_take<Desktop>(b.slot)
+    // Match the Blood viewport, including the sidebar and toolbar.
+    let viewport = Apple.bounds(b.root)
+    let ids = d.icon_tabs(viewport.w.to_f32(),viewport.h.to_f32())
+    let i = d.state.tab_images.len()
+    while i > 0 {
+        i -= 1
+        let old = d.state.tab_images[i]
+        let visible = for id in ids { if old.id == id { break true } } else { false }
+        if visible && b.index(old.id) is .Some(j) && b.pages[j].icon is .Loaded && b.pages[j].icon_ticket == old.ticket {
+            continue
+        }
+        d.remove_tab_image(i)
+    }
+    let work:Vec<IconRead> = []
+    let pending = Apple.count(b.icon_jobs)
+    for id in ids {
+        let .Some(j) = b.index(id) else { continue }
+        let page = b.pages[j]
+        if page.icon is .Loaded { d.show_icon(page); continue }
+        if pending+work.len() >= 4 || !(page.icon is .Ready || page.icon is .Absent) { continue }
+        if page.provisional || page.failed || !page.committed || page.address.is_empty() { continue }
+        let .Some(k) = d.state.session.index(id) else { continue }
+        let pin = d.state.session.tabs[k].pinned
+        if !pin && page.icon is .Absent { continue }
+        work.push(IconRead { page:j,pinned:pin })
+    }
+    std.hot.box_put(b.slot,move d)
+    for job in work {
+        b.pages[job.page].request_icon(Apple.window_number(b.window),b.icon_jobs,job.pinned)
+    }
+}

@@ -1,0 +1,168 @@
+namespace artery
+
+pub fn icon_count(b:NativeWindow) -> u64 {
+    std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.tab_images.len() }
+}
+
+priv fn tile_at(b:NativeWindow,i:u64,id:u64) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let tile = ui.key("window").child("root").child("sidebar").child("pins").index(i/3).index(id)
+        d.scene.rect_of(tile.child("icon")).is_some()
+    }
+}
+
+pub fn has_row_icon(b:NativeWindow,id:u64) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.scene.rect_of(tab_scroll_id().index(id).child("icon")).is_some()
+    }
+}
+
+pub fn icon_loaded(b:NativeWindow,id:u64) -> bool {
+    let .Some(i) = b.index(id) else { return false }
+    b.pages[i].icon is .Loaded && std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        !d.state.tab_image(id).is_none()
+    }
+}
+
+pub fn Trial.exercise_icons(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let stage = t.stage
+    let count = icon_count(b)
+    let pending = Apple.count(b.icon_jobs)
+    assert pending <= 4
+    if t.ticks == 1 || t.ticks == 420 {
+        let current = b.active
+        std.sys.Stdio.eprintln("Icon step $stage, tab $current, $count textures and $pending pending")
+        if t.ticks == 420 {
+            for page in b.pages {
+                let id = page.id
+                let title = page.title
+                let state = match page.icon {
+                    .Loaded => "loaded", .Missing => "missing", .Absent => "absent",
+                    .Waiting => "waiting", .Ready => "ready", .Pending => "pending"
+                }
+                std.sys.Stdio.eprintln("Icon $id $title $state")
+            }
+        }
+    }
+    assert t.ticks < 560
+    match stage {
+        0 => {
+            assert count == 0 && b.pages.is_empty()
+            Apple.size(b.window,Point { x:720.0,y:440.0 })
+            b.act(Request { name:"appearance",value:"1" })
+            b.load("$base/tile/1")
+        }
+        1 | 2 | 3 | 4 | 5 | 6 => {
+            if !icon_loaded(b,stage) { return false }
+            assert b.active == stage && has_row_icon(b,stage)
+            b.act(Request { name:"pinCurrent" })
+            if stage < 6 {
+                b.act(Request { name:"new" })
+                let next = stage+1
+                b.load("$base/tile/$next")
+            }
+        }
+        7 => {
+            if count != 6 || t.ticks < 20 { return false }
+            for i in 0..6 { assert tile_at(b,i,i+1) && !has_row_icon(b,i+1) }
+            assert !b.look.dark && pending == 0 && b.pages.len() == 6
+            std.sys.Stdio.eprintln("PASS six embedded site icons move from rows to sidebar tiles at minimum size")
+            let y = if Apple.flipped(b.root) { 66.0 } else { Apple.bounds(b.root).h-66.0 }
+            mouse(b,Apple.absolute(b.root,Point { x:45.0,y },.None),0.0,1)
+        }
+        8 => {
+            if b.active != 1 { return false }
+            assert ready(b,"Nightfall — Meridian") && b.pages[0].finishes == 1
+            std.sys.Stdio.eprintln("PASS clicking the first icon returns to its original live page")
+            b.act(Request { name:"new" })
+            b.load("$base/declared")
+        }
+        9 => {
+            if !ready(b,"Bloom") || !icon_loaded(b,7) { return false }
+            assert count == 7 && has_row_icon(b,7)
+            t.first = b.pages[6].icon_ticket
+            b.act(Request { name:"pinCurrent" })
+            b.act(Request { name:"appearance",value:"2" })
+        }
+        10 => {
+            if !b.look.dark || t.ticks < 10 { return false }
+            assert has_row_icon(b,7) && count == 7 && tile_at(b,5,6)
+            b.act(Request { name:"pin",id:3 })
+        }
+        11 => {
+            assert has_row_icon(b,3) && tile_at(b,5,7) && count == 7
+            std.sys.Stdio.eprintln("PASS overflow, unpin and dark appearance preserve each icon with its tab")
+            b.act(Request { name:"layout",value:"1" })
+        }
+        12 => {
+            if b.look.layout != 1 || t.ticks < 10 { return false }
+            assert count == 4 && icon_loaded(b,7)
+            b.act(Request { name:"layout",value:"2" })
+        }
+        13 => {
+            if b.look.layout != 2 { return false }
+            assert count == 0
+            b.act(Request { name:"layout",value:"0" })
+        }
+        14 => {
+            if b.look.layout != 0 { return false }
+            assert count == 7 && b.pages[6].icon_ticket == t.first
+            std.sys.Stdio.eprintln("PASS top tabs and compact release offscreen textures and sidebar reuses decoded icons")
+            b.load("$base/default")
+        }
+        15 => {
+            if !ready(b,"default") || !icon_loaded(b,7) { return false }
+            assert b.pages[6].icon_ticket != t.first && count == 7
+            std.sys.Stdio.eprintln("PASS navigation replaces the image and a pin without an icon declaration uses favicon.ico")
+            b.load("$base/external")
+        }
+        16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 => {
+            let blocked = ["external","credentials","redirect","wrong-type","oversize","stream","broken","blank"]
+            if !ready(b,blocked[stage-16]) || !(b.pages[6].icon is .Missing) { return false }
+            assert !icon_loaded(b,7) && count == 6 && !tile_at(b,5,7)
+            if stage < 23 {
+                let path = blocked[stage-15]
+                b.load("$base/$path")
+            } else {
+                std.sys.Stdio.eprintln("PASS foreign, credentialed, redirected, wrong-type, oversized, corrupt and transparent images fall back")
+                b.act(Request { name:"pinCurrent" })
+                b.load("$base/slow")
+            }
+        }
+        24 => {
+            if !ready(b,"slow") || pending != 1 || t.ticks < 10 { return false }
+            t.first = b.pages[6].icon_ticket
+            b.load("$base/plain")
+        }
+        25 => {
+            if !ready(b,"plain") || !(b.pages[6].icon is .Absent) || t.ticks < 65 { return false }
+            icon_reply(Apple.window_number(b.window),t.first,0,0)
+            assert count == 6 && !has_row_icon(b,7) && pending == 0
+            std.sys.Stdio.eprintln("PASS stale response discarded and ordinary tab without a declaration makes no icon request")
+            b.load("$base/close")
+        }
+        26 => {
+            if !ready(b,"close") || pending != 1 || t.ticks < 10 { return false }
+            b.act(Request { name:"closeCurrent" })
+        }
+        27 => {
+            if b.pages.len() != 6 || t.ticks < 65 { return false }
+            assert count == 6 && pending == 0 && icon_loaded(b,b.active)
+            std.sys.Stdio.eprintln("PASS closing during icon fetch leaves six valid icons and no pending work")
+            let .Some(i) = b.index(b.active) else { assert false; return false }
+            Apple.simulate_termination(b.pages[i].observer,b.pages[i].view)
+        }
+        28 => {
+            if count == 6 { return false }
+            assert count == 5 && !icon_loaded(b,b.active)
+            std.sys.Stdio.eprintln("PASS WebKit process termination clears only the affected tab image")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

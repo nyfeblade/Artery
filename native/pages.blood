@@ -26,6 +26,8 @@ pub struct Surface {
     address: str = ""
     finishes: u64 = 0
     commits: u64 = 0
+    icon:IconState = .Waiting
+    icon_ticket:u64 = 0
 }
 
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
@@ -38,6 +40,7 @@ pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
 }
 
 pub fn Surface.retire(move page:Surface) needs { Apple } {
+    invalidate_icon(page.observer)
     page.watch(false)
     Apple.delegate(page.view,.None)
     Apple.ui_delegate(page.view,.None)
@@ -63,6 +66,11 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
             page.message = if event == 9 { "Link blocked" } else { "Download blocked" }
             continue
         }
+        if event == 4 || event == 1 || event == 3 || event == 6 {
+            invalidate_icon(page.observer)
+            page.icon = .Waiting
+            page.icon_ticket = 0
+        }
         page.awaiting_title = false
         page.provisional = event == 4
         if event == 4 || event == 1 {
@@ -78,6 +86,7 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
             }
         } else if event == 2 {
             if !page.failed {
+                if page.icon is .Waiting { page.icon = .Ready }
                 page.finishes += 1
                 page.visit = true
             }
