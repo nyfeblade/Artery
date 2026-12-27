@@ -196,6 +196,63 @@ priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Rewind Window restored split and order, kept live editor intact and left background tab dormant")
 }
 
+// Explicit Tab Sleep must retire clean background pages while keeping active
+// tabs, dirty form drafts and playing media tabs live without reloading them.
+priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let clean = w.session.open(true)
+    let dirty = w.session.open(true)
+    let media = w.session.open(true)
+    assert w.session.update(1,"$base/sleep-active","Active")
+    assert w.session.update(clean,"$base/sleep-clean","Clean")
+    assert w.session.update(dirty,"$base/sleep-dirty","Dirty")
+    assert w.session.update(media,"$base/sleep-media","Media")
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let stages = ["sleep-active","sleep-clean","sleep-dirty","sleep-media"]
+    let ids = [1u64,clean,dirty,media]
+    for idx in 0..4 {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:ids[idx],view,observer,committed:true }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,b.pages[idx].view,base,stages[idx])
+        let _ = b.pages[idx].refresh(b.handle)
+    }
+    assert b.sleepable_count() == 3
+    let now = Apple.clock(8)
+    let ticket = b.prepare_sleep(now)
+    assert ticket != 0 && b.sleep.probes.len() == 3
+    for probe in b.sleep.probes {
+        let obs = probe.observer
+        let reply = Apple.object_error_handler({ value,error =>
+            let _ = receive_sleep_result(obs,ticket,value,error)
+        })
+        probe_sleep_view(Cocoa { raw:probe.view },probe.address,reply)
+        objc.block_release(move reply)
+    }
+    let outcome:Option<SleepOutcome> = .None
+    let deadline = Apple.clock(8)+8000000000
+    while outcome.is_none() && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+        outcome = b.poll_sleep(Apple.clock(8))
+    }
+    let .Some(out) = outcome else { assert false; return }
+    assert out.slept == 1 && out.edits == 1 && out.media == 1 && out.other == 0
+    assert b.index(1).is_some() && b.index(clean).is_none() && b.index(dirty).is_some() && b.index(media).is_some()
+    assert b.notice == "Put 1 tab to sleep · Kept 2 live"
+    // Waking the slept background tab reloads it cleanly on demand.
+    b.active = clean
+    b.wake_tab(clean,frame)
+    let .Some(ci) = b.index(clean) else { assert false; return }
+    await_title(app,loop_ref,b.pages[ci].view,"sleep-clean")
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Explicit Tab Sleep slept clean tab, protected dirty form and playing media and woke slept tab on demand")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -286,6 +343,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_trip(app,loop_ref,web,local)
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)
+            check_sleep(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

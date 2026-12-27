@@ -1,0 +1,71 @@
+namespace artery
+
+// Explicit Tab Sleep never discards visible, pinned (in bulk), loading,
+// failed, extension, capturing, popup or edited/playing background tabs.
+@derive(Copy)
+pub struct SleepCandidate {
+    id: u64 = 0
+    active: bool = false
+    split: bool = false
+    pinned: bool = false
+    committed: bool = false
+    provisional: bool = false
+    failed: bool = false
+    loading: bool = false
+    addon: bool = false
+    capture: bool = false
+    popup: bool = false
+    restorable: bool = false
+    picker: bool = false
+}
+
+pub fn can_sleep_tab(c: SleepCandidate, allow_pinned: bool) -> bool {
+    if c.id == 0 || c.active || c.split { return false }
+    if c.pinned && !allow_pinned { return false }
+    if !c.committed || c.provisional || c.failed || c.loading { return false }
+    if c.addon || c.capture || c.popup || !c.restorable || c.picker { return false }
+    true
+}
+
+// Isolated page probe bitmask: 0 = clean, 1 = dirty form/editor, 2 = active media,
+// 4 = error/timeout/unknown (fail closed and keep the tab live).
+pub fn sleep_safe(mask: u64) -> bool {
+    mask == 0
+}
+
+@derive(Copy)
+pub struct SleepOutcome {
+    slept: u64 = 0
+    edits: u64 = 0
+    media: u64 = 0
+    other: u64 = 0
+}
+
+pub fn sleep_notice(out: SleepOutcome) -> str {
+    if out.slept == 0 {
+        if out.edits > 0 && out.media > 0 { return "Kept tabs live (unsaved edits and media)" }
+        if out.edits > 0 {
+            let n = out.edits
+            return if n == 1 { "Kept tab live (unsaved edits)" } else { "Kept $n tabs live (unsaved edits)" }
+        }
+        if out.media > 0 {
+            let n = out.media
+            return if n == 1 { "Kept tab live (playing media)" } else { "Kept $n tabs live (playing media)" }
+        }
+        if out.other > 0 { return "Kept active tabs live" }
+        return "No inactive tabs to sleep"
+    }
+    let s = out.slept
+    let base = if s == 1 { "Put 1 tab to sleep" } else { "Put $s tabs to sleep" }
+    let kept = out.edits+out.media+out.other
+    if kept == 0 { return base }
+    if out.edits > 0 && out.media == 0 && out.other == 0 {
+        let e = out.edits
+        return "$base · Kept $e with edits"
+    }
+    if out.media > 0 && out.edits == 0 && out.other == 0 {
+        let m = out.media
+        return "$base · Kept $m with media"
+    }
+    "$base · Kept $kept live"
+}

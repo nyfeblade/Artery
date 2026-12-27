@@ -1,0 +1,226 @@
+namespace artery
+
+// Explicit Tab Sleep runs an isolated WebKit world check that returns only a
+// small numeric bitmask (never reading field values, credentials or page text)
+// and fails closed on errors, timeouts or document changes.
+pub struct SleepProbe {
+    id:u64 = 0
+    view:u64 = 0
+    revision:u64 = 0
+    address:str = ""
+    observer:Cocoa
+}
+
+pub struct SleepSweep {
+    ticket:u64 = 0
+    deadline:u64 = 0
+    probes:Vec<SleepProbe> = []
+}
+
+priv fn sleep_probe_source() -> str {
+    r#"
+    if (location.href !== expected) return 4;
+    let mask = 0;
+    for (const el of document.querySelectorAll('textarea')) {
+        if (el.value !== el.defaultValue) { mask |= 1; break; }
+    }
+    if ((mask & 1) === 0) {
+        for (const el of document.querySelectorAll('input')) {
+            const t = (el.type || '').toLowerCase();
+            if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'reset' || t === 'image') continue;
+            if (t === 'checkbox' || t === 'radio') {
+                if (el.checked !== el.defaultChecked) { mask |= 1; break; }
+            } else if (el.value !== el.defaultValue) {
+                mask |= 1; break;
+            }
+        }
+    }
+    if ((mask & 1) === 0) {
+        for (const el of document.querySelectorAll('select')) {
+            for (const opt of el.options) {
+                if (opt.selected !== opt.defaultSelected) { mask |= 1; break; }
+            }
+            if ((mask & 1) !== 0) break;
+        }
+    }
+    if ((mask & 1) === 0) {
+        const ae = document.activeElement;
+        if (document.designMode === 'on' || (ae && ae.isContentEditable)) mask |= 1;
+    }
+    for (const m of document.querySelectorAll('audio, video')) {
+        if (!m.paused && !m.ended) { mask |= 2; break; }
+    }
+    return mask;
+    "#
+}
+
+pub fn clear_sleep_probe(observer:Cocoa) needs { Apple } {
+    Apple.associate(observer,Apple.selector(c"arterySleepTicket"),.None,1)
+    Apple.associate(observer,Apple.selector(c"arterySleepDone"),.None,1)
+    Apple.associate(observer,Apple.selector(c"arterySleepResult"),.None,1)
+}
+
+pub fn receive_sleep_result(observer:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
+    if ticket == 0 || associated_number(observer,Apple.selector(c"arterySleepTicket")) != ticket ||
+        associated_number(observer,Apple.selector(c"arterySleepDone")) == ticket { return false }
+    let mask = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+        let raw = Apple.value(Cocoa { raw:value })
+        if raw <= 4 { raw } else { 4u64 }
+    } else { 4u64 }
+    set_associated_number(observer,Apple.selector(c"arterySleepResult"),mask+1)
+    set_associated_number(observer,Apple.selector(c"arterySleepDone"),ticket)
+    true
+}
+
+priv fn sleep_reply(number:u64,ticket:u64,tab_id:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    let .Some(jobs) = Apple.attached(window,Apple.selector(c"arterySleepJobs")) else { return }
+    for i in 0..Apple.count(jobs) {
+        let observer = Apple.at_index(jobs,i)
+        if associated_number(observer,Apple.selector(c"arterySleepTab")) != tab_id { continue }
+        if receive_sleep_result(observer,ticket,value,error) { wake_app() }
+        return
+    }
+}
+
+pub fn probe_sleep_view(view:Cocoa,address:str,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let body = apple_string(sleep_probe_source())
+    let name = apple_string("dev.artery.sleep-check")
+    let key = apple_string("expected")
+    let value = apple_string(address)
+    defer Apple.release(value)
+    defer Apple.release(key)
+    defer Apple.release(name)
+    defer Apple.release(body)
+    let args = Apple.script_argument(Apple.dict_class(),value,key)
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+}
+
+priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64) -> SleepCandidate needs { Apple } {
+    let page = b.pages[page_index]
+    let id = page.id
+    let split = id == b.split.left || id == b.split.right
+    let pinned = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if w.session.index(id) is .Some(pos) { w.session.tabs[pos].pinned } else { false }
+    }
+    let capture = page.capture.devices != 0 || page.capture.granted != 0 || page.capture.stopping
+    let picker = associated_number(page.observer,Apple.selector(c"arteryFilePending")) != 0
+    SleepCandidate {
+        id,
+        active:id == b.active,
+        split,
+        pinned,
+        committed:page.committed,
+        provisional:page.provisional,
+        failed:page.failed,
+        loading:Apple.loading(page.view),
+        addon:page.addon.is_some(),
+        capture,
+        popup:page.opener != 0,
+        restorable:!page.address.is_empty() && restorable_address(page.address),
+        picker
+    }
+}
+
+pub fn NativeWindow.sleepable_count(b:NativeWindow) -> u64 needs { Apple } {
+    let count = 0u64
+    for i in 0..b.pages.len() {
+        if can_sleep_tab(b.sleep_candidate(i),false) { count += 1 }
+    }
+    count
+}
+
+pub fn NativeWindow.clear_sleep(mut b:NativeWindow) needs { Apple } {
+    for probe in b.sleep.probes { clear_sleep_probe(probe.observer) }
+    b.sleep = SleepSweep {}
+    Apple.associate(b.window,Apple.selector(c"arterySleepJobs"),.None,1)
+}
+
+pub fn NativeWindow.prepare_sleep(mut b:NativeWindow,now:u64) -> u64 needs { Apple } {
+    if b.sleep.ticket != 0 { return 0 }
+    let probes:Vec<SleepProbe> = []
+    for i in 0..b.pages.len() {
+        if !can_sleep_tab(b.sleep_candidate(i),false) { continue }
+        let page = b.pages[i]
+        let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+        probes.push(SleepProbe {
+            id:page.id,
+            view:page.view.raw,
+            revision,
+            address:page.address.clone(),
+            observer:page.observer
+        })
+    }
+    if probes.is_empty() {
+        b.notify(sleep_notice(SleepOutcome {}))
+        return 0
+    }
+    let ticket = if now == 0 { 1u64 } else { now }
+    let jobs = Apple.make(Apple.array())
+    for probe in probes {
+        clear_sleep_probe(probe.observer)
+        set_associated_number(probe.observer,Apple.selector(c"arterySleepTab"),probe.id)
+        set_associated_number(probe.observer,Apple.selector(c"arterySleepTicket"),ticket)
+        Apple.push(jobs,probe.observer)
+    }
+    Apple.attach(b.window,Apple.selector(c"arterySleepJobs"),jobs,1)
+    Apple.release(jobs)
+    b.sleep = SleepSweep { ticket,deadline:ticket+500000000,probes:move probes }
+    b.dirty = true
+    ticket
+}
+
+pub fn NativeWindow.sleep_inactive(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let ticket = b.prepare_sleep(Apple.clock(8))
+    if ticket == 0 { return }
+    let number = Apple.window_number(b.window)
+    for probe in b.sleep.probes {
+        let tab_id = probe.id
+        let reply = Apple.object_error_handler({ value,error => sleep_reply(number,ticket,tab_id,value,error) })
+        probe_sleep_view(Cocoa { raw:probe.view },probe.address,reply)
+        objc.block_release(move reply)
+    }
+}
+
+// Wait until all probed pages reply or the 500 ms deadline expires.
+// Any page that changed document, failed to reply, or reported dirty edits
+// or active media stays live.
+pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcome> needs { Apple } {
+    let ticket = b.sleep.ticket
+    if ticket == 0 { return .None }
+    let timed_out = now >= b.sleep.deadline
+    if !timed_out {
+        for probe in b.sleep.probes {
+            if associated_number(probe.observer,Apple.selector(c"arterySleepDone")) != ticket { return .None }
+        }
+    }
+    let out = SleepOutcome {}
+    let retire:Vec<u64> = []
+    for probe in b.sleep.probes {
+        let code = associated_number(probe.observer,Apple.selector(c"arterySleepResult"))
+        clear_sleep_probe(probe.observer)
+        let .Some(i) = b.index(probe.id) else { continue }
+        let page = b.pages[i]
+        let rev = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+        let still_eligible = page.view.raw == probe.view &&
+            rev == probe.revision &&
+            page.address == probe.address &&
+            can_sleep_tab(b.sleep_candidate(i),false)
+        if !still_eligible { out.other += 1; continue }
+        let mask = if code == 0 { 4u64 } else { code-1 }
+        if sleep_safe(mask) {
+            retire.push(probe.id)
+            out.slept += 1
+        } else {
+            if (mask & 1) != 0 { out.edits += 1 }
+            if (mask & 2) != 0 { out.media += 1 }
+            if (mask & 3) == 0 { out.other += 1 }
+        }
+    }
+    b.sleep = SleepSweep {}
+    Apple.associate(b.window,Apple.selector(c"arterySleepJobs"),.None,1)
+    if !retire.is_empty() { b.retire_ids(retire) }
+    b.notify(sleep_notice(out))
+    b.dirty = true
+    .Some(out)
+}

@@ -1,0 +1,45 @@
+namespace artery
+
+test "tab sleep eligibility protects visible, pinned, active, loading, extension and popup tabs" {
+    let base = SleepCandidate { id:5,committed:true,restorable:true }
+    assert can_sleep_tab(base,false) && can_sleep_tab(base,true)
+    assert !can_sleep_tab(SleepCandidate { id:0,committed:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,active:true,committed:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,split:true,committed:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,pinned:true,committed:true,restorable:true },false)
+    assert can_sleep_tab(SleepCandidate { id:5,pinned:true,committed:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:false,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,provisional:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,failed:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,loading:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,addon:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,capture:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,popup:true,restorable:true },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,restorable:false },true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,restorable:true,picker:true },true)
+}
+
+test "sleep probe bitmask fails closed and formats notices clearly" {
+    assert sleep_safe(0)
+    assert !sleep_safe(1) && !sleep_safe(2) && !sleep_safe(3) && !sleep_safe(4)
+    assert sleep_notice(SleepOutcome {}) == "No inactive tabs to sleep"
+    assert sleep_notice(SleepOutcome { slept:1 }) == "Put 1 tab to sleep"
+    assert sleep_notice(SleepOutcome { slept:4 }) == "Put 4 tabs to sleep"
+    assert sleep_notice(SleepOutcome { slept:3,edits:1 }) == "Put 3 tabs to sleep · Kept 1 with edits"
+    assert sleep_notice(SleepOutcome { slept:2,media:1 }) == "Put 2 tabs to sleep · Kept 1 with media"
+    assert sleep_notice(SleepOutcome { slept:2,edits:1,media:1 }) == "Put 2 tabs to sleep · Kept 2 live"
+    assert sleep_notice(SleepOutcome { edits:1 }) == "Kept tab live (unsaved edits)"
+    assert sleep_notice(SleepOutcome { media:2 }) == "Kept 2 tabs live (playing media)"
+    assert sleep_notice(SleepOutcome { edits:1,media:1 }) == "Kept tabs live (unsaved edits and media)"
+    assert sleep_notice(SleepOutcome { other:1 }) == "Kept active tabs live"
+}
+
+test "Sleep Inactive Tabs appears in command palette only when background tabs are live" {
+    let none = build_search(Chrome { page:true,sleepable_tabs:0 },Library {},false,0)
+    for row in none.rows { assert row.command != "sleepInactive" }
+    let some = build_search(Chrome { page:true,sleepable_tabs:3 },Library {},false,0)
+    some.filter("sleep")
+    assert some.result(0).command == "sleepInactive"
+    assert some.result(0).title == "Sleep Inactive Tabs"
+    assert some.result(0).detail == "3 background tabs"
+}

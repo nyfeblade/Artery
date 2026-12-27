@@ -90,6 +90,8 @@ Version 0.58.0 adds [Pinned Home URLs](blood-host.md#058-verification) (`Return 
 
 Version 0.59.0 adds [Rewind Window (`⌥⌘Z`)](blood-host.md#059-verification) alongside Close Other Tabs, Close Tabs Below and Move Tab Up/Down. Structural tab and split layout changes push bounded in-memory per-window snapshots; rewinding restores tab order, pins, home URLs, split pairs, divider shares and active focus together while keeping live pages untouched and leaving restored background tabs dormant until selected. Detached WebKit checks verified zero reloads on the live editor, one load for the restored split partner and zero requests for a background rewound tab.
 
+Version 0.60.0 adds [Explicit Tab Sleep](blood-host.md#060-verification) (`Sleep Inactive Tabs` in ⌘K and Browse). Artery never silently discards background work; when requested explicitly, an isolated WebKit probe returns only a numeric edit/media bitmask (failing closed on timeout or error) so clean background tabs sleep and wake on demand while pinned, split, extension, capturing, edited and playing media tabs stay live. Detached WebKit checks verified sleeping a clean tab, waking it once on demand and protecting live edited and playing-media tabs.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

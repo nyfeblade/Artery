@@ -22,7 +22,24 @@ REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media")
+# 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
+SILENT_WAV = base64.b64encode(
+    b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
+    (16).to_bytes(4, "little") + (1).to_bytes(2, "little") + (1).to_bytes(2, "little") +
+    (8000).to_bytes(4, "little") + (8000).to_bytes(4, "little") +
+    (1).to_bytes(2, "little") + (8).to_bytes(2, "little") +
+    b"data" + (4000).to_bytes(4, "little") + (b"\x80" * 4000)
+).decode()
+SLEEP_CLEAN = b"<!doctype html><meta charset=utf-8><textarea>initial</textarea><title>ready-sleep-clean</title>"
+SLEEP_DIRTY = (b"<!doctype html><meta charset=utf-8><textarea>initial</textarea><script>"
+               b"document.querySelector('textarea').value='unsent draft';"
+               b"document.title='ready-sleep-dirty';</script>")
+SLEEP_MEDIA = (
+    f"<!doctype html><meta charset=utf-8><audio id=a muted loop src=\"data:audio/wav;base64,{SILENT_WAV}\"></audio>"
+    f"<script>const a=document.getElementById('a');a.play().catch(()=>{{}});"
+    f"setTimeout(()=>{{document.title=(!a.paused&&!a.ended)?'ready-sleep-media':'paused-'+a.paused+'-'+a.readyState}},50)</script>"
+).encode()
 QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
 ARTICLE = """<!doctype html><meta charset=utf-8>
 <article id=story>The <em>café</em> is open.   第二章</article>
@@ -165,7 +182,16 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name == "source" else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            data = EDITOR if stage in ("draft", "pin-draft", "rewind-draft") else f"<!doctype html><title>ready-{stage}</title>".encode()
+            if stage in ("draft", "pin-draft", "rewind-draft"):
+                data = EDITOR
+            elif stage == "sleep-clean":
+                data = SLEEP_CLEAN
+            elif stage == "sleep-dirty":
+                data = SLEEP_DIRTY
+            elif stage == "sleep-media":
+                data = SLEEP_MEDIA
+            else:
+                data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif not name:
             html = f"""<!doctype html><meta charset=utf-8>
                 <script>window.controlOK=false</script>
@@ -266,6 +292,7 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected[("sleep-clean", "site", "")] = 2
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

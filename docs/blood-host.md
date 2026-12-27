@@ -1,4 +1,4 @@
-# Artery Blood 0.59.0 for macOS
+# Artery Blood 0.60.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.60 verification
+
+**Sleep Inactive Tabs** (**Browse → Sleep Inactive Tabs** or `sleep` in **⌘K**) explicitly retires clean background WebKit views while leaving their tab records in the session so they wake cleanly on demand. [Core eligibility](../core/sleep.blood) automatically exempts the active tab, active Split View / Side Trip panes, pinned tabs, loading/provisional/failed/uncommitted pages, single-site extension tabs, active or muted camera/microphone capture tabs, popups with openers, non-restorable URLs and tabs with pending file pickers. Before retiring any candidate view, [the native probe](../native/sleep.blood) runs a fixed function in an isolated WebKit world (`dev.artery.sleep-check`) with a 500 ms deadline that returns only a numeric bitmask (never reading field text or credentials) indicating modified form inputs/textareas/selects/contenteditable editors or active `<audio>`/`<video>` playback. Errors, timeouts or document changes fail closed and keep the tab live.
+
+[Both Blood runners](results/blood-host/0.60/core.log) passed 146 checks each, covering every eligibility exemption, fail-closed bitmask handling, notice wording and ⌘K visibility. In the [detached WebKit run](results/blood-host/0.60/detached.log), `check_sleep` loaded four live pages (active, clean background, dirty `<textarea>` background and playing `<audio>` background), ran `prepare_sleep`, `probe_sleep_view` and `poll_sleep`, retired only the clean background page (`out.slept == 1, out.edits == 1, out.media == 1`), verified the dirty and media tabs stayed live with one GET each, and woke the slept tab cleanly on demand. See the [arm64 build](results/blood-host/0.60/linkage.txt). Real memory reduction measurements with 100 live pages and foreground interaction remain separate work.
 
 ## 0.59 verification
 

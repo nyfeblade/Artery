@@ -45,6 +45,7 @@ pub struct NativeWindow {
     pair_dirty:bool = false
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
+    sleep:SleepSweep = SleepSweep {}
     divider:Divider
     mounted_left:u64 = 0
     mounted_right:u64 = 0
@@ -118,6 +119,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     }
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
+    b.clear_sleep()
     b.dismiss_sites()
     reply_capture(b.window,false)
     b.stop_files()
@@ -259,6 +261,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())
     wait = wait_until(wait,now,b.quote.deadline())
+    wait = wait_until(wait,now,b.sleep.deadline)
     if !b.temporary {
         if profile.pending { wait = std.num.min(150u64,wait) }
         else if profile.tabs.dirty || profile.links.dirty { wait = wait_until(wait,now,profile.due) }
@@ -276,6 +279,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     if b.ads.ticket != 0 { b.poll_ads() }
+    if b.sleep.ticket != 0 { let _ = b.poll_sleep(Apple.clock(8)) }
     b.expire_views()
     b.receive_pages()
     b.receive_files()
@@ -399,7 +403,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
     b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.rewind_label = rewind.clone() }
+    let sleepable = b.sleepable_count()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.rewind_label = rewind.clone()
+        d.state.sleepable_tabs = sleepable
+    }
     b.project_ad_site()
     b.project_live_tabs()
     b.project_trip()
