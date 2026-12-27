@@ -1,0 +1,247 @@
+namespace artery
+
+// The browser owns a single regular profile. No path can be supplied by a
+// website, command line or environment variable. WebKit owns its site data.
+pub fn support_folder() -> str needs { Apple } {
+    let files = Apple.manager(Apple.files_class())
+    let .Some(url) = Apple.directory(files,14,1,.None,true,.None) else { return "" }
+    let .Some(path) = Apple.path(url) else { return "" }
+    let base = read_string(path,4096)
+    if !base.starts_with("/") { return "" }
+    "$base/Artery"
+}
+
+@derive(std.Json)
+pub struct SavedWindow {
+    version:u64 = 1
+    session:Session
+    mode:u64
+    layout:u64
+}
+
+priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
+    if bytes.is_empty() { return .None }
+    let saved = std.json.decode_bytes<SavedWindow>(bytes) catch { std.json.Bad { .. } => { return .None } }
+    if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() { return .None }
+    for tab in saved.session.tabs {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
+    }
+    .Some(move saved)
+}
+
+priv fn library_from(bytes:[u8]) -> Option<Library> {
+    if bytes.is_empty() { return .None }
+    let lib = std.json.decode_bytes<Library>(bytes) ?? Library { version:0 }
+    if lib.valid() { .Some(move lib) } else { .None }
+}
+
+// Keep the previous bytes to detect changes by another application. At
+// most one ordinary copy can change between two complete file replacements.
+pub struct Copies {
+    path:str = ""
+    primary:Snapshot = Snapshot {}
+    mirror:Snapshot = Snapshot {}
+    bad_primary:bool = false
+    bad_mirror:bool = false
+    blocked:bool = false
+    dirty:bool = false
+}
+
+priv fn read_copies(path:str) -> Copies needs { Archive } {
+    let pair = Copies { path:path.clone() }
+    if snapshot(path,16777216) is .Some(main) { pair.primary = move main }
+    else { pair.blocked = true }
+    if snapshot("$path.recovery",16777216) is .Some(alt) { pair.mirror = move alt }
+    else { pair.blocked = true }
+    move pair
+}
+
+priv fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
+    if pair.blocked || text.is_empty() || text.len() > 16777216 { return false }
+    let path = pair.path
+    let backup = "$path.recovery"
+    if !pair.primary.unchanged(path) || !pair.mirror.unchanged(backup) { return false }
+    if pair.bad_primary && !pair.primary.preserve(path) { return false }
+    if pair.bad_mirror && !pair.mirror.preserve(backup) { return false }
+    let bytes = std.bytes.of_str(text)
+    if !commit_file(path,bytes) { return false }
+    pair.primary = Snapshot { exists:true,data:bytes.clone() }
+    pair.bad_primary = false
+    if !commit_file(backup,bytes) { return false }
+    pair.mirror = Snapshot { exists:true,data:move bytes }
+    pair.bad_mirror = false
+    pair.dirty = false
+    true
+}
+
+pub struct Profile {
+    fd:i32 = -1
+    folder:str = ""
+    tabs:Copies = Copies {}
+    links:Copies = Copies {}
+    marker:Snapshot = Snapshot {}
+    recovery:u64 = 0
+    look:Look = Look {}
+    revision:u64 = 1
+    active:u64 = 1
+    due:u64 = 0
+    pending:bool = false
+    warning:str = ""
+}
+
+pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } {
+    let p = Profile { folder:folder.clone(),fd:lock_directory(folder) }
+    if p.fd < 0 {
+        p.warning = "Session unavailable · Changes won’t be saved"
+        return move p
+    }
+    p.tabs = read_copies("$folder/window-v1.json")
+    p.links = read_copies("$folder/library-v1.json")
+    let marker = "$folder/window.open"
+    if snapshot(marker,1) is .Some(previous) {
+        if !previous.data.is_empty() { p.recovery = 1 }
+        if previous.unchanged(marker) && commit_file(marker,[1]) {
+            p.marker = Snapshot { exists:true,data:[1] }
+        }
+    }
+    if !p.marker.exists { p.tabs.blocked = true; p.links.blocked = true }
+    let main = window_from(p.tabs.primary.data)
+    let alt = window_from(p.tabs.mirror.data)
+    p.tabs.bad_primary = p.tabs.primary.exists && main.is_none()
+    p.tabs.bad_mirror = p.tabs.mirror.exists && alt.is_none()
+    if main.is_none() && alt.is_some() { p.recovery = 2 }
+    let chosen = if main.is_some() { move main } else { move alt }
+    if chosen is .Some(saved) {
+        p.look = Look { mode:saved.mode,layout:saved.layout }
+        w.session = move saved.session
+        p.active = w.session.active
+    } else if p.tabs.bad_primary || p.tabs.bad_mirror {
+        p.warning = "Couldn’t recover tabs · Files kept"
+    }
+    let library = library_from(p.links.primary.data)
+    let other = library_from(p.links.mirror.data)
+    p.links.bad_primary = p.links.primary.exists && library.is_none()
+    p.links.bad_mirror = p.links.mirror.exists && other.is_none()
+    if library is .Some(lib) { w.library = move lib }
+    else if other is .Some(lib) { w.library = move lib }
+    else if p.links.bad_primary || p.links.bad_mirror {
+        p.warning = "Couldn’t recover saved pages · Files kept"
+    }
+    if p.tabs.blocked || p.links.blocked {
+        p.warning = "Some session files are read-only"
+        if p.tabs.blocked { p.recovery = 3 }
+    }
+    if w.session.tabs[w.session.index(w.session.active) ?? 0].url.is_empty() { p.recovery = 0 }
+    move p
+}
+
+// Only value data crosses the thread boundary. The writer owns the last
+// accepted bytes while it is comparing, encoding and replacing files.
+pub struct SaveJob {
+    tabs:Copies
+    links:Copies
+    window:Option<SavedWindow> = .None
+    library:Option<Library> = .None
+}
+
+priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
+    if job.window is .Some(saved) {
+        if saved.session.valid() { let _ = job.tabs.replace(std.json.encode(saved)) }
+    }
+    if job.library is .Some(lib) {
+        if lib.valid() { let _ = job.links.replace(std.json.encode(lib)) }
+    }
+    job.window = .None
+    job.library = .None
+}
+
+pub fn write_loop(input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) needs { Archive } {
+    loop {
+        let job = input.recv() catch { std.sync.ChannelClosed { .. } => { break } }
+        job.flush()
+        if output.send(move job) is .Err(_) { break }
+    }
+}
+
+priv fn Profile.accept(mut p:Profile,move job:SaveJob,now:u64) {
+    let failed = job.tabs.dirty || job.links.dirty
+    job.tabs.dirty = job.tabs.dirty || p.tabs.dirty
+    job.links.dirty = job.links.dirty || p.links.dirty
+    p.tabs = move job.tabs
+    p.links = move job.links
+    p.pending = false
+    if failed {
+        p.warning = "Changes not saved · Check session files"
+        if p.due == 0 && !p.tabs.blocked && !p.links.blocked { p.due = now+5000000000 }
+    } else if !p.tabs.blocked && !p.links.blocked { p.warning = "" }
+}
+
+priv fn Profile.capture(mut p:Profile,handle:u64) -> SaveJob {
+    let job = SaveJob { tabs:move p.tabs,links:move p.links }
+    p.tabs = Copies {}
+    p.links = Copies {}
+    p.due = 0
+    if job.tabs.dirty && !job.tabs.blocked {
+        let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
+        job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout })
+    }
+    if job.links.dirty && !job.links.blocked {
+        job.library = .Some(std.hot.with_box<Window,Library>(handle) { w => w.library.clone() })
+    }
+    move job
+}
+
+// Coalesce edits while the single background writer is busy. The idle
+// loop only checks counters. Shutdown always drains before the last save.
+pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
+    input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Archive } {
+    let handle = b.handle
+    let look = b.look
+    let library_changed = b.library_dirty
+    b.library_dirty = false
+    p.recovery = b.recovery
+    if p.fd < 0 { return false }
+    let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
+    let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
+    if revision != p.revision || active != p.active || p.look.mode != look.mode || p.look.layout != look.layout {
+        p.revision = revision
+        p.active = active
+        p.look = look
+        p.tabs.dirty = true
+        p.due = now+400000000
+    }
+    if library_changed {
+        p.links.dirty = true
+        p.due = now+400000000
+    }
+    let before = p.warning.clone()
+    if p.pending {
+        if !quit && output.len() == 0 { return false }
+        let done = output.recv() catch { std.sync.ChannelClosed { .. } => { return false } }
+        p.accept(move done,now)
+    }
+    if (quit || (p.due != 0 && now >= p.due)) && (p.tabs.dirty || p.links.dirty) {
+        let job = p.capture(handle)
+        if quit || input.is_closed() {
+            job.flush()
+            p.accept(move job,now)
+        } else {
+            let sent = input.send(move job)
+            assert sent is .Ok(_)
+            p.pending = true
+        }
+    }
+    if quit {
+        let safe = !p.tabs.dirty && !p.links.dirty && !p.tabs.blocked && !p.links.blocked
+        let folder = p.folder
+        let path = "$folder/window.open"
+        if safe && p.recovery == 0 && p.marker.exists && p.marker.unchanged(path) {
+            let _ = commit_file(path,[])
+        }
+        let _ = Archive.release(p.fd)
+        p.fd = -1
+    }
+    before != p.warning
+}

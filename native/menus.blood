@@ -24,7 +24,11 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Zoom In",command:"zoomIn",key:"=" },
         Shortcut { title:"Zoom Out",command:"zoomOut",key:"-" },
         Shortcut { title:"Actual Size",command:"zoomReset",key:"0" },
-        Shortcut { title:"Appearance…",command:"customize",key:"," }
+        Shortcut { title:"Appearance…",command:"customize",key:"," },
+        Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
+        Shortcut { title:"Toggle Bookmark",command:"bookmark",key:"d" },
+        Shortcut { title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
+        Shortcut { title:"Show History",command:"history",key:"y" }
     ]
 }
 
@@ -51,6 +55,20 @@ pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
         Apple.modifiers(item,keys[i].mods)
     }
     menu
+}
+
+pub fn NativeWindow.update_menu(b:NativeWindow) needs { Apple } {
+    if command_window() is .Some(window) {
+        if window.raw == b.window.raw {
+            for i in 0..b.keys.len() {
+                let cmd = b.keys[i].command
+                if cmd == "bookmark" || cmd == "saved" || cmd == "history" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    if Apple.hidden(item) != b.temporary { Apple.hide(item,b.temporary) }
+                }
+            }
+        }
+    }
 }
 
 pub fn copy_link(link:str) needs { Apple } {

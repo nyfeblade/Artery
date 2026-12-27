@@ -1,0 +1,37 @@
+namespace artery
+
+pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) needs { Apple } {
+    if b.temporary { return }
+    let toggle = command == "bookmark"
+    let saved = command != "forget"
+    let url = value.clone()
+    let title = ""
+    if toggle {
+        let .Some(i) = b.index(b.active) else { return }
+        let page = b.pages[i]
+        if !page.committed || page.provisional || page.failed { return }
+        url = page.address.clone()
+        title = page.caption()
+    }
+    if !restorable_address(url) { return }
+    let w = std.hot.box_take<Window>(b.handle)
+    let message = ""
+    if saved {
+        if link_index(w.library.saved,url) is .Some(i) {
+            let _ = w.library.saved.try_remove(i)
+            message = "Bookmark removed"
+        } else if toggle && w.library.bookmark(Link { url:move url,title:move title }) {
+            message = "Page saved"
+        }
+        if !message.is_empty() { w.invalidate_bookmarks() }
+    } else if link_index(w.library.history,url) is .Some(i) {
+        let _ = w.library.history.try_remove(i)
+        message = "Visit removed"
+    }
+    std.hot.box_put(b.handle,move w)
+    if !message.is_empty() {
+        b.library_dirty = true
+        b.notice = move message
+        b.until = Apple.clock(8)+1600000000
+    } else if toggle { b.warning = "Couldn’t save this page" }
+}

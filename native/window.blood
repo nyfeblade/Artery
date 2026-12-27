@@ -12,8 +12,8 @@ pub struct NativeWindow {
     themes:Cocoa
     target:ObjcClass
     keys:Vec<Shortcut>
-    receiver:Cocoa
     menu:Cocoa
+    new_private:bool = false
     pages:Vec<Surface> = []
     active:u64
     look:Look = Look {}
@@ -24,16 +24,22 @@ pub struct NativeWindow {
     editor_focus:bool = false
     tint:u64 = 0
     covered:bool = false
+    temporary:bool
+    recovery:u64 = 0
+    warning:str = ""
+    notice:str = ""
+    until:u64 = 0
+    library_dirty:bool = false
 }
 
-pub fn start_native(slot:u64,handle:u64,window:Cocoa) -> NativeWindow needs { Apple } {
+pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
-    Apple.use_store(config,Apple.ephemeral(Apple.store_class()))
-    let target = native_class()
-    let receiver = listener(target)
+    if temporary { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
+    let queue = Apple.make(Apple.array())
+    Apple.attach(window,Apple.selector(c"arteryCommand:"),queue,1)
+    Apple.release(queue)
     let keys = shortcuts()
-    let menu = install_menu(receiver,keys)
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let editor = Apple.last(Apple.children(root))
     let _ = Apple.focus(window,editor)
@@ -43,14 +49,13 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa) -> NativeWindow needs { Ap
         Apple.push(themes,value)
         Apple.release(value)
     }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,receiver,menu,active }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple } {
     for page in move b.pages { page.retire() }
     Apple.release(b.themes)
     Apple.release(b.config)
-    Apple.release(b.receiver)
 }
 
 pub fn NativeWindow.index(b:NativeWindow, id:u64) -> Option<u64> {
@@ -89,6 +94,23 @@ pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
 
 pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
     let .Some(request) = request_for(input) else { return }
+    b.navigate(request)
+}
+
+pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
+    let url = std.hot.with_box<Window,str>(b.handle) { w =>
+        w.session.tabs[w.session.index(w.session.active) ?? 0].url.clone()
+    }
+    if b.web().is_none() && !url.is_empty() {
+        if page_request(url) is .Some(request) { b.navigate(request) }
+    } else {
+        b.recovery = 0
+        b.present()
+    }
+}
+
+pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
+    b.recovery = 0
     if b.web().is_none() {
         let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
         let observer = listener(b.target)
@@ -124,7 +146,17 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
     let url = ""
     let host = ""
     let title = "New Tab"
-    let status = ""
+    let status = b.warning.clone()
+    if b.until != 0 && Apple.clock(8) >= b.until {
+        b.until = 0
+        b.notice = ""
+        b.dirty = true
+    }
+    if b.recovery != 0 {
+        host = std.hot.with_box<Window,str>(b.handle) { w =>
+            visit_host(w.session.tabs[w.session.index(w.session.active) ?? 0].url)
+        }
+    }
     let has_page = false
     let busy = false
     let back = false
@@ -132,8 +164,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
     let tint = 0u64
     for i in 0..b.pages.len() {
         let active = b.pages[i].id == b.active
-        if !active && !b.pages[i].read_events() { continue }
-        if b.pages[i].refresh(b.handle) { b.dirty = true }
+        let finished = b.pages[i].finishes
+        let events = b.pages[i].read_events()
+        if !active && !events { continue }
+        if b.pages[i].refresh(b.handle) || events { b.dirty = true }
+        if !b.temporary && finished != b.pages[i].finishes && b.pages[i].remember(b.handle) {
+            b.library_dirty = true
+        }
         if !active { continue }
         let page = b.pages[i]
         has_page = true
@@ -157,9 +194,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
     if busy != b.busy || b.tint != tint { b.dirty = true; b.busy = busy; b.tint = tint }
     if !b.dirty { return }
     b.dirty = false
+    let transient = status.is_empty() && !b.notice.is_empty()
+    if transient { status = b.notice.clone() }
     let flags = PageState { page:has_page,busy,back,forward,editor,downloading:false,
-        addon_available:false,addon_active:false,copied:false,notice_kind:3,
-        appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:0,tint }
+        addon_available:false,addon_active:false,copied:false,notice_kind:if transient { 1 } else { 3 },
+        appearance:b.look.mode,layout:b.look.layout,dark:b.look.dark,contrast,recovery:b.recovery,tint }
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:0,https:false },[])
     let caption = apple_string("$title — Artery")

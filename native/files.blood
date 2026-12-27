@@ -1,0 +1,124 @@
+namespace artery
+
+// Darwin arm64 struct stat, with the timestamp and reserved fields opaque.
+// The descriptor, not a separate path lookup, establishes type and length.
+@repr(C)
+priv struct FileInfo {
+    device:i32 = 0
+    mode:u16 = 0
+    links:u16 = 0
+    inode:u64 = 0
+    owner:u64 = 0
+    special:u64 = 0
+    atime:u64 = 0
+    ananos:u64 = 0
+    mtime:u64 = 0
+    mnanos:u64 = 0
+    ctime:u64 = 0
+    cnanos:u64 = 0
+    birth:u64 = 0
+    bnanos:u64 = 0
+    size:i64 = 0
+    blocks:u64 = 0
+    block:u64 = 0
+    flags:u64 = 0
+    reserved:u64 = 0
+    spare:u64 = 0
+}
+
+shareable extern service Archive {
+    fn directory(@ptr path:[u8],mode:u16) -> i32 fails { std.os.Errno } = "mkdir"
+    fn acquire(@ptr path:[u8],flags:i32) -> i32 fails { std.os.Errno } = "open"
+    fn info(fd:i32,mut data:FileInfo) -> i32 = "fstat"
+    fn lock(fd:i32,mode:i32) -> i32 = "flock"
+    fn release(fd:i32) -> i32 = "close"
+    fn temp(@ptr mut name:[u8]) -> i32 = "mkstemp"
+    fn read_all(fd:i32,mut data:[u8]) -> i64 = "read"
+    fn send(fd:i32,data:[u8]) -> i64 = "write"
+    fn flush(fd:i32) -> i32 = "fsync"
+    fn replace(@ptr old:[u8],@ptr path:[u8]) -> i32 = "rename"
+    fn discard(@ptr path:[u8]) -> i32 = "unlink"
+}
+
+pub fn lock_directory(path:str) -> i32 needs { Archive } {
+    if path.is_empty() { return -1 }
+    let name = "$path\0"
+    let _ = Archive.directory(std.bytes.of_str(name),448) catch {
+        std.os.Errno { code } => { if code != 17 { return -1 }; 0i32 }
+    }
+    // O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW. Never create through open().
+    let fd = Archive.acquire(std.bytes.of_str(name),0x01100100) ?? -1
+    if fd < 0 { return -1 }
+    if Archive.lock(fd,6) != 0 {
+        let _ = Archive.release(fd)
+        return -1
+    }
+    fd
+}
+
+// None means inaccessible. A missing file and a zero-byte file are distinct.
+pub struct Snapshot {
+    exists:bool = false
+    data:Vec<u8> = []
+}
+
+pub fn snapshot(path:str,limit:u64) -> Option<Snapshot> needs { Archive } {
+    // O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, including for a hostile FIFO.
+    let fd = Archive.acquire(std.bytes.of_str("$path\0"),0x01000104) catch {
+        std.os.Errno { code } => {
+            if code == 2 { return .Some(Snapshot {}) }
+            return .None
+        }
+    }
+    defer { let _ = Archive.release(fd) }
+    let info = FileInfo {}
+    if Archive.info(fd,mut info) != 0 || (info.mode & 0xf000) != 0x8000 ||
+        info.links != 1 || info.size < 0 || info.size.to_u64() > limit { return .None }
+    let n = info.size.to_u64()
+    let data = Vec.filled<u8>(n,0)
+    let offset = 0u64
+    while offset < n {
+        let count = Archive.read_all(fd,mut data.slice_mut(offset,n))
+        if count <= 0 { return .None }
+        offset += count.to_u64()
+    }
+    let extra = Vec.filled<u8>(1,0)
+    if Archive.read_all(fd,mut extra.slice_mut(0,1)) != 0 { return .None }
+    .Some(Snapshot { exists:true,data:move data })
+}
+
+// mkstemp makes a private file next to the destination. Only replace the
+// committed copy after the complete new contents reach the filesystem.
+priv fn staged_file(path:str,data:[u8]) -> Option<Vec<u8>> needs { Archive } {
+    let name = std.bytes.of_str("$path.XXXXXX\0")
+    let n = name.len()
+    let fd = Archive.temp(mut name.slice_mut(0,n))
+    if fd < 0 { return .None }
+    let offset = 0u64
+    while offset < data.len() {
+        let count = Archive.send(fd,data[offset..data.len()])
+        if count <= 0 { break }
+        offset += count.to_u64()
+    }
+    let done = offset == data.len() && Archive.flush(fd) == 0
+    let closed = Archive.release(fd) == 0
+    if done && closed { return .Some(move name) }
+    let _ = Archive.discard(name)
+    .None
+}
+
+pub fn commit_file(path:str,data:[u8]) -> bool needs { Archive } {
+    let .Some(temp) = staged_file(path,data) else { return false }
+    if Archive.replace(temp,std.bytes.of_str("$path\0")) == 0 { return true }
+    let _ = Archive.discard(temp)
+    false
+}
+
+pub fn Snapshot.unchanged(s:Snapshot,path:str) -> bool needs { Archive } {
+    let .Some(now) = snapshot(path,s.data.len()) else { return false }
+    s.exists == now.exists && s.data == now.data
+}
+
+pub fn Snapshot.preserve(s:Snapshot,path:str) -> bool needs { Archive } {
+    !s.exists || staged_file("$path.unreadable",s.data).is_some()
+}

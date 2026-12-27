@@ -10,6 +10,10 @@
 7. **Close compatibility gaps.** Run the product matrix on real sites. Decide on a second engine and extension strategy using concrete evidence. Test optional local automation separately, with explicit consent and no built-in AI. Decide sync only after local data and recovery are trustworthy.
 8. **Earn daily use.** Import on copies with undo, run multi-week reliability and energy trials, test crash recovery and clearing data, review security and accessibility, verify signed updates and rollback. Gate broader release on independent checks and user approval.
 
+## Blood host migration
+
+The [standalone Blood app](blood-host.md) is the target for replacing the Swift host. Its 0.17.0 release adds background saves, lazy session restore, crash recovery, private windows and a searchable library. The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation and file handling, website permissions and data controls, split panes, provider integration and sign-in. Keep the two profiles separate during development.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

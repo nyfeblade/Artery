@@ -1,12 +1,14 @@
 namespace artery
 
 // The owner of the +1 view and delegate references is the live tab list.
-// The configuration keeps its ephemeral store while the browser is open.
+// All pages within this window share the same WebKit data store.
 pub struct Surface {
     id: u64
     view: Cocoa
     observer: Cocoa
     committed: bool = false
+    provisional: bool = false
+    stored: bool = false
     failed: bool = false
     title: str = ""
     address: str = ""
@@ -28,8 +30,11 @@ pub fn Surface.read_events(mut page:Surface) -> bool needs { Apple } {
         let event = next_event(page.observer)
         if event == 0 { break }
         changed = true
-        if event == 1 {
+        page.provisional = event == 4
+        if event == 4 { page.failed = false }
+        else if event == 1 {
             page.committed = true
+            page.stored = false
             page.failed = false
             page.commits += 1
         } else if event == 2 {
@@ -66,14 +71,14 @@ priv fn color_word(input:Option<Cocoa>) -> u64 needs { Apple } {
 }
 
 pub fn Surface.tint(page:Surface) -> u64 needs { Apple } {
-    if !page.committed || page.failed { return 0 }
+    if !page.committed || page.provisional || page.failed { return 0 }
     let theme = color_word(Apple.theme(page.view))
     if theme != 0 { theme } else { color_word(Apple.background(page.view)) }
 }
 
 pub fn Surface.refresh(mut page:Surface, session:u64) -> bool needs { Apple } {
-    let changed = page.read_events()
-    let .Some(url) = Apple.url(page.view) else { return changed }
+    let changed = false
+    let .Some(url) = Apple.url(page.view) else { return false }
     let address = read_string(Apple.address(url),65536)
     let title = if Apple.title(page.view) is .Some(label) { read_string(label,2048) } else { "" }
     if address != page.address || title != page.title {
@@ -82,16 +87,37 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> bool needs { Apple } {
         let safe_title = for c in title.chars() { if c < 32 || c == 127 { break false } } else { true }
         page.address = if valid { address.clone() } else { "" }
         page.title = if valid && safe_title { title.clone() } else { "" }
+    }
+    if page.committed && !page.provisional && !page.failed && (changed || !page.stored) {
         std.hot.with_box_mut<Window,()>(session) { mut w =>
             if w.session.update(page.id,page.address,page.title) { w.tabs_revision += 1 }
         }
+        page.stored = true
     }
     changed
 }
 
+pub fn Surface.caption(page:Surface) -> str {
+    if page.title.len() > 512 { return page.title[0..page.title.floor_char_boundary(512)].clone() }
+    page.title.clone()
+}
+
+pub fn Surface.remember(page:Surface,handle:u64) -> bool {
+    if page.failed || page.provisional || !page.committed || page.address.is_empty() { return false }
+    let url = page.address.split("?")[0].split("#")[0].clone()
+    let title = if url == page.address { page.caption() } else { visit_host(url) }
+    std.hot.with_box_mut<Window,bool>(handle) { mut w =>
+        w.library.record(Link { url:url.clone(),title:title.clone() })
+    }
+}
+
 pub fn request_for(input:str) -> Option<Cocoa> needs { Apple } {
     if input.len() > 32768 { return .None }
-    let link = destination(input,0)
+    page_request(destination(input,0))
+}
+
+// A restored URL must never be reinterpreted as a search query.
+pub fn page_request(link:str) -> Option<Cocoa> needs { Apple } {
     if !restorable_address(link) { return .None }
     let text = apple_string(link)
     defer Apple.release(text)

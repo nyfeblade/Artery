@@ -5,6 +5,7 @@ namespace artery
 pub fn native_class() -> ObjcClass needs { Apple } {
     let cls = Apple.subclass(Apple.base(), c"ArteryBloodTarget", 0)
     assert Apple.add_event(cls,Apple.selector(c"arteryCommand:"), Apple.menu_imp(), c"v@:@")
+    assert Apple.add_load(cls,Apple.selector(c"webView:didStartProvisionalNavigation:"),Apple.load_imp(),c"v@:@@")
     assert Apple.add_load(cls,Apple.selector(c"webView:didCommitNavigation:"),Apple.load_imp(),c"v@:@@")
     assert Apple.add_load(cls,Apple.selector(c"webView:didFinishNavigation:"),Apple.load_imp(),c"v@:@@")
     assert Apple.add_error(cls,Apple.selector(c"webView:didFailNavigation:withError:"),Apple.error_imp(),c"v@:@@@")
@@ -36,14 +37,52 @@ priv fn enqueue(receiver:u64, code:u64) needs { Apple } {
 }
 
 @c_fn("artery_menu_callback")
-pub fn menu_callback(receiver:u64, _sel:u64, sender:u64) {
-    provide { Apple } { enqueue(receiver,Apple.tag(Cocoa {raw:sender})) }
+pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
+    // Capture the owning window before the next event can change focus.
+    provide { Apple } {
+        let code = Apple.tag(Cocoa {raw:sender})
+        if Apple.current_event(Apple.app(Apple.application_class())) is .Some(event) {
+            if Apple.event_type(event) == 10 {
+                if Apple.event_window(event) is .Some(owner) {
+                    if Apple.attached(owner,Apple.selector(c"arteryCommand:")).is_some() {
+                        enqueue(owner.raw,code)
+                        return
+                    }
+                }
+            }
+        }
+        if command_window() is .Some(window) { enqueue(window.raw,code) }
+    }
+}
+
+pub fn command_window() -> Option<Cocoa> needs { Apple } {
+    let app = Apple.app(Apple.application_class())
+    if Apple.key_window(app) is .Some(window) {
+        if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_some() { return .Some(window) }
+    }
+    if Apple.main_window(app) is .Some(window) {
+        if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_some() { return .Some(window) }
+    }
+    // A programmatic menu invocation while inactive can have neither a
+    // key nor a main window. Never guess between two different sessions.
+    let windows = Apple.windows(app)
+    let only:Option<Cocoa> = .None
+    for i in 0..Apple.count(windows) {
+        let window = Apple.at_index(windows,i)
+        if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_some() {
+            if only.is_some() { return .None }
+            only = .Some(window)
+        }
+    }
+    only
 }
 
 @c_fn("artery_view_callback")
 pub fn load_callback(receiver:u64, sel:u64, _web:u64, _navigation:u64) {
     provide { Apple } {
-        enqueue(receiver,if sel == Apple.selector(c"webView:didCommitNavigation:").raw { 1 } else { 2 })
+        let event = if sel == Apple.selector(c"webView:didCommitNavigation:").raw { 1u64 }
+            else if sel == Apple.selector(c"webView:didFinishNavigation:").raw { 2 } else { 4 }
+        enqueue(receiver,event)
     }
 }
 
