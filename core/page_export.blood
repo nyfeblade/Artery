@@ -1,0 +1,45 @@
+namespace artery
+
+// Filename sanitization and byte-level header validation for native PDF and
+// Web Archive page exports. Keeps path traversal, control bytes and oversized
+// payloads out of user-selected export destinations.
+pub fn export_filename(title: str, host: str, extension: str) -> str {
+    let source = if !title.trim().is_empty() { title } else if !host.trim().is_empty() { host } else { "Page" }
+    let out = ""
+    let prev_space = true
+    for c in source.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) { continue }
+        let sep = c == 47 || c == 92 || c == 58 || c == 0
+        let space = sep || c == 32 || c == 9 || c == 10 || c == 13
+        if space {
+            if !prev_space && out.len() < 80 {
+                out.push(" ")
+                prev_space = true
+            }
+            continue
+        }
+        if out.is_empty() && c == 46 { continue }
+        let next = ""
+        next.push_char(c)
+        if out.len()+next.len() > 80 { break }
+        out.push(next)
+        prev_space = false
+    }
+    let clean = out.trim()
+    while clean.ends_with(".") { clean = clean[0..clean.len()-1].trim() }
+    let stem = if clean.is_empty() { "Page" } else { clean }
+    "$stem.$extension"
+}
+
+pub fn valid_pdf_bytes(data: [u8]) -> bool {
+    data.len() >= 8 && data.len() <= 67108864 &&
+        data[0] == 37 && data[1] == 80 && data[2] == 68 && data[3] == 70 && data[4] == 45
+}
+
+pub fn valid_archive_bytes(data: [u8]) -> bool {
+    if data.len() < 16 || data.len() > 67108864 { return false }
+    let bplist = data[0] == 98 && data[1] == 112 && data[2] == 108 && data[3] == 105 &&
+        data[4] == 115 && data[5] == 116 && data[6] == 48 && data[7] == 48
+    let xml = data[0] == 60 && data[1] == 63 && data[2] == 120 && data[3] == 109 && data[4] == 108
+    bplist || xml
+}

@@ -1,0 +1,154 @@
+namespace artery
+
+// Native WebKit PDF and Web Archive export bound to the exact tab and document
+// revision. Saves atomically with RENAME_EXCL and rejects oversized or invalid payloads.
+@derive(Copy)
+pub struct PageExport {
+    phase: u64 = 0
+    ticket: u64 = 0
+    tab: u64 = 0
+    document: u64 = 0
+    webarchive: bool = false
+    picker: Option<Cocoa> = .None
+}
+
+pub fn write_export_bytes(data:Cocoa,webarchive:bool,path:str,staging:str) -> bool needs { Apple,Archive } {
+    if path.is_empty() { return false }
+    let n = Apple.byte_count(data)
+    if n == 0 || n > 67108864 { return false }
+    let bytes = Vec.filled<u8>(n,0)
+    Apple.copy_bytes(data,mut bytes.slice_mut(0,n),n)
+    let ok = if webarchive { valid_archive_bytes(bytes) } else { valid_pdf_bytes(bytes) }
+    if !ok { return false }
+    let base = if staging.is_empty() { path.clone() } else { "$staging/Export" }
+    let .Some(temp) = staged_file(base,bytes) else { return false }
+    if (Archive.publish(temp,std.bytes.of_str("$path\0"),4) ?? -1) == 0 { return true }
+    let _ = Archive.discard(temp)
+    false
+}
+
+pub fn NativeWindow.end_export(mut b:NativeWindow,feedback:str) needs { Apple } {
+    for key in [c"arteryExportTicket",c"arteryExportReply",c"arteryExportFile",c"arteryExportData",c"arteryExportDone"] {
+        Apple.associate(b.window,Apple.selector(key),.None,1)
+    }
+    if b.export.picker is .Some(panel) { Apple.release(panel) }
+    b.export = PageExport {}
+    if !feedback.is_empty() { b.notify(feedback) }
+    b.dirty = true
+}
+
+pub fn NativeWindow.begin_export(mut b:NativeWindow,webarchive:bool) needs { Apple,objc.BlockRuntime } {
+    if b.files.closing || b.export.phase != 0 || Apple.sheet(b.window).is_some() { return }
+    let .Some(i) = b.index(b.active) else { return }
+    if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed {
+        b.notify("Wait for the page to load")
+        return
+    }
+    let tab = b.pages[i].id
+    let doc = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
+    let title = b.pages[i].caption()
+    let host = visit_host(b.pages[i].address)
+    let ext = if webarchive { "webarchive" } else { "pdf" }
+    let suggested = export_filename(title,host,ext)
+    let number = Apple.window_number(b.window)
+    let ticket = Apple.clock(8)
+    if ticket == 0 { ticket = 1 }
+    b.export = PageExport { phase:1,ticket,tab,document:doc,webarchive }
+    set_associated_number(b.window,Apple.selector(c"arteryExportTicket"),ticket)
+    set_associated_number(b.window,Apple.selector(c"arteryExportReply"),0)
+    let picker = Apple.save_panel(Apple.save_class())
+    let kind_name = apple_string(ext)
+    defer Apple.release(kind_name)
+    if Apple.file_type(Apple.type_class(),kind_name) is .Some(kind) {
+        Apple.restrict_types(picker,Apple.single(Apple.list_class(),kind))
+    }
+    let name = apple_string(suggested)
+    Apple.suggest(picker,name)
+    Apple.release(name)
+    Apple.allow_dirs(picker,true)
+    let message = apple_string(if webarchive { "Choose a new filename for this Web Archive." }
+        else { "Choose a new filename for this PDF." })
+    Apple.panel_message(picker,message)
+    Apple.release(message)
+    b.export.picker = .Some(Apple.retain(picker))
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryExportTicket")) == ticket {
+                set_associated_number(w,Apple.selector(c"arteryExportReply"),if code == 1 { 1 } else { 2 })
+                wake_app()
+            }
+        }
+    })
+    Apple.present_sheet(picker,b.window,reply)
+    objc.block_release(move reply)
+}
+
+priv fn NativeWindow.export_still_current(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
+    if b.active != b.export.tab { return .None }
+    let .Some(i) = b.index(b.export.tab) else { return .None }
+    if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed { return .None }
+    let doc = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
+    if doc != b.export.document { return .None }
+    .Some(b.pages[i].view)
+}
+
+pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.BlockRuntime } {
+    if b.export.phase == 0 { return }
+    if b.export.phase == 1 {
+        let reply = associated_number(b.window,Apple.selector(c"arteryExportReply"))
+        if reply == 0 { return }
+        if reply != 1 { b.end_export(""); return }
+        let .Some(picker) = b.export.picker else { b.end_export("Couldn’t save page"); return }
+        let .Some(file) = Apple.url(picker) else { b.end_export("Couldn’t save page"); return }
+        if file_present(file) { b.end_export("Choose a new filename"); return }
+        let .Some(view) = b.export_still_current() else { b.end_export("Page changed · Export canceled"); return }
+        Apple.attach(b.window,Apple.selector(c"arteryExportFile"),file,1)
+        Apple.release(picker)
+        b.export.picker = .None
+        b.export.phase = 2
+        let number = Apple.window_number(b.window)
+        let ticket = b.export.ticket
+        set_associated_number(b.window,Apple.selector(c"arteryExportDone"),0)
+        let done = Apple.object_error_handler({ value,error =>
+            if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+                if associated_number(w,Apple.selector(c"arteryExportTicket")) == ticket {
+                    if value != 0 && error == 0 && Apple.kind(Cocoa { raw:value },Apple.data_class()) {
+                        Apple.attach(w,Apple.selector(c"arteryExportData"),Cocoa { raw:value },1)
+                    }
+                    set_associated_number(w,Apple.selector(c"arteryExportDone"),ticket)
+                    wake_app()
+                }
+            }
+        })
+        if b.export.webarchive { Apple.create_webarchive(view,done) }
+        else { Apple.create_pdf(view,.None,done) }
+        objc.block_release(move done)
+        return
+    }
+    if b.export.phase == 2 {
+        if associated_number(b.window,Apple.selector(c"arteryExportDone")) != b.export.ticket { return }
+        let webarchive = b.export.webarchive
+        if b.export_still_current().is_none() { b.end_export("Page changed · Export canceled"); return }
+        let .Some(data) = Apple.attached(b.window,Apple.selector(c"arteryExportData")) else {
+            b.end_export("Couldn’t save page")
+            return
+        }
+        let .Some(file) = Apple.attached(b.window,Apple.selector(c"arteryExportFile")) else {
+            b.end_export("Couldn’t save page")
+            return
+        }
+        let scoped = Apple.begin_access(file)
+        defer { if scoped { Apple.end_access(file) } }
+        let path = file_path(file)
+        if path.is_empty() || file_present(file) { b.end_export("Choose a new filename"); return }
+        let manager = Apple.manager(Apple.files_class())
+        let .Some(dir) = Apple.directory(manager,99,1,.Some(file),true,.None) else {
+            b.end_export("Couldn’t save page")
+            return
+        }
+        let staging = file_path(dir)
+        defer { if !staging.is_empty() { let _ = Apple.remove_empty(std.bytes.of_str("$staging\0")) } }
+        let ok = !staging.is_empty() && write_export_bytes(data,webarchive,path,staging)
+        b.end_export(if ok { if webarchive { "Saved Web Archive" } else { "Saved PDF" } } else { "Couldn’t save page" })
+    }
+}

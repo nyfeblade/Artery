@@ -104,6 +104,8 @@ Version 0.65.0 adds [Custom Search Engines, Quick Keywords (`?ddg`, `?g`, `?sp`,
 
 Version 0.66.0 completes [0.16 Library and Navigation Parity](blood-host.md#066-verification) in the standalone Blood host, adding Pause History (persisted in `window-v1.json` and portable settings), Clear History… (destructive native confirmation sheet and atomic dual-copy disk commit preserving bookmarks), Show Session Folder in Finder, Search Open Tabs (`⇧⌘A`) and trackpad pinch magnification (`setAllowsMagnification:`). Detached WebKit checks verified Pause History suppression and persistence plus atomic Clear History with bookmark preservation.
 
+Version 0.67.0 adds [Native PDF (`⇧⌘P`) and Web Archive Export](blood-host.md#067-verification) using WebKit’s `createPDFWithConfiguration:completionHandler:` and `createWebArchiveDataWithCompletionHandler:` APIs, bound to tab and document revision with filename sanitization, header/size validation and exclusive `RENAME_EXCL` atomic saving. Detached WebKit checks captured real rendered PDF and `.webarchive` files and verified overwrite refusal.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

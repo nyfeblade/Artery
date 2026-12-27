@@ -704,6 +704,72 @@ priv fn check_history_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     std.sys.Stdio.eprintln("PASS Pause History persisted and blocked new visits; Clear History cleared visits and closed tabs while keeping bookmarks")
 }
 
+// Native PDF and Web Archive export must capture real rendered WebKit documents,
+// validate headers, publish exclusively (RENAME_EXCL) and refuse overwrites.
+priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    read_fixture(app,loop_ref,b.pages[0].view,local,"export-page")
+    let _ = b.pages[0].refresh(b.handle)
+
+    // 1. Real WKWebView PDF export.
+    let pdf_key = Apple.selector(c"arteryTestPdfData")
+    Apple.associate(b.pages[0].observer,pdf_key,.None,1)
+    let pdf_obs = b.pages[0].observer
+    let pdf_reply = Apple.object_error_handler({ value,error =>
+        if value != 0 && error == 0 && Apple.kind(Cocoa { raw:value },Apple.data_class()) {
+            Apple.attach(pdf_obs,pdf_key,Cocoa { raw:value },1)
+        }
+    })
+    Apple.create_pdf(b.pages[0].view,.None,pdf_reply)
+    objc.block_release(move pdf_reply)
+    let p_deadline = Apple.clock(8)+8000000000
+    while Apple.attached(b.pages[0].observer,pdf_key).is_none() && Apple.clock(8) < p_deadline {
+        tick(loop_ref,app)
+    }
+    let .Some(pdf_data) = Apple.attached(b.pages[0].observer,pdf_key) else { assert false; return }
+    let pdf_path = "$root/exports/page.pdf"
+    assert write_export_bytes(pdf_data,false,pdf_path,"")
+    assert !write_export_bytes(pdf_data,false,pdf_path,"")
+    Apple.associate(b.pages[0].observer,pdf_key,.None,1)
+    let .Some(pdf_snap) = snapshot(pdf_path,67108864) else { assert false; return }
+    assert pdf_snap.exists && valid_pdf_bytes(pdf_snap.data)
+
+    // 2. Real WKWebView Web Archive export.
+    let arc_key = Apple.selector(c"arteryTestArcData")
+    Apple.associate(b.pages[0].observer,arc_key,.None,1)
+    let arc_obs = b.pages[0].observer
+    let arc_reply = Apple.object_error_handler({ value,error =>
+        if value != 0 && error == 0 && Apple.kind(Cocoa { raw:value },Apple.data_class()) {
+            Apple.attach(arc_obs,arc_key,Cocoa { raw:value },1)
+        }
+    })
+    Apple.create_webarchive(b.pages[0].view,arc_reply)
+    objc.block_release(move arc_reply)
+    let a_deadline = Apple.clock(8)+8000000000
+    while Apple.attached(b.pages[0].observer,arc_key).is_none() && Apple.clock(8) < a_deadline {
+        tick(loop_ref,app)
+    }
+    let .Some(arc_data) = Apple.attached(b.pages[0].observer,arc_key) else { assert false; return }
+    let arc_path = "$root/exports/page.webarchive"
+    assert write_export_bytes(arc_data,true,arc_path,"")
+    assert !write_export_bytes(arc_data,true,arc_path,"")
+    Apple.associate(b.pages[0].observer,arc_key,.None,1)
+    let .Some(arc_snap) = snapshot(arc_path,67108864) else { assert false; return }
+    assert arc_snap.exists && valid_archive_bytes(arc_snap.data)
+
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Native PDF and Web Archive exports captured real rendered WebKit output with exclusive writes")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -801,6 +867,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_media_and_inspector(app,loop_ref,local)
             check_engines_and_settings(app,loop_ref,local,profiles)
             check_history_controls(app,loop_ref,local,profiles)
+            check_page_export(app,loop_ref,local,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

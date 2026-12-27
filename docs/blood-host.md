@@ -1,4 +1,4 @@
-# Artery Blood 0.66.0 for macOS
+# Artery Blood 0.67.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.67 verification
+
+Artery Blood 0.67.0 (build 52) adds **Native Page Export (`Save Page as PDF…` `⇧⌘P` and `Save Web Archive…`)** directly from WebKit:
+
+- **Save Page as PDF… (`⇧⌘P`)** and **Save Web Archive…** (in **Browse** and **⌘K** whenever a committed page is open, including private windows): call WebKit’s public `createPDFWithConfiguration:completionHandler:` and `createWebArchiveDataWithCompletionHandler:` APIs, bind the request to the active tab ID and document revision (canceling cleanly if the page navigates or closes), sanitize suggested filenames, validate `%PDF-` / `bplist00` / `<?xml` headers up to 64 MiB, and write atomically via `itemReplacementDirectory` + `RENAME_EXCL` without overwriting existing files.
+- [Core checks](results/blood-host/0.67/core.log) passed 162/162 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.67/detached.log) captured real rendered PDF (`%PDF-`) and Web Archive (`bplist00`) bytes from a live detached `WKWebView`, verified atomic exclusive publish and confirmed overwrites are refused.
+- [Linkage inspection](results/blood-host/0.67/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Interactive macOS Save sheets outside the container remain pending desktop approval.
 
 ## 0.66 verification
 

@@ -1,0 +1,30 @@
+namespace artery
+
+test "page export sanitizes filenames, validates PDF and Web Archive headers and exposes palette commands" {
+    assert export_filename("Quarterly Report / Q4:2026","docs.test","pdf") == "Quarterly Report Q4 2026.pdf"
+    assert export_filename("...hidden.name...","docs.test","pdf") == "hidden.name.pdf"
+    assert export_filename("   ","example.org","webarchive") == "example.org.webarchive"
+    assert export_filename("///:::","","pdf") == "Page.pdf"
+    let long_title = "café "
+    for _ in 0..30 { long_title.push("document ") }
+    let limited = export_filename(long_title,"example.org","pdf")
+    assert limited.ends_with(".pdf") && limited.len() <= 84
+
+    assert valid_pdf_bytes(std.bytes.of_str("%PDF-1.4\n%test"))
+    assert !valid_pdf_bytes(std.bytes.of_str("not a pdf"))
+    assert !valid_pdf_bytes(std.bytes.of_str("%PDF"))
+
+    assert valid_archive_bytes(std.bytes.of_str("bplist001234567890"))
+    assert valid_archive_bytes(std.bytes.of_str("<?xml version=\"1.0\"?>"))
+    assert !valid_archive_bytes(std.bytes.of_str("short"))
+    assert !valid_archive_bytes(std.bytes.of_str("<html>not archive</html>"))
+
+    let blank = build_search(Chrome {},Library {},false,0)
+    for row in blank.rows { assert row.command != "exportPDF" && row.command != "exportWebArchive" }
+
+    let active = build_search(Chrome { page:true },Library {},false,0)
+    active.filter("save page as pdf")
+    assert active.result(0).command == "exportPDF" && active.result(0).hint == "⇧⌘P"
+    active.filter("web archive")
+    assert active.result(0).command == "exportWebArchive"
+}

@@ -43,6 +43,7 @@ pub struct NativeWindow {
     has_import:bool = false
     books:BookmarkTransfer = BookmarkTransfer {}
     settings:SettingsTransfer = SettingsTransfer {}
+    export:PageExport = PageExport {}
     pair_dirty:bool = false
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
@@ -124,6 +125,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     clear_quote_reply(b.window)
     b.clear_sleep()
     b.end_settings("")
+    b.end_export("")
     b.dismiss_sites()
     reply_capture(b.window,false)
     b.stop_files()
@@ -275,7 +277,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
         b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,wait)
     }
-    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
+    if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.export.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
         wait = std.num.min(150u64,wait)
     }
