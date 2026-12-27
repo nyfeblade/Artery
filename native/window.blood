@@ -53,6 +53,16 @@ pub struct NativeWindow {
     site_serial:u64 = 0
 }
 
+pub fn appearance_names() -> Cocoa needs { Apple } {
+    let themes = Apple.make(Apple.array())
+    for name in ["NSAppearanceNameDarkAqua","NSAppearanceNameAqua"] {
+        let value = apple_string(name)
+        Apple.push(themes,value)
+        Apple.release(value)
+    }
+    themes
+}
+
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple } {
     std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.art.available = true }
     let root = Apple.content(window)
@@ -67,12 +77,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     let editor = Apple.last(Apple.children(root))
     Apple.attach(window,Apple.selector(c"makeFirstResponder:"),editor,1)
     let _ = Apple.focus(window,editor)
-    let themes = Apple.make(Apple.array())
-    for name in ["NSAppearanceNameDarkAqua","NSAppearanceNameAqua"] {
-        let value = apple_string(name)
-        Apple.push(themes,value)
-        Apple.release(value)
-    }
+    let themes = appearance_names()
     NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 

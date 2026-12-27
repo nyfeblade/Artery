@@ -20,7 +20,9 @@ Version 0.24.0 adds [site data controls](blood-host.md#manage-site-data) to regu
 
 Version 0.25.0 adds [bookmark transfers](blood-host.md#move-bookmarks) to the Blood host. A synthetic 10,000-entry library covers review, capacity, folder search and a round trip. Verify real exports from individual browsers, external file locations and VoiceOver next.
 
-The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions, site icons, provider integration and sign-in. Keep the two profiles separate during development.
+Version 0.26.0 adds [external web links and Mac app sign-in](blood-host.md#web-links-and-app-sign-in) in Blood. macOS opened ordinary links in a test copy across launch, an existing session and a private-only window. The sign-in tests simulate the caller. Verify actual system delivery on a separate test account as well as real provider behavior and passkeys.
+
+The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions, site icons and provider integration. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint
 

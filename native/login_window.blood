@@ -1,0 +1,193 @@
+namespace artery
+
+pub struct LoginWindow {
+    slot:u64
+    ticket:Cocoa
+    window:Cocoa
+    root:Cocoa
+    view:Cocoa
+    themes:Cocoa
+    ephemeral:bool
+    origin:str = ""
+    width:f64 = 0.0
+    height:f64 = 0.0
+    busy:bool = false
+    back:bool = false
+    contrast:bool = false
+    dark:bool = false
+    first:bool = true
+}
+
+fn login_window(slot:u64,ticket:Cocoa,request:Cocoa,url:Cocoa) -> LoginWindow needs { Apple,SystemSessions,Mac } {
+    let window = Cocoa { raw:nswindow(slot) }
+    let root = Apple.content(window)
+    let ephemeral = SystemSessions.temporary(request)
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    Apple.auto_open(Apple.preferences(config),false)
+    SystemSessions.fullscreen(Apple.preferences(config),false)
+    if ephemeral { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:1.0,h:1.0 },config)
+    Apple.hide(view,true)
+    Apple.delegate(view,.Some(ticket))
+    Apple.ui_delegate(view,.Some(ticket))
+    Apple.attach(window,Apple.selector(c"makeFirstResponder:"),Apple.last(Apple.children(root)),1)
+    Apple.add(root,view)
+    let title = apple_string(if ephemeral { "Private sign-in" } else { "Sign in" })
+    Apple.set_title(window,title)
+    Apple.release(title)
+    SystemSessions.restorable(window,false)
+    Apple.size(window,Point { x:760.0,y:680.0 })
+    SystemSessions.center(window)
+    Apple.attach(window,Apple.selector(c"arteryLoginWindow"),ticket,1)
+    if Apple.navigate(view,Apple.request(Apple.request_class(),url)) is .Some(navigation) {
+        set_associated_number(ticket,Apple.selector(c"arteryLoginNavigation"),navigation.raw)
+    } else { login_finish(ticket,3,.None) }
+    LoginWindow { slot,ticket,window,root,view,ephemeral,themes:appearance_names() }
+}
+
+priv fn LoginWindow.retire(move login:LoginWindow) needs { Apple,ui.WindowHost } {
+    Apple.associate(login.window,Apple.selector(c"arteryLoginWindow"),.None,1)
+    Apple.delegate(login.view,.None)
+    Apple.ui_delegate(login.view,.None)
+    Apple.hide(login.view,true)
+    Apple.stop(login.view)
+    Apple.remove(login.view)
+    Apple.release(login.view)
+    Apple.release(login.themes)
+    close_desktop(login.slot)
+}
+
+priv fn LoginWindow.refresh(mut login:LoginWindow) needs { Apple,SystemSessions,ui.WindowHost } {
+    let area = Apple.bounds(login.root)
+    if login.width != area.w || login.height != area.h {
+        login.width = area.w
+        login.height = area.h
+        let y = sign_in_height().to_f64()
+        Apple.set_frame(login.view,Rect { x:0.0,y:if Apple.flipped(login.root) { y } else { 0.0 },
+            w:area.w,h:std.num.max(1.0,area.h-y) })
+    }
+    let flags = SignInState {
+        ephemeral:login.ephemeral,busy:Apple.loading(login.view),back:Apple.has_back(login.view),
+        dark:false,contrast:Apple.contrast(Apple.workspace(Apple.workspace_class()))
+    }
+    let names = login.themes
+    if Apple.best(Apple.appearance(Apple.app(Apple.application_class())),names) is .Some(best) {
+        flags.dark = Apple.equal(best,Apple.at_index(names,0))
+    }
+    let key = Apple.selector(c"arteryLoginOrigin")
+    let origin = if Apple.attached(login.ticket,key) is .Some(text) { read_string(text,512) } else { "" }
+    if login.first || login.origin != origin || flags.busy != login.busy || flags.back != login.back ||
+        flags.dark != login.dark || flags.contrast != login.contrast {
+        login.origin = origin.clone()
+        login.busy = flags.busy
+        login.back = flags.back
+        login.dark = flags.dark
+        login.contrast = flags.contrast
+        project_sign_in(login.slot,flags,std.bytes.of_str(origin))
+    }
+    render_desktop(login.slot)
+    if login.first {
+        login.first = false
+        Apple.front(login.window,.None)
+        SystemSessions.activate_app(Apple.app(Apple.application_class()))
+    }
+    // Recheck after presenting. A nested event can start a new navigation.
+    if !origin.is_empty() && Apple.hidden(login.view) && login_outcome(login.ticket) == 0 {
+        if Apple.attached(login.ticket,key) is .Some(current) {
+            if origin == read_string(current,512) {
+                Apple.hide(login.view,false)
+                let _ = Apple.focus(login.window,login.view)
+            }
+        }
+    }
+}
+
+priv fn LoginWindow.pump(mut login:LoginWindow,wait:u64) -> bool needs { Apple,SystemSessions,ui.WindowHost } {
+    let delay = if login.first || login_outcome(login.ticket) != 0 { 0u64 } else { wait }
+    if !poll_desktop(login.slot,delay) {
+        let quit = quit_requested(login.slot)
+        login_finish(login.ticket,2,.None)
+        return quit
+    }
+    let items = std.hot.with_box_mut<Desktop,Vec<Request>>(login.slot) { mut d =>
+        let out = move d.state.outbox
+        d.state.outbox = []
+        move out
+    }
+    let back = Apple.selector(c"arteryLoginBack")
+    if associated_number(login.ticket,back) != 0 {
+        set_associated_number(login.ticket,back,0)
+        items.push(Request { name:"back" })
+    }
+    for action in items {
+        if action.name == "cancelSignIn" { login_finish(login.ticket,2,.None) }
+        if action.name == "back" && login_outcome(login.ticket) == 0 && Apple.has_back(login.view) {
+            let _ = Apple.back(login.view)
+        }
+    }
+    if login_outcome(login.ticket) == 0 { login.refresh() }
+    false
+}
+
+pub fn SystemBridge.has_work(sys:SystemBridge) -> bool needs { Apple } {
+    sys.waiting != 0 || login_ticket(sys.owner).is_some() || Apple.count(sys.links) != 0
+}
+
+priv fn SystemBridge.deliver(mut sys:SystemBridge,ticket:Cocoa) needs { Apple,SystemSessions,ui.WindowHost } {
+    let keep = Apple.retain(ticket)
+    defer Apple.release(keep)
+    if (move sys.active) is .Some(window) { window.retire() }
+    sys.active = .None
+    if sys.waiting != 0 { close_desktop(sys.waiting); sys.waiting = 0 }
+    Apple.associate(sys.owner,Apple.selector(c"arteryLoginTicket"),.None,1)
+    let .Some(request) = login_request(ticket) else { return }
+    let code = login_outcome(ticket)
+    if code == 4 { return }
+    if code == 1 && Apple.attached(ticket,Apple.selector(c"arteryLoginResult")) is .Some(url) {
+        SystemSessions.complete(request,url)
+    } else { login_error(request,code == 2) }
+}
+
+pub fn SystemBridge.pump(mut sys:SystemBridge,wait:u64,stopping:bool) -> bool needs { Apple,SystemSessions,Mac,ui.WindowHost } {
+    let .Some(ticket) = login_ticket(sys.owner) else {
+        if sys.waiting == 0 { return false }
+        let quit = false
+        if !stopping && !poll_desktop(sys.waiting,wait) { quit = quit_requested(sys.waiting) }
+        if stopping || quit || (Apple.clock(8) >= sys.deadline && login_ticket(sys.owner).is_none()) {
+            close_desktop(sys.waiting)
+            sys.waiting = 0
+        }
+        return quit
+    }
+    if stopping { login_finish(ticket,2,.None) }
+    if login_outcome(ticket) == 0 && sys.active.is_none() {
+        let slot = sys.waiting
+        if slot == 0 { slot = open_desktop(true,.Hidden) }
+        sys.waiting = slot
+        if slot != 0 && login_request(ticket) is .Some(request) && Apple.url(request) is .Some(url) {
+            sys.active = .Some(login_window(slot,ticket,request,url))
+            sys.waiting = 0
+        } else { login_finish(ticket,3,.None) }
+    }
+    let quit = false
+    if login_outcome(ticket) == 0 {
+        match move sys.active {
+            .Some(login) => {
+                quit = login.pump(wait)
+                sys.active = .Some(move login)
+            }
+            .None => { sys.active = .None }
+        }
+    }
+    if login_outcome(ticket) != 0 { sys.deliver(ticket) }
+    quit
+}
+
+pub fn login_shortcut(window:Cocoa,item:Cocoa) -> bool needs { Apple } {
+    let .Some(ticket) = Apple.attached(window,Apple.selector(c"arteryLoginWindow")) else { return false }
+    let action = associated_number(item,Apple.selector(c"arteryLoginCommand"))
+    if action == 2 { login_finish(ticket,2,.None) }
+    if action == 1 { set_associated_number(ticket,Apple.selector(c"arteryLoginBack"),1); wake_app() }
+    true
+}

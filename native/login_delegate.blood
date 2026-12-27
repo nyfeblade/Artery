@@ -1,0 +1,164 @@
+namespace artery
+
+// A login view never has a tab, a file inbox, an extension controller or
+// a default navigation delegate. Only this object owns its terminal reply.
+pub fn register_login_delegate() -> ObjcClass needs { Apple,SystemSessions } {
+    let cls = Apple.subclass(Apple.base(),c"ArteryLoginDelegate",0)
+    for sel in [c"webView:decidePolicyForNavigationAction:decisionHandler:",c"webView:decidePolicyForNavigationResponse:decisionHandler:"] {
+        assert Apple.add_policy(cls,Apple.selector(sel),SystemSessions.policy_imp(),c"v@:@@@?")
+    }
+    for sel in [c"webView:didStartProvisionalNavigation:",c"webView:didCommitNavigation:",c"webView:didFinishNavigation:"] {
+        assert Apple.add_load(cls,Apple.selector(sel),SystemSessions.load_imp(),c"v@:@@")
+    }
+    for sel in [c"webView:didFailProvisionalNavigation:withError:",c"webView:didFailNavigation:withError:"] {
+        assert Apple.add_triple(cls,Apple.selector(sel),SystemSessions.failure_imp(),c"v@:@@@")
+    }
+    for sel in [c"webViewDidClose:",c"webViewWebContentProcessDidTerminate:"] {
+        assert Apple.add_event(cls,Apple.selector(sel),SystemSessions.end_imp(),c"v@:@")
+    }
+    // The normal upload delegate replies nil for windows with no file inbox.
+    assert Apple.add_sheet_callback(cls,Apple.selector(c"webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:"),
+        Apple.upload_imp(),c"v@:@@@@?")
+    assert SystemSessions.add_media(cls,Apple.selector(c"webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:"),
+        SystemSessions.media_imp(),c"v@:@@@q@?")
+    Apple.register(cls)
+    cls
+}
+
+// Use a canonical HTTPS authority that agrees with NSURL. Only the separately
+// signed fixture may use its exact loopback port. Budget the entire address
+// at a larger font than the 13 pt toolbar, including at minimum window width.
+pub fn login_origin(url:Cocoa) -> str needs { Apple,SystemSessions } {
+    let origin = grant_origin(url)
+    if origin.is_empty() { return "" }
+    let font = SystemSessions.font(SystemSessions.font_class(),14.0,0.3)
+    let key = apple_string("NSFont")
+    let label = apple_string(origin)
+    defer Apple.release(label)
+    defer Apple.release(key)
+    let attributes = SystemSessions.attributes(Apple.dict_class(),font,key)
+    let width = SystemSessions.measure(label,attributes).x
+    if width > 0.0 && width <= 448.0 { move origin } else { "" }
+}
+
+priv fn callback_allowed(url:Cocoa) -> bool needs { Apple,SystemSessions } {
+    let address = read_string(Apple.address(url),65536)
+    if address.is_empty() || address.contains("\\") || Apple.user(url).is_some() || Apple.password(url).is_some() { return false }
+    let .Some(kind) = Apple.scheme(url) else { return false }
+    let scheme = std.text.ascii_lower_str(read_string(kind,256))
+    match scheme {
+        "https" => system_link(Apple.address(url)).is_some()
+        "" | "http" | "file" | "ftp" | "javascript" | "data" | "about" | "blob" | "ws" | "wss" => false
+        _ => true
+    }
+}
+
+priv fn login_action(ticket:Cocoa,action:Cocoa) -> i64 needs { Apple,SystemSessions } {
+    let .Some(incoming) = login_request(ticket) else { return 0 }
+    let .Some(initial) = Apple.url(incoming) else { return 0 }
+    let .Some(matcher) = SystemSessions.matcher(incoming) else { return 0 }
+    let .Some(url) = Apple.url(Apple.action_request(action)) else { return 0 }
+    let frame = Apple.target_frame(action)
+    let top = if frame is .Some(dest) { Apple.main_frame(dest) } else { false }
+    let started = Apple.selector(c"arteryInitialSent")
+    let sent = associated_number(ticket,started) != 0
+    let matches = Apple.matches(matcher,url)
+    let address = read_string(Apple.address(url),65536)
+    let result = sign_in_decision(SignInNavigation {
+        current:login_outcome(ticket) == 0,main:top,from_main:Apple.main_frame(SystemSessions.source(action)),
+        new_window:frame.is_none(),download:Apple.download_action(action),matches,
+        safe_callback:matches && callback_allowed(url),web:!login_origin(url).is_empty(),
+        initial_sent:sent,blank:address == "about:blank" || address == "about:srcdoc"
+    })
+    if result == 2 { login_finish(ticket,1,.Some(url)); return 0 }
+    if result != 1 { return 0 }
+    if top && !sent {
+        if !SystemSessions.same(url,initial) { login_finish(ticket,3,.None); return 0 }
+        set_associated_number(ticket,started,1)
+    }
+    1
+}
+
+priv fn login_response(ticket:Cocoa,response:Cocoa) -> i64 needs { Apple,SystemSessions } {
+    let top = Apple.response_main(response)
+    let resource = Apple.resource(response)
+    let safe = !top
+    if top && Apple.url(resource) is .Some(url) { safe = !login_origin(url).is_empty() }
+    if Apple.kind(resource,Apple.http_class()) {
+        let field = apple_string("Content-Disposition")
+        defer Apple.release(field)
+        if Apple.header(resource,field) is .Some(text) {
+            let value = std.text.ascii_lower_str(read_string(text,8192))
+            if value.is_empty() || value.trim().starts_with("attachment") { safe = false }
+        }
+    }
+    if safe && Apple.can_display(response) && login_outcome(ticket) == 0 { return 1 }
+    if top { login_finish(ticket,3,.None) }
+    0
+}
+
+@c_fn("artery_login_policy")
+pub fn login_policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.Ptr<PolicyBlock>) {
+    let choice = provide { Apple,SystemSessions } {
+        let ticket = Cocoa { raw:receiver }
+        if sel == Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw {
+            login_action(ticket,Cocoa { raw:item })
+        } else { login_response(ticket,Cocoa { raw:item }) }
+    }
+    provide { std.Unsafe } {
+        let header = decision.read()
+        provide { Policy } { Policy.decide(header.invoke.raw(),decision.raw(),choice) }
+    }
+}
+
+@c_fn("artery_login_media")
+pub fn login_media(_receiver:u64,_sel:u64,_view:u64,_origin:u64,_frame:u64,_kind:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        let header = reply.read()
+        // WKPermissionDecisionDeny
+        provide { Policy } { Policy.decide(header.invoke.raw(),reply.raw(),2) }
+    }
+}
+
+@c_fn("artery_login_load")
+pub fn login_load(receiver:u64,sel:u64,web:u64,navigation:u64) {
+    provide { Apple,SystemSessions } {
+        let ticket = Cocoa { raw:receiver }
+        if login_outcome(ticket) != 0 { return }
+        let view = Cocoa { raw:web }
+        let label = Apple.selector(c"arteryLoginOrigin")
+        let token = Apple.selector(c"arteryLoginNavigation")
+        if sel == Apple.selector(c"webView:didStartProvisionalNavigation:").raw {
+            Apple.hide(view,true)
+            Apple.associate(ticket,label,.None,1)
+            set_associated_number(ticket,token,navigation)
+        } else if associated_number(ticket,token) == navigation &&
+            sel == Apple.selector(c"webView:didCommitNavigation:").raw {
+            let .Some(url) = Apple.url(view) else { login_finish(ticket,3,.None); return }
+            let origin = login_origin(url)
+            if origin.is_empty() { login_finish(ticket,3,.None); return }
+            let value = apple_string(origin)
+            Apple.attach(ticket,label,value,1)
+            Apple.release(value)
+        }
+        wake_app()
+    }
+}
+
+@c_fn("artery_login_failed")
+pub fn login_failed(receiver:u64,_sel:u64,_view:u64,navigation:u64,_error:u64) {
+    provide { Apple } {
+        let ticket = Cocoa { raw:receiver }
+        if associated_number(ticket,Apple.selector(c"arteryLoginNavigation")) == navigation {
+            login_finish(ticket,3,.None)
+        }
+    }
+}
+
+@c_fn("artery_login_closed")
+pub fn login_closed(receiver:u64,sel:u64,_view:u64) {
+    provide { Apple } {
+        let cancel = sel == Apple.selector(c"webViewDidClose:").raw
+        login_finish(Cocoa { raw:receiver },if cancel { 2 } else { 3 },.None)
+    }
+}

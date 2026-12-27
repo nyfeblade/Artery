@@ -47,6 +47,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_files.py "$app"
     python3 tests/blood_sites.py "$app"
     python3 tests/blood_bookmarks.py "$app"
+    python3 tests/blood_login.py "$app"
     python3 tests/blood_profile.py "$app"
 fi
 dest="$PWD/.build/Artery Blood.app"

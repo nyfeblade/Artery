@@ -1,0 +1,229 @@
+namespace artery
+
+pub fn Trial.check_logins(mut t:Trial,mut windows:Vec<NativeWindow>,sys:SystemBridge,cold:bool)
+    needs { Apple,SystemSessions,LoginFixture,std.sys.Stdio } {
+    assert fixture_port() != 0 && sys.enabled
+    let base = t.base
+    let stage = t.stage
+    t.ticks += 1
+    if t.ticks == 1 { std.sys.Stdio.eprintln("Login step $stage") }
+    if t.ticks == 500 {
+        let active = sys.active.is_some()
+        let code = mock_result(mock_request(sys.owner))
+        std.sys.Stdio.eprintln("Stalled at $stage, active $active, outcome $code")
+    }
+    assert t.ticks < 1100
+    if cold {
+        assert windows.is_empty()
+        if stage == 0 {
+            assert sys.waiting != 0
+            begin_login_test(sys.owner,"$base/auth/login?temporary=sample","private")
+        } else if stage == 1 {
+            if !login_ready(sys,base) || t.ticks < 20 { return }
+            let .Some(view) = sys.active else { return }
+            assert view.ephemeral
+            login_click(view,false)
+        } else {
+            let request = mock_request(sys.owner)
+            if mock_result(request) == 0 { return }
+            assert mock_result(request) == 1 && mock_address(request) == "artery-fixture://done/return?choice=1&state=sample#result"
+            assert !sys.has_work() && sys.active.is_none()
+            std.sys.Stdio.eprintln("PASS cold private sign-in through the registered handler returned the complete callback once without a regular window")
+            t.passed = true
+        }
+    } else {
+        assert windows.len() == 1
+        let b = windows[0]
+        match stage {
+            0 => windows[0].load("$base/regular")
+            1 => {
+                if !ready(b,"Browser") { return }
+                let .Some(view) = b.web() else { return }
+                t.first = view.raw
+                begin_login_test(sys.owner,"$base/auth/login?temporary=sample","regular")
+            }
+            2 => {
+                if !login_ready(sys,base) { return }
+                let .Some(login) = sys.active else { return }
+                assert !login.ephemeral && Apple.store(Apple.configuration(login.view)).raw == Apple.store(b.config).raw
+                std.sys.Stdio.eprintln("PASS regular sign-in shares the browser store and shows only the committed origin in a fixed Blood toolbar")
+                begin_login_test(sys.owner,"$base/unexpected","other")
+            }
+            3 => {
+                let .Some(other) = Apple.attached(sys.owner,Apple.selector(c"arteryOtherRequest")) else { return }
+                if mock_result(other) == 0 { return }
+                assert mock_result(other) == 2
+                LoginFixture.withdraw(sys.owner,other)
+            }
+            4 => {
+                if t.ticks < 20 { return }
+                let .Some(login) = sys.active else { assert false; return }
+                assert mock_result(mock_request(sys.owner)) == 0
+                std.sys.Stdio.eprintln("PASS a second request is declined and an unrelated withdrawal cannot end the first")
+                login_click(login,true)
+            }
+            5 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 1 && mock_address(request) == "artery-fixture://done/return?choice=2&state=sample#result"
+                std.sys.Stdio.eprintln("PASS redirected account choice returns the exact custom scheme, query and fragment")
+                begin_login_test(sys.owner,"$base/auth/immediate","regular")
+            }
+            6 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 1 && mock_address(request) == "artery-fixture://done/instant?state=sample"
+                std.sys.Stdio.eprintln("PASS immediate server redirect returns before a page commit")
+                begin_login_test(sys.owner,"$base/auth/https","https")
+            }
+            7 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 1 && mock_address(request) == "https://identity.invalid/return?state=sample#ok"
+                let .Some(matcher) = SystemSessions.matcher(request) else { assert false; return }
+                assert !Apple.matches(matcher,mock_url("https://other.invalid/return"))
+                assert !Apple.matches(matcher,mock_url("https://identity.invalid/different"))
+                std.sys.Stdio.eprintln("PASS Apple's HTTPS matcher accepts the configured host and path and rejects both mismatches")
+                begin_login_test(sys.owner,"$base/auth/isolated","private")
+            }
+            8 => {
+                if !login_ready(sys,base) || t.ticks < 35 { return }
+                let .Some(login) = sys.active else { return }
+                assert login.ephemeral && mock_result(mock_request(sys.owner)) == 0
+                assert Apple.store(Apple.configuration(login.view)).raw != Apple.store(b.config).raw
+                press(login.window,"w",13,1048576)
+            }
+            9 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 2 && sys.active.is_none()
+                std.sys.Stdio.eprintln("PASS frame, popup and download attempts cannot finish a request and Command-W cancels only the login")
+                begin_login_test(sys.owner,"$base/auth/isolated","private")
+            }
+            10 => {
+                if !login_ready(sys,base) { return }
+                LoginFixture.withdraw(sys.owner,mock_request(sys.owner))
+            }
+            11 => {
+                if sys.active.is_some() { return }
+                assert mock_result(mock_request(sys.owner)) == 0
+                std.sys.Stdio.eprintln("PASS a caller withdrawal retires its private window without a reply")
+                begin_login_test(sys.owner,"$base/auth/login?temporary=sample","regular")
+            }
+            12 => {
+                if !login_ready(sys,base) { return }
+                let .Some(login) = sys.active else { return }
+                Apple.simulate_termination(login.ticket,login.view)
+            }
+            13 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 3 && sys.active.is_none()
+                std.sys.Stdio.eprintln("PASS WebKit termination fails just the current request")
+                begin_login_test(sys.owner,"$base/auth/attachment","regular")
+            }
+            14 | 15 | 16 | 17 | 18 | 19 | 20 => {
+                let request = mock_request(sys.owner)
+                if mock_result(request) == 0 { return }
+                assert mock_result(request) == 3 && sys.active.is_none()
+                if stage == 14 { begin_login_test(sys.owner,"$base/unexpected","headers") }
+                else if stage == 15 { begin_login_test(sys.owner,"$base/unexpected","missing") }
+                else if stage == 16 { begin_login_test(sys.owner,"http://identity.invalid","regular") }
+                else if stage == 17 { begin_login_test(sys.owner,"https://user@identity.invalid","regular") }
+                else if stage == 18 { begin_login_test(sys.owner,"https://identity.invalid/return","https") }
+                else if stage == 19 { begin_login_test(sys.owner,"https://mmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.mmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.test","regular") }
+                else {
+                    std.sys.Stdio.eprintln("PASS attachments, additional headers, absent matcher, HTTP, userinfo, initial callback and overwide origins fail")
+                    begin_login_test(sys.owner,"$base/auth/login?temporary=sample","regular")
+                }
+            }
+            21 => {
+                if !login_ready(sys,base) { return }
+                let .Some(login) = sys.active else { return }
+                let area = Apple.bounds(login.root)
+                let point = Apple.absolute(login.root,Point {
+                    x:area.w-50.0,y:if Apple.flipped(login.root) { 26.0 } else { area.h-26.0 }
+                },.None)
+                for kind in [1u64,2u64] {
+                    let event = Apple.mouse_event(Apple.event_class(),kind,point,0,Apple.clock(8).to_f64()/1000000000.0,
+                        Apple.window_number(login.window),.None,1,1,1.0)
+                    Apple.post(Apple.app(Apple.application_class()),event,false)
+                }
+            }
+            22 => {
+                if mock_result(mock_request(sys.owner)) == 0 { return }
+                assert mock_result(mock_request(sys.owner)) == 2
+                let .Some(page) = b.web() else { assert false; return }
+                assert t.first == page.raw && ready(b,"Browser") && !b.covered
+                assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                    w.session.tabs.len() == 1 && w.library.history.len() == 1 && w.library.saved.is_empty()
+                }
+                std.sys.Stdio.eprintln("PASS clicking Blood Cancel leaves the original page, session and history intact")
+                t.passed = true
+                windows[0].running = false
+            }
+            _ => assert false
+        }
+    }
+    t.stage += 1
+    t.ticks = 0
+}
+
+// The Python driver asks Launch Services to open links in this exact
+// re-signed app, including after the last regular window closes.
+pub fn Trial.check_links(mut t:Trial,mut windows:Vec<NativeWindow>)
+    needs { Apple,SystemSessions,objc.BlockRuntime,std.sys.Stdio } {
+    assert fixture_port() != 0
+    let base = t.base
+    let stage = t.stage
+    t.ticks += 1
+    if t.ticks == 1 { std.sys.Stdio.eprintln("Links step $stage") }
+    assert t.ticks < 1700
+    match stage {
+        0 => {
+            if !ready(windows[0],"First link") { return }
+            let b = windows[0]
+            assert !b.temporary && b.pages.len() == 1 && b.pages[0].address == "$base/cold?from=other#alpha"
+            for value in ["javascript:void(0)","file:///tmp/test","about:blank","https://name@example.test/",
+                "https://host.test:0","https://host.test:65536","search words","https://bad\\host.test"] {
+                let text = apple_string(value)
+                assert system_link(text).is_none()
+                Apple.release(text)
+            }
+            t.first = b.pages[0].view.raw
+            std.sys.Stdio.eprintln("PASS cold launch accepts a web link with query and fragment and rejects invalid addresses")
+            std.sys.Stdio.eprintln("SEND WARM")
+        }
+        1 => {
+            if !ready(windows[0],"Second link") { return }
+            let b = windows[0]
+            assert b.pages.len() == 2 && b.pages[0].view.raw == t.first && b.pages[0].finishes == 1
+            assert b.pages[1].address == "$base/warm?mode=app#beta"
+            std.sys.Stdio.eprintln("PASS a running browser opens the external URL in a new tab without replacing its first live page")
+            windows[0].act(Request { name:"private" })
+        }
+        2 => {
+            if windows.len() != 2 { return }
+            assert windows[1].temporary
+            windows[0].running = false
+        }
+        3 => {
+            if windows.len() != 1 { return }
+            assert windows[0].temporary && windows[0].pages.is_empty()
+            std.sys.Stdio.eprintln("SEND PRIVATE")
+        }
+        4 => {
+            if windows.len() != 2 || !ready(windows[1],"Third link") { return }
+            assert windows[0].temporary && windows[0].pages.is_empty() && !windows[1].temporary
+            assert windows[1].pages.len() == 1 && windows[1].pages[0].address == "$base/third"
+            assert std.hot.with_box<Window,bool>(windows[1].handle) { w => w.session.tabs.len() == 3 }
+            std.sys.Stdio.eprintln("PASS external link with only a private window open restores regular tabs and leaves the private window empty")
+            windows[0].running = false
+            windows[1].running = false
+            t.passed = true
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+}

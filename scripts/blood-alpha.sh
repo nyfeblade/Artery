@@ -12,7 +12,8 @@ tree=$(git write-tree)
 echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/toolchain.sh \
-    tests/blood_host.py tests/blood_profile.py tests/blood_files.py tests/blood_sites.py tests/blood_bookmarks.py tests/blood_extensions.py tests/extensions/fixture \
+    tests/blood_host.py tests/blood_profile.py tests/blood_files.py tests/blood_sites.py tests/blood_bookmarks.py \
+    tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/extensions/fixture \
     docs/blood-host.md docs/results/blood-host \
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"

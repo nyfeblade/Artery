@@ -1,0 +1,227 @@
+namespace artery
+
+// AuthenticationServices supplies requests. Foundation delivers ordinary
+// Get URL Apple events to a separate queue. Neither path borrows a scene.
+extern service SystemSessions {
+    @objc_class("ASWebAuthenticationSessionWebBrowserSessionManager") fn manager_class() -> ObjcClass
+    @objc("sharedManager") fn manager(cls:ObjcClass) -> Cocoa
+    @objc("wasLaunchedByAuthenticationServices") fn launched(manager:Cocoa) -> bool
+    @objc("sessionHandler") fn handler(manager:Cocoa) -> Option<Cocoa>
+    @objc("setSessionHandler:") fn listen(manager:Cocoa,receiver:Option<Cocoa>)
+    @objc("performSelectorOnMainThread:withObject:waitUntilDone:")
+    fn on_main(receiver:Cocoa,selector:Cocoa,request:Cocoa,wait:bool)
+    @objc("UUID") fn request_id(request:Cocoa) -> Cocoa
+    @objc("isEqual:") fn same(a:Cocoa,b:Cocoa) -> bool
+    @objc("callback") fn matcher(request:Cocoa) -> Option<Cocoa>
+    @objc("shouldUseEphemeralSession") fn temporary(request:Cocoa) -> bool
+    @objc("additionalHeaderFields") fn headers(request:Cocoa) -> Option<Cocoa>
+    @objc("completeWithCallbackURL:") fn complete(request:Cocoa,url:Cocoa)
+    @objc("cancelWithError:") fn cancel(request:Cocoa,error:Cocoa)
+    @objc_class("NSError") fn error_class() -> ObjcClass
+    @objc("errorWithDomain:code:userInfo:") fn error(cls:ObjcClass,domain:Cocoa,code:i64,info:Option<Cocoa>) -> Cocoa
+
+    @objc_class("NSAppleEventManager") fn events_class() -> ObjcClass
+    @objc("sharedAppleEventManager") fn events(cls:ObjcClass) -> Cocoa
+    @objc("setEventHandler:andSelector:forEventClass:andEventID:")
+    fn listen_links(manager:Cocoa,target:Cocoa,selector:Cocoa,kind:u32,id:u32)
+    @objc("removeEventHandlerForEventClass:andEventID:") fn stop_links(manager:Cocoa,kind:u32,id:u32)
+    @objc("paramDescriptorForKeyword:") fn parameter(event:Cocoa,key:u32) -> Option<Cocoa>
+    @objc("stringValue") fn string(descriptor:Cocoa) -> Option<Cocoa>
+    @objc("setRestorable:") fn restorable(window:Cocoa,enabled:bool)
+    @objc("activate") fn activate_app(app:Cocoa)
+    @objc("center") fn center(window:Cocoa)
+    @objc("setElementFullscreenEnabled:") fn fullscreen(preferences:Cocoa,on:bool)
+    @objc("sourceFrame") fn source(action:Cocoa) -> Cocoa
+    @objc_class("NSFont") fn font_class() -> ObjcClass
+    @objc("systemFontOfSize:weight:") fn font(cls:ObjcClass,size:f64,weight:f64) -> Cocoa
+    @objc("dictionaryWithObject:forKey:") fn attributes(cls:ObjcClass,value:Cocoa,key:Cocoa) -> Cocoa
+    @objc("sizeWithAttributes:") fn measure(s:Cocoa,attributes:Cocoa) -> Point
+    @objc("port") fn port(url:Cocoa) -> Option<Cocoa>
+
+    @c_symbol("artery_system_session") fn receive_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_system_main") fn main_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_web_link") fn link_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @c_symbol("artery_login_policy") fn policy_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    @c_symbol("artery_login_load") fn load_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @c_symbol("artery_login_failed") fn failure_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
+    @c_symbol("artery_login_closed") fn end_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_login_media") fn media_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    fn add_media(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
+}
+
+pub struct SystemBridge {
+    owner:Cocoa
+    links:Cocoa
+    waiting:u64 = 0
+    deadline:u64 = 0
+    active:Option<LoginWindow> = .None
+    enabled:bool
+}
+
+// Register before the first Blood window calls finishLaunching. Ordinary
+// links use kInternetEventClass / kAEGetURL, both 'GURL'.
+pub fn system_bridge(enabled:bool) -> SystemBridge needs { Apple,SystemSessions } {
+    let _ = Apple.app(Apple.application_class())
+    let cls = Apple.subclass(Apple.base(),c"ArterySystemSessions",0)
+    // A protocol without a linked conforming class can have no runtime
+    // object. Always install both methods and verify the manager's handler.
+    if Apple.protocol_named(c"ASWebAuthenticationSessionWebBrowserSessionHandling") is .Some(proto) {
+        assert Apple.add_protocol(cls,proto)
+    }
+    for sel in [c"beginHandlingWebAuthenticationSessionRequest:",c"cancelWebAuthenticationSessionRequest:"] {
+        assert Apple.add_event(cls,Apple.selector(sel),SystemSessions.receive_imp(),c"v@:@")
+    }
+    for sel in [c"arteryStartLogin:",c"arteryWithdrawLogin:"] {
+        assert Apple.add_event(cls,Apple.selector(sel),SystemSessions.main_imp(),c"v@:@")
+    }
+    let receive = Apple.selector(c"arteryWebLink:reply:")
+    assert Apple.add_load(cls,receive,SystemSessions.link_imp(),c"v@:@@")
+    Apple.register(cls)
+    let owner = Apple.make(cls)
+    let links = Apple.make(Apple.array())
+    Apple.attach(owner,Apple.selector(c"arteryWebLinks"),links,1)
+    if enabled {
+        SystemSessions.listen_links(SystemSessions.events(SystemSessions.events_class()),owner,receive,0x4755524c,0x4755524c)
+    }
+    let _ = register_login_delegate()
+    SystemBridge { owner,links,enabled }
+}
+
+pub fn SystemBridge.listen(mut sys:SystemBridge,slot:u64,simulate:bool) -> bool needs { Apple,SystemSessions } {
+    if !sys.enabled { return false }
+    let manager = SystemSessions.manager(SystemSessions.manager_class())
+    let cold = SystemSessions.launched(manager) || simulate
+    if cold {
+        sys.waiting = slot
+        sys.deadline = Apple.clock(8)+15000000000
+    }
+    SystemSessions.listen(manager,.Some(sys.owner))
+    if SystemSessions.handler(manager) is .Some(installed) {
+        if installed.raw == sys.owner.raw { return cold }
+    }
+    // A declined sign-in launch must never fall through to session restore.
+    sys.deadline = 0
+    cold
+}
+
+pub fn SystemBridge.release(move sys:SystemBridge) needs { Apple,SystemSessions } {
+    if sys.enabled {
+        SystemSessions.stop_links(SystemSessions.events(SystemSessions.events_class()),0x4755524c,0x4755524c)
+        SystemSessions.listen(SystemSessions.manager(SystemSessions.manager_class()),.None)
+    }
+    Apple.release(sys.links)
+    Apple.release(sys.owner)
+}
+
+pub fn system_link(text:Cocoa) -> Option<Cocoa> needs { Apple,SystemSessions } {
+    let link = read_string(text,65536)
+    if !restorable_address(link) { return .None }
+    let .Some(url) = Apple.parse(Apple.url_class(),text) else { return .None }
+    if Apple.user(url).is_some() || Apple.password(url).is_some() || Apple.host(url).is_none() { return .None }
+    if SystemSessions.port(url) is .Some(port) {
+        let n = Apple.value(port)
+        if n == 0 || n > 65535 { return .None }
+    }
+    let address = read_string(Apple.address(url),65536)
+    if visit_host(address).is_empty() { return .None }
+    .Some(url)
+}
+
+@c_fn("artery_web_link")
+pub fn receive_web_link(receiver:u64,_sel:u64,descriptor:u64,_reply:u64) {
+    provide { Apple,SystemSessions } {
+        let .Some(queue) = Apple.attached(Cocoa { raw:receiver },Apple.selector(c"arteryWebLinks")) else { return }
+        let .Some(value) = SystemSessions.parameter(Cocoa { raw:descriptor },0x2d2d2d2d) else { return }
+        let .Some(text) = SystemSessions.string(value) else { return }
+        let .Some(url) = system_link(text) else { return }
+        if Apple.count(queue) >= 256 { return }
+        Apple.push(queue,url)
+        wake_app()
+    }
+}
+
+pub fn NativeWindow.open_links(mut b:NativeWindow,queue:Cocoa) needs { Apple,objc.BlockRuntime } {
+    if b.temporary || !b.running || b.files.closing || Apple.sheet(b.window).is_some() { return }
+    let .Some(url) = Apple.first(queue) else { return }
+    let request = Apple.request(Apple.request_class(),url)
+    Apple.pop(queue,0)
+    let room = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs.len() < 20000 }
+    if !room { b.notify("Too many open tabs"); return }
+    // Never let a sender replace an in-progress page, sign-in or editor.
+    let blank = b.web().is_none() && b.recovery == 0 && !b.covered &&
+        std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.editing && d.state.field.value.is_empty() } &&
+        std.hot.with_box<Window,bool>(b.handle) { w =>
+            let tab = w.session.tabs[w.session.index(w.session.active) ?? 0]
+            tab.url.is_empty() && !tab.pinned
+        }
+    if !blank { b.act(Request { name:"new" }) }
+    b.navigate(request)
+    Apple.front(b.window,.None)
+}
+
+@c_fn("artery_system_session")
+pub fn system_session(receiver:u64,sel:u64,incoming:u64) {
+    if incoming == 0 { return }
+    provide { Apple,SystemSessions } {
+        let start = sel == Apple.selector(c"beginHandlingWebAuthenticationSessionRequest:").raw
+        let action = if start { Apple.selector(c"arteryStartLogin:") } else { Apple.selector(c"arteryWithdrawLogin:") }
+        SystemSessions.on_main(Cocoa { raw:receiver },action,Cocoa { raw:incoming },false)
+    }
+}
+
+fn login_error(request:Cocoa,cancelled:bool) needs { Apple,SystemSessions } {
+    let domain = apple_string(if cancelled { "com.apple.AuthenticationServices.WebAuthenticationSession" } else { "NSURLErrorDomain" })
+    defer Apple.release(domain)
+    let code = if cancelled { 1i64 } else { -2000i64 }
+    SystemSessions.cancel(request,SystemSessions.error(SystemSessions.error_class(),domain,code,.None))
+}
+
+// The owner retains exactly one delegate from acceptance through retirement.
+// A callback URL stays on that delegate and never enters the browser FIFO.
+pub fn login_ticket(owner:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(owner,Apple.selector(c"arteryLoginTicket"))
+}
+
+pub fn login_request(ticket:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(ticket,Apple.selector(c"arteryLoginRequest"))
+}
+
+pub fn login_outcome(ticket:Cocoa) -> u64 needs { Apple } {
+    associated_number(ticket,Apple.selector(c"arteryLoginOutcome"))
+}
+
+// 1 matched, 2 user cancellation, 3 failed, 4 caller withdrew.
+pub fn login_finish(ticket:Cocoa,code:u64,callback:Option<Cocoa>) needs { Apple } {
+    if login_outcome(ticket) != 0 { return }
+    Apple.associate(ticket,Apple.selector(c"arteryLoginResult"),callback,1)
+    set_associated_number(ticket,Apple.selector(c"arteryLoginOutcome"),code)
+    wake_app()
+}
+
+@c_fn("artery_system_main")
+pub fn system_main(receiver:u64,sel:u64,incoming:u64) {
+    provide { Apple,SystemSessions } {
+        let owner = Cocoa { raw:receiver }
+        let request = Cocoa { raw:incoming }
+        let start = sel == Apple.selector(c"arteryStartLogin:").raw
+        if login_ticket(owner) is .Some(ticket) {
+            let .Some(live) = login_request(ticket) else { return }
+            if SystemSessions.same(SystemSessions.request_id(live),SystemSessions.request_id(request)) {
+                if !start { login_finish(ticket,4,.None) }
+            } else if start { login_error(request,true) }
+            return
+        }
+        if !start { return }
+        let ticket = Apple.make(Apple.class_named(c"ArteryLoginDelegate"))
+        Apple.attach(ticket,Apple.selector(c"arteryLoginRequest"),request,1)
+        Apple.attach(owner,Apple.selector(c"arteryLoginTicket"),ticket,1)
+        Apple.release(ticket)
+        if SystemSessions.headers(request) is .Some(fields) {
+            if Apple.count(fields) != 0 { login_finish(ticket,3,.None); return }
+        }
+        let .Some(url) = Apple.url(request) else { login_finish(ticket,3,.None); return }
+        let .Some(matcher) = SystemSessions.matcher(request) else { login_finish(ticket,3,.None); return }
+        if login_origin(url).is_empty() || Apple.matches(matcher,url) { login_finish(ticket,3,.None); return }
+        wake_app()
+    }
+}

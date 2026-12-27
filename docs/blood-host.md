@@ -1,4 +1,4 @@
-# Artery Blood 0.25.0 for macOS
+# Artery Blood 0.26.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,19 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Web links and app sign-in
+
+Open an HTTP or HTTPS link with **Artery Blood** from another Mac app. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
+
+[Apple’s browser sign-in guide](https://developer.apple.com/documentation/authenticationservices/supporting-single-sign-on-in-a-web-browser-app) describes a separate path for an app to request web sign-in through the default browser. Artery registers a [handler](../native/system_sessions.blood) for one request at a time. A sign-in launch can wait up to 15 seconds for a request without opening the regular browser profile. The [sign-in window](../native/login_window.blood) shows the full committed origin above the page. Use Back or ⌘[ for an earlier step. Click **Cancel** or press ⌘W to stop.
+
+![Regular sign-in with local fixture address](results/blood-host/0.26/regular.png)
+![Private sign-in with local fixture address](results/blood-host/0.26/private.png)
+
+A regular sign-in can use and change regular WebKit cookies. A private request uses its own temporary store. The window stays out of tabs, saved pages, history and ⌘K. During navigation the page stays hidden until the new origin is ready. The [delegate](../native/login_delegate.blood) uses Apple’s matcher and the [shared Blood policy](../core/sign_in.blood) to return a matching main-frame callback once, with its query and fragment. The caller must validate the reply.
+
+Use synthetic accounts only. The normal build requires HTTPS sign-in pages with a complete origin that fits the toolbar. Requests with extra headers are rejected. Popups, downloads, file selection, media capture and extensions are unavailable in this window. Actual system dispatch from a calling app, identity providers, autofill, password saving, MFA and passkeys still need testing.
 
 ## Move bookmarks
 
@@ -144,7 +157,7 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension, file, site data, bookmark and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension, file, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
@@ -159,9 +172,20 @@ python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
 python3 tests/blood_sites.py ".build/Artery Blood.app"
 python3 tests/blood_bookmarks.py ".build/Artery Blood.app"
+python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.26 verification
+
+All [57 core tests](results/blood-host/0.26/core.log) passed under both Blood engines. The shared desktop interface still matches the checked-in declarations. The [126 host checks](results/blood-host/0.26/host.log) include 18 checks for links and sign-in. WebKit still logged ten empty-path sandbox diagnostics during download tests. The transfer checks passed. The [development executable](results/blood-host/0.26/linkage.txt) links AuthenticationServices and WebKit directly. The packaged rebuild has separate hashes.
+
+The [driver](../tests/blood_login.py) re-signs a sandboxed copy with its own container. It uses macOS Launch Services to send three ordinary web links to that exact copy. Each link reached the local server once. The third arrived with only a private window open and the two earlier pages stayed dormant. History contained just the three paths.
+
+For sign-in, the [fixture](../native/login_fixture.blood) supplies a synthetic caller through the registered handler. The local page accepts two sample account choices. Only the test copy accepts its loopback HTTP origin. The [results](results/blood-host/0.26/login.log) cover Apple's real custom scheme and HTTPS matchers, redirects, blocked frame callbacks, cancellation by mouse or keyboard, withdrawal, failure and cookie isolation. The [Blood toolbar captures](results/blood-host/0.26/toolbar.log) above use the top 52 points of the 760 × 680 window. The Mac window buttons and WebKit surface are separate layers. System delivery of a real sign-in request still needs a separate test profile with Artery selected as the default browser.
+
+In the [100-tab run](results/blood-host/0.26/palette-100.json) on a 32 GB M1 Pro on AC power with Low Power Mode off, each local document loaded once and retained its draft. ⌘K opened in 3.80 ms at the median and 7.36 ms at p95. Filtering one character took 8.86 ms at p95. Return to page confirmation took 16.18 ms at the median and 98.65 ms at p95, above the 50 ms goal. See the [timing definitions](results/blood-host/0.23/timings.md). This measures generated pages without hardware input or display latency.
 
 ## 0.25 verification
 
@@ -293,4 +317,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over site icons, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while bringing over site icons and media permissions. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.

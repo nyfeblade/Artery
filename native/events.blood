@@ -56,6 +56,9 @@ pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
     // Capture the owning window before the next event can change focus.
     provide { Apple } {
         let code = Apple.tag(Cocoa {raw:sender})
+        if Apple.key_window(Apple.app(Apple.application_class())) is .Some(key) {
+            if login_shortcut(key,Cocoa { raw:sender }) { return }
+        }
         if Apple.current_event(Apple.app(Apple.application_class())) is .Some(event) {
             if Apple.event_type(event) == 10 {
                 if Apple.event_window(event) is .Some(owner) {
@@ -73,6 +76,7 @@ pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
 pub fn command_window() -> Option<Cocoa> needs { Apple } {
     let app = Apple.app(Apple.application_class())
     if Apple.key_window(app) is .Some(window) {
+        if Apple.attached(window,Apple.selector(c"arteryLoginWindow")).is_some() { return .None }
         if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_some() { return .Some(window) }
     }
     if Apple.main_window(app) is .Some(window) {

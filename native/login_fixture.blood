@@ -1,0 +1,144 @@
+namespace artery
+
+// Only a test bundle with its own loopback identity registers this class.
+// Apple does not expose a public initializer for an incoming request. The
+// fixture implements just the request selectors consumed by our handler.
+extern service LoginFixture {
+    @c_symbol("artery_fixture_property") fn getter_imp() -> std.ffi.CFn<fn(u64,u64) -> u64>
+    @c_symbol("artery_fixture_ephemeral") fn ephemeral_imp() -> std.ffi.CFn<fn(u64,u64) -> bool>
+    @c_symbol("artery_fixture_reply") fn reply_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    fn add_getter(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @objc_class("ASWebAuthenticationSessionCallback") fn callback_class() -> ObjcClass
+    @objc("callbackWithCustomScheme:") fn custom(cls:ObjcClass,value:Cocoa) -> Cocoa
+    @objc("callbackWithHTTPSHost:path:") fn https(cls:ObjcClass,host:Cocoa,path:Cocoa) -> Cocoa
+    @objc("beginHandlingWebAuthenticationSessionRequest:") fn begin(receiver:Cocoa,request:Cocoa)
+    @objc("cancelWebAuthenticationSessionRequest:") fn withdraw(receiver:Cocoa,request:Cocoa)
+}
+
+pub fn register_login_fixture() needs { Apple,LoginFixture } {
+    assert fixture_port() != 0
+    let cls = Apple.subclass(Apple.base(),c"ArteryLoginFixture",0)
+    for key in [c"UUID",c"URL",c"callback",c"additionalHeaderFields"] {
+        assert LoginFixture.add_getter(cls,Apple.selector(key),LoginFixture.getter_imp(),c"@@:")
+    }
+    assert Apple.add_action(cls,Apple.selector(c"shouldUseEphemeralSession"),LoginFixture.ephemeral_imp(),c"B@:")
+    for key in [c"completeWithCallbackURL:",c"cancelWithError:"] {
+        assert Apple.add_event(cls,Apple.selector(key),LoginFixture.reply_imp(),c"v@:@")
+    }
+    Apple.register(cls)
+}
+
+@c_fn("artery_fixture_property")
+pub fn fixture_property(receiver:u64,sel:u64) -> u64 {
+    provide { Apple } {
+        if Apple.attached(Cocoa { raw:receiver },Cocoa { raw:sel }) is .Some(value) { value.raw } else { 0u64 }
+    }
+}
+
+@c_fn("artery_fixture_ephemeral")
+pub fn fixture_ephemeral(receiver:u64,sel:u64) -> bool {
+    provide { Apple } { associated_number(Cocoa { raw:receiver },Cocoa { raw:sel }) != 0 }
+}
+
+@c_fn("artery_fixture_reply")
+pub fn fixture_reply(receiver:u64,sel:u64,result:u64) {
+    provide { Apple } {
+        let request = Cocoa { raw:receiver }
+        assert result != 0 && mock_result(request) == 0
+        let callback = sel == Apple.selector(c"completeWithCallbackURL:").raw
+        let value = Cocoa { raw:result }
+        let code = 1u64
+        if !callback {
+            let domain = read_string(Apple.error_domain(value),128)
+            let number = Apple.error_code(value)
+            if number == 1 && domain == "com.apple.AuthenticationServices.WebAuthenticationSession" { code = 2 }
+            else { assert number == -2000 && domain == "NSURLErrorDomain"; code = 3 }
+        }
+        set_associated_number(request,Apple.selector(c"arteryFixtureResult"),code)
+        if callback { Apple.attach(request,Apple.selector(c"arteryFixtureURL"),value,1) }
+    }
+}
+
+pub fn mock_result(request:Cocoa) -> u64 needs { Apple } {
+    associated_number(request,Apple.selector(c"arteryFixtureResult"))
+}
+
+pub fn mock_request(owner:Cocoa) -> Cocoa needs { Apple } {
+    let request = Apple.attached(owner,Apple.selector(c"arteryFixtureRequest"))
+    assert request.is_some()
+    request ?? owner
+}
+
+pub fn mock_address(request:Cocoa) -> str needs { Apple } {
+    let .Some(url) = Apple.attached(request,Apple.selector(c"arteryFixtureURL")) else { return "" }
+    read_string(Apple.address(url),4096)
+}
+
+pub fn mock_url(value:str) -> Cocoa needs { Apple } {
+    let text = apple_string(value)
+    defer Apple.release(text)
+    let parsed = Apple.parse(Apple.url_class(),text)
+    assert parsed.is_some()
+    parsed ?? text
+}
+
+pub fn begin_login_test(owner:Cocoa,address:str,variant:str) needs { Apple,LoginFixture,SystemSessions } {
+    assert fixture_port() != 0
+    let manager = SystemSessions.manager(SystemSessions.manager_class())
+    let .Some(handler) = SystemSessions.handler(manager) else { assert false; return }
+    assert handler.raw == owner.raw
+    let request = Apple.make(Apple.class_named(c"ArteryLoginFixture"))
+    defer Apple.release(request)
+    Apple.attach(request,Apple.selector(c"UUID"),Apple.new_uuid(Apple.uuid_class()),1)
+    Apple.attach(request,Apple.selector(c"URL"),mock_url(address),1)
+    set_associated_number(request,Apple.selector(c"shouldUseEphemeralSession"),if variant == "private" { 1 } else { 0 })
+    let scheme = apple_string("artery-fixture")
+    let host = apple_string("identity.invalid")
+    let path = apple_string("/return")
+    defer Apple.release(path)
+    defer Apple.release(host)
+    defer Apple.release(scheme)
+    if variant != "missing" {
+        let matcher = if variant == "https" { LoginFixture.https(LoginFixture.callback_class(),host,path) }
+            else { LoginFixture.custom(LoginFixture.callback_class(),scheme) }
+        Apple.attach(request,Apple.selector(c"callback"),matcher,1)
+    }
+    if variant == "headers" {
+        let fields = SystemSessions.attributes(Apple.dict_class(),scheme,host)
+        Apple.attach(request,Apple.selector(c"additionalHeaderFields"),fields,1)
+    }
+    Apple.attach(owner,Apple.selector(if variant == "other" { c"arteryOtherRequest" } else { c"arteryFixtureRequest" }),request,1)
+    LoginFixture.begin(handler,request)
+}
+
+pub fn login_ready(sys:SystemBridge,base:str) -> bool needs { Apple } {
+    let .Some(window) = sys.active else { return false }
+    if window.origin.is_empty() || Apple.loading(window.view) || Apple.hidden(window.view) { return false }
+    assert window.origin == base
+    assert Apple.frame(window.view).h+sign_in_height().to_f64() == Apple.bounds(window.root).h
+    assert Apple.persistent(Apple.store(Apple.configuration(window.view))) != window.ephemeral
+    let ok = std.hot.with_box<Desktop,bool>(window.slot) { d =>
+        d.state.sign_in && d.state.site == base && !d.state.editing && !d.state.palette.visible()
+    }
+    assert ok
+    let .Some(title) = Apple.title(window.window) else { assert false; return false }
+    assert read_string(title,100) == (if window.ephemeral { "Private sign-in" } else { "Sign in" })
+    true
+}
+
+pub fn login_click(window:LoginWindow,second:bool) needs { Apple } {
+    // Centers of the two anchor rows in tests/app-login.html.
+    let view = window.view
+    let box = Apple.bounds(view)
+    let y = box.h/2.0+(if second { 57.0 } else { -5.0 })
+    let point = Apple.absolute(view,Point { x:box.w/2.0,y:if Apple.flipped(view) { y } else { box.h-y } },.None)
+    let .Some(parent) = Apple.parent(window.root) else { assert false; return }
+    let .Some(hit) = Apple.hit(window.root,Apple.relative(parent,point,.None)) else { assert false; return }
+    assert Apple.inside(hit,view)
+    let _ = Apple.focus(window.window,view)
+    for kind in [1u64,2u64] {
+        let event = Apple.mouse_event(Apple.event_class(),kind,point,0,Apple.clock(8).to_f64()/1000000000.0,
+            Apple.window_number(window.window),.None,1,1,1.0)
+        if kind == 1 { Apple.down(hit,event) } else { Apple.up(hit,event) }
+    }
+}
