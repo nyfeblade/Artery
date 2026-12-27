@@ -13,18 +13,40 @@ from pathlib import Path
 
 
 class Pages(http.server.BaseHTTPRequestHandler):
+    detached = threading.Event()
+
     def do_GET(self):
+        # The keyboard trial navigates to /three only after detaching /two.
+        # A window can already be covered when a tab is removed, in which
+        # case WebKit sends no new document visibility change.
+        if self.path == "/draft":
+            if not self.detached.wait(12):
+                self.send_error(408)
+                return
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/three":
+            self.detached.set()
         snippets = {
             "/one": "<script>document.title='Field Notes '+(6*7)</script>",
             "/two": """<title>Café — 東京</title><script>
-                document.addEventListener('visibilitychange', () => {
-                  if (document.hidden) {
-                    history.replaceState(null, '', '#saved')
-                    document.title = 'Draft saved'
-                  } else document.title = 'Café — 東京'
+                fetch('/draft').then(response => {
+                  if (response.status !== 204) return
+                  history.replaceState(null, '', '#saved')
+                  document.title = 'Draft saved'
                 })
                 </script>""",
             "/three": "<title>Paper</title>",
+            "/find": """<title>Upper</title>
+                <style>body{margin:0} p{margin:0;height:2200px;padding:65px}</style>
+                <p>Pearlite · Café 東京</p>
+                <p>Pearlite</p>
+                <script>
+                  document.addEventListener('scroll', () => {
+                    document.title = scrollY > 1000 ? 'Lower' : 'Upper'
+                  })
+                </script>""",
         }
         color = "#13141b"
         if self.path in ("/west", "/east"):
@@ -98,10 +120,11 @@ class Pages(http.server.BaseHTTPRequestHandler):
 with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
-    split = len(sys.argv) > 2 and sys.argv[2] == "split"
-    if split:
-        args.append("split")
-    count = int(sys.argv[2]) if len(sys.argv) > 2 and not split else 0
+    workload = sys.argv[2] if len(sys.argv) > 2 else ""
+    scripted = workload in ("split", "find")
+    if scripted:
+        args.append(workload)
+    count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
     else:

@@ -63,6 +63,17 @@ pub fn Library.record(mut lib: Library, move item: Link) -> bool {
     true
 }
 
+// WebKit can deliver the title after the navigation finished. Only fill
+// a missing title in place. A deleted visit must stay deleted and a late
+// update must never move an old page to the front of history.
+pub fn Library.complete_title(mut lib:Library, move item:Link) -> bool {
+    if item.title.is_empty() || !item.valid() || item.url.contains("?") || item.url.contains("#") { return false }
+    let .Some(i) = link_index(lib.history,item.url) else { return false }
+    if !lib.history[i].title.is_empty() { return false }
+    lib.history[i].title = move item.title
+    true
+}
+
 pub fn Library.bookmark(mut lib: Library, move item: Link) -> bool {
     if !item.valid() || lib.saved.len() >= saved_limit() || link_index(lib.saved,item.url).is_some() { return false }
     lib.saved.push(move item)

@@ -1,12 +1,14 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.18.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.19.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
-The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including downloads, find on page and extension access. The feature guide below describes that alpha.
+Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
+
+The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including downloads, site icons and extension access. The feature guide below describes that alpha.
 
 ## Build and run
 
@@ -24,6 +26,8 @@ Build and test the Blood host from a checkout containing `native/`.
 scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
+
+To package the Blood build from a full checkout, run `scripts/blood-alpha.sh` after fetching dependencies. It packages the Git index, including staged changes. It extracts the source ZIP, builds offline, runs the app tests, then verifies the signed app inside the binary ZIP. The last line gives the new output folder under `.build/`. Unstaged edits and untracked files stay out of the package.
 
 To build the desktop alpha, run
 

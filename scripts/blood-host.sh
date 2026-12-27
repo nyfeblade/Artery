@@ -34,6 +34,7 @@ codesign --verify --deep --strict --verbose "$app"
 if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" split
+    python3 tests/blood_host.py "$bin" find
     python3 tests/blood_profile.py "$app"
 fi
 dest="$PWD/.build/Artery Blood.app"

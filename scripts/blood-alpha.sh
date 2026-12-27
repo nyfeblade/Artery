@@ -1,0 +1,56 @@
+#!/bin/bash
+# Package the Git index, then compile and test only the extracted source.
+# Both the source and the executable are local development artifacts.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/toolchain.sh
+mkdir -p .build
+stage=$(mktemp -d "$PWD/.build/blood-alpha.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage"/{snapshot,unpacked,release}
+tree=$(git write-tree)
+echo "Packaging Git tree $tree"
+git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
+    native core scripts/blood-host.sh scripts/toolchain.sh \
+    tests/blood_host.py tests/blood_profile.py docs/blood-host.md docs/results/blood-host \
+    | tar -xf - -C "$stage/snapshot"
+cd "$stage"
+mv snapshot Artery-Blood
+if [[ -n "$(find Artery-Blood \( -type l -o -name '*.swift' -o -name '*.rs' -o -name '*.dylib' \) -print)" ]]; then
+    echo "Unexpected files in standalone source" >&2
+    exit 1
+fi
+cat >Artery-Blood/README.md <<'GUIDE'
+# Artery Blood
+
+See the [build guide and test results](docs/blood-host.md). This archive contains the standalone Blood host and shared core.
+
+Use test pages only. Regular windows save tabs, history, bookmarks and site data locally. Press ⇧⌘N for a private window.
+
+```sh
+blood pkg fetch
+scripts/blood-host.sh --test
+open ".build/Artery Blood.app"
+```
+GUIDE
+zip -q -X -r release/Artery-Blood-source.zip Artery-Blood
+unzip -q release/Artery-Blood-source.zip -d unpacked
+diff -qr Artery-Blood unpacked/Artery-Blood
+(
+    cd unpacked/Artery-Blood
+    blood pkg fetch --offline
+    scripts/blood-host.sh --test
+    mv ".build/Artery Blood.app" "$stage/release/"
+)
+cd release
+app="Artery Blood.app"
+version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+ditto -c -k --keepParent "$app" Artery-Blood-mac-arm64.zip
+ditto -x -k Artery-Blood-mac-arm64.zip "$stage/check"
+diff -qr "$app" "$stage/check/$app"
+codesign --verify --deep --strict "$stage/check/$app"
+shasum -a 256 *.zip >SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+out=$(mktemp -d "$stage/../Artery-Blood-$version.XXXXXXXX")
+mv "$app" *.zip SHA256SUMS "$out/"
+(cd "$out" && pwd -P)

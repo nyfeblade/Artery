@@ -38,6 +38,8 @@ pub struct NativeWindow {
     peer_busy:bool = false
     peer_tint:u64 = 0
     open_editor:bool = false
+    find_owner:u64 = 0
+    find_document:u64 = 0
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
@@ -157,7 +159,7 @@ priv fn authority(url:str) -> str {
     url.split("/")[2].split("?")[0].split("#")[0].clone()
 }
 
-pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
+pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
     let contrast = Apple.contrast(Apple.workspace(Apple.workspace_class()))
     let dark = b.look.mode == 2
     if b.look.mode == 0 {
@@ -195,9 +197,10 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
         let finished = b.pages[i].finishes
         let events = b.pages[i].read_events()
         if !active && !beside && !events { continue }
-        if b.pages[i].refresh(b.handle) || events { b.dirty = true }
-        if !b.temporary && finished != b.pages[i].finishes && b.pages[i].remember(b.handle) {
-            b.library_dirty = true
+        if b.pages[i].refresh(b.handle) || events {
+            b.dirty = true
+            let arrived = finished != b.pages[i].finishes
+            if !b.temporary && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
         }
         if active {
             busy = Apple.loading(b.pages[i].view)
@@ -207,6 +210,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
             if adaptive { peer_tint = b.pages[i].tint() }
         }
     }
+    b.check_find()
     if busy != b.busy || b.tint != tint || peer_busy != b.peer_busy || b.peer_tint != peer_tint {
         b.dirty = true
         b.busy = busy

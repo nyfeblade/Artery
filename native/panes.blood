@@ -8,7 +8,13 @@ pub fn NativeWindow.view_for(b:NativeWindow,id:u64) -> Option<Cocoa> {
 
 priv fn NativeWindow.column(b:NativeWindow,id:u64,rect:Rect) needs { Apple } {
     let .Some(view) = b.view_for(id) else { return }
-    Apple.set_frame(view,rect)
+    let frame = rect
+    if id == b.find_owner {
+        let bar = find_height().to_f64()
+        if Apple.flipped(b.root) { frame.y += bar }
+        frame.h = std.num.max(0.0,frame.h-bar)
+    }
+    Apple.set_frame(view,frame)
     if Apple.parent(view).is_none() { Apple.add(b.root,view) }
 }
 

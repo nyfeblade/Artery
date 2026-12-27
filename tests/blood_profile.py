@@ -38,7 +38,12 @@ class Pages(http.server.BaseHTTPRequestHandler):
         if self.path == "/first?token=test":
             script = "localStorage.setItem('regular','true')"
         elif self.path == "/second":
-            script = "if(localStorage.getItem('regular')!=='true')document.title='Missing'"
+            # Delay title delivery until after didFinishNavigation. The late
+            # value must be persisted by this run, even before the next visit.
+            titles[self.path] = ""
+            script = """window.addEventListener('load', () => setTimeout(() => {
+                document.title = localStorage.getItem('regular') === 'true' ? 'Second' : 'Missing'
+            }, 120))"""
         elif self.path == "/private":
             script = "if(localStorage.getItem('regular')!==null)document.title='Leak'"
         body = f"<title>{titles[self.path]}</title><script>{script}</script>".encode()
@@ -89,8 +94,16 @@ def check(app, port):
     assert all((f.stat().st_mode & 0o777) == 0o600 for f in root.iterdir())
     links = json.loads(library.read_bytes())
     assert links["history"][0]["url"].endswith("/first")
+    assert links["history"][0]["title"] == "127.0.0.1"
+    assert links["history"][1]["title"] == "Second"
+    assert library.read_bytes() == (root / "library-v1.json.recovery").read_bytes()
+    print("PASS delayed page title in both history files and query-bearing title redaction", flush=True)
     assert links["saved"][0]["url"].endswith("/first?token=test#part")
     print("PASS autosave, clean ⌘Q, pins, selection, preferences, ⌘D and history redaction", flush=True)
+    assert "FIND OPEN" in seed
+    assert all(b"silentneedle" not in f.read_bytes() for f in root.iterdir() if f.is_file())
+    assert all("silentneedle" not in url for url in visits)
+    print("PASS quit with Find open keeps the query out of Artery archives and fixture URLs", flush=True)
 
     visits.clear()
     with tempfile.TemporaryFile(mode="w+t") as log:
@@ -103,7 +116,10 @@ def check(app, port):
             assert proc.poll() is None and marker.read_bytes() == b"\1"
             before = {f.name: f.read_bytes() for f in root.iterdir()}
             run("locked")
-            assert before == {f.name: f.read_bytes() for f in root.iterdir()}
+            after = {f.name: f.read_bytes() for f in root.iterdir()}
+            assert before == after, [
+                name for name in before.keys() | after.keys() if before.get(name) != after.get(name)
+            ]
             print("PASS lazy relaunch, WebKit storage across launches, ⇧⌘N isolation and writer exclusion", flush=True)
         finally:
             if proc.poll() is None:

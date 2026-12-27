@@ -17,20 +17,27 @@ pub struct Desktop {
 // AppKit pump. WebKit and native menus can call back into the session.
 @export("artery_desktop")
 pub fn desktop(private_mode: bool) -> u64 {
-    provide { ui.WindowHost } {
-        let mode = ui.SurfaceMode.Standard { tabbed: true, min_w_pt: 720.0, min_h_pt: 440.0 }
-        let shell = ui.Window.open(1180.0,760.0,"Artery",.Light,mode)
-        if !shell.is_open() { return 0 }
-        let d = Desktop {
-            shell
-            state: Chrome { private_mode }
-            scene: ui.Scene.open<Intent>(512,1180.0,760.0)
-        }
-        for _ in 0..512 {
-            d.events.push(ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
-        }
-        std.hot.box_new(move d)
+    provide { ui.WindowHost } { open_desktop(private_mode,.Visible) }
+}
+
+// Store fixtures exercise real windows, WebKit and the editor without
+// repeatedly bringing each short-lived process to the front.
+@derive(Copy)
+pub enum DesktopStartup { Visible, ProfileTest }
+
+pub fn open_desktop(private_mode:bool,start:DesktopStartup) -> u64 needs { ui.WindowHost } {
+    let mode = ui.SurfaceMode.Standard { start_hidden:start is .ProfileTest, tabbed: true, min_w_pt: 720.0, min_h_pt: 440.0 }
+    let shell = ui.Window.open(1180.0,760.0,"Artery",.Light,mode)
+    if !shell.is_open() { return 0 }
+    let d = Desktop {
+        shell
+        state: Chrome { private_mode }
+        scene: ui.Scene.open<Intent>(512,1180.0,760.0)
     }
+    for _ in 0..512 {
+        d.events.push(ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    }
+    std.hot.box_new(move d)
 }
 
 @export("artery_nswindow")
@@ -148,6 +155,7 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
         reveal_tab(mut d,tiles,old_tiles != tiles)
     }
     update_tab_window(mut d)
+    if changed { d.state.find = FindField {} }
     if changed || (flags.page && !flags.editor && d.state.editing) {
         d.state.editing = false
         d.state.field.set("")

@@ -37,6 +37,7 @@ pub struct Trial {
     passed:bool = false
     live:u64 = 0
     split_check:bool = false
+    find_check:bool = false
     loaded:u64 = 0
     checked:u64 = 0
     began:u64 = 0
@@ -46,12 +47,18 @@ pub struct Trial {
 
 // Wait until the field shows the previous ASCII byte before posting the
 // next one. The test never edits a Blood model to simulate a key.
-pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple } {
+pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple,std.sys.Stdio } {
     let value = std.hot.with_box<Desktop,str>(b.slot) { d =>
         if palette { d.state.palette.query.value.clone() } else { d.state.field.value.clone() }
     }
     if value.len() < t.typed { return false }
-    assert text.starts_with(value) && value.len() == t.typed
+    if !text.starts_with(value) || value.len() != t.typed {
+        let stage = t.stage
+        let typed = t.typed
+        let count = value.len()
+        std.sys.Stdio.eprintln("Unexpected field at step $stage, expected $typed bytes and received $count")
+        assert false
+    }
     if value == text {
         t.typed = 0
         return true
@@ -62,7 +69,7 @@ pub fn Trial.type_in(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool n
     false
 }
 
-pub fn Trial.submit(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple } {
+pub fn Trial.submit(mut t:Trial,b:NativeWindow,text:str,palette:bool) -> bool needs { Apple,std.sys.Stdio } {
     if !t.type_in(b,text,palette) { return false }
     press(b.window,"\r",36,0)
     true
@@ -74,10 +81,11 @@ pub fn ready(b:NativeWindow, text:str) -> bool needs { Apple } {
     item.title == text && item.finishes > 0 && item.commits > 0 && !Apple.loading(item.view)
 }
 
-pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
+pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     t.ticks += 1
     if t.split_check { return t.exercise_panes(mut b) }
+    if t.find_check { return t.exercise_find(mut b) }
     if t.live != 0 { return t.exercise_tabs(mut b) }
     let at = t.stage
     if t.ticks == 1150 {
@@ -137,13 +145,14 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
             assert Apple.zoom(b.pages[0].view) > 1.0
             let pinned = std.hot.with_box<Window,bool>(b.handle) { w => w.session.tabs[0].pinned }
             assert pinned
-            if b.pages[1].title != "Draft saved" || b.pages[1].address != "$base/two#saved" { return false }
-            assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].commits == 1
-            std.sys.Stdio.eprintln("PASS title and URL updates from a detached tab without reloading")
+            assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].title == "Café — 東京"
             b.load("$base/three")
         }
         9 => {
             if !ready(b,"Paper") { return false }
+            if b.pages[1].title != "Draft saved" || b.pages[1].address != "$base/two#saved" { return false }
+            assert Apple.parent(b.pages[1].view).is_none() && b.pages[1].commits == 1
+            std.sys.Stdio.eprintln("PASS title and URL updates from a detached tab without reloading")
             assert Apple.has_back(b.pages[0].view)
             Apple.activate(b.menu,9)
         }
@@ -158,8 +167,8 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
         }
         12 => {
             if b.pages.len() > 1 { return false }
-            assert b.pages.len() == 1
-            if !ready(b,"Café — 東京") { return false }
+            assert b.pages.len() == 1 && b.pages[0].commits == 1
+            if !ready(b,"Draft saved") { return false }
             press(b.window,"T",17,1179648)
         }
         13 => {
@@ -197,7 +206,7 @@ pub fn Trial.step(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.
 
 // Check each page after WebKit has detached and reattached it. The local
 // document can report success only after checking its input and its DOM.
-priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,std.sys.Stdio } {
+priv fn Trial.exercise_tabs(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     assert t.live == 2 || t.live == 10 || t.live == 100
     if t.ticks == 100 || t.ticks == 300 {
         let id = b.active
@@ -269,7 +278,7 @@ pub fn fixture_port() -> u64 needs { Apple } {
     if port > 1024 && port <= 65535 { port } else { 0 }
 }
 
-pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str) -> bool needs { Apple,std.sys.Stdio } {
+pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
     let base = t.base
     let stage = t.stage
     t.ticks += 1
@@ -321,6 +330,15 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             3 => {
                 if !ready(b,"Second") || p.due != 0 || p.pending || b.library_dirty || p.tabs.dirty { return false }
                 assert p.tabs.primary.exists && p.links.primary.exists
+                press(b.window,"f",3,1048576)
+            }
+            4 => {
+                if !find_state(b,"",.Idle) { return false }
+                enter_find_text(b,"silentneedle")
+            }
+            5 => {
+                if !find_state(b,"silentneedle",.Missing) { return false }
+                std.sys.Stdio.eprintln("FIND OPEN")
                 t.passed = true
                 press(b.window,"q",12,1048576)
             }
@@ -392,7 +410,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             }
             if scenario == "hold" {
                 assert b.recovery == 0 && b.pages.len() == 1
-                if !ready(b,"Second") { return false }
+                if !ready(b,"Second") || p.pending || p.due != 0 || p.tabs.dirty || p.links.dirty { return false }
                 press(b.window,"N",45,1179648)
                 std.sys.Stdio.eprintln("READY")
             } else {

@@ -36,7 +36,7 @@ priv fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
 
 priv fn supported(command:str) -> bool {
     match command {
-        "find" | "devices" | "downloads" | "sites" => false
+        "devices" | "downloads" | "sites" => false
         "importBookmarks" | "exportBookmarks" | "undoBookmarks" | "sessionFolder" => false
         _ => true
     }
@@ -69,11 +69,14 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
     b.dirty = true
 }
 
-pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
+pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
     let cmd = if r.name == "toggleSplit" {
         if b.split.left == 0 { "chooseSplit" } else { "exitSplit" }
     } else { r.name.clone() }
     let id = if r.id == 0 { b.active } else { r.id }
+    if b.find_owner != 0 && !is_find(cmd) && !cmd.starts_with("zoom") && cmd != "bookmark" {
+        b.end_find(true)
+    }
     if cmd == "restoreFocus" || cmd == "page" {
         b.overlay(false)
         b.focus_page()
@@ -95,7 +98,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
         b.overlay(false)
     }
-    if pane_command(cmd) {
+    if is_find(cmd) {
+        b.find_command(cmd,id)
+    } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
@@ -143,12 +148,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple } {
 
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
-priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,ui.WindowHost } {
+priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
     if b.dirty { b.refresh() }
     b.act(item)
 }
 
-pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
+pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
     b.pane_input()
     let d = std.hot.box_take<Desktop>(b.slot)
     let items = move d.state.outbox

@@ -6,6 +6,9 @@ pub enum Intent {
     Action { name: str, id: u64 = 0 }
     Edit { change: ui.FieldChange }
     FocusPalette
+    FocusFind
+    RetainFind
+    FindEdit { change: ui.FieldChange }
     Pick { event: PickerEvent }
     Design { event: ControlEvent }
     Menu { event: ControlEvent }
@@ -48,6 +51,7 @@ pub struct Chrome {
     bookmarked: bool = false
     copied: bool = false
     notice_kind: u64 = 0
+    find: FindField = FindField {}
     field: ui.TextField = ui.TextField {}
     editing: bool = false
     private_mode: bool = false
@@ -68,6 +72,12 @@ pub struct Chrome {
 pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) -> ui.Cmds<Intent> {
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
+        .RetainFind => cmds.focus(find_id(s.look.layout))
+        .FocusFind => {
+            s.begin_find()
+            if s.find.owner != 0 { cmds.focus(find_id(s.look.layout)) }
+        }
+        .FindEdit { change } => s.find_edit(change)
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
@@ -134,6 +144,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
             "exitSplit" => "Exit split view", "swapPanes" => "Swap panes", "tabs" => "Search tabs",
+            "findNext" => "Next match", "findPrevious" => "Previous match", "endFind" => "Close Find",
             "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
             "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",

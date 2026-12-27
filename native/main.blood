@@ -15,7 +15,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         let scenario = if fixture != 0 && check == "--verify-store" { std.sys.Env.arg(1) ?? "" } else { "" }
         if fixture != 0 && scenario.is_empty() { return }
 
-        let slot = desktop(temporary)
+        let startup:DesktopStartup = if fixture != 0 { .ProfileTest } else { .Visible }
+        let slot = open_desktop(temporary,startup)
         assert slot != 0
         let target = native_class()
         register_divider()
@@ -40,7 +41,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
 
         let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
         let test_port = if fixture == 0 { port } else { fixture }
-        let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split" }
+        let trial = Trial { base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,split_check:workload == "split",find_check:workload == "find" }
         let child = Trial { base:trial.base.clone() }
         if fixture != 0 {
             let folder = profile.folder
@@ -108,7 +109,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     }
                 }
                 if add_private && !windows.is_empty() {
-                    let other = desktop(true)
+                    let other = open_desktop(true,startup)
                     if other != 0 {
                         let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
                         view.update_menu()

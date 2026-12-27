@@ -34,7 +34,10 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Swap Panes",command:"swapPanes" },
         Shortcut { title:"Equalize Panes",command:"equalPanes" },
         Shortcut { title:"Widen Current Pane",command:"widenPane" },
-        Shortcut { title:"Narrow Current Pane",command:"narrowPane" }
+        Shortcut { title:"Narrow Current Pane",command:"narrowPane" },
+        Shortcut { title:"Find on Page",command:"find",key:"f" },
+        Shortcut { title:"Find Next",command:"findNext",key:"g" },
+        Shortcut { title:"Find Previous",command:"findPrevious",key:"G",mods:1179648 }
     ]
 }
 
@@ -69,8 +72,9 @@ pub fn NativeWindow.update_menu(b:NativeWindow) needs { Apple } {
             for i in 0..b.keys.len() {
                 let cmd = b.keys[i].command
                 let needs_profile = cmd == "bookmark" || cmd == "saved" || cmd == "history"
-                if needs_profile || pane_command(cmd) || cmd == "toggleSplit" {
-                    let hide = if needs_profile { b.temporary } else if cmd == "toggleSplit" { b.web().is_none() }
+                let needs_page = cmd == "toggleSplit" || is_find(cmd)
+                if needs_profile || pane_command(cmd) || needs_page {
+                    let hide = if needs_profile { b.temporary } else if needs_page { b.web().is_none() }
                         else { b.split.left == 0 }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }

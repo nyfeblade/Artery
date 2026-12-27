@@ -1,0 +1,91 @@
+namespace artery
+
+// A find field belongs to one live document. It never enters Session,
+// Library, the command index or a navigation request.
+@derive(Copy, Eq)
+pub enum FindOutcome { Idle, Waiting, Match, Missing }
+
+pub struct FindField {
+    owner: u64 = 0
+    query: ui.TextField = ui.TextField {}
+    outcome: FindOutcome = .Idle
+    exact: bool = false
+}
+
+pub fn find_height() -> u64 { 36 }
+
+pub fn find_id(layout:u64) -> ui.Id {
+    page_root(layout).child("find").child("strip").child("query")
+}
+
+pub fn Chrome.begin_find(mut s:Chrome) {
+    if !s.page { return }
+    s.editing = false
+    s.field = ui.TextField {}
+    s.palette = Palette {}
+    if s.find.owner != s.session.active { s.find = FindField { owner:s.session.active } }
+    s.find.query.select_all()
+}
+
+pub fn Chrome.find_edit(mut s:Chrome, change:ui.FieldChange) {
+    if s.find.owner == 0 || s.find.owner != s.session.active { return }
+    if !(s.find.query.apply_change(change) is .Changed) { return }
+    s.find.outcome = if s.find.query.value.is_empty() { .Idle } else { .Waiting }
+    // Blood UI may deliver a whole batch of edits in one input poll.
+    // Only the latest value should be sent to WebKit.
+    let n = s.outbox.len()
+    if n == 0 || s.outbox[n-1].name != "findChanged" {
+        s.outbox.push(Request { name:"findChanged",id:s.find.owner })
+    }
+}
+
+pub fn draw_find(mut v:ui.View<Intent>, s:Chrome) {
+    if !s.page || s.find.owner == 0 || s.session.active != s.find.owner { return }
+    let width = std.num.max(0.0,v.width()-page_left(s.look.layout).to_f32()).to_u64()
+    let first = split_width(width,s.split.share)
+    let right = s.split.right == s.find.owner
+    let offset = if right { std.num.min(width,first+split_gap()) } else { 0u64 }
+    let span = if s.split.left == s.find.owner { first } else { width-offset }
+    let small = span < 318
+    let look = s.look.on_color(s.tint)
+    let area = v.style(ui.Style { bg:.Some(look.background(s.tint)),clip_children:true })
+    let input = v.style(ui.Style { bg:.Some(look.tone(0.0)),color:.Some(look.ink()),
+        caret_ink:.Some(if look.adaptive { look.ink() } else { blood_red(1.0) }),
+        font:ui.Font.sized(13.0,0),pad:ui.Insets.xy(4.0,5.0) })
+    let info = v.style(ui.Style { color:.Some(look.tone(0.88)),font:ui.Font.sized(11.5,1) })
+    let selected = s.find.exact
+    let toggle = v.style(ui.Style { bg:.Some(look.tone(if selected { 0.16 } else { 0.0 })),
+        hover_bg:.Some(look.tone(if selected { 0.21 } else { 0.09 })),radius:7.0 })
+    let value = v.style(ui.Style { color:.Some(look.tone(if selected { 1.0 } else { 0.76 })),font:ui.Font.sized(12.0,if selected { 2 } else { 1 }) })
+    let h = find_height().to_f32()
+    v.row("find",ui.Box { w:.Fill,h:.Fixed(h) }) { mut v =>
+        if right { v.spacer("before",.Fixed(offset.to_f32()),.Fixed(1.0)) }
+        v.row("strip",ui.Box { w:.Fixed(span.to_f32()),h:.Fill,align:.Center,style:area,
+            gap:if small { 0.0 } else { 3.0 },pad:if small { ui.Insets.xy(5.0,0.0) } else { ui.Insets { left:16.0,right:10.0 } } }) { mut v =>
+            if !small {
+                v.system_symbol("glass","magnifyingglass",16.0,12.0,1,.Color(look.tone(0.82)))
+                v.decorative()
+            }
+            let spec = ui.FieldSpec { w:.Fill,h:.Fixed(30.0),style:input }
+            v.text_field("query","Find on page",s.find.query,spec) { move change => .FindEdit { change:move change } }
+            v.on_key(.Enter,ui.Mods {},.Action { name:"findNext" })
+            v.on_key(.Enter,ui.Mods { shift:true },.Action { name:"findPrevious" })
+            v.on_key(.Escape,ui.Mods {},.Action { name:"endFind" })
+            if s.find.outcome is .Missing {
+                v.text("status",if small { "0" } else { "No matches" },info)
+                v.describe_live_polite()
+                if !small { v.spacer("statusGap",.Fixed(4.0),.Fixed(1.0)) }
+            }
+            v.row("case",ui.Box { w:.Fixed(28.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:toggle }) { mut v =>
+                v.text("letters","Aa",value)
+            }
+            v.on_click(.Action { name:"findCase" })
+            v.describe_click_label("Match case")
+            v.describe_switch(selected)
+            let enabled = !s.find.query.value.is_empty()
+            icon_button(mut v,look,"findPrevious","chevron.up",enabled,0)
+            icon_button(mut v,look,"findNext","chevron.down",enabled,0)
+            icon_button(mut v,look,"endFind","xmark",true,0)
+        }
+    }
+}

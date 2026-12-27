@@ -1,0 +1,108 @@
+namespace artery
+
+// WebKit can complete out of order or after a tab closes. The completion
+// block holds two integers, never a view, model handle or search string.
+// The window's slot holds a pending ticket (>2), a reply (1/2) or zero.
+fn find_slot(window:Cocoa) -> u64 needs { Apple } {
+    let .Some(number) = Apple.attached(window,Apple.selector(c"arteryFindTicket")) else { return 0 }
+    Apple.value(number)
+}
+
+priv fn set_find_slot(window:Cocoa,value:u64) needs { Apple } {
+    Apple.attach(window,Apple.selector(c"arteryFindTicket"),Apple.number(Apple.number_class(),value),1)
+}
+
+fn find_reply(number:u64,ticket:u64,found:bool) needs { Apple } {
+    if ticket <= 2 { return }
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if find_slot(window) != ticket { return }
+    set_find_slot(window,if found { 1 } else { 2 })
+    wake_app()
+}
+
+priv fn run_find(window:Cocoa,view:Cocoa,text:str,exact:bool,reverse:bool) needs { Apple,objc.BlockRuntime } {
+    let number = Apple.window_number(window)
+    let ticket = if text.is_empty() { 0u64 } else { Apple.clock(8) }
+    set_find_slot(window,ticket)
+    let config = Apple.make(Apple.find_class())
+    defer Apple.release(config)
+    Apple.wraps(config,true)
+    Apple.backwards(config,reverse)
+    Apple.match_case(config,exact)
+    let needle = apple_string(text)
+    defer Apple.release(needle)
+    let reply = Apple.find_handler({ result =>
+        find_reply(number,ticket,Apple.matched(result))
+    })
+    Apple.find(view,needle,config,reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.end_find(mut b:NativeWindow,focus:bool) needs { Apple,objc.BlockRuntime } {
+    if b.find_owner == 0 { return }
+    if b.view_for(b.find_owner) is .Some(view) {
+        run_find(b.window,view,"",false,false)
+    } else { set_find_slot(b.window,0) }
+    b.find_owner = 0
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.find = FindField {}
+        d.scene.invalidate()
+    }
+    b.arrange()
+    if focus { b.focus_page() }
+}
+
+pub fn NativeWindow.find_command(mut b:NativeWindow,cmd:str,id:u64) needs { Apple,objc.BlockRuntime } {
+    if cmd == "endFind" { b.end_find(true); return }
+    let .Some(i) = b.index(b.active) else { return }
+    if b.pages[i].provisional || b.pages[i].failed || !b.pages[i].committed { return }
+    if b.find_owner != 0 && b.find_owner != b.active { b.end_find(false) }
+    if cmd == "findChanged" && (id != b.active || b.find_owner != id) { return }
+    if b.find_owner == 0 || cmd == "find" {
+        if cmd == "findChanged" || cmd == "findCase" { return }
+        b.open_editor = false
+        b.find_owner = b.active
+        b.find_document = b.pages[i].commits
+        let _ = Apple.focus(b.window,b.editor)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusFind,draw_chrome,on_intent)
+        d.scene.invalidate()
+        std.hot.box_put(b.slot,move d)
+        b.arrange()
+        return
+    }
+    if cmd != "findChanged" { let _ = Apple.focus(b.window,b.editor) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    if cmd == "findCase" { d.state.find.exact = !d.state.find.exact }
+    let text = d.state.find.query.value.clone()
+    let exact = d.state.find.exact
+    d.state.find.outcome = if text.is_empty() { .Idle } else { .Waiting }
+    if cmd != "findChanged" {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainFind,draw_chrome,on_intent)
+    }
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    run_find(b.window,b.pages[i].view,text,exact,cmd == "findPrevious")
+}
+
+pub fn NativeWindow.check_find(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.find_owner == 0 { return }
+    if b.find_owner != b.active { b.end_find(false); return }
+    let .Some(i) = b.index(b.active) else { b.end_find(false); return }
+    if b.pages[i].provisional || b.pages[i].failed || b.pages[i].commits != b.find_document {
+        b.end_find(true)
+        return
+    }
+    let reply = find_slot(b.window)
+    if reply != 1 && reply != 2 { return }
+    set_find_slot(b.window,0)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.find.outcome = if reply == 1 { .Match } else { .Missing }
+        d.scene.invalidate()
+    }
+}
+
+pub fn is_find(cmd:str) -> bool {
+    cmd == "find" || cmd == "findChanged" || cmd == "findCase" || cmd == "findNext" ||
+        cmd == "findPrevious" || cmd == "endFind"
+}

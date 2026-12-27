@@ -33,3 +33,17 @@ test "legacy libraries default to ungrouped manually saved pages" {
     assert lib.valid() && lib.saved.len() == 1
     assert lib.saved[0].folder.is_empty() && !lib.saved[0].imported
 }
+
+test "a delayed title fills one existing blank visit without changing its order" {
+    let lib = Library {}
+    let url = "https://alpha.test/"
+    assert lib.record(Link { url:url.clone(),title:"" })
+    assert lib.record(Link { url:"https://beta.test/",title:"Beta" })
+    assert !lib.complete_title(Link { url:"https://alpha.test/?private",title:"Private" })
+    assert !lib.complete_title(Link { url:"https://alpha.test/#private",title:"Private" })
+    assert lib.complete_title(Link { url:url.clone(),title:"Alpha" })
+    assert lib.history[0].title == "Alpha" && lib.history[1].title == "Beta"
+    assert !lib.complete_title(Link { url:url.clone(),title:"A later title" })
+    lib.history.clear()
+    assert !lib.complete_title(Link { url,title:"Deleted" }) && lib.history.is_empty()
+}

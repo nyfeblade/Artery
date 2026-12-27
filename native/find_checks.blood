@@ -1,0 +1,211 @@
+namespace artery
+
+fn find_state(b:NativeWindow,value:str,outcome:FindOutcome) -> bool {
+    let id = b.active
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.find.owner == id && d.state.find.query.value == value && d.state.find.outcome == outcome &&
+            !d.state.editing && !d.state.palette.visible() && d.scene.rect_of(find_id(d.state.look.layout)).is_some()
+    }
+}
+
+priv fn find_selected(b:NativeWindow) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let q = d.state.find.query
+        q.selection.start() == 0 && q.selection.end() == q.value.len()
+    }
+}
+
+fn enter_find_text(b:NativeWindow,text:str) needs { Apple } {
+    for c in text.chars() {
+        let key = ""
+        key.push_char(std.text.Char(c))
+        press(b.window,key,0,0)
+    }
+}
+
+priv fn find_button(b:NativeWindow,name:str) needs { Apple,std.sys.Stdio } {
+    let p = std.hot.with_box<Desktop,Point>(b.slot) { d =>
+        let strip = page_root(d.state.look.layout).child("find").child("strip")
+        let .Some(rect) = d.scene.rect_of(strip.child(name)) else { assert false; return Point { x:0.0,y:0.0 } }
+        Point { x:(rect.x+rect.w/2.0).to_f64(),y:(rect.y+rect.h/2.0).to_f64() }
+    }
+    if !Apple.flipped(b.root) { p.y = Apple.bounds(b.root).h-p.y }
+    mouse(b,Apple.absolute(b.root,p,.None),0.0,1)
+}
+
+// Only local test pages. Two matches are 2,330 points apart. The page
+// reports the scroll position through its title independently of WKFindResult.
+pub fn Trial.exercise_find(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let step = t.stage
+    if t.ticks == 600 {
+        let owner = b.find_owner
+        let focus = b.editor_focus
+        let title = if b.index(b.active) is .Some(i) { b.pages[i].title.clone() } else { "" }
+        let size = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.find.query.value.len() }
+        let status = std.hot.with_box<Desktop,str>(b.slot) { d =>
+            match d.state.find.outcome { .Idle=>"idle",.Waiting=>"waiting",.Match=>"match",.Missing=>"missing" }
+        }
+        std.sys.Stdio.eprintln("Find step $step, owner $owner, editor $focus, title '$title', query length $size, $status")
+    }
+    assert t.ticks < 680
+    match step {
+        0 => {
+            b.act(Request { name:"find" })
+            assert b.find_owner == 0
+            b.load("$base/find")
+        }
+        1 => {
+            if !ready(b,"Upper") { return false }
+            t.first = b.pages[0].view.raw
+            press(b.window,"f",3,1048576)
+        }
+        2 => {
+            if !b.editor_focus || !find_state(b,"",.Idle) { return false }
+            assert Apple.frame(b.pages[0].view).h+find_height().to_f64() == b.frame().h
+            enter_find_text(b,"pearlite")
+        }
+        3 => {
+            if !find_state(b,"pearlite",.Match) { return false }
+            assert ready(b,"Upper")
+            press(b.window,"g",5,1048576)
+        }
+        4 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Lower") { return false }
+            press(b.window,"G",5,1179648)
+        }
+        5 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Upper") { return false }
+            press(b.window,"\r",36,131072)
+        }
+        6 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Lower") { return false }
+            press(b.window,"\r",36,0)
+        }
+        7 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Upper") { return false }
+            std.sys.Stdio.eprintln("PASS ⌘F, ⌘G, ⇧⌘G, Return and Shift-Return scroll and wrap between real matches")
+            find_button(b,"case")
+        }
+        8 => {
+            if !find_state(b,"pearlite",.Missing) { return false }
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.find.exact }
+            // A delayed positive answer for an older request cannot
+            // replace the latest pending negative result.
+            b.act(Request { name:"findNext" })
+            let old = find_slot(b.window)
+            b.act(Request { name:"findNext" })
+            let latest = find_slot(b.window)
+            assert old > 2 && latest > 2 && old != latest
+            find_reply(Apple.window_number(b.window),old,true)
+            assert find_slot(b.window) == latest
+            std.sys.Stdio.eprintln("PASS a stale positive callback cannot override a later search")
+            press(b.window,"f",3,1048576)
+        }
+        9 => {
+            if !find_selected(b) { return false }
+            enter_find_text(b,"東京")
+        }
+        10 => {
+            if !find_state(b,"東京",.Match) { return false }
+            press(b.window,"f",3,1048576)
+        }
+        11 => {
+            if !find_selected(b) { return false }
+            press(b.window,"\u{7f}",51,0)
+        }
+        12 => {
+            if !find_state(b,"",.Idle) { return false }
+            std.sys.Stdio.eprintln("PASS case toggle, no matches, select all, Unicode and clearing the field")
+            press(b.window,"\u{1b}",53,0)
+        }
+        13 => {
+            if b.find_owner != 0 || b.editor_focus { return false }
+            assert Apple.frame(b.pages[0].view).h == b.frame().h
+            press(b.window,"k",40,1048576)
+        }
+        14 => {
+            if !b.covered || !t.submit(b,"find on page",true) { return false }
+        }
+        15 => {
+            if !find_state(b,"",.Idle) || !b.editor_focus { return false }
+            enter_find_text(b,"pearlite")
+        }
+        16 => {
+            if !find_state(b,"pearlite",.Match) { return false }
+            find_button(b,"findNext")
+        }
+        17 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Lower") { return false }
+            find_button(b,"findPrevious")
+        }
+        18 => {
+            if !find_state(b,"pearlite",.Match) || !ready(b,"Upper") { return false }
+            find_button(b,"endFind")
+        }
+        19 => {
+            if b.find_owner != 0 || b.editor_focus { return false }
+            assert b.pages[0].view.raw == t.first && b.pages[0].commits == 1
+            std.sys.Stdio.eprintln("PASS Escape, ⌘K Find on Page, both arrow buttons, close and page focus without reload")
+            b.act(Request { name:"pairURL",value:"$base/three" })
+        }
+        20 => {
+            if !ready(b,"Paper") { return false }
+            assert b.split.other(b.active) == 1
+            press(b.window,"f",3,1048576)
+        }
+        21 => {
+            if !find_state(b,"",.Idle) { return false }
+            assert Apple.frame(b.pages[0].view).h == b.frame().h
+            assert Apple.frame(b.pages[1].view).h+find_height().to_f64() == b.frame().h
+            enter_find_text(b,"pearlite")
+        }
+        22 => {
+            if !find_state(b,"pearlite",.Missing) { return false }
+            press(b.window,"\\",42,1572864)
+        }
+        23 => {
+            if b.active != 1 || b.find_owner != 0 { return false }
+            geometry(b)
+            press(b.window,"g",5,1048576)
+        }
+        24 => {
+            if !find_state(b,"",.Idle) { return false }
+            assert Apple.frame(b.pages[1].view).h == b.frame().h
+            enter_find_text(b,"pearlite")
+        }
+        25 => {
+            if !find_state(b,"pearlite",.Match) { return false }
+            std.sys.Stdio.eprintln("PASS split scope, clean field on changing panes and independent page geometry")
+            b.act(Request { name:"findNext" })
+            b.act(Request { name:"closeCurrent" })
+        }
+        26 => {
+            if b.active != 2 || t.ticks < 15 { return false }
+            assert b.find_owner == 0 && b.pages.len() == 1 && ready(b,"Paper")
+            press(b.window,"f",3,1048576)
+        }
+        27 => {
+            if !find_state(b,"",.Idle) { return false }
+            enter_find_text(b,"absent")
+        }
+        28 => {
+            if !find_state(b,"absent",.Missing) { return false }
+            b.load("$base/one")
+        }
+        29 => {
+            if !ready(b,"Field Notes 42") { return false }
+            assert b.find_owner == 0 && !b.editor_focus
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.find.query.value.is_empty() && d.state.find.outcome is .Idle
+            }
+            std.sys.Stdio.eprintln("PASS closing during an in-flight search and clearing the query on page navigation")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

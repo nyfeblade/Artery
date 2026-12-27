@@ -9,6 +9,7 @@ pub struct Surface {
     committed: bool = false
     provisional: bool = false
     stored: bool = false
+    awaiting_title: bool = false
     failed: bool = false
     title: str = ""
     address: str = ""
@@ -41,6 +42,7 @@ pub fn Surface.read_events(mut page:Surface) -> bool needs { Apple } {
         if event == 0 { break }
         changed = true
         if event == 5 { continue }
+        page.awaiting_title = false
         page.provisional = event == 4
         if event == 4 { page.failed = false }
         else if event == 1 {
@@ -94,6 +96,7 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> bool needs { Apple } {
     let title = if Apple.title(page.view) is .Some(label) { read_string(label,2048) } else { "" }
     if address != page.address || title != page.title {
         changed = true
+        if address != page.address { page.awaiting_title = false }
         let valid = restorable_address(address)
         let safe_title = for c in title.chars() { if c < 32 || c == 127 { break false } } else { true }
         page.address = if valid { address.clone() } else { "" }
@@ -113,10 +116,18 @@ pub fn Surface.caption(page:Surface) -> str {
     page.title.clone()
 }
 
-pub fn Surface.remember(page:Surface,handle:u64) -> bool {
+pub fn Surface.remember(mut page:Surface,handle:u64,finished:bool) -> bool {
     if page.failed || page.provisional || !page.committed || page.address.is_empty() { return false }
+    if !finished {
+        if !page.awaiting_title || page.title.is_empty() { return false }
+        page.awaiting_title = false
+        return std.hot.with_box_mut<Window,bool>(handle) { mut w =>
+            w.library.complete_title(Link { url:page.address.clone(),title:page.caption() })
+        }
+    }
     let url = page.address.split("?")[0].split("#")[0].clone()
     let title = if url == page.address { page.caption() } else { visit_host(url) }
+    page.awaiting_title = title.is_empty() && url == page.address
     std.hot.with_box_mut<Window,bool>(handle) { mut w =>
         w.library.record(Link { url:url.clone(),title:title.clone() })
     }

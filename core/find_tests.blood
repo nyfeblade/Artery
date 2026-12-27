@@ -1,0 +1,69 @@
+namespace artery
+
+test "find edits are local, coalesced and scoped to one document" {
+    let s = Chrome { site:"first.test", url:"https://first.test",editing:true }
+    let _ = s.session.open(false)
+    s.begin_find()
+    assert s.find.owner == 0
+    s.page = true
+    s.field.set(s.url)
+    s.begin_find()
+    assert s.find.owner == 1 && !s.editing && s.field.value.is_empty()
+    s.find_edit(ui.FieldChange { operation:.Type,selection:ui.FieldSelection {},text:"café" })
+    s.find_edit(ui.FieldChange { operation:.Paste,selection:s.find.query.selection,text:" 東京" })
+    assert s.find.query.value == "café 東京" && s.find.outcome is .Waiting
+    assert s.outbox.len() == 1 && s.outbox[0].name == "findChanged" && s.outbox[0].id == 1
+    assert s.outbox[0].value.is_empty() && s.url == "https://first.test" && s.field.value.is_empty()
+    s.outbox.clear()
+    s.begin_find()
+    assert s.find.query.selection.start() == 0 && s.find.query.selection.end() == s.find.query.value.len()
+    s.find_edit(ui.FieldChange { operation:.Backspace,selection:s.find.query.selection })
+    assert s.find.query.value.is_empty() && s.find.outcome is .Idle
+    s.find.query.set("first only")
+    s.find.exact = true
+    let _ = s.session.open(false)
+    s.begin_find()
+    assert s.find.owner == 2 && s.find.query.value.is_empty() && !s.find.exact
+}
+
+test "find stays inside the selected page across all layouts and split widths" {
+    let s = Chrome { page:true,private_mode:true,site:"left.test",companion_site:"right.test",tint:0x213141b }
+    let _ = s.session.open(false)
+    let _ = s.session.open(true)
+    for w in [720u64,1180u64,1700u64] {
+        let scene = ui.Scene.open<Intent>(512,w.to_f32(),440.0)
+        let shell = ui.FakeShell {}
+        for layout in [0u64,1u64,2u64] {
+            s.look = Look { layout,dark:layout == 1,contrast:layout == 2 }
+            let width = w-page_left(layout)
+            for share in [0u64,100u64,500u64,900u64] {
+                s.split = if share == 0 { TabSplit {} } else { TabSplit { left:1,right:2,share } }
+                for id in [1u64,2u64] {
+                    s.session.active = id
+                    s.revision += 1
+                    s.begin_find()
+                    s.find.query.set("Long sample text 東京 café")
+                    s.find.outcome = .Missing
+                    scene.invalidate()
+                    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                    let strip = page_root(layout).child("find").child("strip")
+                    let .Some(row) = scene.rect_of(strip) else { assert false; return }
+                    let .Some(field) = scene.rect_of(find_id(layout)) else { assert false; return }
+                    let .Some(close) = scene.rect_of(strip.child("endFind")) else { assert false; return }
+                    let left = split_width(width,share)
+                    let offset = if share != 0 && id == 2 { left+split_gap() } else { 0u64 }
+                    let span = if share == 0 { width } else if id == 1 { left } else { width-offset }
+                    assert row.x == (page_left(layout)+offset).to_f32() && row.w == span.to_f32()
+                    assert row.y == page_top(layout).to_f32() && row.h == find_height().to_f32()
+                    assert field.w >= 89.0 && field.x >= row.x && field.x+field.w < close.x
+                    assert close.x+close.w <= row.x+row.w && close.w == 28.0
+                    s.find = FindField {}
+                    scene.invalidate()
+                    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                    assert scene.rect_of(find_id(layout)).is_none()
+                }
+            }
+        }
+        scene.close()
+    }
+}
