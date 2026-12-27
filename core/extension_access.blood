@@ -56,6 +56,17 @@ pub fn update_access(slot: u64, bytes: [u8]) -> bool {
     ok
 }
 
+pub fn Chrome.can_fill(s:Chrome) -> bool {
+    s.can_review() && s.app_extensions && s.fill_ticket != 0 && s.recovery == 0 && !s.loading
+}
+
+// Require an explicit request. Searching for a website or a password
+// manager should never turn Return into a request to fill a form.
+pub fn fill_query(q:str,scope:u64) -> bool {
+    (scope == 4 && q.is_empty()) || q == "fill" || q == "fill login" || q == "auto fill" ||
+        q == "autofill" || (q.starts_with("autofill ") && "autofill login with extension".starts_with(q))
+}
+
 // Controls run from left to right. Always focus Done when the panel opens.
 pub fn review_action(mut s: Chrome, index: u64, mut cmds: ui.Cmds<Intent>) {
     if !(s.palette.panel is .Review) { return }

@@ -19,7 +19,8 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
         (if !left { 31u64 } else { 0 }) +
         (if !side && left && s.private_mode { 24u64 } else { 0 }) +
         (if current && !s.media.rows.is_empty() { 31u64 } else { 0 }) +
-        (if current && s.addon_active { 31u64 } else { 0 })
+        (if current && s.addon_active { 31u64 } else { 0 }) +
+        (if current && s.can_fill() { 31u64 } else { 0 })
     let room = width-std.num.min(tools,width)
     let label = if site.is_empty() { "Loading…" } else { site.clone() }
     v.row_ix(id,ui.Box { w:.Fixed(width.to_f32()),h:.Fill,align:.Center,gap:3.0,pad:ui.Insets.xy(8.0,0.0),style }) { mut v =>
@@ -48,6 +49,7 @@ priv fn pane_header(mut v: ui.View<Intent>, s: Chrome, left: bool, width: u64) {
         if current {
             if s.downloading && room >= 300 { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
             if s.addon_active {
+                if s.can_fill() { icon_button(mut v,t,"autofillExtension","key.fill",true,s.fill_ticket) }
                 let issue = s.access.status != "" && s.access.status != "clear"
                 icon_button(mut v,t,if issue { "reviewExtension" } else { "showExtension" },
                     if issue { "exclamationmark.circle" } else { "puzzlepiece.extension.fill" },true,id)

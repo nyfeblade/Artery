@@ -131,3 +131,28 @@ test "all Appearance backgrounds are reachable in both directions and fit at min
     }
     scene.close()
 }
+
+test "login key stays beside the address in all layouts and disappears with its grant" {
+    let s = Chrome { page:true,app_extensions:true,addon_active:true,site:"example.org",url:"https://example.org" }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout,dark:layout != 0 }
+        let strip = toolbar_id(layout).child("locationStrip")
+        for ticket in [71001u64,0u64] {
+            s.fill_ticket = ticket
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let key = scene.rect_of(strip.child("autofillExtension"))
+            assert key.is_some() == (ticket != 0)
+            if key is .Some(button) {
+                let .Some(address) = scene.rect_of(strip.child("url")) else { assert false; return }
+                let .Some(action) = scene.rect_of(strip.child("showExtension")) else { assert false; return }
+                assert address.w > 60.0 && button.w == 28.0 && button.h == 28.0
+                assert address.x+address.w <= button.x && button.x+button.w <= action.x && action.x+action.w <= 720.0
+            }
+        }
+    }
+    scene.close()
+}

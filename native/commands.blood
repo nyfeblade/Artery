@@ -154,6 +154,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.notify(if b.memory_saver { "Memory Saver on" } else { "Memory Saver off" })
     } else if cmd == "addExtension" {
         if id == b.active { b.choose_package(.None) }
+    } else if cmd == "autofillExtension" {
+        if !r.value.is_empty() || !b.request_fill(r.id) {
+            b.notify("Autofill unavailable")
+        } else if b.notice == "Autofill unavailable" {
+            b.notice = ""
+            b.until = 0
+        }
     } else if cmd == "showExtension" {
         b.show_extension()
     } else if cmd == "endExtension" {
@@ -251,6 +258,10 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
+        if code >= FIRST_FILL_TICKET {
+            if !b.covered && b.prompt.ticket == 0 { b.dispatch(Request { name:"autofillExtension",id:code }) }
+            continue
+        }
         if code <= b.keys.len() {
             let command = b.keys[code-1].command.clone()
             if command == "lastTab" {

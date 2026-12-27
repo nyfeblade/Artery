@@ -349,3 +349,29 @@ test "an approved site extension takes priority for password manager, Passwords 
     search.filter("passwords")
     assert search.result(0).command == "passwords"
 }
+
+test "only an explicit autofill query offers a document-bound login action" {
+    let s = Chrome { page:true,app_extensions:true,addon_active:true,fill_ticket:70000 }
+    s.access = Access { label:"Untrusted label",origin:"https://example.org" }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://example.org/signin?x=secret","Autofill")
+    let search = build_search(s,Library {},false,0)
+    for q in ["","password","password manager","login","autof","a","fill@example.org","auto","autofill.com"] {
+        search.filter(q)
+        for i in 0..search.order.len() { assert search.result(i).command != "autofillExtension" }
+    }
+    for q in ["Autofill","auto fill","Fill Login","  fill  ","autofill login with extension"] {
+        search.filter(q)
+        let item = search.result(0)
+        assert item.command == "autofillExtension" && item.detail == "https://example.org"
+        assert item.id == 70000 && item.url.is_empty() && item.hint == "⇧⌘L"
+    }
+    for disabled in 0..7 {
+        let state = Chrome { page:disabled != 0,app_extensions:disabled != 1,private_mode:disabled == 2,
+            loading:disabled == 3,addon_active:disabled != 4,recovery:if disabled == 5 { 1 } else { 0 },
+            fill_ticket:if disabled == 6 { 0 } else { 70000 } }
+        assert !state.can_fill()
+        let other = build_search(state,Library {},false,0)
+        for row in other.rows { assert row.command != "autofillExtension" }
+    }
+}

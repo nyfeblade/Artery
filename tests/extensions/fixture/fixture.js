@@ -18,7 +18,17 @@ if (form && location.hostname === '127.0.0.1' && location.pathname === '/signin'
     form.elements.password.value = 'demo-' + name
     form.requestSubmit()
   }
+  let fills = 0
   browser.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.fixtureFill === true && window === top && sender.id === browser.runtime.id &&
+        message.fixtureURL === location.href && form.isConnected && document.forms.length === 1) {
+      const name = ['art', 'studio'][fills++ % 2]
+      form.elements.username.value = name + '@example.invalid'
+      form.elements.password.value = 'demo-' + name
+      form.dispatchEvent(new Event('fixture-fill'))
+      reply(true)
+      return
+    }
     const choice = message?.fixtureAccount
     if (window !== top || sender.id !== browser.runtime.id ||
         sender.url !== browser.runtime.getURL('popup.html') || message?.fixtureURL !== location.href ||

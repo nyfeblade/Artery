@@ -7,6 +7,7 @@ pub struct Extension {
     target:Cocoa
     archive:Cocoa
     access:Access
+    can_fill:bool
 }
 
 pub fn grant_origin(url:Cocoa) -> str needs { Apple } {
@@ -136,7 +137,8 @@ fn NativeWindow.open_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:Co
         w.tabs_revision += 1
         w.session.open(false)
     }
-    let grant = Extension { controller,context,target:obj,archive:Apple.retain(archive),access:move access }
+    let grant = Extension { controller,context,target:obj,archive:Apple.retain(archive),access:move access,
+        can_fill:login_command(context).is_some() }
     let page = Surface { id,view,observer,addon:.Some(move grant) }
     page.watch(true)
     b.pages.push(move page)
@@ -217,7 +219,7 @@ pub fn NativeWindow.has_extension(b:NativeWindow) -> bool {
     b.pages[i].addon.is_some()
 }
 
-priv fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
+fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
     let .Some(addon) = p.addon else { return 0 }
     if !p.committed || p.provisional || p.failed || p.leaving || Apple.loading(p.view) { return 0 }
     let .Some(url) = Apple.url(p.view) else { return 0 }

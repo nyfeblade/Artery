@@ -53,6 +53,18 @@ pub fn enqueue(receiver:u64, code:u64) needs { Apple } {
     }
 }
 
+priv fn queue_menu(window:Cocoa,item:Cocoa,code:u64) needs { Apple } {
+    if associated_number(item,Apple.selector(c"arteryFillAction")) != 0 {
+        if Apple.current_event(Apple.app(Apple.application_class())) is .Some(event) {
+            if Apple.event_type(event) == 10 && Apple.repeating(event) { return }
+        }
+        let ticket = associated_number(window,Apple.selector(c"arteryFillTicket"))
+        if ticket != 0 { enqueue(window.raw,ticket) }
+        return
+    }
+    enqueue(window.raw,code)
+}
+
 @c_fn("artery_menu_callback")
 pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
     // Capture the owning window before the next event can change focus.
@@ -65,14 +77,21 @@ pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
             if Apple.event_type(event) == 10 {
                 if Apple.event_window(event) is .Some(owner) {
                     if Apple.attached(owner,Apple.selector(c"arteryCommand:")).is_some() {
-                        enqueue(owner.raw,code)
+                        queue_menu(owner,Cocoa { raw:sender },code)
                         return
                     }
                 }
             }
         }
-        if command_window() is .Some(window) { enqueue(window.raw,code) }
+        if command_window() is .Some(window) { queue_menu(window,Cocoa { raw:sender },code) }
     }
+}
+
+pub fn foreground_window(window:Cocoa) -> bool needs { Apple } {
+    let app = Apple.app(Apple.application_class())
+    Apple.app_active(app) && Apple.key(window) && Apple.visible(window) &&
+        !Apple.minimized(window) && (Apple.visibility(window) & 2) != 0 &&
+        Apple.sheet(window).is_none() && Apple.modal(app).is_none()
 }
 
 pub fn command_window() -> Option<Cocoa> needs { Apple } {

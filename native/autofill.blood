@@ -1,0 +1,87 @@
+namespace artery
+
+// The only input the UI needs is an opaque ticket. No command titles,
+// shortcut keys, URL paths or account data come from an extension.
+pub const FIRST_FILL_TICKET:u64 = 65536
+
+pub struct FillTarget {
+    ticket:u64 = 0
+    tab:u64 = 0
+    document:u64 = 0
+    address:str = ""
+}
+
+// A provider may declare any command. Forward only the exact login action,
+// regardless of its localized label or its choice of keyboard shortcut.
+fn login_command(context:Cocoa) -> Option<Cocoa> needs { Apple } {
+    let commands = Apple.extension_commands(context)
+    if Apple.count(commands) > 128 { return .None }
+    for i in 0..Apple.count(commands) {
+        let item = Apple.at_index(commands,i)
+        if read_string(Apple.command_id(item),64) != "autofill_login" { continue }
+        let .Some(owner) = Apple.command_context(item) else { return .None }
+        if owner.raw == context.raw { return .Some(item) }
+    }
+    .None
+}
+
+priv fn Surface.fill_document(page:Surface) -> u64 needs { Apple } {
+    let .Some(addon) = page.addon else { return 0 }
+    let document = page.extension_document()
+    if document == 0 || Apple.hidden(page.view) { return 0 }
+    let .Some(url) = Apple.url(page.view) else { return 0 }
+    // Don't offer a one-step action for an abbreviated origin.
+    if grant_origin(url) != addon.access.origin || read_string(Apple.address(url),65536) != page.address { return 0 }
+    document
+}
+
+priv fn NativeWindow.fill_target(b:NativeWindow) -> FillTarget needs { Apple } {
+    if b.temporary || b.recovery != 0 || !b.extension_supported { return FillTarget {} }
+    let .Some(i) = b.index(b.active) else { return FillTarget {} }
+    let page = b.pages[i]
+    let .Some(addon) = page.addon else { return FillTarget {} }
+    let document = if addon.can_fill { page.fill_document() } else { 0u64 }
+    if document == 0 { return FillTarget {} }
+    if b.fill.tab == page.id && b.fill.document == document && b.fill.address == page.address {
+        return FillTarget { ticket:b.fill.ticket,tab:page.id,document,address:page.address.clone() }
+    }
+    // Menu events and regular Browse item indices share a FIFO. Reserve
+    // the small integers for Browse and snapshot this ticket at key-down.
+    FillTarget { ticket:FIRST_FILL_TICKET+Apple.clock(8),tab:page.id,document,address:page.address.clone() }
+}
+
+pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
+    if b.fill.ticket == 0 && !b.has_extension() { return }
+    let target = b.fill_target()
+    let ticket = target.ticket
+    if ticket == b.fill.ticket { return }
+    b.fill = move target
+    set_associated_number(b.window,Apple.selector(c"arteryFillTicket"),ticket)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.fill_ticket = ticket
+        d.scene.invalidate()
+    }
+}
+
+pub fn NativeWindow.request_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
+    if ticket == 0 || ticket != b.fill.ticket || b.active != b.fill.tab || b.temporary || b.covered ||
+        !b.running || b.recovery != 0 || b.prompt.ticket != 0 || !foreground_window(b.window) { return false }
+    if Apple.responder(b.window) is .Some(field) {
+        if field.raw == b.editor.raw { return false }
+    }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    let .Some(addon) = page.addon else { return false }
+    let obj = addon.target
+    if !addon.can_fill || page.address != b.fill.address || page.fill_document() != b.fill.document ||
+        associated_number(obj,Apple.selector(c"arterySelected")) != 1 ||
+        associated_number(obj,Apple.selector(c"arteryDeadline")) != 0 { return false }
+    if Apple.attached(obj,Apple.selector(c"arteryPopover")) is .Some(popover) {
+        if Apple.shown(popover) { return false }
+    }
+    let .Some(command) = login_command(addon.context) else { return false }
+    // WebKit hands control to the provider. Dispatch does not establish
+    // whether the vault is unlocked, a match exists or a field was filled.
+    Apple.run_extension_command(addon.context,command)
+    true
+}

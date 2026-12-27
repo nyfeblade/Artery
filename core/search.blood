@@ -188,7 +188,9 @@ pub fn Search.filter(mut search: Search, value: str) {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
         if narrowing && row.source != 4 && search.missed[i] { continue }
-        let primary = fuzzy(row.label,q)
+        let filling = row.command == "autofillExtension"
+        if filling && !fill_query(q,search.scope) { continue }
+        let primary = if filling && !q.is_empty() { 640u64 } else { fuzzy(row.label,q) }
         let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
         if row.source == 4 && q.len() >= 8 { relevance = std.num.max(relevance,password_match(row,q)) }
@@ -329,6 +331,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         let stored = link_index(lib.saved,s.url).is_some()
         if !s.private_mode {
             if s.addon_active {
+                if s.can_fill() {
+                    search.command(Choice { title:"Autofill Login with Extension",command:"autofillExtension",
+                        symbol:"key.fill",id:s.fill_ticket,detail:s.access.origin.clone(),hint:"⇧⌘L" },"")
+                }
                 search.command(Choice { title:"Show Extension",command:"showExtension",symbol:"puzzlepiece.extension.fill",hint:"⇧⌘E" },"password manager popup")
                 search.command(Choice { title:"Extension Access…",command:"reviewExtension",symbol:"slider.horizontal.3",hint:"" },"review permissions extension status troubleshoot")
                 search.command(Choice { title:"Close Extension Tab",command:"endExtension",symbol:"xmark",hint:"" },"remove addon")

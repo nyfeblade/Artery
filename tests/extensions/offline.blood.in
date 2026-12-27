@@ -52,8 +52,9 @@ fn offline_controller(settings:Cocoa) needs { Apple } {
     Apple.probe_configure(settings,config)
 }
 
-// Return only a bit mask of visible controls. Never collect labels, values,
-// form contents or account data. Never interact with a provider control.
+// The only allowed interaction is one click on a unique, unobstructed
+// sign-in button in an empty, signed-out popup. Report no page strings,
+// coordinates or field contents. Never focus or fill the email input.
 priv fn audit_control(view:Cocoa) needs { Apple,objc.BlockRuntime } {
     let source = apple_string(r#"
     (() => {
@@ -66,8 +67,14 @@ priv fn audit_control(view:Cocoa) needs { Apple,objc.BlockRuntime } {
       };
       const buttons = [...document.querySelectorAll('button,a[href],[role=button]')].filter(visible);
       const email = [...document.querySelectorAll('input[type=email]')].some(visible);
-      const login = buttons.some(el => /^(log\s?in|sign\s?in)(\b|$)/i.test(el.innerText.trim()));
-      return 1 + (email ? 2 : 0) + (login ? 4 : 0);
+      const login = buttons.filter(el => /^(log\s?in|sign\s?in)$/i.test(el.innerText.trim()));
+      if (!email && login.length === 1 && !document.querySelector('input[type=password]')) {
+        const r = login[0].getBoundingClientRect();
+        const x = Math.round(r.left+r.width/2), y = Math.round(r.top+r.height/2);
+        if (x > 0 && y > 0 && x < 4096 && y < 4096 && login[0].contains(document.elementFromPoint(x,y)))
+          return 8*(y*4096+x)+5;
+      }
+      return 1 + (email ? 2 : 0);
     })()
     "#)
     defer Apple.release(source)
@@ -116,7 +123,8 @@ pub fn Trial.exercise_offline(mut t:Trial,mut b:NativeWindow) -> bool needs { Ap
         }
         2 => {
             if !ready(b,"Offline") { return false }
-            check_package(mut b,"Offline")
+            let manager = fixture_package("Manager","zip").is_some() || fixture_package("Manager","app").is_some()
+            check_package(mut b,if manager { "Manager" } else { "Offline" })
         }
         3 => {
             assert b.pending.ticket != 0
@@ -141,6 +149,19 @@ pub fn Trial.exercise_offline(mut t:Trial,mut b:NativeWindow) -> bool needs { Ap
         }
         5 => {
             if now-t.began < 800000000 { return false }
+            if fixture_package("Offline","xpi").is_none() {
+                if !foreground_window(b.window) {
+                    if t.ticks%100 == 0 { Apple.front(b.window,.None) }
+                    return false
+                }
+                assert b.fill.ticket != 0
+                press(b.window,"L",37,1179648)
+                t.began = now
+                t.stage = 17
+                t.ticks = 0
+                return false
+            }
+            assert b.fill.ticket == 0 && Apple.hidden(Apple.menu_entry(b.menu,browse_index(b,"autofillExtension")))
             press(b.window,"k",40,1048576)
         }
         6 => {
@@ -181,8 +202,19 @@ pub fn Trial.exercise_offline(mut t:Trial,mut b:NativeWindow) -> bool needs { Ap
             std.sys.Stdio.eprintln("CHECK popup login $login email $email errors $errors status $status")
             assert b.active == t.selection && b.pages[1].commits == 1
             assert observed_popup(b).is_some()
-            b.act(Request { name:"showExtension" })
-            assert observed_popup(b).is_none()
+            if stage == 9 {
+                b.act(Request { name:"showExtension" })
+                assert observed_popup(b).is_none()
+            } else if result == 1 {
+                std.sys.Stdio.eprintln("CHECK disabled control skipped")
+                t.stage = 17
+            } else {
+                let .Some(panel) = observed_popup(b) else { assert false; return false }
+                assert result > 8 && login && !email
+                let x = ((result/8)%4096).to_f64()
+                let y = ((result/8)/4096).to_f64()
+                assert popup_press(panel,x,y)
+            }
             t.began = now
         }
         10 => {
@@ -190,10 +222,31 @@ pub fn Trial.exercise_offline(mut t:Trial,mut b:NativeWindow) -> bool needs { Ap
             press(b.window,"E",14,1179648)
         }
         14 => {
-            if now-t.began < 300000000 { return false }
+            if now-t.began < 1800000000 { return false }
+            let .Some(view) = observed_popup(b) else { assert false; return false }
+            audit_control(view)
+        }
+        15 => {
+            let result = associated_number(owner,Apple.selector(c"offlineResult"))
+            if result == 0 { return false }
+            assert result == 3
+            std.sys.Stdio.eprintln("CHECK native click reached an email field")
+            t.stage = 17
+        }
+        17 => {
+            if now-t.began < 2000000000 { return false }
+            let sent = associated_number(owner,Apple.selector(c"offlineSent"))
+            let .Some(addon) = b.pages[1].addon else { assert false; return false }
+            let errors = Apple.count(Apple.errors(addon.context))
+            let status = addon.update(true)
+            assert b.pages.len() == 2 && ready(b,"Offline") && b.pages[1].commits == 1
+            std.sys.Stdio.eprintln("CHECK autofill commands sent $sent errors $errors status $status")
+        }
+        18 => {
+            assert b.active == t.selection && b.pages[1].commits == 1
             b.act(Request { name:"endExtension" })
             assert !b.has_extension() && b.pages.len() == 1 && ready(b,"Offline")
-            std.sys.Stdio.eprintln("PASS dismissed and reopened the popup, then removed the grant")
+            std.sys.Stdio.eprintln("PASS dismissed provider UI and removed the grant")
             t.passed = true
             return true
         }

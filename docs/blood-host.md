@@ -1,4 +1,4 @@
-# Artery Blood 0.41.0 for macOS
+# Artery Blood 0.42.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -90,6 +90,20 @@ In a regular window, use the **Library** menu or search for these commands in **
 The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmark_html.blood) accept UTF-8 Netscape-style lists and HTTP or HTTPS links without user information. The first occurrence of an address wins. Existing titles stay. Artery normalizes whitespace and removes directional controls from labels. Empty folders, toolbar placement, icon metadata and descriptions do not round-trip.
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
+
+## Autofill with a site extension
+
+In a regular window, [approve a trusted test extension](#extensions-for-one-site) on an HTTPS test page. In the newly opened tab, use any of these controls.
+
+- Click the **key** beside the address. The puzzle piece still opens the extension.
+- Press **⇧⌘L**, or choose **Browse → Autofill Login with Extension**.
+- Open **⌘K**, type **autofill**, check the site and press Return. **Password manager** still opens the provider picker or popup.
+
+The key appears when the active extension advertises the `autofill_login` command. This is the identifier we found in the Bitwarden packages. It is not proof of the extension’s identity or ability to fill. Any extension can declare it. The shortcut follows [Bitwarden’s keyboard convention](https://bitwarden.com/help/keyboard-shortcuts/). On a site with multiple accounts, the extension decides whether to pick one, show a choice or cycle through matches. To choose an account yourself, try its popup with **⇧⌘E** first.
+
+Artery asks the extension to fill via [WebKit’s command API](https://developer.apple.com/documentation/webkit/wkwebextensioncontext/performcommand%28_%3A%29). It does not receive the credentials or a result confirming that a fill occurred. Artery never submits a form for this command. An extension with page access can submit forms on its own. The warning icon opens **Extension Access** when WebKit reports trouble.
+
+**Use synthetic accounts only.** No production vault, passkey or MFA workflow has been verified. The [0.42 tests](#042-verification) distinguish a working test extension from a command reaching WebKit.
 
 ## Open Passwords
 
@@ -268,6 +282,46 @@ python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
 
+## 0.42 verification
+
+### One click on a local form
+
+[⌘K with the site address](results/blood-host/0.42/autofill-palette.png) · [After clicking the key](results/blood-host/0.42/autofill-key.png)
+
+These windows show Compact mode in a disposable build. We styled the local test form for these screenshots. All accounts are synthetic. The screenshot code stays out of the packaged app. The first capture exposed a stale warning after a successful retry. The fix clears that warning as soon as Artery dispatches a new request.
+
+The [standalone Mac checks](results/blood-host/0.42/host.log) ran against a ZIP, a Mac app with a Safari web extension and an XPI. Each test used a separate sandbox, the [local form](../tests/blood_extensions.py) and an extension with two synthetic identities. After approval and a same-site reload, ⇧⌘L requested the first account, ⌘K requested the second, one click on the key button returned to the first and Browse picked the second again. The test verified the two fields after every switch. No form was submitted, no page was reloaded to fill, and the original and duplicate tabs remained untouched. [The test provider](../tests/extensions/fixture/background.js) used the active tab and sent its message only to the top frame. It had no named tabs permission.
+
+[Blood](../native/autofill.blood) uses a ticket attached to the approved tab, document and address. It rechecks the current grant, loaded page, window focus and command owner at dispatch. The menu captures its ticket when activated. A changed document invalidated both a pending ⌘K result and a queued Browse command. These two tests advanced the same revision used for navigation. The suite also ran actual same-page reloads, a host change and a close and reopen. The browser can refuse a stale request before dispatch. It cannot withdraw an event once a provider has received it or verify how the provider handles frames or ambiguous forms.
+
+One early test sent the shortcut while the browser was inactive and timed out with the form unchanged. The test now waits for the same foreground state required in the app and brings its own window forward after a popup. An extra repeated key-down preceded the intentional shortcut. The local form observed a single fill.
+
+### Signed-out providers
+
+A [separate test](../tests/blood_providers.py) used the previously pinned, unmodified packages and a blank loopback page with no sign-in fields. Only the disposable copy received the [network restrictions and popup observer](../tests/extensions/offline.blood.in). It used temporary stores, content rules and a local rejecting proxy with failover disabled. No account, unlock attempt, site credentials or form submission was involved. [Filtered results](results/blood-host/0.42/providers.log) include WebKit’s error counts and the number of requests dispatched.
+
+| Package | Observation | Limit |
+| --- | --- | --- |
+| Dashlane Firefox 6.2651.2 | A native click on the sign-in button reached a visible email field in the popup. A generated control did the same. The disabled control received no click. | Ten WebKit errors. No text was entered. |
+| Bitwarden Chrome 2026.11.2 | WebKit received one login command. | Background failed to load. Three errors. |
+| Bitwarden Firefox 2026.11.2 | WebKit received one login command. | One error. |
+| Bitwarden Safari 2026.11.1 from the Mac 2026.11.2 package | WebKit received one login command. | One error. |
+
+Bitwarden’s command count is taken immediately after the WebKit call returns. It does not establish receipt in a running extension background script. The test did not grant additional permissions, and no vendor packages ship with Artery. The Dashlane observer only clicked a unique visible sign-in control in a signed-out popup without a visible email field or a password field. It did not activate any website controls. Use the exact package hashes in [provider_samples.py](../tests/provider_samples.py).
+
+### Reproduce
+
+With Blood 0.0.24, run the browser suite and then the offline checks. Omit the package arguments to run just the positive and negative controls. The Bitwarden folder must contain both original browser ZIPs.
+
+```sh
+scripts/blood-host.sh --test
+scripts/blood-host.sh --test-provider /path/to/dashlane.xpi \
+  --bitwarden /path/to/browser-zips \
+  --safari /path/to/oss-Bitwarden-2026.11.2-universal-mac.zip
+```
+
+Both [Blood runners](results/blood-host/0.42/core.log) passed all 80 core tests without the verdict cache. The desktop interface was unchanged. All 284 browser checks passed. The [development binary](results/blood-host/0.42/linkage.txt) and the separately compiled package use the same Mac frameworks. The local WebAuthn check still reported no platform authenticator. WebKit emitted two warnings for declined downloads. All approved saves passed.
+
 ## 0.41 verification
 
 The default still favors quick returns. Memory Saver is optional. Both modes keep documents live and respect Low Power Mode. Neither mode uses snapshots or automatically unloads tabs.
@@ -445,11 +499,11 @@ A [separate desktop comparison](results/blood-host/0.37/startup.json) detected s
 | Enabled control and hidden email field | Button detected | Button detected | 0 |
 | Dashlane Firefox 6.2651.2 | Button detected | Button detected | 10 |
 
-The [observer](../tests/extensions/offline.blood.in) checked the extension’s own popup after 1.8 seconds. It looked for a visible, enabled control with a sign-in label and a hit target at its center. It never clicked the provider or read input values. The two openings shared the same document. Closing the extension tab removed its grant. Nine named permissions were withheld. The diagnostic categories report matching words, which may overlap. They do not establish the cause of the errors.
+In 0.37, the [observer](../tests/extensions/offline.blood.in) checked the extension’s own popup after 1.8 seconds. It looked for a visible, enabled control with a sign-in label and a hit target at its center. It never clicked the provider or read input values. The two openings shared the same document. Closing the extension tab removed its grant. Nine named permissions were withheld. The diagnostic categories report matching words, which may overlap. They do not establish the cause of the errors.
 
 The [driver](../tests/blood_providers.py) instruments a temporary source tree, signs each test copy with a separate sandbox identifier and uses an empty loopback page. WebKit content rules restrict HTTP and WebSocket requests. Both stores have a loopback CONNECT proxy with [failover disabled](https://developer.apple.com/documentation/network/proxyconfiguration/allowfailover). The listener rejects connections without forwarding. Each test control triggered two refusals, one per opening. This checks a particular network path. Other transports remain unaudited.
 
-To repeat the tests, provide the [exact local XPI files](../tests/provider_samples.py). Omit the Dashlane path on the last line to run just the controls. The script discards the instrumented app. It leaves the standard build unchanged.
+The current probe described in the 0.42 verification section also clicks the sign-in control in the isolated test. To run it, provide the [exact local XPI files](../tests/provider_samples.py). Omit the Dashlane path on the last line to run just the controls. The script discards the instrumented app. It leaves the standard build unchanged.
 
 ```sh
 scripts/blood-host.sh --test

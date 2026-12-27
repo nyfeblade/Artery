@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.41.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.42.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -24,7 +24,9 @@ Press **⌥⌘P** or type **passwords** in ⌘K to [open Apple Passwords](docs/b
 
 On macOS 15.4 or later, try [Open Site With Extension](docs/blood-host.md#extensions-for-one-site) in ⌘K on a regular HTTPS test page. Choose a trusted ZIP, Firefox XPI or Mac app with one Safari web extension. Review the site and permissions before allowing access in a new tab. **⇧⌘E** opens the extension in that tab.
 
-Type **password manager** in ⌘K to reach your approved site extension. If there are several, the current tab’s action comes first. With none available, the first choice is Open Passwords. In the [signed-out tests](docs/blood-host.md#037-verification), Dashlane showed a sign-in button twice. WebKit also reported errors. Real logins, saving, autofill and passkeys remain unverified.
+Type **password manager** in ⌘K to reach your approved site extension. If there are several, the current tab’s action comes first. With none available, the first choice is Open Passwords.
+
+When the approved extension provides a login command, click the **key** beside the address or press **⇧⌘L** to [request autofill](docs/blood-host.md#autofill-with-a-site-extension). The [local tests](docs/blood-host.md#042-verification) filled two synthetic accounts. Dashlane reached an email field and the Bitwarden packages exposed their login command. WebKit also reported errors. Real vault sign-in, filling, saving and passkeys remain unverified.
 
 Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). If a file takes the name you chose while the download is running, press **Return** on that row to save the completed file under another name on the same disk. Artery won’t fetch it again.
 

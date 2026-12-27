@@ -54,6 +54,8 @@ Version 0.40.0 measures [what appears when changing tabs](blood-host.md#040-veri
 
 Version 0.41.0 adds [Memory Saver and a system pressure response](blood-host.md#041-verification). Compare both modes on smaller Macs with live calls, active media and large editors. Repeat under sustained real pressure and on battery before making energy or reliability claims.
 
+Version 0.42.0 adds [login autofill commands](blood-host.md#042-verification) scoped to the active extension tab. Dashlane reached an email field offline. WebKit reported errors for all three Bitwarden packages. Check provider readiness, two-account selection, locked vaults, MFA, save and update on signed builds with synthetic accounts. Test passkeys separately.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

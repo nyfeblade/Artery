@@ -41,6 +41,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Open Passwords",command:"passwords",key:"p",mods:1572864 },
         Shortcut { title:"Open Site With Extension…",command:"addExtension" },
         Shortcut { title:"Show Extension",command:"showExtension",key:"E",mods:1179648 },
+        Shortcut { title:"Autofill Login with Extension",command:"autofillExtension",key:"L",mods:1179648 },
         Shortcut { title:"Extension Access…",command:"reviewExtension" },
         Shortcut { title:"Close Extension Tab",command:"endExtension" },
         Shortcut { title:"Downloads",command:"downloads",key:"l",mods:1572864 },
@@ -103,6 +104,10 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
         // Keep the installed items themselves so the shortcut path observes
         // AppKit's key equivalents, visibility and enabled state.
         let cmd = keys[i].command
+        if cmd == "autofillExtension" {
+            set_associated_number(item,Apple.selector(c"arteryFillAction"),1)
+            Apple.hide(item,true)
+        }
         if cmd == "back" || cmd == "closeCurrent" {
             set_associated_number(item,Apple.selector(c"arteryLoginCommand"),if cmd == "back" { 1 } else { 2 })
         }
@@ -162,7 +167,8 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let hide = b.quick_tab == 0
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd.ends_with("Extension") {
-                    let visible = if cmd == "addExtension" {
+                    let visible = if cmd == "autofillExtension" { b.fill.ticket != 0 && !b.covered }
+                    else if cmd == "addExtension" {
                         std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.addon_available }
                     } else { granted }
                     let item = Apple.menu_entry(b.menu,i)

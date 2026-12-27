@@ -1,4 +1,5 @@
-"""Instrument a throwaway Blood build for an offline, signed-out XPI check."""
+"""Instrument a throwaway Blood build for offline, signed-out provider checks."""
+import argparse
 import json
 import platform
 import plistlib
@@ -13,11 +14,11 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from fixture_server import fixture_server, unused_container
-from provider_samples import DASHLANE_FIREFOX, checked
+from provider_samples import BROWSERS, DASHLANE_FIREFOX, checked, sample_zip, safari_resources
 
 
 def stage(root):
-    # Only the test app gets the proxy APIs and the read-only popup observer.
+    # Only the test app gets the proxy APIs and the signed-out popup observer.
     # Refuse to instrument any path other than the build script's staging tree.
     root = root.resolve()
     assert root.parents[2] == Path(".build").resolve() and root.parent.name == "src"
@@ -40,6 +41,11 @@ def stage(root):
     with (root / "extension_checks.blood").open("a") as handle:
         handle.write("\n" + probe)
     patch("smoke.blood", "return t.exercise_extensions(mut b)", "return t.exercise_offline(mut b)")
+    patch("autofill.blood", "    Apple.run_extension_command(addon.context,command)",
+          """    Apple.run_extension_command(addon.context,command)
+    let owner = offline_owner()
+    let key = Apple.selector(c"offlineSent")
+    set_associated_number(owner,key,associated_number(owner,key)+1)""")
     patch("extensions.blood", "    let controller = Apple.init_controller(",
           "    offline_controller(settings)\n    let controller = Apple.init_controller(")
     patch("extensions.blood", "    Apple.enable_extension(config,controller)",
@@ -92,11 +98,16 @@ def control(filename, negative):
               h.type = "email";
               h.hidden = true;
               document.body.append(h);
+              b.onclick = event => {
+                if (!event.isTrusted) return;
+                b.hidden = true;
+                h.hidden = false;
+              };
             })
         """.replace("DISABLE", disabled))
 
 
-def run(original, xpi=None, negative=False):
+def run(original, xpi=None, negative=False, provider=None, source=None):
     with tempfile.TemporaryDirectory(dir=".build") as temp, fixture_server(Offline) as server:
         server.rejected = server.pages = 0
         folder = Path(temp).resolve()
@@ -113,7 +124,11 @@ def run(original, xpi=None, negative=False):
         fixtures = app / "Contents/Resources/Fixtures"
         fixtures.mkdir()
         sample = fixtures / "Offline.xpi"
-        if xpi is None:
+        if provider == "safari":
+            safari_resources(source, fixtures / "Manager.app")
+        elif provider:
+            (fixtures / "Manager.zip").write_bytes(sample_zip(source, provider))
+        elif xpi is None:
             control(sample, negative)
         else:
             sample.write_bytes(checked(xpi, DASHLANE_FIREFOX))
@@ -131,7 +146,8 @@ def run(original, xpi=None, negative=False):
         finally:
             server.shutdown()
         observations = [line for line in result.stderr.splitlines() if line.startswith(("CHECK ", "PASS "))]
-        print(("Disabled control" if negative else "Control") if xpi is None else "Dashlane Firefox 6.2651.2", flush=True)
+        print(f"Bitwarden {provider}" if provider else ("Disabled control" if negative else "Control")
+              if xpi is None else "Dashlane Firefox 6.2651.2", flush=True)
         for line in result.stderr.splitlines():
             if line.startswith("CATEGORY "):
                 print(line)
@@ -143,26 +159,43 @@ def run(original, xpi=None, negative=False):
         profile = home / "Data/Library/Application Support/Artery"
         assert profile.resolve() == profile and f"PROFILE {profile}\n" in result.stderr
         assert not list((home / "Data/tmp").glob("Artery-*"))
-        assert server.pages == 2 and len(observations) == 4
+        assert server.pages == 2
         assert observations[-1].startswith("PASS dismissed")
-        if xpi is None:
-            expected = "false" if negative else "true"
-            assert server.rejected >= 2 and all(
-                f"login {expected} email false errors 0 status clear" in s for s in observations[1:3])
+        if provider:
+            assert len(observations) == 3 and "autofill commands sent 1 " in observations[1]
         else:
-            assert all("login true" in s for s in observations[1:3]), "Missing enabled sign-in button"
+            assert len(observations) == 5
+            if xpi is None:
+                expected = "false" if negative else "true"
+                assert server.rejected >= 2 and all(
+                    f"login {expected} email false errors 0 status clear" in s for s in observations[1:3])
+            else:
+                assert all("login true email false" in s for s in observations[1:3])
+            assert observations[3] == ("CHECK disabled control skipped" if negative
+                                       else "CHECK native click reached an email field")
         shutil.rmtree(profile)
 
 
 if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) not in (2, 3):
-        raise SystemExit("Use scripts/blood-host.sh --test-provider [dashlane.xpi] with assertions enabled")
+    if not __debug__ or len(sys.argv) < 2:
+        raise SystemExit("Use scripts/blood-host.sh --test-provider with assertions enabled")
     if sys.argv[1] == "--stage":
         stage(Path(sys.argv[2]))
     elif tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
-        run(Path(sys.argv[1]), negative=True)
-        run(Path(sys.argv[1]))
-        if len(sys.argv) == 3:
-            run(Path(sys.argv[1]), Path(sys.argv[2]))
+        parser = argparse.ArgumentParser()
+        parser.add_argument("app", type=Path)
+        parser.add_argument("dashlane", type=Path, nargs="?")
+        parser.add_argument("--bitwarden", type=Path)
+        parser.add_argument("--safari", type=Path)
+        args = parser.parse_args()
+        run(args.app, negative=True)
+        run(args.app)
+        if args.dashlane:
+            run(args.app, args.dashlane)
+        if args.bitwarden:
+            for name in BROWSERS:
+                run(args.app, provider=name, source=args.bitwarden)
+        if args.safari:
+            run(args.app, provider="safari", source=args.safari)
     else:
         print("SKIP offline WebExtension checks require macOS 15.4 or later")

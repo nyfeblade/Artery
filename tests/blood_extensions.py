@@ -18,13 +18,20 @@ from provider_samples import BROWSERS, FIREFOX_SAMPLES, checked, sample_zip, saf
 FORM = b"""<!doctype html><meta charset=utf-8>
 <meta http-equiv=Content-Security-Policy content="form-action 'none';connect-src 'none';img-src 'none'">
 <title>Loading</title>
-<style>body{margin:0}button{display:block;height:56px;width:240px}input{display:none}</style>
+<style>body{margin:0}button{display:block;height:56px;width:240px}input{position:absolute;top:160px}input+input{top:200px}</style>
 <form autocomplete="off" id="fixture-signin" data-artery-test>
-<input name=username autocomplete=off><input name=password autocomplete=off></form>
+<input name=username autocomplete=off><input type=password name=password autocomplete=off></form>
 <script>
 const form = document.querySelector('form')
 const names = ['art', 'studio', 'studio', 'art', 'studio']
 let submitted = 0
+let fills = 0
+form.addEventListener('fixture-fill', () => {
+    const account = ['art', 'studio'][fills % 2]
+    const ok = !submitted && form.elements.username.value === account + '@example.invalid' &&
+        form.elements.password.value === 'demo-' + account
+    document.title = ok ? 'Filled ' + (++fills) : 'Unexpected fill'
+})
 form.onsubmit = event => {
     event.preventDefault()
     const account = names[submitted++]
@@ -35,7 +42,7 @@ form.onsubmit = event => {
 }
 const root = document.documentElement
 const report = () => {
-    if (root.dataset.arteryExtension && !submitted)
+    if (root.dataset.arteryExtension && !submitted && !fills)
         document.title = 'Provider ' + root.dataset.fixtureStorage
 }
 new MutationObserver(report).observe(root, {attributes:true})
@@ -100,6 +107,11 @@ class Pages(BaseHTTPRequestHandler):
 def package(dest, unrelated):
     template = Path("tests/extensions/fixture")
     manifest = json.loads((template / "manifest.json").read_text())
+    manifest["commands"] = {
+        "autofill_login": {"description": "Provider fixture", "suggested_key": {"default": "Ctrl+Shift+L"}},
+        "lock": {"description": "Autofill Login with Extension"}
+    }
+    manifest["background"] = {"scripts": ["background.js"], "persistent": False}
     if unrelated:
         manifest["content_scripts"][0]["matches"] = ["https://example.invalid/*"]
         manifest["host_permissions"] = ["https://example.invalid/*"]
@@ -108,6 +120,7 @@ def package(dest, unrelated):
         z.write(template / "fixture.js", "fixture.js")
         z.write(template / "popup.html", "popup.html")
         z.write(template / "popup.js", "popup.js")
+        z.write(template / "background.js", "background.js")
 
 
 def app_samples(fixtures):
@@ -209,7 +222,9 @@ def check(app, port):
         if "--xpi" in sys.argv:
             assert "PASS XPI reached consent" in result.stderr
         if not inspect:
-            for entry in ("PASS ⌘K Passwords", "PASS Browse resolved", "PASS ⌥⌘P targeted"):
+            for entry in ("PASS ⌘K Passwords", "PASS Browse resolved", "PASS ⌥⌘P targeted",
+                          "PASS ⇧⌘L sent", "PASS ⌘K requested", "PASS one click on the Blood key",
+                          "PASS the stale autofill", "PASS Browse ignored a stale request"):
                 assert entry in result.stderr
             assert len(capabilities) == 1 and capabilities[0].startswith("1"), capabilities
             names = ("secure", "create", "get", "publicKey", "platform", "conditional")

@@ -6,13 +6,6 @@ pub fn capture_commit(owner:Cocoa) -> u64 needs { Apple } {
     associated_number(owner,Apple.selector(c"arteryCaptureCommit"))
 }
 
-pub fn capture_front(window:Cocoa) -> bool needs { Apple } {
-    let app = Apple.app(Apple.application_class())
-    Apple.app_active(app) && Apple.key(window) && Apple.visible(window) &&
-        !Apple.minimized(window) && (Apple.visibility(window) & 2) != 0 &&
-        Apple.sheet(window).is_none() && Apple.modal(app).is_none()
-}
-
 priv fn capture_origin(origin:Cocoa) -> str needs { Apple } {
     let .Some(name) = Apple.host(origin) else { return "" }
     let scheme = std.text.ascii_lower_str(read_string(Apple.origin_scheme(origin),16))
@@ -42,7 +35,7 @@ priv fn capture_request(owner:Cocoa,view:Cocoa,source:Cocoa,frame:Cocoa,kind:u64
     if sender.raw != view.raw || Apple.hidden(view) || Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return .None }
     let .Some(window) = Apple.event_window(view) else { return .None }
     let request = Apple.selector(c"arteryCaptureRequest")
-    if Apple.attached(window,request).is_some() || !capture_front(window) { return .None }
+    if Apple.attached(window,request).is_some() || !foreground_window(window) { return .None }
     let .Some(focus) = Apple.responder(window) else { return .None }
     if focus.raw != view.raw && (!Apple.kind(focus,Apple.view_class()) || !Apple.inside(focus,view)) { return .None }
     let .Some(url) = Apple.url(view) else { return .None }
