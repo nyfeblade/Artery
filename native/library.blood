@@ -2,6 +2,10 @@ namespace artery
 
 pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) needs { Apple } {
     if b.temporary { return }
+    if command != "forget" && (b.books.phase is .Approved || b.books.phase is .Writing) {
+        b.notify("Finishing bookmark changes")
+        return
+    }
     let toggle = command == "bookmark"
     let saved = command != "forget"
     let url = value.clone()
@@ -23,7 +27,7 @@ pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) nee
         } else if toggle && w.library.bookmark(Link { url:move url,title:move title }) {
             message = "Page saved"
         }
-        if !message.is_empty() { w.invalidate_bookmarks() }
+        if !message.is_empty() { w.invalidate_bookmarks(); b.library_menu_dirty = true }
     } else if link_index(w.library.history,url) is .Some(i) {
         let _ = w.library.history.try_remove(i)
         message = "Visit removed"

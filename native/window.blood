@@ -13,6 +13,7 @@ pub struct NativeWindow {
     target:ObjcClass
     keys:Vec<Shortcut>
     menu:Cocoa
+    menus:NativeMenus
     new_private:bool = false
     pages:Vec<Surface> = []
     active:u64
@@ -31,6 +32,10 @@ pub struct NativeWindow {
     notice_kind:u64 = 1
     until:u64 = 0
     library_dirty:bool = false
+    library_menu_dirty:bool = true
+    has_saved:bool = false
+    has_import:bool = false
+    books:BookmarkTransfer = BookmarkTransfer {}
     pair_dirty:bool = false
     split:TabSplit = TabSplit {}
     divider:Divider
@@ -48,7 +53,7 @@ pub struct NativeWindow {
     site_serial:u64 = 0
 }
 
-pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menu:Cocoa) -> NativeWindow needs { Apple } {
+pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple } {
     std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.art.available = true }
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
@@ -68,7 +73,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         Apple.push(themes,value)
         Apple.release(value)
     }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu,active,temporary,files:transfer_list(window),divider:make_divider() }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply } {
@@ -271,8 +276,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,objc.Blo
         }
     }
     Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),b.look.layout),1)
-    let checking = status.is_empty() && b.pending.checking && !b.pending.stale
-    if checking { status = "Checking extension…" }
+    let checking = status.is_empty() && (b.books.busy || (b.pending.checking && !b.pending.stale))
+    if checking {
+        status = if !b.books.busy { "Checking extension…" }
+            else if b.books.exporting { "Exporting bookmarks…" }
+            else if b.books.phase is .Working { "Reading bookmarks…" }
+            else { "Saving bookmarks…" }
+    }
     let transient = status.is_empty() && !b.notice.is_empty()
     if transient { status = b.notice.clone() }
     let flags = PageState { page:has_page,busy,back,forward,editor,downloading:b.files.downloading(),

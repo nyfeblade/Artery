@@ -1,0 +1,200 @@
+namespace artery
+
+@derive(Copy)
+pub enum BookPhase { Idle, Picker, Working, Ready, Review, Approved, Writing }
+
+pub struct BookmarkTransfer {
+    phase:BookPhase = .Idle
+    ticket:u64 = 0
+    exporting:bool = false
+    picker:Option<Cocoa> = .None
+    file:Option<Cocoa> = .None
+    scoped:bool = false
+    started:u64 = 0
+    busy:bool = false
+    batch:Option<BookmarkBatch> = .None
+}
+
+// The worker receives only owned paths and copies of saved pages. Keep
+// security-scoped access alive in the window until the job has drained.
+pub struct BookmarkJob {
+    path:str
+    staging:str = ""
+    rows:Vec<Link> = []
+    batch:Option<BookmarkBatch> = .None
+    exported:bool = false
+}
+
+fn BookmarkJob.run(mut job:BookmarkJob) needs { Archive,BookmarkValues,BookmarkHTML,std.Unsafe } {
+    if job.staging.is_empty() {
+        if snapshot(job.path,16777216) is .Some(source) {
+            if source.exists { job.batch = parse_bookmarks(source.data) }
+        }
+        return
+    }
+    let folder = job.staging
+    defer { let _ = BookmarkValues.remove_empty(std.bytes.of_str("$folder\0")) }
+    let html = render_bookmarks(job.rows)
+    if html.is_empty() { return }
+    let .Some(temp) = staged_file("$folder/Bookmarks",std.bytes.of_str(html)) else { return }
+    let path = job.path
+    // RENAME_EXCL is atomic even when a second process wins the filename.
+    job.exported = (BookmarkValues.publish(temp,std.bytes.of_str("$path\0"),4) ?? -1) == 0
+    if !job.exported { let _ = Archive.discard(temp) }
+}
+
+pub fn bookmark_worker(input:std.sync.Channel<BookmarkJob>,output:std.sync.Channel<BookmarkJob>) needs { Archive,BookmarkValues,BookmarkHTML,std.Unsafe } {
+    loop {
+        let job = input.recv() catch { std.sync.ChannelClosed { .. } => { break } }
+        job.run()
+        if output.send(move job) is .Err(_) { break }
+    }
+}
+
+pub fn NativeWindow.end_books(mut b:NativeWindow,feedback:str) needs { Apple } {
+    set_associated_number(b.window,Apple.selector(c"arteryBookTicket"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryBookResult"),0)
+    if b.books.picker is .Some(panel) { Apple.release(panel) }
+    if b.books.file is .Some(file) {
+        if b.books.scoped { Apple.end_access(file) }
+        Apple.release(file)
+    }
+    b.books = BookmarkTransfer {}
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w => w.draft = BookmarkPlan {} }
+    if !feedback.is_empty() { b.notify(feedback) }
+    b.dirty = true
+}
+
+fn NativeWindow.review_books(mut b:NativeWindow,undo:bool) needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    if undo { w.draft = w.library.plan_removal() }
+    else if b.books.batch is .Some(batch) { w.draft = w.library.plan_import(batch) }
+    let valid = w.draft.valid
+    std.hot.box_put(b.handle,move w)
+    if !valid { b.end_books("Couldn’t read bookmarks"); return }
+    b.books.batch = .None
+    b.books.phase = .Review
+    b.overlay(true)
+    show_palette(b.slot,b.handle,13)
+    b.dirty = true
+}
+
+pub fn NativeWindow.begin_books(mut b:NativeWindow,cmd:str,fixture:Option<Cocoa>) needs { Apple,objc.BlockRuntime } {
+    if b.temporary || b.files.closing || Apple.sheet(b.window).is_some() { return }
+    if !(b.books.phase is .Idle) { return }
+    if cmd == "undoBookmarks" {
+        b.review_books(true)
+        return
+    }
+    let exporting = cmd == "exportBookmarks"
+    let empty = std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.is_empty() }
+    if exporting && empty { b.notify("No bookmarks to export"); return }
+    let number = Apple.window_number(b.window)
+    let ticket = Apple.clock(8)
+    b.books = BookmarkTransfer { phase:.Picker,ticket,exporting }
+    set_associated_number(b.window,Apple.selector(c"arteryBookTicket"),ticket)
+    if fixture is .Some(url) {
+        assert fixture_port() != 0
+        b.books.file = .Some(Apple.retain(url))
+        set_associated_number(b.window,Apple.selector(c"arteryBookResult"),1)
+        return
+    }
+    let picker = if exporting { Apple.save_panel(Apple.save_class()) } else { Apple.open_panel(Apple.open_class()) }
+    let ext = apple_string("html")
+    defer Apple.release(ext)
+    if Apple.file_type(Apple.type_class(),ext) is .Some(kind) {
+        Apple.restrict_types(picker,Apple.single(Apple.list_class(),kind))
+    }
+    if exporting {
+        let name = apple_string("Artery Bookmarks.html")
+        Apple.suggest(picker,name)
+        Apple.release(name)
+        Apple.allow_dirs(picker,true)
+    }
+    let message = apple_string(if exporting { "Choose a new filename. Full addresses may contain private information." }
+        else { "Choose a bookmarks HTML file to review" })
+    Apple.panel_message(picker,message)
+    Apple.release(message)
+    b.books.picker = .Some(Apple.retain(picker))
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryBookTicket")) == ticket {
+                set_associated_number(w,Apple.selector(c"arteryBookResult"),if code == 1 { 1 } else { 2 })
+                wake_app()
+            }
+        }
+    })
+    Apple.present_sheet(picker,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.book_job(mut b:NativeWindow) -> Option<BookmarkJob> needs { Apple } {
+    if b.books.picker is .Some(picker) {
+        let .Some(url) = Apple.url(picker) else { return .None }
+        b.books.file = .Some(Apple.retain(url))
+    }
+    let .Some(file) = b.books.file else { return .None }
+    b.books.scoped = Apple.begin_access(file)
+    let path = file_path(file)
+    if path.is_empty() { return .None }
+    let job = BookmarkJob { path }
+    if b.books.exporting {
+        if file_present(file) { return .None }
+        let manager = Apple.manager(Apple.files_class())
+        let .Some(dir) = Apple.directory(manager,99,1,.Some(file),true,.None) else { return .None }
+        job.staging = file_path(dir)
+        if job.staging.is_empty() { return .None }
+        job.rows = std.hot.with_box<Window,Vec<Link>>(b.handle) { w => w.library.saved.clone() }
+    }
+    .Some(move job)
+}
+
+fn NativeWindow.books_result(mut b:NativeWindow,move job:BookmarkJob) needs { Apple } {
+    if b.books.exporting {
+        b.end_books(if job.exported { "Bookmarks exported" } else { "Couldn’t export bookmarks" })
+        return
+    }
+    b.end_books("")
+    if job.batch.is_none() { b.notify("Choose a bookmarks HTML file up to 16 MB"); return }
+    b.books.phase = .Ready
+    b.books.batch = move job.batch
+}
+
+pub fn NativeWindow.poll_books(mut b:NativeWindow,input:std.sync.Channel<BookmarkJob>,output:std.sync.Channel<BookmarkJob>,quit:bool)
+    needs { Apple,Archive,BookmarkValues,BookmarkHTML,std.Unsafe } {
+    if !quit && !b.books.busy && b.books.started != 0 && Apple.clock(8)-b.books.started > 300000000 {
+        b.books.busy = true
+        b.dirty = true
+    }
+    if b.books.phase is .Working {
+        if !quit && output.len() == 0 { return }
+        let job = output.recv() catch { std.sync.ChannelClosed { .. } => { b.end_books("File unavailable"); return } }
+        b.books_result(move job)
+    }
+    if quit {
+        if !(b.books.phase is .Writing) && !(b.books.phase is .Approved) { b.end_books("") }
+        return
+    }
+    if b.books.phase is .Picker {
+        let result = associated_number(b.window,Apple.selector(c"arteryBookResult"))
+        if result == 0 { return }
+        if result != 1 { b.end_books(""); return }
+        let .Some(job) = b.book_job() else {
+            b.end_books(if b.books.exporting { "Choose a new filename" } else { "File unavailable" })
+            return
+        }
+        b.books.phase = .Working
+        b.books.started = Apple.clock(8)
+        if input.is_closed() {
+            job.run()
+            b.books_result(move job)
+        } else { assert input.send(move job) is .Ok(_) }
+    }
+    if b.books.phase is .Ready && !b.covered && Apple.sheet(b.window).is_none() && !b.files.closing {
+        b.review_books(false)
+    }
+    if b.books.phase is .Review {
+        let shown = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Bookmarks }
+        if !shown { b.end_books("") }
+    }
+}

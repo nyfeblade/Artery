@@ -52,7 +52,7 @@ priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
 priv fn supported(command:str) -> bool {
     match command {
         "devices" => false
-        "importBookmarks" | "exportBookmarks" | "undoBookmarks" | "sessionFolder" => false
+        "sessionFolder" => false
         _ => true
     }
 }
@@ -140,7 +140,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
         b.overlay(false)
     }
-    if cmd == "addExtension" {
+    if cmd == "importBookmarks" || cmd == "exportBookmarks" || cmd == "undoBookmarks" {
+        b.begin_books(cmd,.None)
+    } else if cmd == "applyBookmarks" {
+        if !b.temporary && b.books.phase is .Review { b.books.phase = .Approved; b.books.started = Apple.clock(8) }
+    } else if cmd == "addExtension" {
         if id == b.active { b.choose_package(.None) }
     } else if cmd == "showExtension" {
         b.show_extension()

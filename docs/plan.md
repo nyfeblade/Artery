@@ -18,7 +18,9 @@ Version 0.23.0 routes five navigation shortcuts directly from WebKit windows. It
 
 Version 0.24.0 adds [site data controls](blood-host.md#manage-site-data) to regular and private Blood windows. Cache, cookies, local storage, history and closed tabs have loopback coverage. Keep partitioned and offline stores, large profiles and assistive technology in the compatibility matrix.
 
-The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, bookmark import and export, website permissions, site icons, provider integration and sign-in. Keep the two profiles separate during development.
+Version 0.25.0 adds [bookmark transfers](blood-host.md#move-bookmarks) to the Blood host. A synthetic 10,000-entry library covers review, capacity, folder search and a round trip. Verify real exports from individual browsers, external file locations and VoiceOver next.
+
+The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions, site icons, provider integration and sign-in. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint
 

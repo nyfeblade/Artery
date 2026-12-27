@@ -1,6 +1,6 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.24.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.25.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -18,7 +18,9 @@ Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in th
 
 Press **⌘K**, type **site data**, and press Return to [review an individual site](docs/blood-host.md#manage-site-data). You can clear just its cache, remove visits, clear its WebKit storage, or do both. Review the affected domain and window before confirming.
 
-The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including bookmark transfers, site icons and Mac app sign-in. The feature guide below describes that alpha.
+Choose **Library → Import Bookmarks…** or search **Import Bookmarks** in ⌘K to [review an HTML file](docs/blood-host.md#move-bookmarks). Find imported pages by folder, export the library or undo the last import after relaunch. Try a copy with test data.
+
+The desktop alpha uses a Swift host in a separate sandbox. It remains the reference for features still moving to Blood, including site icons, media permission controls and Mac app sign-in. The feature guide below describes that alpha.
 
 ## Build and run
 

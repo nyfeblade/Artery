@@ -49,6 +49,7 @@ pub struct Copies {
     bad_mirror:bool = false
     blocked:bool = false
     dirty:bool = false
+    primary_written:bool = false
 }
 
 priv fn read_copies(path:str) -> Copies needs { Archive } {
@@ -61,6 +62,7 @@ priv fn read_copies(path:str) -> Copies needs { Archive } {
 }
 
 priv fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
+    pair.primary_written = false
     if pair.blocked || text.is_empty() || text.len() > 16777216 { return false }
     let path = pair.path
     let backup = "$path.recovery"
@@ -69,6 +71,7 @@ priv fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
     if pair.bad_mirror && !pair.mirror.preserve(backup) { return false }
     let bytes = std.bytes.of_str(text)
     if !commit_file(path,bytes) { return false }
+    pair.primary_written = true
     pair.primary = Snapshot { exists:true,data:bytes.clone() }
     pair.bad_primary = false
     if !commit_file(backup,bytes) { return false }
@@ -150,6 +153,9 @@ pub struct SaveJob {
     links:Copies
     window:Option<SavedWindow> = .None
     library:Option<Library> = .None
+    reviewed:bool = false
+    too_large:bool = false
+    published:bool = false
 }
 
 priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
@@ -164,9 +170,20 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
     }
     job.window = .None
     if job.library is .Some(lib) {
-        if lib.valid() { let _ = job.links.replace(std.json.encode(lib)) }
+        if job.reviewed && std.json.encode(lib.saved).len() > 10485760 {
+            job.too_large = true
+        } else if lib.valid() {
+            let text = std.json.encode(lib)
+            let complete = job.links.replace(text)
+            if job.reviewed {
+                // If only the primary made it to disk, use that exact
+                // version in memory and leave the mirror due for repair.
+                job.published = job.links.primary_written
+                if job.published && !complete { job.links.dirty = true }
+            }
+        }
     }
-    job.library = .None
+    if !job.published { job.library = .None }
 }
 
 pub fn write_loop(input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) needs { Archive } {
@@ -177,7 +194,23 @@ pub fn write_loop(input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJo
     }
 }
 
-priv fn Profile.accept(mut p:Profile,move job:SaveJob,now:u64) {
+priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64) needs { Apple } {
+    if job.reviewed {
+        if job.library is .Some(candidate) {
+            // A page can finish loading during a save. Only replace saved
+            // pages, leaving the newest visits for the next checkpoint.
+            let w = std.hot.box_take<Window>(b.handle)
+            let undo = w.draft.undo
+            w.library.saved = move candidate.saved
+            w.invalidate_bookmarks()
+            std.hot.box_put(b.handle,move w)
+            b.library_menu_dirty = true
+            b.end_books(if undo { "Import undone" } else { "Bookmarks imported" })
+            b.notice_kind = 1
+        } else {
+            b.end_books(if job.too_large { "Bookmark library too large" } else { "Couldn’t save bookmarks" })
+        }
+    }
     let failed = job.tabs.dirty || job.links.dirty
     job.tabs.dirty = job.tabs.dirty || p.tabs.dirty
     job.links.dirty = job.links.dirty || p.links.dirty
@@ -190,7 +223,7 @@ priv fn Profile.accept(mut p:Profile,move job:SaveJob,now:u64) {
     } else if !p.tabs.blocked && !p.links.blocked { p.warning = "" }
 }
 
-priv fn Profile.capture(mut p:Profile,handle:u64) -> SaveJob {
+priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) -> SaveJob {
     let job = SaveJob { tabs:move p.tabs,links:move p.links }
     p.tabs = Copies {}
     p.links = Copies {}
@@ -200,7 +233,10 @@ priv fn Profile.capture(mut p:Profile,handle:u64) -> SaveJob {
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,backdrop:p.look.backdrop,pairs:move pairs })
     }
-    if job.links.dirty && !job.links.blocked {
+    if approved.is_some() {
+        job.reviewed = true
+        job.library = move approved
+    } else if job.links.dirty && !job.links.blocked {
         job.library = .Some(std.hot.with_box<Window,Library>(handle) { w => w.library.clone() })
     }
     move job
@@ -226,7 +262,7 @@ pub fn Profile.clear_site_visits(mut p:Profile,handle:u64,temporary:bool,names:V
 // Coalesce edits while the single background writer is busy. The idle
 // loop only checks counters. Shutdown always drains before the last save.
 pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
-    input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Archive } {
+    input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Apple,Archive } {
     let handle = b.handle
     let look = b.look
     let library_changed = b.library_dirty
@@ -237,7 +273,10 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     b.pair_dirty = false
     b.library_dirty = false
     p.recovery = b.recovery
-    if p.fd < 0 { return false }
+    if p.fd < 0 {
+        if b.books.phase is .Approved { b.end_books("Saved pages are read-only") }
+        return false
+    }
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     if pair_changed || revision != p.revision || active != p.active || p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {
@@ -255,13 +294,24 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     if p.pending {
         if !quit && output.len() == 0 { return false }
         let done = output.recv() catch { std.sync.ChannelClosed { .. } => { return false } }
-        p.accept(move done,now)
+        p.accept(mut b,move done,now)
     }
-    if (quit || (p.due != 0 && now >= p.due)) && (p.tabs.dirty || p.links.dirty) {
-        let job = p.capture(handle)
+    let approved:Option<Library> = .None
+    if b.books.phase is .Approved {
+        if !p.links.blocked {
+            approved = std.hot.with_box<Window,Option<Library>>(handle) { w =>
+                if !w.draft.valid || w.draft.rows.is_empty() { return .None }
+                .Some(w.library.after_review(w.draft))
+            }
+        }
+        if approved.is_some() { b.books.phase = .Writing }
+        else { b.end_books(if p.links.blocked { "Saved pages are read-only" } else { "Bookmarks changed · Review again" }) }
+    }
+    if approved.is_some() || ((quit || (p.due != 0 && now >= p.due)) && (p.tabs.dirty || p.links.dirty)) {
+        let job = p.capture(handle,move approved)
         if quit || input.is_closed() {
             job.flush()
-            p.accept(move job,now)
+            p.accept(mut b,move job,now)
         } else {
             let sent = input.send(move job)
             assert sent is .Ok(_)

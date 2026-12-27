@@ -1,4 +1,4 @@
-# Artery Blood 0.24.0 for macOS
+# Artery Blood 0.25.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,22 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Move bookmarks
+
+In a regular window, use the **Library** menu or search for these commands in **⌘K**. Try a copy of a test export. Private windows have no access to this library.
+
+- **Import Bookmarks…** opens an HTML file for review. Check the count, website and folder for each page. Use ← and → to page through the list. Return initially cancels. Press Tab then Return, or click **Import**, to accept. A saved-page edit invalidates the review. No webpage opens during import.
+- **Show Saved Pages** (⌥⌘B) searches imported folders as well as titles and addresses.
+- **Undo Last Bookmark Import…** reviews only entries still marked as part of that batch. Removing and saving a page yourself keeps it through undo. Undo survives restarts. A later nonempty import replaces the last undo opportunity.
+- **Export Bookmarks…** requires a new filename. The HTML includes titles, folders and full addresses, which can contain private query strings or fragments. History, cookies, icons and credentials from password managers are excluded.
+
+![Review six new pages with duplicates and unsupported links counted separately](results/blood-host/0.25/import.png)
+![Undo the five entries still marked as imported](results/blood-host/0.25/undo.png)
+
+The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmark_html.blood) accept UTF-8 Netscape-style lists and HTTP or HTTPS links without user information. The first occurrence of an address wins. Existing titles stay. Artery normalizes whitespace and removes directional controls from labels. Empty folders, toolbar placement, icon metadata and descriptions do not round-trip.
+
+The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
 
 ## Extensions for one site
 
@@ -128,7 +144,7 @@ scripts/blood-host.sh --test
 open ".build/Artery Blood.app"
 ```
 
-The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension, file and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
+The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, extension, file, site data, bookmark and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
@@ -142,9 +158,20 @@ python3 tests/blood_host.py "$exe" 10
 python3 tests/blood_host.py "$exe" 100
 python3 tests/blood_host.py "$exe" rapid
 python3 tests/blood_sites.py ".build/Artery Blood.app"
+python3 tests/blood_bookmarks.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.25 verification
+
+All [57 core tests](results/blood-host/0.25/core.log) passed in both Blood engines. The [108 in-app and fixture checks](results/blood-host/0.25/host.log) include 18 bookmark checks. WebKit still logged ten empty-path sandbox diagnostics during the download checks. The saved contents, quarantine and cleanup checks passed. The [linker report](results/blood-host/0.25/linkage.txt) identifies the local development build. The packaged rebuild has its own hashes.
+
+The [loopback fixture](../tests/blood_bookmarks.py) and [Blood checks](../native/bookmark_checks.blood) use a fresh test container. They cancel native Open and Save sheets and substitute test URLs for file selection. The [bookmark run](results/blood-host/0.25/bookmarks.log) includes nested folders, malformed input, a stale review, file conflicts, selective undo across launches and 10,000 saved pages. That run took 42 ms from starting the large synthetic import to observing its review state and 24 ms from sending approval to observing completion. These figures exclude user interaction and display latency. The [minimum window run](results/blood-host/0.25/minimum.log) captured the 720 × 440 Blood UI above. The web content layer and macOS buttons are omitted.
+
+In a [100-tab run](results/blood-host/0.25/palette-100.json) on a 32 GB M1 Pro on AC power with Low Power Mode off, all local drafts survived one switch to every tab. Each page loaded once. ⌘K opened in 3.65 ms at the median and 5.41 ms at p95. Filtering one character took 8.87 ms at p95. Return to page confirmation took 15.20 ms at the median and 65.23 ms at p95. That still misses the 50 ms goal. See the [timing definitions](results/blood-host/0.23/timings.md). These are local measurements on generated pages.
+
+Before using real data, test specific browser exports, reopening the result in other browsers, file choices outside the container, accessibility and performance with mixed real websites. Real password managers and passkeys remain unverified.
 
 ## 0.24 verification
 
@@ -266,4 +293,4 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 
 ## Before replacing the desktop alpha
 
-Keep the desktop alpha available while bringing over site icons, bookmark transfers, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+Keep the desktop alpha available while bringing over site icons, media permissions and system sign-in. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.

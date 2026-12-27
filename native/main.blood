@@ -7,7 +7,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
     if check == "--verify" { assert port > 0 && port < 65536 }
     provide { std.Unsafe } {
-        provide { Apple, Mac, Archive, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply } {
+        provide { Apple, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let temporary = check == "--private" || check == "--verify"
@@ -16,9 +16,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let scenario = if fixture != 0 && check == "--verify-store" { std.sys.Env.arg(1) ?? "" } else { "" }
             if fixture != 0 && scenario.is_empty() { return }
 
+            let book_test = fixture != 0 && (scenario == "books" || scenario == "books-undo" || scenario == "books-scale")
             let site_test = fixture != 0 && scenario == "sites"
             let file_test = fixture != 0 && (scenario == "files" || scenario == "file-sheets")
-            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test { .ProfileTest } else { .Visible }
+            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test && !book_test { .ProfileTest } else { .Visible }
             let slot = open_desktop(temporary,startup)
             assert slot != 0
             let target = native_class()
@@ -71,7 +72,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let copies = std.sync.Channel.new<PackageCopy>(1)
             let copied = std.sync.Channel.new<PackageCopy>(1)
             if !supported || temporary || std.tasks.Tasks.width() < 3 { std.sync.Channel.close(copies) }
+            let books_in = std.sync.Channel.new<BookmarkJob>(1)
+            let books_out = std.sync.Channel.new<BookmarkJob>(1)
+            if temporary || std.tasks.Tasks.width() < 4 { std.sync.Channel.close(books_in) }
             scope {
+                let librarian = fork { bookmark_worker(books_in,books_out) }
                 let copier = fork { package_worker(copies,copied) }
                 let writer = fork { write_loop(input,output) }
                 while !windows.is_empty() {
@@ -84,7 +89,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         // A later window's poll can also enqueue a command
                         // for one we have already visited in this pass.
                         if view.dirty || view.has_commands() { wait = 0 }
-                        if view.busy || view.peer_busy { wait = std.num.min(16u64,wait) }
+                        if view.busy || view.peer_busy || view.books.phase is .Working ||
+                            view.books.phase is .Approved || view.books.phase is .Writing {
+                            wait = std.num.min(16u64,wait)
+                        }
                     }
                     // A queued fixture command is ready input. While waiting for
                     // a page confirmation, use the regular app's wait policy.
@@ -110,6 +118,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             windows[i].refresh()
                             windows[i].update_menu()
                             if windows[i].pending.ticket != 0 { windows[i].poll_import(copies,copied,false) }
+                            if !(windows[i].books.phase is .Idle) { windows[i].poll_books(books_in,books_out,false) }
                             if !windows[i].temporary && profile.checkpoint(mut windows[i],Apple.clock(8),false,input,output) {
                                 windows[i].warning = profile.warning.clone()
                                 windows[i].dirty = true
@@ -125,7 +134,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
                             if fixture != 0 {
-                                if site_test {
+                                if book_test {
+                                    if windows[i].temporary { child.check_private_books(mut windows[i]) }
+                                    else { trial.check_books(mut windows[i],mut profile,scenario,child.passed) }
+                                } else if site_test {
                                     if windows[i].temporary { child.check_private_sites(mut windows[i]) }
                                     else { trial.check_sites(mut windows[i],mut profile,child.passed) }
                                 } else if file_test {
@@ -145,6 +157,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             if windows.try_remove(i) is .Some(old) {
                                 if old.pending.ticket != 0 { old.poll_import(copies,copied,true) }
+                                if !(old.books.phase is .Idle) { old.poll_books(books_in,books_out,true) }
                                 if !old.temporary { let _ = profile.checkpoint(mut old,Apple.clock(8),true,input,output) }
                                 let model = old.handle
                                 old.finish()
@@ -168,9 +181,13 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 }
                 std.sync.Channel.close(input)
                 std.sync.Channel.close(copies)
+                std.sync.Channel.close(books_in)
+                std.tasks.Task.join_ok(move librarian)
                 std.tasks.Task.join_ok(move copier)
                 std.tasks.Task.join_ok(move writer)
             }
+            std.sync.Channel.release(move books_in)
+            std.sync.Channel.release(move books_out)
             std.sync.Channel.release(move copies)
             std.sync.Channel.release(move copied)
             std.sync.Channel.release(move input)

@@ -13,6 +13,10 @@ Find a page by typing a folder name, title, host or path into ⌘K. Use **⌥⌘
 - **Undo Last Bookmark Import…** opens a second review. Confirmation removes only the pages still marked as part of that batch. If you remove and save one yourself, it stays. The marks survive a restart. A later nonempty import replaces the previous undo opportunity. Cancellation or a file of duplicates leaves it intact.
 - Private windows have no import, export or undo access. Older library records open as ungrouped, manually saved pages.
 
+## Standalone Blood app
+
+Artery Blood 0.25.0 has its own [Library menu and review](blood-host.md#move-bookmarks) and stores its library separately. Its [Blood host](../native/bookmarks.blood) uses a [Blood parser adapter](../native/bookmark_html.blood), the Mac system libxml2 and the shared review model. It checks both disk snapshots before changing the profile. The selected input must be a singly linked regular file. Long runs of DT entries without closing tags are supported. The [standalone tests](results/blood-host/0.25/bookmarks.log) include canceling the native panels, editing during review, duplicate-only reimport and the 10,000-page limit. The Swift implementation and its encoded batch limit below apply to the earlier desktop alpha.
+
 ## Supported input
 
 Artery accepts UTF-8 Netscape-style HTML with `DL` lists, `DT` entries, `A HREF` links and `H3` folder headings. The implementation follows the shape illustrated by [Chromium’s bookmark fixtures](https://chromium.googlesource.com/chromium/src/%2B/main/chrome/utility/importer/bookmarks_file_importer_unittest.cc). Empty folders, separators, timestamps, toolbar placement and icon metadata do not round-trip. Adjacent identical folder paths share a heading on export.

@@ -3,6 +3,7 @@ namespace artery
 pub struct Shortcut {
     title: str
     command: str
+    library: bool = false
     key: str = ""
     mods: u64 = 1048576
 }
@@ -26,9 +27,6 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Actual Size",command:"zoomReset",key:"0" },
         Shortcut { title:"Appearance…",command:"customize",key:"," },
         Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
-        Shortcut { title:"Toggle Bookmark",command:"bookmark",key:"d" },
-        Shortcut { title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
-        Shortcut { title:"Show History",command:"history",key:"y" },
         Shortcut { title:"Split View",command:"toggleSplit",key:"\\" },
         Shortcut { title:"Focus Other Pane",command:"otherPane",key:"\\",mods:1572864 },
         Shortcut { title:"Swap Panes",command:"swapPanes" },
@@ -43,23 +41,39 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Extension Access…",command:"reviewExtension" },
         Shortcut { title:"Close Extension Tab",command:"endExtension" },
         Shortcut { title:"Downloads",command:"downloads",key:"l",mods:1572864 },
-        Shortcut { title:"Manage Site Data…",command:"sites" }
+        Shortcut { title:"Manage Site Data…",command:"sites" },
+        Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
+        Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
+        Shortcut { library:true,title:"Show History",command:"history",key:"y" },
+        Shortcut { library:true,title:"Import Bookmarks…",command:"importBookmarks" },
+        Shortcut { library:true,title:"Export Bookmarks…",command:"exportBookmarks" },
+        Shortcut { library:true,title:"Undo Last Bookmark Import…",command:"undoBookmarks" }
     ]
 }
 
-// Blood UI installs the app, Edit, View and Window menus. Keep them and add
-// one native menu so shortcuts work while WebKit owns the first responder.
-pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>,navigation:Cocoa) -> Cocoa needs { Apple } {
+// NSMenu retains the submenus and entries for the life of the app.
+@derive(Copy)
+pub struct NativeMenus { browse:Cocoa, library:Cocoa, library_item:Cocoa }
+
+priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
     let main = Apple.menu(Apple.app(Apple.application_class()))
-    let label = apple_string("Browse")
+    let label = apple_string(title)
     defer Apple.release(label)
     let menu = Apple.init_menu(Apple.alloc(Apple.menu_class()),label)
     defer Apple.release(menu)
     let entry = Apple.make(Apple.item_class())
     defer Apple.release(entry)
-    Apple.insert(main,entry,1)
+    Apple.insert(main,entry,position)
     Apple.sub(entry,menu)
+    menu
+}
+
+pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeMenus needs { Apple } {
+    let browse = make_menu("Browse",1)
+    let library = make_menu("Library",2)
+    let library_item = Apple.menu_entry(Apple.menu(Apple.app(Apple.application_class())),2)
     for i in 0..keys.len() {
+        let menu = if keys[i].library { library } else { browse }
         let text = apple_string(keys[i].title)
         defer Apple.release(text)
         let key = apple_string(keys[i].key)
@@ -78,16 +92,29 @@ pub fn install_menu(target:Cocoa, keys:Vec<Shortcut>,navigation:Cocoa) -> Cocoa 
             }
         }
     }
-    menu
+    NativeMenus { browse,library,library_item }
 }
 
-pub fn NativeWindow.update_menu(b:NativeWindow) needs { Apple } {
+pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
+    if b.library_menu_dirty {
+        b.has_saved = std.hot.with_box<Window,bool>(b.handle) { w => !w.library.saved.is_empty() }
+        b.has_import = std.hot.with_box<Window,bool>(b.handle) { w => w.library.can_undo_import() }
+        b.library_menu_dirty = false
+    }
     if command_window() is .Some(window) {
         if window.raw == b.window.raw {
             let granted = b.has_extension()
+            if Apple.hidden(b.menus.library_item) != b.temporary { Apple.hide(b.menus.library_item,b.temporary) }
+            let position = 0u64
             for i in 0..b.keys.len() {
                 let cmd = b.keys[i].command
-                let needs_profile = cmd == "bookmark" || cmd == "saved" || cmd == "history"
+                if b.keys[i].library {
+                    let item = Apple.menu_entry(b.menus.library,position)
+                    let hide = b.temporary || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    position += 1
+                    continue
+                }
                 let needs_page = cmd == "toggleSplit" || is_find(cmd)
                 if cmd.ends_with("Extension") {
                     let visible = if cmd == "addExtension" {
@@ -95,8 +122,8 @@ pub fn NativeWindow.update_menu(b:NativeWindow) needs { Apple } {
                     } else { granted }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == visible { Apple.hide(item,!visible) }
-                } else if needs_profile || pane_command(cmd) || needs_page {
-                    let hide = if needs_profile { b.temporary } else if needs_page { b.web().is_none() }
+                } else if pane_command(cmd) || needs_page {
+                    let hide = if needs_page { b.web().is_none() }
                         else { b.split.left == 0 }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }

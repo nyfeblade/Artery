@@ -1,0 +1,344 @@
+namespace artery
+
+// Only a separately re-signed app can supply these inert examples. The
+// profile and returned export stay inside its temporary test container.
+priv fn sample_bookmarks(mut b:NativeWindow,name:str) needs { Apple,objc.BlockRuntime } {
+    assert fixture_port() != 0
+    let dir = apple_string("Fixtures")
+    let title = apple_string(name)
+    let ext = apple_string("html")
+    defer Apple.release(title)
+    defer Apple.release(dir)
+    defer Apple.release(ext)
+    let file = Apple.resource_file(Apple.bundle(Apple.bundle_class()),title,ext,dir)
+    assert file.is_some()
+    b.begin_books("importBookmarks",file)
+}
+
+priv fn book_event(b:NativeWindow,event:BookmarkEvent) {
+    let d = std.hot.box_take<Desktop>(b.slot)
+    assert d.state.palette.panel is .Bookmarks
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.Books { event },draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn has_book_action(b:NativeWindow,command:str) -> bool {
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        for row in d.state.palette.search.rows { if row.command == command { return true } }
+        false
+    }
+}
+
+pub fn Trial.check_private_books(mut t:Trial,mut b:NativeWindow) needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    assert b.temporary && fixture_port() != 0
+    b.act(Request { name:"commands" })
+    for command in ["importBookmarks","exportBookmarks","undoBookmarks","applyBookmarks"] {
+        assert !has_book_action(b,command)
+        b.act(Request { name:command.clone() })
+        assert b.books.phase is .Idle && !b.covered
+    }
+    assert !b.has_saved && !b.has_import && Apple.sheet(b.window).is_none()
+    std.sys.Stdio.eprintln("PASS private windows reject all four bookmark transfer commands")
+    t.passed = true
+    b.running = false
+}
+
+priv fn Trial.check_import(mut t:Trial,mut b:NativeWindow,mut p:Profile,private_done:bool)
+    needs { Apple,Archive,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    let folder = p.folder
+    let idle = b.books.phase is .Idle
+    match t.stage {
+        0 => {
+            b.act(Request { name:"commands" })
+            assert has_book_action(b,"importBookmarks")
+            assert !has_book_action(b,"exportBookmarks") && !has_book_action(b,"undoBookmarks")
+            b.act(Request { name:"restoreFocus" })
+            b.load("$base/seed")
+        }
+        1 => {
+            if !ready(b,"Original") { return }
+            b.act(Request { name:"bookmark" })
+            sample_bookmarks(mut b,"Family")
+        }
+        2 => {
+            if !(b.books.phase is .Review) { return }
+            let w = std.hot.box_take<Window>(b.handle)
+            let count = w.draft.rows.len()
+            let dup = w.draft.duplicates
+            let bad = w.draft.skipped
+            std.sys.Stdio.eprintln("Review $count new, $dup duplicate, $bad invalid")
+            assert w.library.saved.len() == 1 && count == 6 && dup == 2 && bad == 7
+            assert w.draft.rows[0].folder == "Studio & Work\nCafé"
+            assert w.draft.rows[0].title == "Design & type <today>"
+            assert w.draft.rows[0].url == "$base/one?a=1&b=2#test"
+            assert w.draft.rows[5].folder.is_empty()
+            std.hot.box_put(b.handle,move w)
+            std.sys.Stdio.eprintln("PASS nested folders, Unicode, decoded labels, duplicate and unsafe link counts")
+            book_event(b,.Next)
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.first == 4 }
+            book_event(b,.Previous)
+            press(b.window,"\r",36,0)
+        }
+        3 => {
+            if !idle { return }
+            assert std.hot.with_box<Window,bool>(b.handle) { w => !w.draft.valid && w.library.saved.len() == 1 }
+            std.sys.Stdio.eprintln("PASS review pagination and default Return cancellation leave saved pages untouched")
+            sample_bookmarks(mut b,"Family")
+        }
+        4 => {
+            if !(b.books.phase is .Review) || p.pending { return }
+            b.change_library("unsave","$base/seed")
+            b.change_library("bookmark","")
+            book_event(b,.Apply)
+        }
+        5 => {
+            if !idle { return }
+            assert b.notice == "Bookmarks changed · Review again"
+            if p.pending || p.links.dirty { return }
+            std.sys.Stdio.eprintln("PASS a saved page edit invalidates the review even if the count is unchanged")
+            sample_bookmarks(mut b,"Family")
+        }
+        6 => {
+            if !(b.books.phase is .Review) || p.pending { return }
+            p.links.blocked = true
+            book_event(b,.Apply)
+        }
+        7 => {
+            if !idle { return }
+            assert b.notice == "Saved pages are read-only"
+            p.links.blocked = false
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.len() == 1 }
+            sample_bookmarks(mut b,"Family")
+        }
+        8 => {
+            if !(b.books.phase is .Review) || p.pending { return }
+            // The previous bytes must match before the writer may commit.
+            assert commit_file("$folder/library-v1.json",std.bytes.of_str("{}"))
+            book_event(b,.Apply)
+        }
+        9 => {
+            if !idle || p.pending { return }
+            assert b.notice == "Couldn’t save bookmarks"
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.len() == 1 }
+            assert !p.links.primary.unchanged(p.links.path)
+            assert commit_file(p.links.path,p.links.primary.data)
+            std.sys.Stdio.eprintln("PASS read-only profile and external file change both prevent live import")
+            sample_bookmarks(mut b,"Family")
+        }
+        10 => {
+            if !(b.books.phase is .Review) { return }
+            b.load("$base/visit")
+        }
+        11 => {
+            if !ready(b,"Visit") { return }
+            assert b.books.phase is .Review
+            press(b.window,"\t",48,0)
+            press(b.window,"\r",36,0)
+        }
+        12 => {
+            if !idle || p.pending { return }
+            assert b.notice == "Bookmarks imported"
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.len() == 7 && w.library.history.len() == 2 }
+            std.sys.Stdio.eprintln("PASS explicit keyboard confirmation preserves history added during review")
+            b.act(Request { name:"commands" })
+            assert has_book_action(b,"exportBookmarks") && has_book_action(b,"undoBookmarks")
+            b.act(Request { name:"saved" })
+            let d = std.hot.box_take<Desktop>(b.slot)
+            d.state.palette.search.filter("studio")
+            assert d.state.palette.count() == 5
+            std.hot.box_put(b.slot,move d)
+            b.act(Request { name:"new" })
+            std.sys.Stdio.eprintln("PASS saved-page search finds imported folders and both transfer actions appear in Command Palette")
+            b.begin_books("exportBookmarks",.Some(test_file(folder,"Export.html")))
+        }
+        13 => {
+            if !idle { return }
+            assert b.notice == "Bookmarks exported"
+            b.begin_books("exportBookmarks",.Some(test_file(folder,"Export.html")))
+        }
+        14 => {
+            if !idle { return }
+            assert b.notice == "Choose a new filename"
+            b.begin_books("importBookmarks",.Some(test_file(folder,"Export.html")))
+        }
+        15 => {
+            if !(b.books.phase is .Review) { return }
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                w.draft.duplicates == 7 && w.draft.skipped == 0 && w.draft.rows.is_empty() && w.library.can_undo_import()
+            }
+            book_event(b,.Cancel)
+            std.sys.Stdio.eprintln("PASS export refuses replacement and its seven duplicates preserve the prior undo")
+        }
+        16 => {
+            if !idle { return }
+            b.act(Request { name:"private" })
+        }
+        17 => {
+            if !private_done { return }
+            b.running = false
+            t.passed = true
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+}
+
+priv fn Trial.check_undo(mut t:Trial,mut b:NativeWindow,p:Profile) needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    match t.stage {
+        0 => {
+            assert b.has_import && b.has_saved
+            b.load("$base/one?a=1&b=2#test")
+        }
+        1 => {
+            if !ready(b,"Replaced") { return }
+            b.act(Request { name:"bookmark" })
+            b.act(Request { name:"bookmark" })
+            b.act(Request { name:"undoBookmarks" })
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.draft.undo && w.draft.rows.len() == 5 }
+            book_event(b,.Cancel)
+        }
+        2 => {
+            if !(b.books.phase is .Idle) { return }
+            assert b.has_import
+            Apple.activate(b.menus.library,5)
+        }
+        3 => {
+            if !(b.books.phase is .Review) { return }
+            book_event(b,.Apply)
+        }
+        4 => {
+            if !(b.books.phase is .Idle) || p.pending { return }
+            assert b.notice == "Import undone"
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                !w.library.can_undo_import() && w.library.saved.len() == 2 &&
+                    w.library.saved[0].title == "Original" && w.library.saved[1].title == "Replaced"
+            }
+            std.sys.Stdio.eprintln("PASS Library menu undo after relaunch removes only the five remaining imported pages")
+            t.passed = true
+            b.running = false
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+}
+
+priv fn Trial.check_scale(mut t:Trial,mut b:NativeWindow,p:Profile)
+    needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let idle = b.books.phase is .Idle
+    let folder = p.folder
+    match t.stage {
+        0 => {
+            Apple.activate(b.menus.library,3)
+        }
+        1 | 3 => {
+            let .Some(panel) = b.books.picker else { return }
+            if t.ticks < 45 || Apple.sheet(b.window).is_none() { return }
+            Apple.cancel_picker(panel,.None)
+        }
+        2 => {
+            if !idle || Apple.sheet(b.window).is_some() { return }
+            Apple.activate(b.menus.library,4)
+        }
+        4 => {
+            if !idle || Apple.sheet(b.window).is_some() { return }
+            std.sys.Stdio.eprintln("PASS real Open and Save sheets open from Library and cancel without a file choice")
+            sample_bookmarks(mut b,"Broken")
+        }
+        5 => {
+            if !idle { return }
+            assert b.notice.starts_with("Choose a bookmarks HTML file")
+            sample_bookmarks(mut b,"Over")
+        }
+        6 => {
+            if !idle { return }
+            assert b.notice.starts_with("Choose a bookmarks HTML file")
+            sample_bookmarks(mut b,"Deep")
+        }
+        7 => {
+            if !idle { return }
+            assert b.notice.starts_with("Choose a bookmarks HTML file")
+            std.sys.Stdio.eprintln("PASS malformed, excessive count and excessive depth reject the entire input")
+            sample_bookmarks(mut b,"Bulky")
+        }
+        8 => {
+            assert !idle
+            if !(b.books.phase is .Review) { return }
+            book_event(b,.Apply)
+        }
+        9 => {
+            if !idle || p.pending { return }
+            assert b.notice == "Bookmark library too large"
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.len() == 2 }
+            std.sys.Stdio.eprintln("PASS serialized saved pages over 10 MiB leave the earlier library intact")
+            t.began = Apple.clock(8)
+            sample_bookmarks(mut b,"Large")
+        }
+        10 => {
+            if !(b.books.phase is .Review) { return }
+            let elapsed = (Apple.clock(8)-t.began)/1000000
+            std.sys.Stdio.eprintln("Scale review $elapsed ms")
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.draft.rows.len() == 9998 && w.draft.excess == 2 }
+            t.began = Apple.clock(8)
+            book_event(b,.Apply)
+        }
+        11 => {
+            if !idle || p.pending { return }
+            let elapsed = (Apple.clock(8)-t.began)/1000000
+            std.sys.Stdio.eprintln("Scale apply $elapsed ms")
+            assert b.notice == "Bookmarks imported"
+            b.act(Request { name:"saved" })
+            let d = std.hot.box_take<Desktop>(b.slot)
+            d.state.palette.search.filter("orchard")
+            assert d.state.palette.count() == 1 && d.state.palette.row(0).url == "https://large.test/9997"
+            std.hot.box_put(b.slot,move d)
+            std.sys.Stdio.eprintln("PASS 10,000 saved pages with two excess links and folder search for the last admitted one")
+            b.act(Request { name:"new" })
+            b.begin_books("exportBookmarks",.Some(test_file(folder,"Large.html")))
+        }
+        12 => {
+            if !idle { return }
+            assert b.notice == "Bookmarks exported"
+            b.begin_books("importBookmarks",.Some(test_file(folder,"Large.html")))
+        }
+        13 => {
+            if !(b.books.phase is .Review) { return }
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.draft.duplicates == 10000 && w.draft.rows.is_empty() }
+            book_event(b,.Cancel)
+            std.sys.Stdio.eprintln("PASS full 10,000-page export reimports entirely as duplicates")
+        }
+        14 => {
+            if !idle { return }
+            t.passed = true
+            b.running = false
+        }
+        _ => assert false
+    }
+    t.ticks = 0
+    t.stage += 1
+}
+
+pub fn Trial.check_books(mut t:Trial,mut b:NativeWindow,mut p:Profile,scenario:str,child_done:bool)
+    needs { Apple,Archive,objc.BlockRuntime,std.sys.Stdio } {
+    assert fixture_port() != 0 && !b.temporary && p.fd >= 0
+    let stage = t.stage
+    t.ticks += 1
+    if t.ticks == 1 { std.sys.Stdio.eprintln("Books $scenario step $stage") }
+    if t.ticks == 100 || t.ticks == 400 || t.ticks == 900 || t.ticks == 1900 {
+        let phase = match b.books.phase {
+            .Idle => "idle", .Picker => "panel", .Working => "worker", .Ready => "ready",
+            .Review => "review", .Approved => "confirmed", .Writing => "writer"
+        }
+        std.sys.Stdio.eprintln("Waiting on $phase")
+        let status = b.notice
+        std.sys.Stdio.eprintln("Books stalled at $stage · $status")
+    }
+    assert t.ticks < 2700
+    if scenario == "books" { t.check_import(mut b,mut p,child_done) }
+    else if scenario == "books-scale" { t.check_scale(mut b,p) }
+    else { t.check_undo(mut b,p) }
+}
