@@ -38,7 +38,7 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     if kind != 10 { return .Some(event) }
     if trip_escape(window,event) { return .None }
     let .Some(item) = navigation_item(window,event,navigation) else { return .Some(event) }
-    if Apple.key_mask(item) == 262144 && Apple.repeating(event) { return .None }
+    if repeated_shortcut(item,event) { return .None }
     let events = Apple.make(Apple.array())
     set_associated_number(events,pending,Apple.tag(item))
     if record_step(events,item,true) {
@@ -48,6 +48,10 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     Apple.release(events)
     enqueue(window.raw,Apple.tag(item))
     .None
+}
+
+priv fn repeated_shortcut(item:Cocoa,event:Cocoa) -> bool needs { Apple } {
+    Apple.repeating(event) && associated_number(item,Apple.selector(c"arterySinglePress")) != 0
 }
 
 priv fn navigation_item(window:Cocoa,event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple } {
@@ -119,7 +123,7 @@ pub fn NativeWindow.bind_input(mut b:NativeWindow,code:u64) needs { Apple } {
     let step = step_shortcut(b.keys[code-1].command)
     // When a full shortcut is already here, the command loop can
     // consume it before the next render. Do not wait for page focus.
-    if step && b.next_shortcut(events) { return }
+    if step && b.next_shortcut(events,false) { return }
     set_associated_number(events,Apple.selector(c"arteryInputTab"),b.active)
     if b.index(b.active) is .Some(i) {
         let page = b.pages[i]
@@ -212,19 +216,31 @@ priv fn focused_batch(window:Cocoa,view:Cocoa,events:Cocoa) -> bool needs { Appl
 // A second browser shortcut must not wait for a page to load or
 // for a web editor to confirm focus. Route the original events back
 // through the installed shortcuts. Never move preceding text with them.
-priv fn NativeWindow.next_shortcut(b:NativeWindow,events:Cocoa) -> bool needs { Apple } {
+priv fn NativeWindow.next_shortcut(b:NativeWindow,events:Cocoa,discarded:bool) -> bool needs { Apple } {
     let count = Apple.count(events)
     for i in 0..count {
         let event = Apple.at_index(events,i)
         if Apple.event_type(event) != 10 { continue }
-        if (Apple.event_flags(event) & 0x140000) == 0 { return false }
+        if (Apple.event_flags(event) & 0x140000) == 0 {
+            if discarded { continue }
+            return false
+        }
         if b.covered || !b.running || associated_number(events,Apple.selector(c"arteryInputOverflow")) != 0 { return false }
         let app = Apple.app(Apple.application_class())
         if Apple.modal(app).is_some() { return false }
         let .Some(nav) = Apple.attached(app,Apple.selector(c"arteryNavigationItems")) else { return false }
         let .Some(owner) = Apple.event_window(event) else { return false }
-        if owner.raw != b.window.raw || navigation_item(owner,event,nav).is_none() { return false }
-        if (Apple.event_flags(event) & 0xfffe0000) == 262144 && Apple.repeating(event) { return false }
+        if owner.raw != b.window.raw { return false }
+        let .Some(item) = navigation_item(owner,event,nav) else { return false }
+        if discarded {
+            // A failed handoff can resume only at a fresh, explicit
+            // browser field shortcut. Never redirect text to another page.
+            let tag = Apple.tag(item)
+            if b.prompt.ticket != 0 || tag == 0 || tag > b.keys.len() || Apple.repeating(event) { return false }
+            let command = b.keys[tag-1].command
+            if command != "commands" && command != "location" && command != "new" { return false }
+        }
+        if repeated_shortcut(item,event) { return false }
         // Rebinding replaces the window's association. Keep the old
         // array alive only until its remaining events have transferred.
         let held = Apple.retain(events)
@@ -257,17 +273,23 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime
         if b.index(b.active) is .Some(i) {
             let page = b.pages[i]
             if b.covered || !b.accepts_key(page.view) || Apple.modal(app).is_some() { return }
-            if b.next_shortcut(events) { return }
-            if !page.committed || page.provisional || page.failed { return }
+            if b.next_shortcut(events,false) { return }
             let doc = Apple.selector(c"arteryFileDocument")
             let revision = associated_number(events,doc)
-            if revision == 0 { return }
-            // Recheck the responder and document between events. Keep
-            // web input out of the queue for a later navigation.
+            if !page.committed || page.provisional || page.failed || revision == 0 ||
+                Apple.loading(page.view) || revision != associated_number(page.observer,doc) {
+                let _ = b.next_shortcut(events,true)
+                return
+            }
+            if !focused_batch(b.window,page.view,events) {
+                // The focus check retains its batch until a reply or the
+                // deadline. A final refusal retires the page input only.
+                if Apple.attached(b.window,pending).is_none() { let _ = b.next_shortcut(events,true) }
+                return
+            }
             for j in 0..count {
                 if !b.accepts_key(page.view) || Apple.loading(page.view) ||
                     revision != associated_number(page.observer,doc) { return }
-                if j == 0 && !focused_batch(b.window,page.view,events) { return }
                 Apple.send_event(app,Apple.at_index(events,j))
             }
             return

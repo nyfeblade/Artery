@@ -1,0 +1,289 @@
+namespace artery
+
+// Real NSEvents and NSMenuItems, with lightweight stand-ins for their
+// window and responder. Do not register event monitors or create windows.
+extern service InputCheck {
+    @c_symbol("artery_test_key_object") fn object_imp() -> std.ffi.CFn<fn(u64,u64) -> u64>
+    @c_symbol("artery_test_key_flag") fn flag_imp() -> std.ffi.CFn<fn(u64,u64) -> bool>
+    @c_symbol("artery_test_key_forward") fn forward_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> u64>
+    fn getter(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    fn forward(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,u64) -> u64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:")
+    fn take(app:Cocoa,mask:u64,until:Option<Cocoa>,mode:Cocoa,dequeue:bool) -> Option<Cocoa>
+    @objc("characters") fn characters(event:Cocoa) -> Cocoa
+}
+
+@c_fn("artery_test_key_object")
+pub fn key_object(receiver:u64,sel:u64) -> u64 {
+    provide { Apple } {
+        if Apple.attached(Cocoa { raw:receiver },Cocoa { raw:sel }) is .Some(obj) { obj.raw } else { 0u64 }
+    }
+}
+
+@c_fn("artery_test_key_flag")
+pub fn key_flag(receiver:u64,sel:u64) -> bool {
+    provide { Apple } { associated_number(Cocoa { raw:receiver },Cocoa { raw:sel }) != 0 }
+}
+
+@c_fn("artery_test_key_forward")
+pub fn key_forward(receiver:u64,_sel:u64,_message:u64) -> u64 {
+    provide { Apple } {
+        if Apple.attached(Cocoa { raw:receiver },Apple.selector(c"arteryTestKey")) is .Some(obj) { obj.raw } else { 0u64 }
+    }
+}
+
+priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck } {
+    let cls = Apple.subclass(Apple.base(),c"ArteryTestResponder",0)
+    for sel in [c"firstResponder",c"attachedSheet",c"window"] {
+        assert InputCheck.getter(cls,Apple.selector(sel),InputCheck.object_imp(),c"@@:")
+    }
+    for sel in [c"isKeyWindow",c"isHidden",c"hasMarkedText"] {
+        assert Apple.add_action(cls,Apple.selector(sel),InputCheck.flag_imp(),c"B@:")
+    }
+    assert InputCheck.forward(cls,Apple.selector(c"forwardingTargetForSelector:"),InputCheck.forward_imp(),c"@@::")
+    Apple.register(cls)
+    cls
+}
+
+priv fn keyboard_model(cls:ObjcClass,n:u64) -> NativeWindow needs { Apple,ui.WindowHost } {
+    let w = Window {}
+    for i in 1..n+1 {
+        let id = w.session.open(false)
+        assert w.session.update(id,"https://notes.test/live/$id","Draft $id frame 1")
+    }
+    let b = detached_model(std.hot.box_new(move w),true)
+    let host = listener(cls)
+    let editor = Apple.make(cls)
+    defer Apple.release(editor)
+    set_associated_number(host,Apple.selector(c"isKeyWindow"),1)
+    Apple.attach(host,Apple.selector(c"makeFirstResponder:"),editor,1)
+    Apple.attach(host,Apple.selector(c"firstResponder"),editor,1)
+    b.window = host
+    b.editor = editor
+    b.keys = shortcuts()
+    b.active = n
+    project_external_tab(b,"https://notes.test/live/$n")
+    move b
+}
+
+priv fn close_keyboard(move b:NativeWindow) needs { Apple,ui.WindowHost } {
+    Apple.release(b.root)
+    close_model(move b)
+}
+
+priv fn key_menu(keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
+    let menu = Apple.make(Apple.array())
+    for i in 0..keys.len() {
+        let key = keys[i]
+        if key.command != "commands" && key.command != "location" && key.command != "new" { continue }
+        let item = Apple.make(Apple.item_class())
+        let text = apple_string(key.key)
+        defer Apple.release(item)
+        defer Apple.release(text)
+        Apple.set_key(item,text)
+        navigation_key(item,key,i+1)
+        Apple.push(menu,item)
+    }
+    menu
+}
+
+// The event facade forwards to the original NSEvent except for -window.
+// This lets the handoff reject a mismatched sender without a real NSWindow.
+priv fn fixture_key(cls:ObjcClass,window:Cocoa,kind:u64,text:str,code:u16,mods:u64,repeat_key:bool) -> Cocoa needs { Apple } {
+    let s = apple_string(text)
+    defer Apple.release(s)
+    let event = Apple.key_event(Apple.event_class(),kind,Point { x:0.0,y:0.0 },mods,
+        Apple.clock(8).to_f64()/1000000000.0,0,.None,s,s,repeat_key,code)
+    let facade = Apple.make(cls)
+    Apple.attach(facade,Apple.selector(c"arteryTestKey"),event,1)
+    Apple.attach(facade,Apple.selector(c"window"),window,1)
+    facade
+}
+
+priv fn hold_key(cls:ObjcClass,owner:Cocoa,menu:Cocoa,value:str,code:u16,mods:u64) needs { Apple } {
+    for kind in [10u64,11u64] {
+        let key = fixture_key(cls,owner,kind,value,code,mods,false)
+        defer Apple.release(key)
+        assert window_input(key,menu).is_none()
+    }
+}
+
+
+// Remove only the test window facade. Keep the actual key objects in the
+// held batch so AppKit can post and dequeue them normally in this process.
+priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
+    needs { Apple,InputCheck,LoadCheck,objc.BlockRuntime,ui.WindowHost } {
+    let pending = Apple.selector(c"arteryPendingKeys")
+    let .Some(events) = Apple.attached(b.window,pending) else { assert false; return }
+    assert next_event(b.window) == 1 && next_event(b.window) == 0
+    let originals:Vec<Cocoa> = []
+    for _ in 0..Apple.count(events) {
+        let .Some(facade) = Apple.first(events) else { assert false; return }
+        let .Some(event) = Apple.attached(facade,Apple.selector(c"arteryTestKey")) else { assert false; return }
+        originals.push(event)
+        Apple.push(events,event)
+        Apple.pop(events,0)
+    }
+    assert originals.len() == expected.len()*2+1 && Apple.event_type(originals[0]) == 11
+    b.covered = true
+    Apple.attach(b.window,Apple.selector(c"firstResponder"),b.editor,1)
+    show_palette(b.slot,b.handle,0)
+    b.bind_input(1)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.scene.eph.focus == palette_id() && d.state.palette.query.value.is_empty()
+    }
+    b.finish_input()
+    assert Apple.attached(b.window,pending).is_none()
+    let mode = apple_string("kCFRunLoopDefaultMode")
+    defer Apple.release(mode)
+    let deadline = LoadCheck.later(Apple.class_named(c"NSDate"),-1.0)
+    let kept = 0u64
+    for original in originals {
+        let .Some(event) = InputCheck.take(app,3072,.Some(deadline),mode,true) else { assert false; return }
+        assert Apple.event_window(event).is_none()
+        let kind = Apple.event_type(event)
+        let expected_kind = Apple.event_type(original)
+        let matches = Apple.input_code(event) == Apple.input_code(original)
+        let mods = Apple.event_flags(event) == Apple.event_flags(original)
+        assert kind == expected_kind && matches && mods && Apple.repeating(event) == Apple.repeating(original)
+        if Apple.event_type(event) == 11 { continue }
+        assert Apple.event_type(event) == 10 && Apple.event_flags(event) == 0
+        let text = read_string(InputCheck.characters(event),16)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        d.scene.input_with(mut d.state,.Commit { text:move text },draw_chrome,on_intent)
+        kept += 1
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.query.value == expected[0..kept]
+        std.hot.box_put(b.slot,move d)
+    }
+    assert kept == expected.len() && InputCheck.take(app,3072,.Some(deadline),mode,true).is_none()
+    check_background(app)
+}
+
+priv fn type_palette(model:NativeWindow,app:Cocoa,cls:ObjcClass,query:str) needs { Apple,PaletteInput } {
+    let literal = query == "draft 1 f"
+    for kind in [10u64,11u64] {
+        let key = fixture_key(cls,model.window,kind,"k",40,1048576,false)
+        defer Apple.release(key)
+        assert editor_shortcut(app,model.window,key,kind)
+    }
+    for i in 0..query.len() {
+        let part = query[i..i+1]
+        let code:u16 = if literal { 0 } else {
+            match part { "l" => 37, "e" => 14, "t" => 17, "r" => 15, "d" => 2, "p" => 35, "i" => 34, "n" => 45, _ => 31 }
+        }
+        for kind in [10u64,11u64] {
+            let repeat_key = kind == 10 && query == "doood" && (i == 2 || i == 3)
+            let key = fixture_key(cls,model.window,kind,part,code,0,repeat_key)
+            defer Apple.release(key)
+            assert editor_shortcut(app,model.window,key,kind)
+        }
+    }
+}
+
+priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let cls = key_fixture()
+    let menu = key_menu(shortcuts())
+    let nav = Apple.selector(c"arteryNavigationItems")
+    assert Apple.attached(app,nav).is_none()
+    Apple.attach(app,nav,menu,1)
+    defer Apple.associate(app,nav,.None,1)
+    defer Apple.release(menu)
+    for n in [2u64,10u64,100u64] {
+        for query in ["draft 1 f","letter","doood"] {
+            let model = keyboard_model(cls,n)
+            let literal = query == "draft 1 f"
+            type_palette(model,app,cls,query)
+            replay_palette(mut model,app,query)
+            let repeat_key = fixture_key(cls,model.window,10,"k",40,1048576,true)
+            defer Apple.release(repeat_key)
+            assert editor_shortcut(app,model.window,repeat_key,10)
+            assert next_event(model.window) == 0 && Apple.attached(model.window,Apple.selector(c"arteryPendingKeys")).is_none()
+            if literal {
+                type_palette(model,app,cls,"pin")
+                replay_palette(mut model,app,"pin")
+                let d = std.hot.box_take<Desktop>(model.slot)
+                assert d.state.palette.count() == 1 && d.state.palette.row(0).command == "pin"
+                d.scene.input_with(mut d.state,.Key { key:.Escape },draw_chrome,on_intent)
+                assert d.state.palette.query.value == query && d.state.palette.row(0).id == 1
+                d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+                assert palette_handoff(d.state.outbox,1,1)
+                std.hot.box_put(model.slot,move d)
+            }
+            close_keyboard(move model)
+        }
+    }
+    std.sys.Stdio.eprintln("PASS synthetic key replay at 2, 10 and 100 tabs preserved the query, double letters and key repeat")
+    std.sys.Stdio.eprintln("PASS holding the palette key ignored auto-repeat, a fresh shortcut opened Actions and Escape restored the result")
+    for scenario in ["loading","failed","changed","timeout","denied","pending","location","new",
+        "covered","sheet","lost","prompt","wrong-tab","hidden","overflow","repeated","unrelated"] {
+        let b = keyboard_model(cls,2)
+        let pending = Apple.selector(c"arteryPendingKeys")
+        let first = Apple.selector(c"firstResponder")
+        let i = b.make_view(2,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+        let page = b.pages[i].view
+        assert Apple.event_window(page).is_none()
+        Apple.attach(b.window,first,page,1)
+        let batch = Apple.make(Apple.array())
+        defer Apple.release(batch)
+        let step = for j in 0..b.keys.len() { if b.keys[j].command == "next" { break j+1 } } else { 0u64 }
+        assert step != 0
+        set_associated_number(batch,pending,step)
+        set_associated_number(batch,Apple.selector(c"arteryInputTab"),if scenario == "wrong-tab" { 1 } else { 2 })
+        Apple.attach(b.window,pending,batch,1)
+        hold_key(cls,b.window,menu,"x",7,0)
+        if scenario == "repeated" {
+            let rep = fixture_key(cls,b.window,10,"k",40,1048576,true)
+            assert window_input(rep,menu).is_none()
+            Apple.release(rep)
+        } else if scenario == "location" { hold_key(cls,b.window,menu,"l",37,1048576) }
+        else if scenario == "new" { hold_key(cls,b.window,menu,"t",17,1048576) }
+        else if scenario == "unrelated" { hold_key(cls,b.window,menu,"c",8,1048576) }
+        else { hold_key(cls,b.window,menu,"k",40,1048576) }
+        hold_key(cls,b.window,menu,"d",2,0)
+        let doc = Apple.selector(c"arteryFileDocument")
+        set_associated_number(batch,doc,3)
+        set_associated_number(b.pages[i].observer,doc,if scenario == "changed" { 4 } else { 3 })
+        let focusing = scenario == "pending" || scenario == "denied" || scenario == "timeout"
+        b.pages[i].committed = focusing || scenario == "changed"
+        b.pages[i].provisional = !b.pages[i].committed && scenario != "failed"
+        b.pages[i].failed = scenario == "failed"
+        if focusing {
+            let now = Apple.clock(8)
+            set_associated_number(batch,Apple.selector(c"arteryFocusTicket"),if scenario == "timeout" { 1 } else { now })
+            if scenario == "denied" { set_associated_number(batch,Apple.selector(c"arteryFocusResult"),2) }
+        }
+        if scenario == "sheet" { Apple.attach(b.window,Apple.selector(c"attachedSheet"),b.editor,1) }
+        if scenario == "lost" { set_associated_number(b.window,Apple.selector(c"isKeyWindow"),0) }
+        if scenario == "prompt" { b.prompt.ticket = 1 }
+        if scenario == "covered" { b.covered = true }
+        if scenario == "overflow" { set_associated_number(batch,Apple.selector(c"arteryInputOverflow"),1) }
+        let item = Apple.at_index(menu,0)
+        Apple.hide(item,scenario == "hidden")
+        b.finish_input()
+        Apple.hide(item,false)
+        if scenario == "pending" {
+            assert next_event(b.window) == 0
+            let .Some(held) = Apple.attached(b.window,pending) else { assert false; return }
+            assert held.raw == batch.raw && Apple.count(held) == 6
+            set_associated_number(batch,Apple.selector(c"arteryFocusResult"),2)
+            b.finish_input()
+        }
+        if scenario == "loading" || scenario == "changed" || scenario == "failed" || focusing {
+            replay_palette(mut b,app,"d")
+        } else if scenario == "location" || scenario == "new" {
+            let tag = next_event(b.window)
+            assert tag > 0 && b.keys[tag-1].command == scenario && next_event(b.window) == 0
+            let .Some(held) = Apple.attached(b.window,pending) else { assert false; return }
+            assert Apple.count(held) == 3 && Apple.at_index(held,1).raw == Apple.at_index(batch,4).raw
+            Apple.associate(b.window,pending,.None,1)
+        } else {
+            assert next_event(b.window) == 0 && Apple.attached(b.window,pending).is_none()
+        }
+        close_keyboard(move b)
+    }
+    check_background(app)
+    std.sys.Stdio.eprintln("PASS loading, stale and refused page input yielded only the later explicit browser field shortcut")
+    std.sys.Stdio.eprintln("PASS pending focus kept its batch, unsafe or repeated shortcuts did not redirect any held text")
+}

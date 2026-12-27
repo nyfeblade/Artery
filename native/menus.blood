@@ -83,6 +83,16 @@ priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
     menu
 }
 
+// A held palette shortcut must not count as a second press to open
+// actions. Bind repeat behavior to the command even if its shortcut moves.
+fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
+    Apple.set_tag(item,tag)
+    Apple.modifiers(item,key.mods)
+    if key.command == "commands" || key.command == "lastTab" {
+        set_associated_number(item,Apple.selector(c"arterySinglePress"),1)
+    }
+}
+
 pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeMenus needs { Apple } {
     let browse = make_menu("Browse",1)
     let library = make_menu("Library",2)
@@ -102,9 +112,8 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
         let key = apple_string(keys[i].key)
         defer Apple.release(key)
         let item = Apple.item(menu,text,Apple.selector(c"arteryCommand:"),key)
-        Apple.set_tag(item,i+1)
+        navigation_key(item,keys[i],i+1)
         Apple.target(item,target)
-        Apple.modifiers(item,keys[i].mods)
         // Keep the installed items themselves so the shortcut path observes
         // AppKit's key equivalents, visibility and enabled state.
         let cmd = keys[i].command

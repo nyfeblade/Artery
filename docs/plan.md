@@ -76,6 +76,8 @@ Version 0.51.0 adds [on-demand background tabs](blood-host.md#background-tabs) a
 
 Version 0.52.0 [handles links from other apps in batches](blood-host.md#052-verification). The detached test exercises the Mac event callback and a session restart with the blocker enabled. Verify cold and warm delivery from Launch Services on a test account, including focus when a sheet closes and when a queued keyboard command finishes.
 
+Version 0.53.0 [keeps a later field shortcut after an unsuccessful editor handoff](blood-host.md#053-verification). Detached keyboard tests exercise pending focus, the original two-tab query, held keys, intentional second presses and changed documents. The historical extra byte remains unexplained. Next check the Mac input method boundary with accented, composed and repeated text.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

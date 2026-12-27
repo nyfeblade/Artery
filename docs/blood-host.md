@@ -1,4 +1,4 @@
-# Artery Blood 0.52.0 for macOS
+# Artery Blood 0.53.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -96,7 +96,7 @@ Press **Control–Tab** to return to the last tab you used in this window. Press
 
 When macOS delivers several **⇧⌘]** or **⇧⌘[** presses together, Artery goes directly to the final tab. Moving in the opposite direction cancels steps. A pinned tab keeps its place at the front of the list. Skipped pages stay unloaded after a restart. Control–Tab returns to the last tab you saw. Steps that arrive separately still take effect individually.
 
-If the destination is still loading, **⌘K**, **⌘L** and **⌘T** can take your next keystrokes. Artery discards plain text intended for a webpage if it cannot verify the destination editor in time.
+If the destination is still loading, **⌘K**, **⌘L** and **⌘T** can take your next keystrokes. For example, after a tab switch, type `x`, press **⌘K**, then type `d`. If the page cannot receive the first character, the palette can still open with just `d`. Artery drops the earlier text when it cannot verify the page editor. Holding **⌘K** opens the palette once. Press it again to open Actions.
 
 Look for **⌃⇥** beside the tab in ⌘K, type **last used tab**, or choose **Browse → Switch to Last Used Tab**. Pinning or moving the tab keeps it available. Closing it makes the next most recent open tab eligible. This list holds the last 32 distinct selections in this window. It starts fresh after a relaunch. The shortcut disappears from Browse when there is no recent destination.
 
@@ -355,6 +355,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.53 verification
+
+The [keyboard test](../tests/detached_keys.blood.in) reproduced a lost ⌘K when a plain key preceded it during a tab switch to a loading page. [The handler](../native/input.blood) now preserves a fresh ⌘K, ⌘L or ⌘T and the following events when the page cannot receive its earlier text. A pending focus check retains the original batch until it resolves or times out. A changed tab, lost window focus, sheet, permission prompt, hidden command or oversized batch prevents recovery.
+
+The [detached checks](results/blood-host/0.53/detached.log) use synthetic NSEvents, real menu items and the test process’s AppKit event queue. Stand-ins provide window identity and responder state. The test checks event order, key codes, modifiers and repeats, then feeds key-down text into the headless Blood UI field. It repeats the original `draft 1 f` query with 2, 10 and 100 modeled tabs, verifies Actions and Escape, and checks double letters and held keys. The [core checks](results/blood-host/0.53/core.log) and [arm64 build](results/blood-host/0.53/linkage.txt) use Blood 0.0.25.
+
+The [0.45 extra-byte failure](#045-verification) did not recur here. Its cause is still unknown. This check skips the native input method, physical keyboard, real key window and foreground WebKit focus transitions.
 
 ## 0.52 verification
 
