@@ -17,7 +17,9 @@ The [system bridge](../native/system_sessions.blood) registers for web links bef
 
 When the web view has focus, the [local input monitor](../native/input.blood) compares navigation shortcuts against the installed Browse menu items. It queues a matching action for the originating window. The window drains its commands after the event pump returns. A delayed menu callback wakes the app when its queue changes from empty to nonempty. Dirty windows and pending commands skip the idle wait.
 
-⌘K and ⌘L can arrive in the same batch as the first few characters. Artery temporarily retains the following key events on that window without decoding the text. After rendering, it returns them to the front of the local queue in order only if the same window has focus, has no sheet and owns an active Blood field. Otherwise it drops them. Closing the window clears the pending batch.
+The first few characters can arrive in the same AppKit batch as a navigation shortcut. The monitor holds the original key events on their window without decoding them. After command dispatch it records the selected tab ID and the WebKit document revision. A tab choice in ⌘K exchanges the web views before returning focus.
+
+After the render, ⌘K, ⌘L and ⌘T can return input to the front of the local queue in order for the corresponding Blood field. For a step to a live web editor, Artery sends each event through AppKit immediately. The same window must still be key, have no sheet and own the expected responder. It discards input on a selection mismatch and withholds web events from uncommitted, loading, failed and superseded documents. Closing the window clears any batch still waiting. [Two-editor checks](../native/handoff_checks.blood) cover focus, document invalidation and a closed target.
 
 A title arriving after navigation can fill a still-empty visit for that address in place. A new navigation or address change cancels the pending title update.
 

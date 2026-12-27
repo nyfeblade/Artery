@@ -24,6 +24,8 @@ Version 0.26.0 adds [external web links and Mac app sign-in](blood-host.md#web-l
 
 Version 0.27.0 adds [site icons](blood-host.md#site-icons) to Blood. Pinned tiles, regular rows and top tabs share the live document’s image. The 100-tab test tracks individual icon requests, drafts and the number of textures in use. Test sites that replace their icon after loading, other displays, accessibility and long sessions next.
 
+Version 0.28.0 fixes [typing immediately after a tab switch](blood-host.md#switch-and-type). Two web editors, a new tab, invalidated input and 100 distinct drafts have local coverage. Check rapid typing on other keyboard layouts, composition, split panes, accessibility and real editors. Keep measuring page reactivation separately from input delivery.
+
 The 0.16 desktop alpha is the feature reference. Before changing the default build, test the same workloads in each host. Port remaining navigation, website permissions and provider integration. Keep the two profiles separate during development.
 
 ## Local alpha checkpoint

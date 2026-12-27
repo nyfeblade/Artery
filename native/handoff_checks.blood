@@ -1,0 +1,130 @@
+namespace artery
+
+// Simulate a document change or tab close between command dispatch
+// and the normal end-of-poll key handoff. No text may follow the change.
+priv fn stale_batch(mut b:NativeWindow,close:bool) needs { Apple,objc.BlockRuntime } {
+    let app = Apple.app(Apple.application_class())
+    let key = Apple.selector(c"arteryPendingKeys")
+    for text in ["]","j"] {
+        let value = apple_string(text)
+        defer Apple.release(value)
+        let step = text == "]"
+        let time = Apple.clock(8).to_f64()/1000000000.0
+        let event = Apple.key_event(Apple.event_class(),10,Point { x:0.0,y:0.0 },if step { 1179648 } else { 0 },
+            time,Apple.window_number(b.window),.None,value,value,false,if step { 30u16 } else { 38u16 })
+        Apple.send_event(app,event)
+    }
+    let .Some(events) = Apple.attached(b.window,key) else { assert false; return }
+    assert Apple.count(events) == 1
+    let code = next_event(b.window)
+    assert code > 0 && b.keys[code-1].command == "next"
+    b.act(Request { name:"next" })
+    b.bind_input(code)
+    assert associated_number(events,Apple.selector(c"arteryInputTab")) == b.active
+    if close { b.act(Request { name:"closeCurrent" }) }
+    else {
+        let .Some(i) = b.index(b.active) else { assert false; return }
+        advance_document(b.pages[i].observer)
+    }
+    b.finish_input()
+    assert Apple.attached(b.window,key).is_none()
+}
+
+// Two real web editors. Each reports its own input and the number of
+// times focus returned after the first character was entered.
+pub fn Trial.handoff_keys(mut t:Trial,mut b:NativeWindow) -> bool needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let base = t.base
+    if t.ticks == 120 {
+        let stage = t.stage
+        let active = b.active
+        std.sys.Stdio.eprintln("Waiting at step $stage on tab $active")
+        for page in b.pages {
+            let title = page.title
+            std.sys.Stdio.eprintln("Fixture title '$title'")
+        }
+    }
+    assert t.ticks < 160
+    match t.stage {
+        0 => b.load("$base/amber")
+        1 => {
+            if !ready(b,"amber ready") { return false }
+            b.act(Request { name:"new" })
+            b.load("$base/basil")
+        }
+        2 => {
+            if !ready(b,"basil ready") { return false }
+            press(b.window,"]",30,1179648)
+            press(b.window,"a",0,0)
+            press(b.window,"b",11,0)
+        }
+        3 => {
+            if !ready(b,"amber ab 0") { return false }
+            assert b.pages[1].title == "basil ready"
+            press(b.window,"[",33,1179648)
+            press(b.window,"c",8,0)
+            press(b.window,"d",2,0)
+        }
+        4 => {
+            if !ready(b,"basil cd 0") { return false }
+            assert b.pages[0].title == "amber ab 0"
+            std.sys.Stdio.eprintln("PASS immediate typing after Next and Previous Tab reached only the new web editor")
+            press(b.window,"k",40,1048576)
+        }
+        5 => {
+            if !b.covered || !t.submit(b,"amber",true) { return false }
+        }
+        6 => {
+            if !ready(b,"amber ab 1") || b.covered { return false }
+            press(b.window,"e",14,0)
+        }
+        7 => {
+            if !ready(b,"amber abe 1") { return false }
+            press(b.window,"k",40,1048576)
+        }
+        8 => {
+            if !b.covered { return false }
+            press(b.window,"\u{1b}",53,0)
+        }
+        9 => {
+            if b.covered || !ready(b,"amber abe 2") { return false }
+            assert b.pages[1].title == "basil cd 0"
+            std.sys.Stdio.eprintln("PASS ⌘K tab choice skipped the departing editor and Escape restored the current one")
+            press(b.window,"t",17,1048576)
+            press(b.window,"x",7,0)
+            press(b.window,"y",16,0)
+        }
+        10 => {
+            if b.active != 3 { return false }
+            let query = std.hot.with_box<Desktop,str>(b.slot) { d => d.state.field.value.clone() }
+            if query != "xy" { return false }
+            assert b.pages[0].title == "amber abe 2" && b.pages[1].title == "basil cd 0"
+            for page in b.pages { assert page.commits == 1 && page.finishes == 1 }
+            std.sys.Stdio.eprintln("PASS ⌘T and the first two letters in one batch reached the new tab search field")
+            b.act(Request { name:"closeCurrent" })
+            b.act(Request { name:"select",id:1 })
+        }
+        11 => {
+            if !ready(b,"amber abe 3") { return false }
+            stale_batch(mut b,false)
+            press(b.window,"f",3,0)
+        }
+        12 => {
+            if !ready(b,"basil cdf 1") { return false }
+            stale_batch(mut b,true)
+            press(b.window,"g",5,0)
+        }
+        13 => {
+            // The switch and close happen in the same poll. WebKit can
+            // coalesce the focus changes. The resulting text must be exact.
+            if !ready(b,"basil cdfg 1") && !ready(b,"basil cdfg 2") { return false }
+            assert b.pages.len() == 1 && b.active == 2
+            std.sys.Stdio.eprintln("PASS invalidated document and closed target both discarded their pending keys")
+            t.passed = true
+            return true
+        }
+        _ => assert false
+    }
+    t.stage += 1
+    t.ticks = 0
+    false
+}

@@ -2,6 +2,10 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Standalone Blood 0.28.0
+
+The [edit and command trials](blood-host.md#028-verification) time two different workflows with 100 live local pages. The editing trial posts Next Tab and a unique text marker together. It estimates when the destination receives input and separately times confirmation back in the host. The command trial opens ⌘K, types part of each tab title and measures through two animation callbacks after Return. Keep both measurements. A page can accept an edit well before its title changes reach Artery.
+
 ## Standalone Blood 0.23.0
 
 The [100-tab measurements](results/blood-host/0.23/timings.md) separate shortcut dispatch, the Blood render pass and confirmation from the web document. The same test harness exercised the 0.22 host. The desktop alpha results below use a different host and workload.

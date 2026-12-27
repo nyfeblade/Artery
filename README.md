@@ -1,12 +1,12 @@
 # Artery
 
-**macOS · Apple Silicon · Blood host 0.27.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
+**macOS · Apple Silicon · Blood host 0.28.0 · Desktop alpha 0.16.0 · [MIT](LICENSE)**
 
 Artery uses Blood 0.0.24 and Blood UI for the browser interface and WebKit to render sites. Both builds are sandboxed, signed locally and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
-Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **⇧⌘]** and **⇧⌘[** to step through tabs. See the [100-tab timing results](docs/results/blood-host/0.23/timings.md) for how quickly the controls and web documents responded.
+Press **⌘K** to enter a URL, find a tab or run a command. **⌘L** selects the current address. Use **⇧⌘]** and **⇧⌘[** to step through tabs. You can [type immediately after switching](docs/blood-host.md#switch-and-type) between loaded editors. See the [100-tab timing results](docs/blood-host.md#028-verification) for command, input and page response times.
 
 Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.md#new-tab-and-appearance) includes Horizon, Ribbon, Bloom, Axis and two launch film stills. The Blood build uses the Split wordmark. Both Mac targets use its red initial in the Dock.
 

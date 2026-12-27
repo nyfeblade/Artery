@@ -18,9 +18,9 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
         }
         return .Some(event)
     }
-    // AppKit drains a whole batch before Blood can focus the field. Hold
-    // the events themselves until then so typing cannot reach the old page.
-    let pending = Apple.selector(c"arteryPendingEditor")
+    // AppKit can drain a whole batch before Blood changes tabs. Hold the
+    // original events until the command has chosen its destination.
+    let pending = Apple.selector(c"arteryPendingKeys")
     if Apple.attached(window,pending) is .Some(events) {
         Apple.push(events,event)
         return .None
@@ -35,11 +35,10 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
         let item = Apple.at_index(navigation,i)
         if Apple.key_mask(item) == mods && Apple.equal(Apple.key_equivalent(item),key) &&
                 Apple.enabled(item) && !Apple.hidden(item) {
-            if Apple.attached(item,pending).is_some() {
-                let events = Apple.make(Apple.array())
-                Apple.attach(window,pending,events,1)
-                Apple.release(events)
-            }
+            let events = Apple.make(Apple.array())
+            set_associated_number(events,pending,Apple.tag(item))
+            Apple.attach(window,pending,events,1)
+            Apple.release(events)
             enqueue(window.raw,Apple.tag(item))
             return .None
         }
@@ -47,21 +46,65 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     .Some(event)
 }
 
-// Hand off only to this window's focused Blood field. Prepending in
-// reverse preserves the original order ahead of newly arriving events.
+// Bind the held batch to the actual selection before refresh processes
+// navigation, popup and close callbacks. Tab IDs are unique in a window.
+pub fn NativeWindow.bind_input(b:NativeWindow,code:u64) needs { Apple } {
+    let key = Apple.selector(c"arteryPendingKeys")
+    let .Some(events) = Apple.attached(b.window,key) else { return }
+    if Apple.count(events) == 0 || associated_number(events,key) != code { return }
+    set_associated_number(events,Apple.selector(c"arteryInputTab"),b.active)
+    if b.index(b.active) is .Some(i) {
+        let page = b.pages[i]
+        let doc = Apple.selector(c"arteryFileDocument")
+        set_associated_number(events,doc,associated_number(page.observer,doc))
+    }
+}
+
+priv fn NativeWindow.accepts_key(b:NativeWindow,view:Cocoa) -> bool needs { Apple } {
+    if !b.running || !Apple.key(b.window) || Apple.sheet(b.window).is_some() { return false }
+    let .Some(focus) = Apple.responder(b.window) else { return false }
+    focus.raw == view.raw || (Apple.kind(focus,Apple.view_class()) && Apple.inside(focus,view))
+}
+
 pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple } {
-    let pending = Apple.selector(c"arteryPendingEditor")
-    let .Some(events) = Apple.attached(b.window,pending) else { return }
-    defer Apple.associate(b.window,pending,.None,1)
-    if !Apple.key(b.window) || Apple.sheet(b.window).is_some() { return }
-    let .Some(focus) = Apple.responder(b.window) else { return }
-    if focus.raw != b.editor.raw { return }
+    let pending = Apple.selector(c"arteryPendingKeys")
+    let .Some(held) = Apple.attached(b.window,pending) else { return }
+    let events = Apple.retain(held)
+    defer Apple.release(events)
+    Apple.associate(b.window,pending,.None,1)
+    let count = Apple.count(events)
+    if count == 0 || b.active != associated_number(events,Apple.selector(c"arteryInputTab")) { return }
+    let code = associated_number(events,pending)
+    if code == 0 || code > b.keys.len() { return }
+    let command = b.keys[code-1].command
+    let step = command == "next" || command == "previous"
+    let app = Apple.app(Apple.application_class())
+    if step {
+        if b.index(b.active) is .Some(i) {
+            let page = b.pages[i]
+            if b.covered || !page.committed || page.provisional || page.failed { return }
+            let doc = Apple.selector(c"arteryFileDocument")
+            let revision = associated_number(events,doc)
+            // Recheck the responder and document between events. Keep
+            // web input out of the queue for a later navigation.
+            for j in 0..count {
+                if !b.accepts_key(page.view) || Apple.loading(page.view) ||
+                    revision != associated_number(page.observer,doc) { return }
+                Apple.send_event(app,Apple.at_index(events,j))
+            }
+            return
+        }
+    }
+    if !b.accepts_key(b.editor) { return }
     let accepting = std.hot.with_box<Desktop,bool>(b.slot) { d =>
-        d.state.editing || (d.state.palette.panel is .Search)
+        if command == "commands" { d.state.palette.panel is .Search }
+        else if command == "location" { d.state.editing }
+        else { (command == "new" || step) && !d.state.page && d.state.recovery == 0 && !d.state.palette.visible() }
     }
     if !accepting { return }
-    let app = Apple.app(Apple.application_class())
-    let i = Apple.count(events)
+    // Blood fields consume the next poll. Prepend in reverse so the
+    // user's original order stays ahead of any newly arriving events.
+    let i = count
     while i > 0 {
         i -= 1
         Apple.post(app,Apple.at_index(events,i),true)

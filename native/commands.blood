@@ -94,8 +94,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.end_find(true)
     }
     if cmd == "restoreFocus" || cmd == "page" {
-        b.overlay(false)
-        b.focus_page()
+        if b.covered { b.overlay(false) } else { b.focus_page() }
         return
     }
     if cmd == "sites" { b.open_sites(); return }
@@ -138,6 +137,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "backdrop" || cmd == "resetLook"))
     if b.covered && !keep {
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette = Palette {} }
+        // Keep the field focused while exchanging the web views. Closing
+        // the overlay then transfers focus directly to the selected tab.
+        if switches_tab(cmd) {
+            tab_change(mut b,cmd,id)
+            b.overlay(false)
+            return
+        }
         b.overlay(false)
     }
     if cmd == "importBookmarks" || cmd == "exportBookmarks" || cmd == "undoBookmarks" {
@@ -210,6 +216,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     b.dirty = true
 }
 
+priv fn switches_tab(cmd:str) -> bool {
+    cmd == "select" || cmd == "new" || cmd == "next" || cmd == "previous"
+}
+
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
 priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,objc.BlockRuntime,ui.WindowHost } {
@@ -223,13 +233,19 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,objc.Bl
     let items = move d.state.outbox
     d.state.outbox = []
     std.hot.box_put(b.slot,move d)
-    for item in items { b.dispatch(item) }
+    for i in 0..items.len() {
+        // A palette choice emits dismissal and the chosen command together.
+        if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
+            switches_tab(items[i+1].name) { continue }
+        b.dispatch(items[i])
+    }
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
         if code <= b.keys.len() {
             let command = b.keys[code-1].command.clone()
             b.dispatch(Request { name:command })
+            b.bind_input(code)
         }
     }
 }

@@ -176,6 +176,47 @@ class Pages(http.server.BaseHTTPRequestHandler):
                 document.addEventListener('visibilitychange', showed)
                 showed()
                 </script>"""
+        if via == "typing" and re.fullmatch(r"/live/[1-9]\d{0,2}", self.path):
+            snippets[self.path] = """
+                <textarea autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><script>
+                const id = location.pathname.split('/').pop()
+                const field = document.querySelector("textarea")
+                field.dataset.marker = "Page " + id
+                field.value = "Draft " + id
+                const expected = field.value + "x" + id + "z"
+                let first = 0, valid = true
+                field.addEventListener("focus", () => {
+                  document.title = "Draft " + id + " ready"
+                }, { once: true })
+                field.addEventListener("input", event => {
+                  if (!first) first = Date.now()
+                  if (!valid || !event.isTrusted || !document.hasFocus() || !field.isConnected ||
+                      field.dataset.marker !== "Page " + id || !expected.startsWith(field.value)) {
+                    valid = false
+                    document.title = "Unexpected edit"
+                  } else if (field.value === expected) {
+                    document.title = ["Edited", id, first, Date.now()].join(" ")
+                  }
+                })
+                requestAnimationFrame(() => field.focus())
+                </script>"""
+        if self.path in ("/amber", "/basil"):
+            snippets[self.path] = """
+                <textarea autocorrect="off" autocapitalize="off" spellcheck="false"></textarea><script>
+                const name = location.pathname.slice(1)
+                const field = document.querySelector("textarea")
+                let returns = 0
+                function report() {
+                  document.title = name + " " + (field.value ? field.value + " " + returns : "ready")
+                }
+                window.addEventListener("focus", () => {
+                  if (field.value) returns++
+                  if (document.activeElement === field) report()
+                })
+                field.addEventListener("focus", report)
+                field.addEventListener("input", report)
+                requestAnimationFrame(() => field.focus())
+                </script>"""
         if self.path not in snippets:
             self.send_error(404)
             return
@@ -201,7 +242,7 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     args = [Path(sys.argv[1]).resolve(), "--verify", str(server.server_port)]
     workload = sys.argv[2] if len(sys.argv) > 2 else ""
-    scripted = workload in ("split", "find", "navigation", "art", "rapid")
+    scripted = workload in ("split", "find", "navigation", "art", "rapid", "handoff")
     if scripted:
         args.append(workload)
     via, _, size = workload.partition(":")
@@ -209,13 +250,15 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
     if with_icons:
         art = Path("native/Art/Small/Bloom Light.png").read_bytes()
         via = "palette"
-    if via in ("palette", "keys"):
+    if via in ("palette", "keys", "typing"):
         count = int(size)
     else:
         via = ""
         count = int(workload) if workload and not scripted else 0
     if not count:
         subprocess.run(args, timeout=40, check=True)
+        if workload == "handoff":
+            assert [route for route in Pages.routes if route in ("/amber", "/basil")] == ["/amber", "/basil"]
         if workload == "rapid":
             assert [route for route in Pages.routes if route in ("/typing", "/one")] == ["/typing", "/one"] * 2
         if workload == "navigation":
@@ -250,13 +293,13 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
                 if process.returncode:
                     print("Confirmed switches before exit", sum(row.startswith("TIMING ") for row in lines))
                 for line in lines:
-                    if not line.startswith(("TIMING ", "OPEN ", "KEY ")):
+                    if not line.startswith(("TIMING ", "OPEN ", "KEY ", "EDIT ")):
                         print(line.rstrip())
             assert process.returncode == 0
         records = [list(map(int, row.split()[1:])) for row in lines if row.startswith("TIMING ")]
         assert sorted(r[0] for r in records) == list(range(1, count + 1))
         result = {"order": [r[0] for r in records]}
-        if via == "keys":
+        if via in ("keys", "typing"):
             assert result["order"] == list(range(1, count + 1))
         else:
             assert result["order"] == [1 + i * 37 % count for i in range(count)]
@@ -271,10 +314,23 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Pages) as server:
         if via:
             print(f"PASS {via} selected each of {count} live tabs with exactly one GET per page")
         measures = ["selectionMs", "throughPageTitleMs", "visibleToFrameMs", "betweenFramesMs", "chromeMs"]
+        if via == "typing":
+            measures = ["selectionMs", "throughEditTitleMs", "chromeMs"]
         assert all(len(record) == 1 + len(measures) for record in records)
         for index, name in enumerate(measures, 1):
             result[name] = [row[index] / 1e6 for row in records]
-        assert all(0 < r[1] <= r[5] <= r[2] for r in records)
+        assert all(0 < r[1] <= r[-1] <= r[2] for r in records)
+        if via == "typing":
+            # The real-time clock is shared with Date.now() at millisecond
+            # precision. Reject runs with a clock jump or inconsistent order.
+            # The separate full round trip above uses the monotonic clock.
+            edits = [list(map(int, row.split()[1:])) for row in lines if row.startswith("EDIT ")]
+            assert [row[0] for row in edits] == result["order"]
+            for (_, begin, first, last, end), row in zip(edits, records):
+                assert abs(end - begin - row[2]) < 1_000_000
+                assert begin // 1_000_000 <= first <= last <= end // 1_000_000
+            for index, name in [(2, "firstInputEstimateMs"), (3, "lastInputEstimateMs")]:
+                result[name] = [row[index] - row[1] // 1_000_000 for row in edits]
         if via == "palette":
             for event, name in [("OPEN", "openMs"), ("KEY", "keyMs")]:
                 samples = [list(map(int, row.split()[1:])) for row in lines if row.startswith(event + " ")]
