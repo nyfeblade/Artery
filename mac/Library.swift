@@ -68,6 +68,40 @@ final class BrowserLibrary {
     }
     return false
   }
+  struct VisitHosts: Decodable {
+    var history: [String] = []
+    var closed: [String] = []
+  }
+
+  func visitHosts() -> VisitHosts {
+    let json = Bridge.string { artery_visit_hosts(session.handle, $0, $1) }
+    return (try? JSONDecoder().decode(VisitHosts.self, from: Data(json.utf8))) ?? VisitHosts()
+  }
+
+  func clearVisits(_ hosts: Set<String>) -> Bool {
+    guard !hosts.isEmpty, let data = try? JSONEncoder().encode(hosts.sorted()) else { return false }
+    return data.withUnsafeBytes { bytes in
+      let input = bytes.bindMemory(to: UInt8.self)
+      // Commit to disk before removing undo entries or changing live history.
+      // A private window has an undo list without a library file.
+      if available, let file {
+        let candidate = Bridge.string {
+          artery_library_without_hosts(session.handle, input.baseAddress, input.count, $0, $1)
+        }
+        do {
+          try Session.persist(Data(candidate.utf8), to: file)
+        } catch {
+          onFailure?("Couldn’t save history and bookmarks.")
+          return false
+        }
+        pending?.cancel()
+        pending = nil
+        changed = false
+      }
+      return artery_clear_hosts(session.handle, input.baseAddress, input.count)
+    }
+  }
+
   func clearHistory() -> Bool {
     guard available else { return false }
     artery_clear_history(session.handle)

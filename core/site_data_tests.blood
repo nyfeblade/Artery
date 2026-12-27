@@ -1,0 +1,60 @@
+namespace artery
+
+test "site metadata includes exact hostnames without paths, ports or credentials" {
+    assert visit_host("https://Sub.TEST:888/path?q=one") == "sub.test"
+    assert visit_host("http://[::1]:3000/a") == "[::1]"
+    assert visit_host("http://127.0.0.1:1111?item=2") == "127.0.0.1"
+    assert visit_host("https://site.test#something") == "site.test"
+    assert visit_host("http://x@site.test/").is_empty()
+    assert visit_host("file:///folder/a").is_empty()
+    let w = Window {}
+    let id = w.session.open(false)
+    assert w.session.update(id,"https://work.site.test/dashboard?secret=1","Confidential")
+    let _ = w.close(id)
+    assert w.library.record(Link {url:"https://site.test/private",title:"Protected"})
+    let payload = std.json.encode(w.visit_hosts())
+    assert !payload.contains("dashboard") && !payload.contains("secret")
+    assert !payload.contains("private") && !payload.contains("Protected")
+    assert payload.contains("work.site.test")
+}
+
+test "site removal consumes exact hosts and leaves open tabs and bookmarks intact" {
+    let w = Window {}
+    let active = w.session.open(false)
+    assert w.session.update(active,"https://site.test/keep","Keep")
+    assert w.library.bookmark(Link {url:"https://site.test/keep?one=1",title:"Keep"})
+    for host in ["site.test","x.site.test","notsite.test","site.test.other","other.test"] {
+        assert w.library.record(Link {url:"https://$host/record",title:"Visit"})
+        let id = w.session.open(true)
+        assert w.session.update(id,"http://$host:3030/path#frag","Closed")
+        let _ = w.close(id)
+    }
+    assert !w.clear_hosts(["site.test",""])
+    assert w.closed.len() == 5
+    assert w.clear_hosts(["site.test","x.site.test"])
+    assert w.closed.len() == 3
+    assert w.library.history.len() == 3
+    assert w.session.active == active && w.session.tabs.len() == 1
+    assert w.library.saved.len() == 1
+    assert w.visit_hosts().history[0] == "notsite.test"
+    assert w.visit_hosts().closed[1] == "site.test.other"
+}
+
+test "site picker never makes a navigation result and offers only applicable changes" {
+    let list = SiteList {}
+    list.rows.push(SiteSummary { id:11,name:"one.test",detail:"Cookies",current:true,web:true,cache:true,visits:true })
+    list.rows.push(SiteSummary { id:12,name:"two.test",detail:"1 visit",current:false,web:false,cache:false,visits:true })
+    let p = Palette { panel:.Search,search:list.search("two.test") }
+    assert p.count() == 1 && p.row(0).id == 12
+    assert p.row(0).command == "reviewSite"
+    p.more()
+    assert p.count() == 1 && p.row(0).command == "siteVisits"
+    p.more()
+    p.search.filter("one.test")
+    p.more()
+    assert p.count() == 4 && p.row(0).command == "siteCache"
+    assert p.row(3).command == "siteForget" && p.row(3).id == 11
+    p.more()
+    p.search.filter("https://other.test")
+    assert p.count() == 0
+}

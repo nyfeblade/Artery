@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.10.0**
+**Local alpha 0.11.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -15,6 +15,7 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
 | Downloads | ⌥⌘L |
+| Review one site’s data | ⌘K, type site data, then Return |
 | Select the full URL | ⌘L |
 | New or close tab | ⌘T or ⌘W |
 | Reopen a closed page | ⇧⌘T |
@@ -51,6 +52,12 @@ Press **⌥⌘L**, type **Downloads** in ⌘K, or click the download arrow while
 Use ↑ and ↓ to select a file and ← and → to move between groups. Return reveals a saved file in Finder. Delete cancels a transfer or removes a finished entry. **Clear finished** removes completed, failed and cancelled entries from the list. Files on disk stay where you saved them, including files saved from a private window. Escape returns to the page.
 
 Each window keeps its own list in memory with up to eight active downloads and 32 recent results. Interrupted transfers need a fresh request from the site. The [file tests](docs/files.md) cover known and unknown sizes, failure, cancellation and delivering selected test files to a page.
+
+## Manage a site’s data
+
+Open **Library → Manage Site Data…** or use ⌘K. Type a domain, press Return to see its actions, then choose what to clear. **Clear Cache Only** keeps cookies and offline storage. **Remove Visits** clears matching history and recently closed tabs. **Forget Site** combines visit removal with clearing website data.
+
+The confirmation shows which group and window are affected. This can include subdomains. Removing website data can sign you out and erase offline work. Bookmarks and open tabs stay, and open pages can immediately save new data. See [what gets removed](docs/site-data.md).
 
 ## Large sessions
 

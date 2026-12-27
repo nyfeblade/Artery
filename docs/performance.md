@@ -2,6 +2,21 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.11.0
+
+The [release check](results/alpha-0110/commands.json) measured 22.76 ms on the first ⌘K open with 101 tab records. Warm opens took 31.27 ms at p95, up from 20.42 ms in the previous release check. To test repeatability, I rebuilt 0.10.0 from revision `094256b` and repeated the same [command workload](../tests/CommandTests.swift) against both optimized builds on the same Mac. The site picker was closed. No website data records were requested.
+
+| Build and raw samples | First open median | Warm open median | Warm open p95 | Worst open | Key p95 | Worst key |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.10 [1](results/alpha-0110/previous1.json) [2](results/alpha-0110/previous2.json) [3](results/alpha-0110/previous3.json) | 30.70 | 29.89 | 32.26 | 35.77 | 16.32 | 29.00 |
+| 0.11 [1](results/alpha-0110/current1.json) [2](results/alpha-0110/current2.json) [3](results/alpha-0110/current3.json) | 37.62 | 30.20 | 32.53 | 33.19 | 16.30 | 33.88 |
+
+All numbers are milliseconds. Each build contributed three completed runs, with 75 warm opens and 525 keys pooled per build. The order was previous, current, current, previous, previous, current. The first attempt at the third previous-build run [failed a tab selection check](results/alpha-0110/previous3-attempt.txt) before generating timing data. The repeat passed. The cause remains unverified.
+
+In this comparison the difference between warm p95 values was 0.27 ms. The current build’s first opens ranged from 25.12 to 41.46 ms. The 30 ms first-open target remains unmet across runs. Three samples cannot establish a cause. Timings cover two software passes with restored tabs and a few live views. They exclude end-to-end display latency and cannot establish performance with 100 live sites.
+
+[Separate 1,000-tab run](results/alpha-0110/packaged-1000.json) with three live views, 1,000 saved pages and 512 visits recorded 8.46 ms p95 for selection and a Blood tick, 32.17 ms p95 for opening ⌘K and 12.49 ms p95 for typing. See [the full checks](results/alpha-0110/checks.txt).
+
 ## Alpha 0.10.0
 
 The [release checks](results/alpha-0100/checks.txt) include the new Downloads panel. The command benchmarks ran with Downloads closed and no active transfers. They measure time through Artery’s software passes on this Mac.

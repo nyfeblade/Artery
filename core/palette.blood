@@ -17,6 +17,7 @@ pub enum Panel { Closed, Search, Design, Review, Downloads }
 pub struct Palette {
     panel: Panel = .Closed
     files: Downloads = Downloads {}
+    site_message: str = ""
     control: u64 = 7
     key_focus: bool = false
     query: ui.TextField = ui.TextField {}
@@ -54,6 +55,7 @@ pub fn Palette.more(mut p: Palette) {
     let item = p.row(p.cursor())
     if item.source == 4 { return }
     p.action_cursor = 0
+    if item.source == 6 { p.site_actions(item); return }
     if item.source == 5 {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone() })
@@ -97,6 +99,11 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
     let name = selected.command.clone()
+    if s.palette.search.scope == 6 {
+        if selected.source == 6 { s.palette.more() }
+        else { s.outbox.push(Request { name, id:selected.id }) }
+        return
+    }
     if name == "history" || name == "saved" || name == "tabs" {
         s.palette.search.scope = if name == "history" { 3 } else if name == "saved" { 2 } else { 1 }
         s.palette.query.set("")
@@ -119,6 +126,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .More => s.palette.more()
         .Type { edit } => {
+            if s.palette.search.scope == 6 && !s.palette.search.rows.is_empty() { s.palette.site_message = "" }
             s.palette.actions.clear()
             let _ = s.palette.query.apply_change(edit)
             s.palette.search.filter(s.palette.query.value)
@@ -132,8 +140,16 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             }
         }
         .Source { reverse } => {
-            s.palette.actions.clear()
             let scope = s.palette.search.scope
+            if scope == 6 {
+                let n = s.palette.count()
+                if n > 0 {
+                    let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n
+                    s.palette.select(i)
+                }
+                return
+            }
+            s.palette.actions.clear()
             if s.private_mode {
                 s.palette.search.scope = if scope == 0 { if reverse { 4 } else { 1 } }
                     else if scope == 1 { if reverse { 0 } else { 4 } }
@@ -158,13 +174,15 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if scope == 7 {
+    if scope == 8 {
+        d.state.palette = Palette { panel:.Search,search:Search { scope:6 },site_message:"Reading site data…" }
+    } else if scope == 7 {
         d.state.palette = Palette { panel:.Downloads,control:0 }
     } else if scope == 6 && d.state.can_review() {
         d.state.palette = Palette { panel:.Review,control:2 }
     } else if scope == 5 {
         d.state.palette = Palette { panel:.Design,control:7 }
-    } else if (d.state.palette.panel is .Search) && scope == 0 {
+    } else if (d.state.palette.panel is .Search) && scope == 0 && d.state.palette.search.scope != 6 {
         d.state.palette.more()
     } else {
         let search = std.hot.with_box<Window,Search>(handle) { w =>

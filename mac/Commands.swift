@@ -1,6 +1,7 @@
 import AppKit
 
 extension Browser {
+  @objc func manageSites() { requestPalette(8) }
   @objc func downloads() { requestPalette(7) }
   @objc func palette() { requestPalette(0) }
   @objc func history() { requestPalette(3) }
@@ -45,6 +46,7 @@ extension Browser {
     artery_palette(slot, session.handle, scope)
     transfers.visible = scope == 7
     transfers.project(slot)
+    if scope == 8 { siteData.open() } else { siteData.dismiss() }
   }
 
   func restoreFocus() {
@@ -103,6 +105,10 @@ extension Browser {
   /// Resolve a verb only after Blood has returned from its event poll.
   /// Identifiers are stable across reordering. Ignore retired targets.
   func performCommand(_ command: String, id: UInt64, value: String) {
+    if let operation = SiteData.Operation(rawValue: command) {
+      siteData.review(operation, id: id)
+      return
+    }
     switch command {
     case "cancelDownload", "forgetDownload", "clearDownloads", "revealDownload":
       transfers.perform(command, id: id)
@@ -129,6 +135,7 @@ extension Browser {
     case "restoreFocus": restoreFocus()
     case "commands": palette()
     case "downloads": downloads()
+    case "sites": manageSites()
     case "tabs": searchTabs()
     case "new": newTab()
     case "sessionFolder": showSessionFolder()

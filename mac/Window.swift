@@ -17,6 +17,7 @@ final class Browser: NSWindowController {
   let editorView: NSView
   lazy var findBar = FindBar(owner: self)
   let transfers = Transfers()
+  let siteData = SiteData()
   let store: WKWebsiteDataStore
   let session: Session
   var revealFolder: (URL) -> Bool = { NSWorkspace.shared.open($0) }
@@ -35,7 +36,12 @@ final class Browser: NSWindowController {
   var paletteTab: UInt64 = 0
   var pendingPalette: UInt64?
   var paletteVisible = false {
-    didSet { if !paletteVisible { transfers.visible = false } }
+    didSet {
+      if !paletteVisible {
+        transfers.visible = false
+        siteData.dismiss()
+      }
+    }
   }
   var renderedLayout: AppearancePreferences.Layout?
   var renderedDark: Bool?
@@ -90,7 +96,8 @@ final class Browser: NSWindowController {
       // WebExtension testing. Never grant an extension private data access.
       let fixture = Bundle.main.bundleIdentifier == "dev.artery.browser.extensiontests"
       let probe = Bundle.main.bundleIdentifier == "dev.artery.browser.providercheck"
-      if probe && !ephemeral {
+      let sites = Bundle.main.bundleIdentifier == "dev.artery.browser.sitetests"
+      if (probe || sites) && !ephemeral {
         store = WKWebsiteDataStore(forIdentifier: UUID())
       } else {
         store = fixture && !ephemeral ? .default() : .nonPersistent()
@@ -111,6 +118,7 @@ final class Browser: NSWindowController {
       root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(findBar)
     transfers.browser = self
+    siteData.browser = self
     session.onFailure = { [weak self] in self?.notify($0) }
     library.onFailure = session.onFailure
     if library.damaged { notify("Couldn’t read the library. The original file has been kept.") }
@@ -136,14 +144,18 @@ final class Browser: NSWindowController {
     guard !ended else { return }
     ended = true
     host.forget(self)
+    siteData.dismiss()
+    siteData.browser = nil
     transfers.shutdown()
     AppearancePreferences.shared.unregister(self)
     library.flush()
     session.finish()
+    window?.makeFirstResponder(nil)
     for p in pages.values {
       p.update = nil
       (p as? WebPage)?.stopExtension()
       p.stop()
+      p.view.removeFromSuperview()
     }
     pages.removeAll()
     surface.removeFromSuperview()
@@ -184,6 +196,7 @@ final class Browser: NSWindowController {
     }
     if flags.addon_active { sendAccess() }
     transfers.project(slot)
+    siteData.project(slot)
     window?.title = session.current.caption + (isPrivate ? " — Private" : "") + " — Artery"
   }
 

@@ -93,6 +93,10 @@ final class Application: NSObject, NSApplicationDelegate {
           try! Scale.run(url, count)
           return
         }
+        if ProcessInfo.processInfo.environment["ARTERY_SITES"] == "1" {
+          try! SiteTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_TRANSFERS"] == "1" {
           try! TransferTests.run(url)
           return

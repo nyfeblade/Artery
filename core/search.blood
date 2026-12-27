@@ -7,6 +7,7 @@ pub fn scope_name(scope: u64) -> str {
         2 => "Saved",
         3 => "History",
         4 => "Commands",
+        6 => "Site Data",
         _ => "All"
     }
 }
@@ -24,6 +25,7 @@ pub struct Choice {
     boost: u64 = 0
     label: str = ""
     terms: str = ""
+    site_options: SiteOptions = SiteOptions {}
 }
 
 pub struct Search {
@@ -95,6 +97,16 @@ pub fn fuzzy(text: str, q: str) -> u64 {
     0
 }
 
+// Avoid spelling a whole word out of scattered letters across unrelated
+// command aliases. Keep initialisms and explicit phrases searchable.
+pub fn alias_score(row: Choice, q: str) -> u64 {
+    let score = fuzzy(row.terms,q)
+    if row.source != 4 || q.len() <= 3 || score == 0 || score >= 300 || q.contains(" ") { return score }
+    let best = 0u64
+    for alias in row.terms.split(" ") { best = std.num.max(best,fuzzy(alias,q)) }
+    best
+}
+
 // Sorting integers preserves the source order on ties without moving or
 // re-encoding titles and URLs on every keystroke.
 pub fn Search.filter(mut search: Search, value: str) {
@@ -123,7 +135,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         let row = search.rows[i]
         if search.scope != 0 && row.source != search.scope { continue }
         let primary = fuzzy(row.label,q)
-        let secondary = if q.is_empty() { 0 } else { fuzzy(row.terms,q)*9/10 }
+        let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
         if relevance == 0 { continue }
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
@@ -222,6 +234,7 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
     if s.look.mode != 0 { search.command(Choice { title:"Use System Appearance",command:"appearance",url:"0",symbol:"circle.lefthalf.filled" },"automatic theme") }
     if s.look.mode != 1 { search.command(Choice { title:"Use Light Appearance",command:"appearance",url:"1",symbol:"sun.max" },"light mode theme") }
     if s.look.mode != 2 { search.command(Choice { title:"Use Dark Appearance",command:"appearance",url:"2",symbol:"moon" },"dark mode theme") }
+    search.command(Choice { title:"Manage Site Data…",command:"sites",symbol:"externaldrive",hint:"" },"cookies privacy clear cache storage forget site")
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files")
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
     if !s.private_mode {

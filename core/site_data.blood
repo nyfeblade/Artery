@@ -1,0 +1,158 @@
+namespace artery
+
+// Keep paths, query strings, titles and tab IDs out of the site picker.
+// Only names from parsed HTTP(S) authorities are eligible for local removal.
+pub fn visit_host(url: str) -> str {
+    if !restorable_address(url) { return "" }
+    let part = std.text.ascii_lower_str(url.split("/")[2].split("?")[0].split("#")[0])
+    if part.starts_with("[") {
+        if !part.contains("]") { return "" }
+        let left = part.split("]")[0].clone()
+        return "$left]"
+    }
+    part.split(":")[0].clone()
+}
+
+@derive(std.Json)
+pub struct VisitHosts {
+    history: Vec<str> = []
+    closed: Vec<str> = []
+}
+
+pub fn Window.visit_hosts(w: Window) -> VisitHosts {
+    let result = VisitHosts {}
+    for link in w.library.history { result.history.push(visit_host(link.url)) }
+    for tab in w.closed { result.closed.push(visit_host(tab.url)) }
+    move result
+}
+
+@export("artery_visit_hosts")
+pub fn list_hosts(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window,str>(handle) { w => std.json.encode(w.visit_hosts()) }
+    write_text(json,mut out)
+}
+
+// The review is for a finite list of exact hosts. Never remove a visit
+// based on a query, display substring or prefix of the URL.
+pub fn Window.clear_hosts(mut w: Window, names: Vec<str>) -> bool {
+    if names.is_empty() || names.len() > 537 { return false }
+    let selected = Set.new<str>()
+    for host in names {
+        if host.is_empty() || host.len() > 255 { return false }
+        let _ = selected.insert(host.clone())
+    }
+    let count = w.library.history.len()
+    while count > 0 {
+        count -= 1
+        if selected.contains(visit_host(w.library.history[count].url)) {
+            let _ = w.library.history.try_remove(count)
+        }
+    }
+    count = w.closed.len()
+    while count > 0 {
+        count -= 1
+        if selected.contains(visit_host(w.closed[count].url)) {
+            let _ = w.closed.try_remove(count)
+        }
+    }
+    true
+}
+
+// Prepare a candidate library before touching live history or undo state.
+// A failed file write must leave the user's existing choices intact.
+@export("artery_library_without_hosts")
+pub fn filtered_library(handle: u64, json: [u8], mut out: [u8]) -> u64 {
+    if json.is_empty() || json.len() > 262144 { return 0 }
+    let names = std.json.decode_bytes<Vec<str>>(json) ?? []
+    let candidate = std.hot.with_box<Window,str>(handle) { w =>
+        let copy = Window { library:w.library.clone() }
+        if copy.clear_hosts(names) { std.json.encode(copy.library) } else { "" }
+    }
+    write_text(candidate,mut out)
+}
+
+@export("artery_clear_hosts")
+pub fn clear_hosts(handle: u64, json: [u8]) -> bool {
+    if json.is_empty() || json.len() > 262144 { return false }
+    let names = std.json.decode_bytes<Vec<str>>(json) ?? []
+    std.hot.with_box_mut<Window,bool>(handle) { mut w => w.clear_hosts(names) }
+}
+
+@derive(Copy)
+pub struct SiteOptions {
+    web: bool = false
+    cache: bool = false
+    visits: bool = false
+}
+
+@derive(std.Json)
+pub struct SiteSummary {
+    id: u64
+    name: str
+    detail: str
+    current: bool
+    web: bool
+    cache: bool
+    visits: bool
+}
+
+@derive(std.Json)
+pub struct SiteList {
+    rows: Vec<SiteSummary> = []
+    message: str = ""
+}
+
+pub fn SiteList.search(list: SiteList, query: str) -> Search {
+    let result = Search { scope:6 }
+    for site in list.rows {
+        if site.id == 0 || site.name.is_empty() || site.name.len() > 255 { continue }
+        if !site.web && !site.visits { continue }
+        let flags = SiteOptions { web:site.web,cache:site.cache,visits:site.visits }
+        result.add(Choice {
+            source:6, id:site.id, command:"reviewSite", title:site.name.clone()
+            symbol:if site.current { "globe" } else { "externaldrive" }
+            hint:if site.current { "Current" } else { "" }
+            detail:site.detail.clone(), site_options:move flags
+        },site.detail)
+    }
+    result.filter(query)
+    move result
+}
+
+pub fn Palette.site_actions(mut p: Palette, item: Choice) {
+    let flags = item.site_options
+    if flags.cache {
+        p.actions.push(Choice { title:"Clear Cache Only…",command:"siteCache",symbol:"arrow.clockwise",id:item.id,
+            detail:"Keep cookies, offline data and visits" })
+    }
+    if flags.web {
+        p.actions.push(Choice { title:"Clear Website Data…",command:"siteWeb",symbol:"externaldrive",id:item.id,
+            detail:"Remove cookies, storage and caches" })
+    }
+    if flags.visits {
+        p.actions.push(Choice { title:"Remove Visits…",command:"siteVisits",symbol:"clock",id:item.id,
+            detail:"Remove history and recently closed tabs" })
+    }
+    if flags.web && flags.visits {
+        p.actions.push(Choice { title:"Forget Site…",command:"siteForget",symbol:"trash",id:item.id,
+            detail:"Clear website data and visits" })
+    }
+}
+
+@export("artery_site_list")
+pub fn site_list(slot: u64, bytes: [u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > 16777216 { return false }
+    let list = std.json.decode_bytes<SiteList>(bytes) ?? SiteList { message:"Couldn’t read site data" }
+    let d = std.hot.box_take<Desktop>(slot)
+    let opened = (d.state.palette.panel is .Search) && d.state.palette.search.scope == 6
+    if opened {
+        d.state.palette.search = list.search(d.state.palette.query.value)
+        d.state.palette.actions.clear()
+        d.state.palette.first = 0
+        d.state.palette.reveal = true
+        d.state.palette.site_message = list.message.clone()
+        d.scene.invalidate()
+    }
+    std.hot.box_put(slot,move d)
+    opened
+}

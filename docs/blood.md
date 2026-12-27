@@ -17,6 +17,10 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 
 [customize.blood](../core/customize.blood) draws the Appearance panel. [top_bar.blood](../core/top_bar.blood) shares navigation and tab controls with the sidebar. [appearance.blood](../core/appearance.blood) defines colors and page dimensions for all three layouts. The host calls those same functions to place WebKit and Find. [Appearance.swift](../mac/Appearance.swift) reads macOS display preferences and stores three numbers for the chosen mode, layout and last expanded layout. It applies settings across windows without transferring a page or tab between them.
 
+## Follow a site choice
+
+[site_data.blood](../core/site_data.blood) extracts visit hosts, builds the local site list and decides which actions apply. [SiteData.swift](../mac/SiteData.swift) maps those hosts to WebKit records, assigns temporary IDs and handles the native confirmation. The desktop receives the list only at a synchronization boundary. Blood prepares a candidate library before the host commits changes to disk. The app removes the matching visits and undo entries in memory after that write succeeds. See [site controls](site-data.md).
+
 ## Follow a file
 
 [downloads.blood](../core/downloads.blood) draws up to four rows at a time, tracks the selected download by ID across updates, and maps keys and clicks to explicit actions. [Transfers.swift](../mac/Transfers.swift) retains the WebKit objects in the originating window and validates each operation against its current status. Local paths stay in the Mac adapter. A timer samples progress four times a second only while a saving transfer and its panel are both present. [Files.swift](../mac/Files.swift) owns the WebKit navigation and file input callbacks. See [file tests](files.md).

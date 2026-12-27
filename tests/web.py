@@ -57,6 +57,18 @@ class Fixture(BaseHTTPRequestHandler):
         body = f'''<!doctype html><meta charset="utf-8"><title>{title}</title>
         <style>body{{font:24px system-ui;padding:8%;color:#323940}}</style>
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()
+        if self.path == '/storage':
+            body = b'''<!doctype html><meta charset="utf-8"><title>Storage</title>
+            <script>
+            async function remember(label) {
+                document.cookie='fixture='+label+'; Max-Age=3600; SameSite=Lax; Path=/';
+                localStorage.setItem('mark',label);
+                const res=await fetch('/cached');
+                document.title=await res.text();
+            }
+            </script>'''
+        if self.path == '/cached':
+            body = b'Cached'
         if self.path == '/upload':
             body = b'''<!doctype html><meta charset="utf-8"><title>Upload</title>
             <style>body{margin:0}input{display:block;width:300px;height:60px}</style>
@@ -94,6 +106,8 @@ class Fixture(BaseHTTPRequestHandler):
                 setInterval(()=>{ if(document.hidden) window.backgroundPulses++ },100)
                 </script>"""
         self.send_response(200)
+        if self.path == '/cached':
+            self.send_header('Cache-Control', 'public, max-age=3600')
         self.send_header('Content-Type', 'text/html')
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
@@ -111,11 +125,12 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         app = Path('.build/v070.app')
     if os.environ.get('ARTERY_SCALE') and os.environ.get('ARTERY_REFERENCE') == '1':
         app = Path('.build/ReferenceTests.app')
-    if os.environ.get('ARTERY_TRANSFERS') == '1':
-        app = Path('.build/TransferTests.app')
+    if os.environ.get('ARTERY_SITES') == '1' or os.environ.get('ARTERY_TRANSFERS') == '1':
+        suite = 'SiteTests' if os.environ.get('ARTERY_SITES') == '1' else 'TransferTests'
+        app = Path(f'.build/{suite}.app')
         subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
         subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string',
-                        'dev.artery.browser.transfertests', app / 'Contents/Info.plist'], check=True)
+                        f'dev.artery.browser.{suite.lower()}', app / 'Contents/Info.plist'], check=True)
         subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
                         'mac/Artery.entitlements', app], check=True)
     if os.environ.get('ARTERY_EXTENSIONS') == '1':

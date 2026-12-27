@@ -86,6 +86,7 @@ extension Application {
     library.addItem(.separator())
     let pause = library.command("Pause History", #selector(toggleHistory), target: self)
     pause.state = UserDefaults.standard.bool(forKey: "PauseHistory") ? .on : .off
+    library.command("Manage Site Data…", #selector(Browser.manageSites))
     library.command("Clear History…", #selector(Browser.confirmClearHistory))
     let tabs = bar.section("Tabs")
     tabs.command("Pin or Unpin Tab", #selector(Browser.pinTab))
@@ -183,6 +184,7 @@ extension Browser {
     m.command(session.current.pinned ? "Unpin Tab" : "Pin Tab", #selector(pinTab), target: self)
     m.command("Duplicate Tab", #selector(duplicateTab), target: self)
     m.addItem(.separator())
+    m.command("Manage Site Data…", #selector(manageSites), target: self)
     m.command("Appearance…", #selector(customize), ",", target: self)
     let side = AppearancePreferences.shared.layout == .sidebar
     let y = side ? root.bounds.height - 40 : 45
