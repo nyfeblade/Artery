@@ -78,6 +78,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Search Open Tabs",command:"tabs",key:"A",mods:1179648 },
         Shortcut { title:"Save Page as PDF…",command:"exportPDF",key:"P",mods:1179648 },
         Shortcut { title:"Save Web Archive…",command:"exportWebArchive" },
+        Shortcut { title:"Clean Links",command:"toggleCleanLinks" },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Saved Pages",command:"saved",key:"b",mods:1572864 },
         Shortcut { library:true,title:"Show History",command:"history",key:"y" },
@@ -214,6 +215,10 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let hide = host.is_empty()
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     let state = if !hide && ad_site_allowed(b.ad_allowed,host) { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "toggleCleanLinks" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let state = if b.clean_links { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "memorySaver" {
                     let item = Apple.menu_entry(b.menu,i)

@@ -111,6 +111,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let add_private:Option<Look> = .None
                     let private_saver = false
                     let private_ads = false
+                    let private_clean = false
                     let private_engine = 0u64
                     let private_custom:Vec<SearchEngine> = []
                     // Step-driven fixtures need regular turns. The wake, autosave,
@@ -199,6 +200,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 add_private = .Some(windows[i].look)
                                 private_saver = windows[i].memory_saver
                                 private_ads = windows[i].ads.wanted()
+                                private_clean = windows[i].clean_links
                                 private_engine = windows[i].search_engine
                                 private_custom = std.hot.with_box<Window,Vec<SearchEngine>>(windows[i].handle) { w => w.custom_engines.clone() }
                             }
@@ -260,6 +262,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             view.look = look
                             view.set_saver(private_saver)
                             view.set_ads(private_ads,.Restore)
+                            view.clean_links = private_clean
                             view.set_search_engine(private_engine)
                             std.hot.with_box_mut<Window,()>(view.handle) { mut w => w.custom_engines = private_custom.clone() }
                             view.update_menu()
@@ -299,6 +302,7 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
         browser.set_ads(profile.ad_block,.Restore)
+        browser.clean_links = profile.clean_links
         browser.pause_history = profile.pause_history
         browser.set_search_engine(profile.search_engine)
         browser.warning = profile.warning.clone()

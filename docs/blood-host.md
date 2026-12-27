@@ -1,4 +1,4 @@
-# Artery Blood 0.67.0 for macOS
+# Artery Blood 0.68.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.68 verification
+
+Artery Blood 0.68.0 (build 53) adds **Workspace Domain Link Routing** and **Automatic Clean Links**:
+
+- **Workspace Domain Link Routing**: regular windows with two or more workspaces can bind up to 32 normalized domains per workspace (`Route <host> to <Workspace>` and `Stop Routing <host>` in **⌘K**, persisted backward-compatibly in `window-v1.json`). External links from other Mac apps match exact hosts or subdomains by most-specific (longest) rule, switch cleanly to the target workspace with zero reloads on the prior workspace’s live views, show an explicit regular-window destination notice (`Opened in <Workspace> · Regular window`), and never cross private boundaries.
+- **Automatic Clean Links**: opt-in privacy toggle (`Turn On/Off Clean Links` in **⌘K** and **Browse → Clean Links** with checkmark; persisted in `window-v1.json` and portable settings; inherited by new private windows) that automatically strips common tracking query parameters (`utm_*`, `fbclid`, `gclid`, etc.) on explicit navigations, background-queued links and external Mac links before requests leave the browser, while leaving form POSTs and Mac app sign-in callbacks untouched.
+- [Core checks](results/blood-host/0.68/core.log) passed 164/164 Blood tests on both runners (`BLOOD_NO_VERDICT_CACHE=1`), 7 Python unit tests and WebKit ad-rule compilation; `blood check --frozen` and `blood lint --frozen` reported zero findings.
+- [Detached WebKit checks](results/blood-host/0.68/detached.log) verified external link delivery to a routed parked workspace (`Work`), HTTP-server wire proof that `utm_source` and `fbclid` were stripped leaving `?id=7`, explicit regular-window notice, zero reloads on the `Main` workspace’s live editor (draft, selection and 400px scroll intact) and `Profile.checkpoint` / `open_profile` round-trip persistence.
+- [Linkage inspection](results/blood-host/0.68/linkage.txt) confirmed an arm64 macOS 15+ Mach-O binary signed ad-hoc with zero Swift runtime dependencies. Real Launch Services delivery from external Mac apps remains pending desktop approval.
 
 ## 0.67 verification
 

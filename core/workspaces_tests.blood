@@ -46,14 +46,14 @@ test "workspaces enforce 8-space limit, reject duplicate tab IDs and validate ar
     assert w.space_summaries().len() == 8
     assert w.create_space("Ninth") == 0
     let exported = w.export_spaces()
-    assert exported.len() == 7 && valid_saved_spaces(w.session,w.space_name,exported)
+    assert exported.len() == 7 && valid_saved_spaces(w.session,w.space_name,w.space_domains,exported)
     // Duplicate tab ID across workspaces must fail validation.
     let bad = exported.clone()
     bad[0].session.tabs[0].id = w.session.tabs[0].id
-    assert !valid_saved_spaces(w.session,w.space_name,bad)
+    assert !valid_saved_spaces(w.session,w.space_name,w.space_domains,bad)
     // Round-trip restore preserves spaces and clears pairs on recovery.
     let fresh = restore(std.bytes.of_str(std.json.encode(w.session)))
-    fresh.restore_spaces(w.space_name,exported,true)
+    fresh.restore_spaces(w.space_name,w.space_domains,exported,true)
     assert fresh.space_summaries().len() == 8 && fresh.space_name == w.space_name
 }
 

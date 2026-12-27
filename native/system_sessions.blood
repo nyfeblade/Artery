@@ -163,15 +163,34 @@ fn NativeWindow.take_links(mut b:NativeWindow,queue:Cocoa) -> bool needs { Apple
     let links:Vec<str> = []
     for _ in 0..n {
         let .Some(url) = Apple.first(queue) else { break }
-        links.push(read_string(Apple.address(url),65536))
+        let raw = read_string(Apple.address(url),65536)
+        let next = if b.clean_links { clean_tracking_url(raw).url.clone() } else { move raw }
+        links.push(move next)
         Apple.pop(queue,0)
     }
     let previous = b.active
+    let routed_name = ""
     let w = std.hot.box_take<Window>(b.handle)
-    let accepted = w.accept_links(links,reuse)
+    let switched = false
+    if !links.is_empty() {
+        let last_link = links[links.len()-1].clone()
+        if w.routed_space_for_url(last_link) is .Some(target) {
+            if target != w.space_id && w.switch_space(target) {
+                switched = true
+                routed_name = w.space_name.clone()
+            }
+        }
+    }
+    let accepted = w.accept_links(links,reuse && !switched)
     b.active = w.session.active
+    let split = w.visible_split()
     std.hot.box_put(b.handle,move w)
+    if switched {
+        b.split = split
+        b.pair_dirty = true
+    }
     if accepted < n { b.notify("Too many open tabs") }
+    else if !routed_name.is_empty() { b.notify("Opened in $routed_name · Regular window") }
     if accepted == 0 { return false }
     if previous != b.active && b.ads.waiting() { b.park_unstarted(previous) }
     b.recovery = 0

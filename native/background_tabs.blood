@@ -17,7 +17,8 @@ fn NativeWindow.project_live_tabs(mut b:NativeWindow) {
 fn NativeWindow.queue_link(mut b:NativeWindow,source:u64,address:str) -> bool needs { Apple } {
     if !b.running || b.covered || b.recovery != 0 || b.prompt.ticket != 0 || source == 0 ||
         (source != b.active && source != b.split.other(b.active)) || address.len() > 65536 { return false }
-    let .Some(request) = page_request(address) else { return false }
+    let link = if b.clean_links { clean_tracking_url(address).url.clone() } else { address.clone() }
+    let .Some(request) = page_request(link) else { return false }
     let .Some(url) = Apple.url(request) else { return false }
     let canonical = read_string(Apple.address(url),65536)
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.queue_link(source,canonical) }

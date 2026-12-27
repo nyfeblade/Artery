@@ -9,6 +9,7 @@ pub struct SavedSpace {
     name: str
     session: Session
     pairs: Vec<TabSplit> = []
+    domains: Vec<str> = []
 }
 
 pub struct Workspace {
@@ -20,6 +21,7 @@ pub struct Workspace {
     trips: Vec<SideTrip> = []
     shelves: Vec<TripShelf> = []
     rewind_stack: Vec<LayoutSnapshot> = []
+    domains: Vec<str> = []
 }
 
 pub struct SpaceSummary {
@@ -136,7 +138,8 @@ pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
         pairs:move w.pairs,
         trips:move w.trips,
         shelves:move w.shelves,
-        rewind_stack:move w.rewind_stack
+        rewind_stack:move w.rewind_stack,
+        domains:move w.space_domains
     }
     w.parked_spaces.push(move current)
     w.space_id = id
@@ -148,6 +151,7 @@ pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
     w.trips = []
     w.shelves = []
     w.rewind_stack = []
+    w.space_domains = []
     w.sync_next_id()
     w.tabs_revision += 1
     id
@@ -167,7 +171,8 @@ pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
         pairs:move w.pairs,
         trips:move w.trips,
         shelves:move w.shelves,
-        rewind_stack:move w.rewind_stack
+        rewind_stack:move w.rewind_stack,
+        domains:move w.space_domains
     }
     w.parked_spaces.push(move current)
     w.space_id = next.id
@@ -178,6 +183,7 @@ pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
     w.trips = move next.trips
     w.shelves = move next.shelves
     w.rewind_stack = move next.rewind_stack
+    w.space_domains = move next.domains
     w.sync_next_id()
     w.tabs_revision += 1
     true
@@ -254,29 +260,128 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
     w.trips = move next.trips
     w.shelves = move next.shelves
     w.rewind_stack = move next.rewind_stack
+    w.space_domains = move next.domains
     w.sync_next_id()
     w.tabs_revision += 1
     move retired
+}
+
+priv fn domain_matches(host: str, rule: str) -> bool {
+    host == rule || (host.len() > rule.len() && host.ends_with(rule) &&
+        host.byte(host.len()-rule.len()-1) == 46)
+}
+
+pub fn valid_space_domains(domains: Vec<str>) -> bool {
+    if domains.len() > 32 { return false }
+    let seen = Set.new<str>()
+    for raw in domains {
+        let host = ad_site_host(raw)
+        if host.is_empty() || host != raw || !seen.insert(host) { return false }
+    }
+    true
+}
+
+pub fn Window.route_host_here(mut w: Window, raw_host: str) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() || w.space_domains.len() >= 32 { return false }
+    for d in w.space_domains { if d == host { return false } }
+    for i in 0..w.parked_spaces.len() {
+        let k = w.parked_spaces[i].domains.len()
+        while k > 0 {
+            k -= 1
+            if w.parked_spaces[i].domains[k] == host {
+                let _ = w.parked_spaces[i].domains.try_remove(k)
+            }
+        }
+    }
+    w.space_domains.push(host)
+    w.tabs_revision += 1
+    true
+}
+
+pub fn Window.unroute_host(mut w: Window, raw_host: str) -> bool {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return false }
+    let removed = false
+    let i = w.space_domains.len()
+    while i > 0 {
+        i -= 1
+        if w.space_domains[i] == host {
+            let _ = w.space_domains.try_remove(i)
+            removed = true
+        }
+    }
+    for s in 0..w.parked_spaces.len() {
+        let k = w.parked_spaces[s].domains.len()
+        while k > 0 {
+            k -= 1
+            if w.parked_spaces[s].domains[k] == host {
+                let _ = w.parked_spaces[s].domains.try_remove(k)
+                removed = true
+            }
+        }
+    }
+    if removed { w.tabs_revision += 1 }
+    removed
+}
+
+pub fn Window.routed_space_name(w: Window, raw_host: str) -> str {
+    let host = ad_site_host(raw_host)
+    if host.is_empty() { return "" }
+    for d in w.space_domains { if d == host { return w.space_name.clone() } }
+    for sp in w.parked_spaces {
+        for d in sp.domains { if d == host { return sp.name.clone() } }
+    }
+    ""
+}
+
+// Match exact host or subdomain, preferring the most specific (longest) domain rule.
+pub fn Window.routed_space_for_url(w: Window, url: str) -> Option<u64> {
+    let host = ad_site_host(visit_host(url))
+    if host.is_empty() { return .None }
+    let best_id = 0u64
+    let best_len = 0u64
+    for d in w.space_domains {
+        if domain_matches(host,d) && d.len() > best_len {
+            best_len = d.len()
+            best_id = w.space_id
+        }
+    }
+    for sp in w.parked_spaces {
+        for d in sp.domains {
+            if domain_matches(host,d) && d.len() > best_len {
+                best_len = d.len()
+                best_id = sp.id
+            }
+        }
+    }
+    if best_id == 0 { .None } else { .Some(best_id) }
 }
 
 pub fn Window.export_spaces(w: Window) -> Vec<SavedSpace> {
     let out:Vec<SavedSpace> = []
     for sp in w.parked_spaces {
         let pairs = sp.session.restorable_pairs(sp.pairs)
-        out.push(SavedSpace { id:sp.id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs })
+        out.push(SavedSpace { id:sp.id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs,domains:sp.domains.clone() })
     }
     move out
 }
 
-pub fn valid_saved_spaces(active: Session, space_name: str, spaces: Vec<SavedSpace>) -> bool {
-    if spaces.len() >= 8 { return false }
+pub fn valid_saved_spaces(active: Session, space_name: str, active_domains: Vec<str>, spaces: Vec<SavedSpace>) -> bool {
+    if spaces.len() >= 8 || !valid_space_domains(active_domains) { return false }
     if !space_name.is_empty() && !valid_space_name(space_name) { return false }
     let tab_ids = Set.new<u64>()
     let total = active.tabs.len()
     for tab in active.tabs { let _ = tab_ids.insert(tab.id) }
+    let all_domains = Set.new<str>()
+    for d in active_domains { let _ = all_domains.insert(d.clone()) }
     let space_ids = Set.new<u64>()
     for sp in spaces {
-        if sp.id == 0 || !valid_space_name(sp.name) || !space_ids.insert(sp.id) || !sp.session.valid() { return false }
+        if sp.id == 0 || !valid_space_name(sp.name) || !space_ids.insert(sp.id) ||
+            !sp.session.valid() || !valid_space_domains(sp.domains) { return false }
+        for d in sp.domains {
+            if !all_domains.insert(d.clone()) { return false }
+        }
         total += sp.session.tabs.len()
         if total > 20000 { return false }
         for tab in sp.session.tabs {
@@ -286,16 +391,17 @@ pub fn valid_saved_spaces(active: Session, space_name: str, spaces: Vec<SavedSpa
     true
 }
 
-pub fn Window.restore_spaces(mut w: Window, space_name: str, spaces: Vec<SavedSpace>, clear_pairs: bool) {
+pub fn Window.restore_spaces(mut w: Window, space_name: str, active_domains: Vec<str>, spaces: Vec<SavedSpace>, clear_pairs: bool) {
     w.parked_spaces.clear()
     w.space_id = 1
     w.space_name = if valid_space_name(space_name) { space_name.trim().clone() } else { "Main" }
+    w.space_domains = if valid_space_domains(active_domains) { active_domains.clone() } else { [] }
     let max_space = 1u64
     for sp in spaces {
         let id = if sp.id == 1 { max_space+1 } else { sp.id }
         if id > max_space { max_space = id }
         let pairs = if clear_pairs { [] } else { sp.session.restorable_pairs(sp.pairs) }
-        w.parked_spaces.push(Workspace { id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs })
+        w.parked_spaces.push(Workspace { id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs,domains:sp.domains.clone() })
     }
     w.next_space = max_space+1
     w.sync_next_id()

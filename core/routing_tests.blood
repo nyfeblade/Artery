@@ -1,0 +1,80 @@
+namespace artery
+
+test "workspace domain routing matches subdomains by longest rule, reassigns cleanly and persists" {
+    let w = restore([])
+    let work = w.create_space("Work")
+    let research = w.create_space("Research")
+    assert work == 2 && research == 3 && w.space_id == research
+
+    // Route docs.example.test to Research and example.test to Work.
+    assert w.route_host_here("Docs.Example.Test.")
+    assert w.switch_space(work)
+    assert w.route_host_here("example.test")
+    assert w.routed_space_name("example.test") == "Work"
+    assert w.routed_space_name("docs.example.test") == "Research"
+
+    // Most specific rule wins for subdomains.
+    assert w.routed_space_for_url("https://docs.example.test/api") == .Some(research)
+    assert w.routed_space_for_url("https://sub.docs.example.test/v2") == .Some(research)
+    assert w.routed_space_for_url("https://app.example.test/home") == .Some(work)
+    assert w.routed_space_for_url("https://example.test/") == .Some(work)
+    assert w.routed_space_for_url("https://otherexample.test/") == .None
+
+    // Reassigning example.test to Main moves it cleanly without duplicates.
+    assert w.switch_space(1)
+    assert w.route_host_here("example.test")
+    assert w.routed_space_name("example.test") == "Main"
+    assert w.routed_space_for_url("https://app.example.test/") == .Some(1)
+
+    // Validation and restore preserve routes across active and parked spaces.
+    let exported = w.export_spaces()
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,exported)
+    let w2 = restore([])
+    w2.session = w.session.clone()
+    w2.restore_spaces(w.space_name,w.space_domains,exported,false)
+    assert w2.routed_space_name("example.test") == "Main"
+    assert w2.routed_space_name("docs.example.test") == "Research"
+    assert w2.unroute_host("docs.example.test") && w2.routed_space_name("docs.example.test").is_empty()
+    assert !w2.unroute_host("docs.example.test")
+
+    // Duplicate domain across spaces is rejected by validation.
+    let bad_active:Vec<str> = ["dup.test"]
+    let bad_spaces = exported.clone()
+    bad_spaces[0].domains.push("dup.test")
+    assert !valid_saved_spaces(w.session,w.space_name,bad_active,bad_spaces)
+}
+
+test "palette surfaces workspace link routing only in multi-space regular windows and exposes Clean Links" {
+    let s = Chrome {
+        page:true,
+        ad_block:.Some(false),
+        clean_links:false,
+        space_name:"Work",
+        route_host:"github.com",
+        host_route_space:"",
+        spaces:[
+            SpaceSummary { id:1,name:"Main",tabs:1,active:false },
+            SpaceSummary { id:2,name:"Work",tabs:1,active:true }
+        ]
+    }
+    let search = build_search(s,Library {},false,0)
+    search.filter("route github.com")
+    assert search.result(0).command == "routeHostSpace" && search.result(0).url == "github.com"
+    search.filter("clean links")
+    assert search.result(0).command == "toggleCleanLinks" && search.result(0).title == "Turn On Clean Links"
+
+    s.host_route_space = "Work"
+    s.clean_links = true
+    let routed = build_search(s,Library {},false,0)
+    routed.filter("stop routing github.com")
+    assert routed.result(0).command == "unrouteHostSpace"
+    routed.filter("clean links")
+    assert routed.result(0).command == "toggleCleanLinks" && routed.result(0).title == "Turn Off Clean Links"
+
+    // Private windows hide workspace routing while still permitting Clean Links.
+    s.private_mode = true
+    let priv_search = build_search(s,Library {},false,0)
+    for row in priv_search.rows { assert row.command != "routeHostSpace" && row.command != "unrouteHostSpace" }
+    priv_search.filter("clean links")
+    assert priv_search.result(0).command == "toggleCleanLinks"
+}

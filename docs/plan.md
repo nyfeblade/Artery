@@ -106,6 +106,8 @@ Version 0.66.0 completes [0.16 Library and Navigation Parity](blood-host.md#066-
 
 Version 0.67.0 adds [Native PDF (`⇧⌘P`) and Web Archive Export](blood-host.md#067-verification) using WebKit’s `createPDFWithConfiguration:completionHandler:` and `createWebArchiveDataWithCompletionHandler:` APIs, bound to tab and document revision with filename sanitization, header/size validation and exclusive `RENAME_EXCL` atomic saving. Detached WebKit checks captured real rendered PDF and `.webarchive` files and verified overwrite refusal.
 
+Version 0.68.0 adds [Workspace Domain Link Routing and Automatic Clean Links](blood-host.md#068-verification). External links from Mac apps route by most-specific exact or subdomain rule to the matching regular workspace with an explicit notice and zero reloads on the previous workspace’s live editors, strictly respecting private boundaries; opt-in Clean Links strips common tracking query parameters on explicit, background and external links before requests leave the Mac. Detached WebKit checks verified wire-level tracker stripping, zero-reload workspace routing and `window-v1.json` round-trip persistence.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

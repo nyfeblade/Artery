@@ -506,6 +506,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.set_ads(!b.ads.wanted(),.User)
     } else if cmd == "toggleSiteAds" {
         b.toggle_site_ads()
+    } else if cmd == "toggleCleanLinks" {
+        b.clean_links = !b.clean_links
+        b.notify(if b.clean_links { "Clean Links on" } else { "Clean Links off" })
     } else if cmd == "memorySaver" {
         b.set_saver(!b.memory_saver)
         b.notify(if b.memory_saver { "Memory Saver on" } else { "Memory Saver off" })
@@ -547,6 +550,23 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.reorder_tab(id,cmd == "moveTabUp")
     } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
         b.workspace_command(cmd,r.id,r.value)
+    } else if cmd == "routeHostSpace" || cmd == "unrouteHostSpace" {
+        if !b.temporary {
+            let host = if !r.value.is_empty() { ad_site_host(r.value) }
+                else if b.index(b.active) is .Some(i) { ad_site_host(visit_host(b.pages[i].visible_address())) }
+                else { "" }
+            if !host.is_empty() {
+                if cmd == "routeHostSpace" {
+                    let space = std.hot.with_box_mut<Window,str>(b.handle) { mut w =>
+                        if w.route_host_here(host) { w.space_name.clone() } else { "" }
+                    }
+                    if !space.is_empty() { b.notify("Routing $host to $space") }
+                } else {
+                    let removed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.unroute_host(host) }
+                    if removed { b.notify("Stopped routing $host") }
+                }
+            }
+        }
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {

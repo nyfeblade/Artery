@@ -54,6 +54,7 @@ pub struct NativeWindow {
     warm:WarmViews = WarmViews {}
     titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
+    clean_links:bool = false
     pause_history:bool = false
     clear_history_phase:u64 = 0
     ads:AdBlock = AdBlock {}
@@ -186,7 +187,7 @@ pub fn NativeWindow.set_search_engine(mut b:NativeWindow,engine:u64) {
 
 pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
     let custom = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
-    let .Some(request) = request_for_engines(input,b.search_engine,custom) else { return }
+    let .Some(request) = request_for_engines(input,b.search_engine,custom,b.clean_links) else { return }
     b.navigate(request)
 }
 
@@ -432,6 +433,10 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
     let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
+    let route_host = if !b.temporary && has_page { ad_site_host(visit_host(url)) } else { "" }
+    let host_route_space = if !route_host.is_empty() {
+        std.hot.with_box<Window,str>(b.handle) { w => w.routed_space_name(route_host) }
+    } else { "" }
     let sleepable = b.sleepable_count()
     let bg_live = b.background_live_count()
     let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
@@ -440,12 +445,15 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.rewind_label = rewind.clone()
         d.state.shelf = shelf
         d.state.space_name = space_name.clone()
+        d.state.route_host = route_host.clone()
+        d.state.host_route_space = host_route_space.clone()
         d.state.spaces = spaces.clone()
         d.state.zoom_level = zoom_level
         d.state.media_suspended = media_suspended
         d.state.inspectable = inspectable
         d.state.background_live_tabs = bg_live
         d.state.custom_engines = custom_engines.clone()
+        d.state.clean_links = b.clean_links
         d.state.pause_history = b.pause_history
         d.state.sleepable_tabs = sleepable
     }

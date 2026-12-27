@@ -22,8 +22,8 @@ REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work")
-ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page")
+TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main")
+ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -165,6 +165,10 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "revisit"
         elif stage == "revisit" and not name:
             return self.send_error(400)
+        elif stage == "route-work?id=7" and not name:
+            stage = "route-work"
+        elif stage.startswith("route-work") and not name:
+            return self.send_error(400)
         if stage not in PAGES + TRIP + ZOOMS + UNSENT + ("passage", "queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
@@ -189,7 +193,7 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home"):
+            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main"):
                 data = EDITOR
             elif stage == "sleep-clean":
                 data = SLEEP_CLEAN
@@ -260,6 +264,7 @@ def profiles(root, port):
     (root / "settings_profile").mkdir(mode=0o700)
     (root / "history").mkdir(mode=0o700)
     (root / "exports").mkdir(mode=0o700)
+    (root / "routing").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name
@@ -313,6 +318,7 @@ def main():
     expected[("history-1", "site", "")] = 1
     expected[("history-2", "site", "")] = 1
     expected[("export-page", "site", "")] = 1
+    expected[("route-work", "target", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:

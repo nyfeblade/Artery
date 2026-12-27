@@ -770,6 +770,78 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     std.sys.Stdio.eprintln("PASS Native PDF and Web Archive exports captured real rendered WebKit output with exclusive writes")
 }
 
+// External links must route to the matching workspace with explicit notice,
+// strip tracking parameters when Clean Links is on, preserve the prior space's
+// live editor with zero reloads, and persist routes + clean_links in window-v1.json.
+priv fn check_routing_and_clean_links(app:Cocoa,loop_ref:Cocoa,local:str,target:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    let p = open_profile("$root/routing",mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    assert w.session.update(1,"$local/route-main","Main Editor")
+    let work = w.create_space("Work")
+    assert work == 2 && w.route_host_here("127.0.0.1")
+    assert w.switch_space(1) && w.space_id == 1
+
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.clean_links = true
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    let .Some(home_req) = page_request("$local/route-main") else { assert false; return }
+    assert Apple.navigate(b.pages[0].view,home_req).is_some()
+    await_title(app,loop_ref,b.pages[0].view,"draft")
+    let _ = b.pages[0].refresh(b.handle)
+
+    // Deliver an external link to 127.0.0.1 with tracking query parameters.
+    let queue = Apple.make(Apple.array())
+    defer Apple.release(queue)
+    let incoming_text = apple_string("$target/route-work?utm_source=mail&fbclid=xyz&id=7")
+    defer Apple.release(incoming_text)
+    let .Some(incoming_url) = Apple.parse(Apple.url_class(),incoming_text) else { assert false; return }
+    Apple.push(queue,incoming_url)
+    assert b.take_links(queue)
+    assert b.notice == "Opened in Work · Regular window"
+    let routed_url = std.hot.with_box<Window,str>(b.handle) { win =>
+        assert win.space_id == work && win.space_name == "Work"
+        if win.session.index(b.active) is .Some(idx) { win.session.tabs[idx].url.clone() } else { "" }
+    }
+    assert routed_url == "$target/route-work?id=7"
+    b.wake_tab(b.active,frame)
+    let .Some(wi) = b.index(b.active) else { assert false; return }
+    await_title(app,loop_ref,b.pages[wi].view,"route-work")
+
+    // Switch back to Main: live editor kept its draft, selection and 400px scroll with 0 reloads.
+    assert b.switch_workspace(1,frame) && b.active == 1
+    let .Some(mi) = b.index(1) else { assert false; return }
+    assert b.pages[mi].view.raw == view.raw
+    Apple.set_frame(b.pages[mi].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })
+    await_title(app,loop_ref,b.pages[mi].view,"narrow")
+    Apple.set_frame(b.pages[mi].view,frame)
+    await_title(app,loop_ref,b.pages[mi].view,"back")
+
+    // Checkpoint and reopen: clean_links and workspace domain routes persist cleanly.
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+    close_model(move b)
+
+    let reopened = restore([])
+    let p2 = open_profile("$root/routing",mut reopened)
+    assert p2.fd >= 0 && p2.clean_links && reopened.routed_space_name("127.0.0.1") == "Work"
+    assert commit_file("$root/routing/window.open",[]) && Archive.release(p2.fd) == 0
+    std.sys.Stdio.eprintln("PASS Workspace domain routing and Clean Links stripped trackers on the wire, switched spaces without reload and persisted")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     let profiles = std.sys.Env.arg(2) ?? ""
@@ -868,6 +940,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_engines_and_settings(app,loop_ref,local,profiles)
             check_history_controls(app,loop_ref,local,profiles)
             check_page_export(app,loop_ref,local,profiles)
+            check_routing_and_clean_links(app,loop_ref,local,target,profiles)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)
