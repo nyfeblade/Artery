@@ -11,7 +11,7 @@ Artery uses Blood 0.0.24 for its main window, input, tab strip, navigation rules
 3. [Bridge.swift](../mac/Bridge.swift) passes the submitted text to `artery_destination` as UTF-8. [navigation.blood](../core/navigation.blood) recognizes local sites and schemes, supplies HTTPS for ordinary hosts, rejects unsafe pastes and encodes searches. Foundation checks the final URL.
 4. [Page.swift](../mac/Page.swift) loads the site in a WKWebView next to the Metal view. WebKit handles HTML, CSS, JavaScript and network requests. [page.blood](../core/page.blood) decides which navigation actions the host may allow. AppKit handles menus, the find bar and system file dialogs.
 5. [Session.swift](../mac/Session.swift) relays page changes by tab ID through [bridge.blood](../core/bridge.blood). [session.blood](../core/session.blood) ignores updates to retired tabs. When the projection changes, the next UI pass updates the Blood widgets.
-6. Blood serializes the session. Foundation coalesces writes and atomically replaces the normal session file in the app container. Private windows have no session file.
+6. Blood serializes the session. [SessionFiles.swift](../mac/SessionFiles.swift) commits the primary file and a recovery copy. [recovery.blood](../core/recovery.blood) waits for a deliberate choice before loading a site after a crash. Private windows have no session file.
 
 ## Change the layout
 

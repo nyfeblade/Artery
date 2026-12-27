@@ -15,7 +15,7 @@ extension Browser {
     if !url.isEmpty { navigate(url) }
   }
   @objc func closeTab() {
-    if session.tabs.count == 1 && page == nil {
+    if session.tabs.count == 1 && page == nil && session.resume == .none {
       window?.performClose(nil)
     } else {
       close(session.active)

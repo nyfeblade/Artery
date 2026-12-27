@@ -168,6 +168,9 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
         add_tab(mut search,s.session.tabs[i],10,true)
     }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
+    if s.recovery != 0 {
+        search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
+    }
     if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
     search.command(Choice { title:"Open Location",command:"location",symbol:"magnifyingglass",hint:"⌘L" },"url address search")
     if s.page {
@@ -203,12 +206,13 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
     if s.look.mode != 2 { search.command(Choice { title:"Use Dark Appearance",command:"appearance",url:"2",symbol:"moon" },"dark mode theme") }
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
     if !s.private_mode {
+        search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
         search.command(Choice { title:"Show Saved Pages",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"bookmarks favorites")
         search.command(Choice { title:"Show History",command:"history",symbol:"clock",hint:"⌘Y" },"recent visits")
         add_links(mut search,lib.saved,2)
         add_links(mut search,lib.history,3)
     }
-    if s.page || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }
+    if s.page || s.recovery != 0 || s.session.tabs.len() > 1 { search.command(Choice { title:"Close Tab",command:"closeCurrent",symbol:"xmark",hint:"⌘W" },"dismiss tab") }
     search.filter("")
     move search
 }

@@ -38,6 +38,8 @@ extension Application {
       "New Private Window", #selector(newPrivate), "n", [.command, .shift], target: self)
     file.command("Reopen Closed Tab", #selector(Browser.reopenTab), "t", [.command, .shift])
     file.addItem(.separator())
+    file.command("Show Session Folder in Finder", #selector(Browser.showSessionFolder))
+    file.addItem(.separator())
     file.command("Close Tab", #selector(Browser.closeTab), "w")
     file.command("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift])
     let edit = bar.section("Edit")

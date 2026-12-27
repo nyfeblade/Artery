@@ -45,3 +45,45 @@ test "bad archive cannot supply duplicate IDs or an executable URL" {
     assert safe.session.tabs.len() == 1
     assert safe.session.tabs[0].url.is_empty()
 }
+
+test "a recovery candidate must be valid even when its selected tab is blank" {
+    assert restorable_address("HtTPs://example.test/page")
+    assert decode_session([]).is_none()
+    assert decode_session(std.bytes.of_str("{")).is_none()
+    let w = restore([])
+    assert decode_session(std.bytes.of_str(std.json.encode(w.session))).is_some()
+    let id = w.session.open(true)
+    for url in ["http://", "http://:443/", "https:///x", "https://?a", "https://user@site.test",
+                "https://a\\b", "https://bad host", "https://a%40b/", "file:///tmp"] {
+        assert w.session.update(id,url,"Invalid")
+        assert decode_session(std.bytes.of_str(std.json.encode(w.session))).is_none()
+    }
+    assert w.session.update(id,"https://site.test/x?name=@me","Good")
+    assert decode_session(std.bytes.of_str(std.json.encode(w.session))).is_some()
+    assert w.session.update(id,"http://[::1]:8080/","Bad\nlabel")
+    assert !w.session.valid()
+    w.session.tabs[1].title = "Study — 文"
+    assert w.session.valid()
+    w.session.version = 2
+    assert decode_session(std.bytes.of_str(std.json.encode(w.session))).is_none()
+}
+
+test "tab projection includes new identities and pin changes without unrelated addresses" {
+    let w = restore([])
+    let id = w.session.open(false)
+    let _ = w.session.update(id,"https://one.test/","Saved")
+    w.session.pin(id)
+    let _ = w.session.update(1,"https://two.test/","Unrelated")
+    let before = order_of(w.session)
+    assert before.ids[0] == id && before.pinned == 1 && before.selected.id == id
+    assert !std.json.encode(before).contains("Unrelated")
+    assert w.close(id) == 1
+    let reopened = w.reopen()
+    let after = order_of(w.session)
+    assert after.ids[0] == reopened && after.selected.title == "Saved"
+    assert after.selected.pinned && after.pinned == 1
+    assert w.close(reopened) == 1
+    let blank = w.close(1)
+    let last = order_of(w.session)
+    assert last.selected.id == blank && last.ids.len() == 1 && last.pinned == 0
+}

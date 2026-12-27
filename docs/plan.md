@@ -16,13 +16,14 @@ The first two stages have working evidence. The local alpha uses WebKit and ad-h
 
 | Version | What works | What still needs proof |
 | --- | --- | --- |
-| 0.1 | Tabs, pins, close recovery, session restore, private windows, find, zoom and local file tests | Memory pressure, failed navigation, interactive downloads and recovery from damaged files |
+| 0.1 | Tabs, pins, close recovery, session restore, private windows, find, zoom and local file tests | Memory pressure, failed navigation and interactive downloads |
 | 0.2 | Window, address editor, sidebar and new-tab page in Blood UI | Complete accessibility audit |
 | 0.3 | Local history, bookmarks and ⌘K with tab switching, search and actions | Large collections, discovery and end-to-end response time |
 | 0.4 | [Per-tab extension host](sign-in.md) and synthetic two-account form | Trusted account selection, real providers and passkeys |
 | 0.5 | Bounded sidebar rendering and idle waits | [Page response times](performance.md) still exceed the target on some switches |
 | 0.6 | Three layouts and live appearance choices with keyboard, pointer, draft and page color tests | VoiceOver, increased contrast on hardware, reduced motion and sustained use |
+| 0.7 | [Session recovery](recovery.md), interrupted-write tests, a second snapshot, and paused startup after a crash | Physical power loss, actual disk exhaustion and long-running reliability trials |
 
-Protect session recovery and keep credential integration high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
+Keep credential integration and first-use latency high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 
 Start measurement and regression tests with the first window. Continue them throughout. Stages overlap when platform approvals or third-party tests are pending. A fast demo alone cannot clear the product bar.

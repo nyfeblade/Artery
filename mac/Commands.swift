@@ -6,6 +6,19 @@ extension Browser {
   @objc func savedPages() { requestPalette(2) }
   @objc func searchTabs() { requestPalette(1) }
 
+  @objc func showSessionFolder() {
+    guard !isPrivate, let folder = session.folder else {
+      notify("No session files in this window.")
+      return
+    }
+    guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+      revealFolder(folder)
+    else {
+      notify("Couldn’t open the session folder.")
+      return
+    }
+  }
+
   func requestPalette(_ scope: UInt64) {
     if (scope == 2 || scope == 3) && !library.available {
       notify(
@@ -100,6 +113,8 @@ extension Browser {
     case "commands": palette()
     case "tabs": searchTabs()
     case "new": newTab()
+    case "sessionFolder": showSessionFolder()
+    case "resume": if session.resume != .none { showSelected() }
     case "private": Application.shared.newPrivate()
     case "go": navigate(value)
     case "visit":

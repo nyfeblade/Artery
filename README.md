@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.6.0**
+**Local alpha 0.7.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -43,6 +43,12 @@ Artery keeps all your tabs searchable and draws the visible part of the sidebar 
 
 The window now waits for events when idle. The [performance report](docs/performance.md) separates main-thread CPU cost, page responsiveness and estimates for the WebKit helper processes.
 
+## After an interruption
+
+Artery restores your tab list and waits before loading a page. Press **Return** to open the selected site, pick another tab, or use **⌘T** to keep the recovered tabs and start fresh. A clean quit still reopens the active page automatically.
+
+A second local snapshot covers damage to the main file. Artery keeps unreadable originals before replacing them. Find them with **File → Show Session Folder in Finder**. Session files can contain sensitive URLs, including in preserved copies. The [recovery guide](docs/recovery.md) covers file retention, read-only warnings and the limits of crash protection.
+
 ## Test a site extension
 
 On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Extensions → Open Site With Extension…** or search for it in ⌘K. Pick a trusted WebExtension ZIP, review the site, then choose **Allow in New Tab**. Click the puzzle piece or press ⇧⌘E for its toolbar action. **Close Extension Tab** ends the session.
@@ -53,7 +59,7 @@ On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Ex
 
 The regular window keeps the last 512 unique visited addresses and up to 1,000 saved pages in `library-v1.json`. Automatic history drops the query and fragment. Bookmarks keep the exact link you save. Site titles and paths can still contain sensitive information. A history result may therefore reopen a more general page. **Library → Pause History** stops recording new visits. **Clear History** removes recorded visits and the closed-tab list, leaving open tabs, bookmarks, per-page back lists and site data intact. Private windows have no access to the regular library.
 
-The normal window saves URLs, titles, order, pins and selection in a local JSON file in the app's Application Support container. URLs may include sensitive query strings. WebKit maintains site data separately. Reopening loads the active page first. Other tabs load when selected. Unsaved edits, back lists, login state and live media are not guaranteed to survive quitting. A private window has its own nonpersistent WebKit store and no session file. This does not make network traffic anonymous.
+The normal window saves URLs, titles, order, pins and selection in two local JSON files in the app's Application Support container. URLs may include sensitive query strings. WebKit maintains site data separately. A normal restart loads the active page first. Other tabs load when selected. Unsaved edits, back lists, login state and live media are not guaranteed to survive quitting. A private window has its own nonpersistent WebKit store and no session file. This does not make network traffic anonymous.
 
 ## Build and verify
 

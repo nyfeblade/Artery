@@ -4,13 +4,45 @@ namespace artery
 @export("artery_create")
 pub fn create(saved: [u8]) -> u64 { std.hot.box_new(restore(saved)) }
 
+@export("artery_restore")
+pub fn restore_window(saved: [u8]) -> u64 {
+    let .Some(session) = decode_session(saved) else { return 0 }
+    std.hot.box_new(Window { session })
+}
+
 @export("artery_destroy")
 pub fn destroy(handle: u64) { std.hot.box_drop<Window>(handle) }
 
 @export("artery_save")
 pub fn save(handle: u64, mut out: [u8]) -> u64 {
-    let json = std.hot.with_box<Window, str>(handle) { w => std.json.encode(w.session) }
+    let json = std.hot.with_box<Window, str>(handle) { w =>
+        if w.session.valid() { std.json.encode(w.session) } else { "" }
+    }
     write_text(json, mut out)
+}
+
+// After closing, pinning or reopening, only the selection can have been
+// newly created. Keep the live tab projection independent of the disk limit.
+@derive(std.Json)
+pub struct TabOrder {
+    ids: Vec<u64> = []
+    pinned: u64 = 0
+    selected: Tab
+}
+
+pub fn order_of(s: Session) -> TabOrder {
+    let order = TabOrder { selected:s.tabs[s.index(s.active) ?? 0].clone() }
+    for tab in s.tabs {
+        order.ids.push(tab.id)
+        if tab.pinned { order.pinned += 1 }
+    }
+    move order
+}
+
+@export("artery_order")
+pub fn tab_order(handle: u64, mut out: [u8]) -> u64 {
+    let json = std.hot.with_box<Window,str>(handle) { w => std.json.encode(order_of(w.session)) }
+    write_text(json,mut out)
 }
 
 @export("artery_open")

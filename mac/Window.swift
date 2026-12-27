@@ -19,6 +19,7 @@ final class Browser: NSWindowController {
   let transfers = Transfers()
   let store: WKWebsiteDataStore
   let session: Session
+  var revealFolder: (URL) -> Bool = { NSWorkspace.shared.open($0) }
   let library: BrowserLibrary
   var pages: [UInt64: Page] = [:]
   var page: Page? { pages[session.active] }
@@ -65,7 +66,7 @@ final class Browser: NSWindowController {
   init(ephemeral: Bool, file: URL? = nil, initial: Data? = nil) {
     isPrivate = ephemeral
     session = Session(file: ephemeral ? nil : file, initial: initial)
-    library = BrowserLibrary(session: session, beside: ephemeral ? nil : file)
+    library = BrowserLibrary(session: session, beside: session.files == nil ? nil : file)
     slot = artery_desktop(ephemeral)
     guard slot != 0, let address = UnsafeRawPointer(bitPattern: UInt(artery_nswindow(slot))) else {
       fatalError("Blood could not open a Metal window")
@@ -101,7 +102,8 @@ final class Browser: NSWindowController {
     session.onFailure = { [weak self] in self?.notify($0) }
     library.onFailure = session.onFailure
     if library.damaged { notify("Couldn’t read the library. The original file has been kept.") }
-    showSelected()
+    if let notice = session.startupNotice { notify(notice) }
+    if session.resume == .none { showSelected() } else { showPage() }
     sendState()
   }
 
@@ -122,8 +124,8 @@ final class Browser: NSWindowController {
     guard !ended else { return }
     ended = true
     AppearancePreferences.shared.unregister(self)
-    session.flush()
     library.flush()
+    session.finish()
     for p in pages.values {
       p.update = nil
       (p as? WebPage)?.stopExtension()
@@ -141,7 +143,7 @@ final class Browser: NSWindowController {
     let p = page
     let url = p?.url
     let style = AppearancePreferences.shared
-    let message = p?.failure ?? notice
+    let message = p?.failure ?? notice.nonempty ?? session.warning ?? ""
     if renderedLayout != style.layout {
       displayedAddon?.dismiss()
       renderedLayout = style.layout
@@ -152,8 +154,9 @@ final class Browser: NSWindowController {
       forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
       addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil,
       appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
-      dark: style.dark, contrast: style.contrast)
-    let site = (url?.host() ?? "") + (url?.port.map { ":\($0)" } ?? "")
+      dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue)
+    let origin = session.resume == .none ? url : URL(string: session.current.url)
+    let site = (origin?.host() ?? "") + (origin?.port.map { ":\($0)" } ?? "")
     let address = url?.absoluteString ?? session.current.url
     Array(address.utf8).withUnsafeBufferPointer { link in
       Array(site.utf8).withUnsafeBufferPointer { domain in
@@ -209,6 +212,7 @@ final class Browser: NSWindowController {
   }
 
   func showSelected() {
+    session.continueBrowsing()
     selectionRevision &+= 1
     displayedAddon?.dismiss()
     displayedAddon = (page as? WebPage)?.addon
@@ -290,6 +294,7 @@ final class Browser: NSWindowController {
       notify("Check the address. Use HTTP or HTTPS.")
       return
     }
+    session.continueBrowsing()
     if page == nil { attach(session.active) }
     showPage()
     page?.load(url)

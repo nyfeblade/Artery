@@ -14,10 +14,12 @@ enum Archive {
     verify(previous.current.url == "https://example.invalid/read?item=7")
     let id = previous.open()
     verify(id == 3)
-    previous.flush()
+    verify(previous.flush())
+    previous.finish()
     let current = Session(file: file)
     verify(current.active == id && current.tabs.count == 3)
     verify(current.tabs[0].pinned && current.tabs[0].id == 2)
+    current.finish()
     print("PASS reading 0.0.22 session, next ID, atomic save and reopen")
   }
 }

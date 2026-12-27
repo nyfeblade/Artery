@@ -109,17 +109,49 @@ pub fn Session.valid(s: Session) -> bool {
         if tab.pinned && unpinned { return false }
         if !tab.pinned { unpinned = true }
         if tab.url.len() > 65536 || tab.title.len() > 2048 { return false }
-        if !tab.url.is_empty() && !tab.url.starts_with("https://") &&
-            !tab.url.starts_with("http://") { return false }
+        if !tab.url.is_empty() && !restorable_address(tab.url) { return false }
+        for c in tab.title.chars() {
+            if c < 32 || c == 127 { return false }
+        }
     }
     true
 }
 
-pub fn restore(bytes: [u8]) -> Window {
-    if !bytes.is_empty() && bytes.len() <= 16777216 {
-        let session = std.json.decode_bytes<Session>(bytes) ?? Session {}
-        if session.valid() { return Window { session } }
+// Reject user info and empty authorities before the host's URL parser.
+// An @ in the path or query is unrelated to the authority.
+pub fn restorable_address(url: str) -> bool {
+    let prefix = if url.starts_with("https://") { 8u64 }
+    else if url.starts_with("http://") { 7u64 }
+    else {
+        let lower = std.text.ascii_lower_str(url)
+        if lower.starts_with("https://") { 8u64 } else if lower.starts_with("http://") { 7u64 }
+        else { return false }
     }
+    let host = false
+    let authority = true
+    for i in prefix..url.len() {
+        let b = url.byte(i)
+        if b <= 32 || b == 127 || b == 92 { return false }
+        if b == 47 || b == 63 || b == 35 { authority = false }
+        if authority {
+            if b == 64 || b == 37 || (i == prefix && b == 58) { return false }
+            host = true
+        }
+    }
+    host
+}
+
+// A failed decode is different from a valid one-tab window. Only callers
+// that intentionally want a fresh window should use the fallback below.
+pub fn decode_session(bytes: [u8]) -> Option<Session> {
+    if bytes.is_empty() || bytes.len() > 16777216 { return .None }
+    let session = std.json.decode_bytes<Session>(bytes) ?? Session { version:0 }
+    if !session.valid() { return .None }
+    .Some(move session)
+}
+
+pub fn restore(bytes: [u8]) -> Window {
+    if decode_session(bytes) is .Some(session) { return Window { session } }
     let w = Window {}
     let _ = w.session.open(false)
     w

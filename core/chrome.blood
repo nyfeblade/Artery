@@ -39,6 +39,7 @@ pub struct Chrome {
     addon_active: bool = false
     addon_available: bool = false
     page: bool = false
+    recovery: u64 = 0
     loading: bool = false
     back: bool = false
     forward: bool = false
@@ -62,7 +63,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .FocusHome => {
             s.editing = false
             s.field.set("")
-            cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
+            if s.recovery != 0 { cmds.focus(ui.Id.none()) }
+            else { cmds.focus(ui.key("window").child("root").child("home").child("center").child("query")) }
         }
         .Edit { change } => {
             let _ = s.field.apply_change(change)
@@ -73,7 +75,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             if s.page {
                 cmds.focus(ui.Id.none())
                 s.outbox.push(Request { name: "page" })
-            } else {
+            } else if s.recovery != 0 { cmds.focus(ui.Id.none()) }
+            else {
                 cmds.focus(ui.key("window").child("root").child("home").child("center").child("query"))
             }
         }
@@ -218,7 +221,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         }
         v.on_click(.Action { name: "new" })
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
-            if s.session.tabs.len() > 1 || s.page {
+            if s.session.tabs.len() > 1 || s.page || s.recovery != 0 {
                 if v.begin_memo("tabRows",s.revision) is .Some(cache) {
                     tab_strip(mut v,s)
                     v.end_memo(move cache)

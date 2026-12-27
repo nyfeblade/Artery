@@ -31,6 +31,10 @@ final class Application: NSObject, NSApplicationDelegate {
   func run() {
     #if TESTING
       if let url = ProcessInfo.processInfo.environment["ARTERY_TEST"] {
+        if ProcessInfo.processInfo.environment["ARTERY_RECOVERY"] == "1" {
+          try! RecoveryTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_APPEARANCE"] == "1" {
           try! AppearanceTests.run(url)
           return
@@ -150,7 +154,7 @@ final class Application: NSObject, NSApplicationDelegate {
   }
   func openLinks() {
     for link in links {
-      if browser?.page != nil { browser?.newTab() }
+      if let browser, browser.page != nil || browser.session.resume != .none { browser.newTab() }
       browser?.navigate(link.absoluteString)
     }
     links.removeAll()

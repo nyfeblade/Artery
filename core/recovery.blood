@@ -1,0 +1,53 @@
+namespace artery
+
+// Until the user chooses a tab this view has no WebKit sibling. Do not
+// echo titles, query strings or fragments into the resume prompt.
+pub fn recovery(mut v: ui.View<Intent>, s: Chrome) {
+    let t = s.look
+    let n = s.session.tabs.len()
+    let count = if n == 1 { "1 tab" } else { "$n tabs" }
+    let heading = match s.recovery {
+        2 => "Tabs recovered", 3 => "Read-only session", _ => "Welcome back"
+    }
+    let detail = match s.recovery {
+        2 => "Restored $count from a local copy."
+        3 => "Artery couldn’t access all session files."
+        _ => "Artery closed unexpectedly. Your tabs are paused."
+    }
+    let title = v.style(ui.Style { font:ui.Font.sized(27.0,2),color:.Some(t.ink()) })
+    let text = v.style(ui.Style { font:ui.Font.sized(14.0,0),color:.Some(t.ink()) })
+    let domain = v.style(ui.Style { font:ui.Font.sized(14.0,2),color:.Some(t.ink()) })
+    let frame = v.style(ui.Style {
+        bg:.Some(t.paper()),radius:16.0,border:.Some(t.tone(0.14)),border_w:1.0
+        shadow_blur:18.0,shadow_dy:5.0,shadow_alpha:0.08
+    })
+    let button = v.style(ui.Style {
+        bg:.Some(t.ink()),hover_bg:.Some(t.tone(0.87)),pressed_bg:.Some(t.tone(0.75)),radius:10.0
+    })
+    let label = v.style(ui.Style { font:ui.Font.sized(13.0,2),color:.Some(t.frame()) })
+    let alt = v.style(ui.Style { hover_bg:.Some(t.tone(0.08)),radius:9.0 })
+    v.col("resume",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:12.0 }) { mut v =>
+        v.canvas("mark",ui.Size { w:42.0,h:44.0 },mark)
+        v.text("heading",heading,title)
+        v.text("reason",detail,text)
+        v.spacer("gap",.Fixed(1.0),.Fixed(1.0))
+        v.row("choice",ui.Box { w:.Fixed(396.0),h:.Fixed(64.0),align:.Center,pad:ui.Insets.xy(14.0,0.0),gap:10.0,style:frame }) { mut v =>
+            v.system_symbol("globe","globe",22.0,16.0,1,.Color(t.ink()))
+            v.text_box("domain",s.site,.Fill,.Fixed(20.0),domain)
+            v.row("open",ui.Box { w:.Hug,h:.Fixed(36.0),pad:ui.Insets.xy(13.0,0.0),align:.Center,gap:8.0,style:button }) { mut v =>
+                v.text("label","Open Tab",label)
+                v.system_symbol("return","return",14.0,11.0,2,.Color(t.frame()))
+            }
+            v.on_click(.Action { name:"resume" })
+            v.describe_click_label("Open selected tab")
+        }
+        v.row("fresh",ui.Box { w:.Hug,h:.Fixed(34.0),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:8.0,style:alt }) { mut v =>
+            v.system_symbol("plus","plus",16.0,12.0,1,.Color(t.ink()))
+            v.text("name","New Tab",text)
+            v.text("hint","⌘T",text)
+        }
+        v.on_click(.Action { name:"new" })
+        v.describe_click_label("New tab")
+        if !s.palette.open && !s.editing { v.key(.Enter,ui.Mods {},.Action { name:"resume" }) }
+    }
+}

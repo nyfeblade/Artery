@@ -2,6 +2,25 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.7.0
+
+[Session recovery](recovery.md) now sends autosave file I/O to a serial background queue. Blood still prepares the snapshot on the main thread. The [release workload](results/alpha-070/packaged-1000.json) with 1,000 restored tab records and three live pages took 16.67 ms median and 16.85 ms p95 for a tab selection through one Blood update. This workload exercises memory-backed sessions. It cannot measure disk overhead or establish time to visible page content.
+
+The [command test](../tests/CommandTests.swift) uses a real temporary session file. It starts with 100 tab records and exercises navigation and tab actions before timing 25 more opens and 175 key updates with 101 records. Durations below are milliseconds through the native test event loop. The first open happens in a window that has already drawn its home screen.
+
+| Run | First ⌘K | Warm open p95 | Key p95 | Worst key |
+| --- | ---: | ---: | ---: | ---: |
+| [Release](results/alpha-070/commands.json) | 49.23 | 34.55 | 16.77 | 1,028.72 |
+| [Repeat 1](results/alpha-070/commands-2.json) | 26.58 | 21.50 | 17.21 | 33.35 |
+| [Repeat 2](results/alpha-070/commands-3.json) | 29.91 | 22.00 | 17.07 | 33.16 |
+| [Tracing on](results/alpha-070/commands-traced.json) | 33.99 | 20.04 | 17.09 | 33.72 |
+
+The release run missed the 30 ms target. The 37th key update spent 1,027.92 ms in its first input and render pass. This single stall did not recur in the three follow-up runs. Its cause remains unknown. Include the worst case when comparing future changes.
+
+The [Blood UI Metal trace](results/alpha-070/metal-trace.txt) covers the separate traced run. For the second group of 60 onscreen frames, median time in drawable acquisition was 15.29 ms and median time in the complete presentation routine was 15.73 ms. The next three groups had similar medians. The overlay acquisition time is included in drawable acquisition. These aggregates do not identify the cause of the earlier stall. Profile the window event loop, renderer waits and snapshot creation individually during a slow run. The trace reported zero drops over 323 onscreen frames. Use `BLOOD_UI_METAL_TRACE=60 ARTERY_COMMANDS=1 python3 tests/web.py` after building the test app.
+
+[Release checks](results/alpha-070/checks.txt) cover the interrupted writes, native window, command, extension and sandbox fixtures.
+
 ## Alpha 0.6.0
 
 Adding three layouts left the median time for one sidebar switch and one UI update within 0.01 ms of the previous build in this run. The first ⌘K open exceeded the 30 ms target in both session sizes. The next twelve openings stayed under 21 ms.
