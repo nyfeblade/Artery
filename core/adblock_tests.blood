@@ -1,0 +1,61 @@
+namespace artery
+
+test "Blood ad matching respects host boundaries and normal browsing" {
+    let seen = Set.new<str>()
+    for domain in ad_domains() {
+        assert seen.insert(domain.clone())
+        assert domain.contains(".") && site_host(domain)
+        assert block_ad(true,.ThirdParty,domain)
+        assert block_ad(true,.ThirdParty,"cdn.a-b.$domain.")
+        assert !block_ad(true,.ThirdParty,"fake$domain")
+        assert !block_ad(true,.ThirdParty,"$domain.example.org")
+        assert !block_ad(false,.ThirdParty,domain)
+        assert !block_ad(true,.TopLevel,domain)
+        assert !block_ad(true,.FirstParty,domain)
+    }
+    assert ad_host("Ads.DoubleClick.NET")
+    for host in ["","example.org","http://doubleclick.net","a..doubleclick.net",
+        "example.org/?cdn.doubleclick.net","me@ads.doubleclick.net","[::1]","doubleclick.net:443"] {
+        assert !ad_host(host)
+    }
+}
+
+test "WebKit rules use only subresources and the same scoped host list" {
+    let rules = webkit_ad_rules()
+    let domains = ad_domains()
+    assert rules.starts_with("[{") && rules.ends_with("}]")
+    assert rules.split("\"type\":\"block\"").len() == domains.len()+1
+    assert rules.split("\"load-type\":[\"third-party\"]").len() == domains.len()+1
+    assert !rules.contains("\"document\"") && !rules.contains("ignore-previous-rules")
+    for d in domains {
+        let part = d.replace(".","[.]")
+        assert rules.contains(")*$part[.]?[:/]")
+    }
+}
+
+test "cancelling or failing a blocker request cannot enable a different window" {
+    let a = AdBlock { ticket:3 }
+    let other = AdBlock { ticket:4 }
+    assert a.wanted() && !a.enabled
+    a = AdBlock {}
+    assert !a.complete(3,true) && !a.wanted()
+    assert !other.complete(3,true) && other.ticket == 4
+    assert other.complete(4,false) && !other.wanted()
+    a.ticket = 5
+    assert !a.complete(3,true) && !a.enabled
+    assert a.complete(5,true) && a.enabled
+    assert !a.complete(5,false) && a.enabled && !other.enabled
+}
+
+test "the native ad blocker command reflects the window and host" {
+    for on in [false,true] {
+        let search = build_search(Chrome { ad_block:.Some(on) },Library {},false,0)
+        for term in ["ad blocker","adblock","block ads"] {
+            search.filter(term)
+            assert search.result(0).command == "adBlock"
+            assert search.result(0).title == (if on { "Turn Off Ad Blocker" } else { "Turn On Ad Blocker" })
+        }
+    }
+    let other = build_search(Chrome {},Library {},false,0)
+    for row in other.rows { assert row.command != "adBlock" }
+}

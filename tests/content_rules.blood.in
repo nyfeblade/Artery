@@ -1,0 +1,51 @@
+namespace artery
+
+// Command-line helper. No NSApplication, web views, profiles or windows.
+extern service RuleTest {
+    @objc("storeWithURL:") fn store(cls:ObjcClass,url:Cocoa) -> Cocoa
+    @objc("currentRunLoop") fn loop_now(cls:ObjcClass) -> Cocoa
+    @objc("runUntilDate:") fn run(loop_ref:Cocoa,date:Cocoa)
+    @objc("dateWithTimeIntervalSinceNow:") fn later(cls:ObjcClass,seconds:f64) -> Cocoa
+}
+
+pub fn main() needs { std.sys.Stdio,std.sys.Env } fails { std.sys.IoError } {
+    provide { std.Unsafe } {
+        provide { Apple,RuleTest,objc.BlockSys,objc.DarwinBlockRuntime } {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            let root = std.sys.Env.arg(0) ?? ""
+            assert root.starts_with("/") && root.ends_with("/rules")
+            let path = apple_string(root)
+            defer Apple.release(path)
+            let store = RuleTest.store(Apple.rules_class(),Apple.package_url(Apple.url_class(),path,true))
+            let key = Apple.selector(c"arteryTestReply")
+            let reply = Apple.object_error_handler({ value,error =>
+                if value != 0 && error == 0 { Apple.attach(store,key,Cocoa { raw:value },1) }
+            })
+            compile_ads(store,reply)
+            objc.block_release(move reply)
+            let loop_ref = RuleTest.loop_now(Apple.class_named(c"NSRunLoop"))
+            let deadline = Apple.clock(8)+8000000000
+            while Apple.attached(store,key).is_none() && Apple.clock(8) < deadline {
+                RuleTest.run(loop_ref,RuleTest.later(Apple.class_named(c"NSDate"),0.01))
+            }
+            let .Some(list) = Apple.attached(store,key) else { assert false; return }
+            let a = Apple.make(Apple.config_class())
+            let b = Apple.make(Apple.config_class())
+            defer Apple.release(a)
+            defer Apple.release(b)
+            assert installed_ads(a).is_none()
+            apply_ads(a,.Some(list))
+            apply_ads(a,.Some(list))
+            assert installed_ads(a).is_some() && installed_ads(b).is_none()
+            apply_ads(b,.Some(list))
+            apply_ads(a,.None)
+            apply_ads(a,.None)
+            assert installed_ads(a).is_none() && installed_ads(b).is_some()
+            apply_ads(b,.None)
+            assert installed_ads(b).is_none()
+            std.sys.Stdio.write_out(webkit_ad_rules())?
+            std.sys.Stdio.eprintln("PASS WebKit compiled Blood rules and accepted independent installation and removal")
+        }
+    }
+}

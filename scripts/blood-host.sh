@@ -10,6 +10,7 @@ if [[ "${1:-}" == "--no-windows" ]]; then
     blood test --frozen --engine native
     python3 tests/test_fixture_server.py
     python3 tests/test_window_frames.py
+    scripts/check-ad-rules.sh
 fi
 mkdir -p .build
 stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")

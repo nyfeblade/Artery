@@ -291,6 +291,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
     if t.ticks == 1 { std.sys.Stdio.eprintln("Testing $scenario, step $stage") }
     assert t.ticks < 1800
     assert Apple.persistent(Apple.store(b.config)) != b.temporary
+    if b.ads.ticket != 0 { return false }
     if scenario == "manifests" { return t.inspect_manifests(mut b) }
     if scenario == "extensions" { return t.exercise_extensions(mut b) }
     if scenario == "private" {
@@ -302,6 +303,9 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
         }
         if stage == 0 {
             assert b.look.backdrop == 3 && b.memory_saver
+            assert b.ads.enabled && installed_ads(b.config).is_some()
+            b.act(Request { name:"adBlock" })
+            assert !b.ads.wanted() && installed_ads(b.config).is_none()
             assert b.search_engine == 2
             b.act(Request { name:"setSearchEngine",value:"1" })
             assert b.search_engine == 1
@@ -351,10 +355,14 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
                 if !ready(b,"Second") || p.due != 0 || p.pending || b.library_dirty || p.tabs.dirty { return false }
                 assert p.tabs.primary.exists && p.links.primary.exists
                 assert !p.memory_saver && !b.memory_saver
+                assert !p.ad_block && !b.ads.wanted()
+                b.act(Request { name:"adBlock" })
                 b.act(Request { name:"memorySaver" })
             }
             4 => {
                 if !p.memory_saver || p.due != 0 || p.pending || p.tabs.dirty { return false }
+                assert p.ad_block && b.ads.enabled && installed_ads(b.config).is_some()
+                for page in b.pages { assert installed_ads(Apple.configuration(page.view)).is_some() }
                 assert b.search_engine == 0 && p.search_engine == 0
                 b.act(Request { name:"setSearchEngine",value:"2" })
             }
@@ -375,6 +383,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             _ => return false
         }
     } else if scenario == "hundred" {
+        assert !p.ad_block && !b.ads.wanted()
         assert b.search_engine == 0 && p.search_engine == 0
         assert b.active == 42 && b.recovery == 0 && b.pages.len() == 1 && b.look.backdrop == 0 && !b.memory_saver
         if !ready(b,"Second") { return false }
@@ -442,6 +451,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             }
             if scenario == "hold" {
                 assert b.recovery == 0 && b.pages.len() == 1
+                assert p.ad_block && b.ads.enabled && installed_ads(b.config).is_some()
                 if !ready(b,"Second") || p.pending || p.due != 0 || p.tabs.dirty || p.links.dirty { return false }
                 press(b.window,"N",45,1179648)
                 std.sys.Stdio.eprintln("READY")

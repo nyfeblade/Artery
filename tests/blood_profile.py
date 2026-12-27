@@ -92,6 +92,7 @@ def check(app, port):
     assert saved["session"]["active"] == 2 and saved["session"]["tabs"][0]["pinned"]
     assert saved["mode"] == 2 and saved["layout"] == 1 and saved["backdrop"] == 3
     assert saved["memory_saver"] is True
+    assert saved["ad_block"] is True
     assert saved["search_engine"] == 2
     assert all((f.stat().st_mode & 0o777) == 0o600 for f in root.iterdir())
     links = json.loads(library.read_bytes())
@@ -116,6 +117,7 @@ def check(app, port):
                 raise AssertionError(f"Private child failed, visits {visits}, log {log.read()[-1000:]}")
             assert visits == ["/second", "/private", "/isolated"], visits
             assert json.loads(path.read_bytes())["memory_saver"] is True
+            assert json.loads(path.read_bytes())["ad_block"] is True
             assert json.loads(path.read_bytes())["search_engine"] == 2
             print("PASS separate engine change persisted, inherited privately and changed only in the child", flush=True)
             print("PASS Memory Saver restored, inherited privately and changed without touching the regular profile", flush=True)
@@ -194,6 +196,7 @@ def check(app, port):
     saved.pop("pairs", None)
     saved.pop("backdrop", None)
     saved.pop("memory_saver")
+    saved.pop("ad_block")
     saved.pop("search_engine")
     saved["session"]["tabs"][84]["url"] = f"http://127.0.0.1:{port}/first?token=test#part"
     path.write_bytes(json.dumps(saved).encode())

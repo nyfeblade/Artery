@@ -1,4 +1,4 @@
-# Artery Blood 0.47.0 for macOS
+# Artery Blood 0.48.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Ad Blocker
+
+Choose **Browse → Ad Blocker** or press **⌘K**, type `adblock` and press Return. Use the same control to turn it off. The menu shows a dash while WebKit prepares the rules and a checkmark when they are active. Artery never reloads an open page automatically. Reload manually to refetch content after changing the setting.
+
+Blocking starts off. Regular windows remember the preference. A new private window inherits the setting from its opener and can change it independently. Launching directly into a private window starts with blocking off. The separate system sign-in window does not use this setting. If rule preparation fails, the browser reports that the blocker is unavailable and continues with it off.
+
+The [Blood policy](../core/adblock.blood) covers 24 ad-serving domains and their subdomains. It checks embedded frames with a different hostname from the top page. For images, scripts, stylesheets, fonts, media, raw requests and SVG documents, Blood generates [content rules](../native/ad_rules.blood) that WebKit evaluates for third-party requests. The list lives in the source tree. There are no list subscriptions, page scripts, remote classification calls or ad logs.
+
+Expect gaps in coverage. The blocker leaves top-level visits alone, skips first-party resources and does no cosmetic filtering. Empty slots can remain. Ads served from a video stream or an unlisted host can still appear. If a site breaks, turn blocking off and reload.
 
 ## Side Trips
 
@@ -283,7 +293,7 @@ blood pkg fetch
 scripts/blood-host.sh --no-windows
 ```
 
-This path runs the two core test runners, the fixture and frame-analysis unit tests and a signed build. It never starts the browser. In a full checkout, use `scripts/blood-alpha.sh --no-windows` to package a preview with the same checks. The separate `scripts/blood-host.sh --test` suite opens browser windows and can take keyboard focus.
+This path runs both core test runners, the fixture and frame-analysis unit tests, a windowless WebKit rule check and a signed build. It never starts the browser. In a full checkout, use `scripts/blood-alpha.sh --no-windows` to package a preview with the same checks. The separate `scripts/blood-host.sh --test` suite opens browser windows and can take keyboard focus.
 
 The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, icon, extension, file, camera and microphone, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
 
@@ -321,6 +331,12 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.48 verification
+
+The two Blood 0.0.25 runners each passed 113 checks with verdict caching disabled. The [ad blocker tests](../core/adblock_tests.blood) exercise matching, exceptions, cancelled replies, window isolation and the command palette. The [windowless helper](../scripts/check-ad-rules.sh) builds a [Blood executable](../tests/content_rules.blood.in) with a temporary rule store. WebKit compiled the generated source. The helper applied and removed the list on two distinct configurations and checked the installed references. An independent check parsed the rule JSON and tested URL boundaries against the patterns. See the [results](results/blood-host/0.48/core.log) and [Mac executable details](results/blood-host/0.48/linkage.txt).
+
+These tests opened no browser windows and made no requests to ad networks. They do not measure blocked requests in a live page. The [profile fixture](../tests/blood_profile.py) has additional assertions for inheritance, disabling in a private window, restoring the regular setting and opening a profile with no blocker key. Those app-level checks and the Side Trips foreground test remain unrun.
 
 ## 0.47 verification
 

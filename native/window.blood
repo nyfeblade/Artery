@@ -49,6 +49,9 @@ pub struct NativeWindow {
     warm:WarmViews = WarmViews {}
     titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
+    ads:AdBlock = AdBlock {}
+    ad_silent:bool = false
+    ad_resume:u64 = 0
     search_engine:u64 = 0
     peer_busy:bool = false
     peer_tint:u64 = 0
@@ -82,6 +85,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         d.state.app_extensions = true
         d.state.mac_passwords = true
         d.state.memory_saver = .Some(false)
+        d.state.ad_block = .Some(false)
         d.state.search_engine = .Some(0)
     }
     let root = Apple.content(window)
@@ -107,6 +111,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     Apple.associate(b.window,Apple.selector(c"arteryPendingKeys"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryIconJobs"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryTripView"),.None,1)
+    clear_ad_request(b.window)
     b.dismiss_sites()
     reply_capture(b.window,false)
     b.stop_files()
@@ -238,6 +243,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    if b.ads.ticket != 0 || b.ad_resume != 0 { b.poll_ads() }
     b.expire_views()
     b.receive_pages()
     b.receive_files()

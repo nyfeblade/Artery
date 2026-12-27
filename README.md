@@ -2,7 +2,7 @@
 
 Artery is a web browser for Apple Silicon Macs written in [Blood](https://github.com/anomalyco/blood). Blood UI draws the interface. WebKit renders websites.
 
-**[Build Artery](#build-and-run) · [Browser guide](docs/blood-host.md) · [Development handoff](AGENTS.md) · [MIT license](LICENSE)**
+**[Website](https://nyfeblade.github.io/Artery/) · [Build Artery](#build-and-run) · [Browser guide](docs/blood-host.md) · [Development handoff](AGENTS.md) · [MIT license](LICENSE)**
 
 ![Artery browser on macOS showing six sidebar pins, vertical tabs and the red Ribbon background](docs/results/blood-host/0.45/new-tab.png)
 
@@ -10,11 +10,13 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.47.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.48.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. Reload a page to apply a change to content already on screen.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 

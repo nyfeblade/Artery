@@ -1,0 +1,75 @@
+namespace artery
+
+// A short, locally maintained list of ad-serving hosts. Each entry covers
+// the named host and its subdomains. Keep shared CDNs and generic path
+// fragments out of this list. No page text or browsing history is needed.
+pub fn ad_domains() -> Vec<str> {
+    [
+        "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+        "googletagservices.com", "adservice.google.com", "amazon-adsystem.com",
+        "adnxs.com", "adsrvr.org", "pubmatic.com", "openx.net",
+        "rubiconproject.com", "casalemedia.com", "adform.net", "bidswitch.net",
+        "smartadserver.com", "serving-sys.com", "moatads.com", "criteo.net",
+        "criteo.com", "taboola.com", "outbrain.com", "teads.tv",
+        "contextual.media.net", "adroll.com"
+    ]
+}
+
+// The caller supplies parsed HTTP(S) hostnames and the resource context.
+// Never guess at domain boundaries in a complete URL, path or search term.
+pub fn ad_host(parsed:str) -> bool {
+    if parsed.is_empty() || parsed.len() > 254 { return false }
+    let name = std.text.ascii_lower_str(parsed)
+    if name.starts_with(".") || name.contains("..") { return false }
+    for c in name.chars() {
+        if !(c == 45 || c == 46 || c == 95 || (c >= 48 && c <= 57) || (c >= 97 && c <= 122)) { return false }
+    }
+    let host = if name.ends_with(".") { name[0..name.len()-1] } else { name[0..name.len()] }
+    for domain in ad_domains() {
+        if host == domain || (host.len() > domain.len() && host.ends_with(domain) &&
+            host.byte(host.len()-domain.len()-1) == 46) { return true }
+    }
+    false
+}
+
+@derive(Copy)
+pub enum AdLoad { TopLevel, FirstParty, ThirdParty }
+
+pub fn block_ad(enabled:bool,load:AdLoad,host:str) -> bool {
+    enabled && (load is .ThirdParty) && ad_host(host)
+}
+
+// WebKit has no per-subresource navigation callback. Compile the same
+// policy to its declarative format. Frame loads use block_ad directly.
+// Match only HTTP(S) authorities, optional port and absolute DNS suffix.
+pub fn webkit_ad_rules() -> str {
+    let rules = std.text.Builder.new()
+    rules.push_str("[")
+    for domain in ad_domains() {
+        if rules.len() > 1 { rules.push_str(",") }
+        rules.push_str("{\"trigger\":{\"url-filter\":\"^https?://([a-z0-9_-]+[.])*")
+        rules.push_str(domain.replace(".","[.]"))
+        rules.push_str("[.]?[:/]\",\"load-type\":[\"third-party\"],")
+        rules.push_str("\"resource-type\":[\"image\",\"script\",\"style-sheet\",\"font\",\"raw\",\"media\",\"svg-document\"]},")
+        rules.push_str("\"action\":{\"type\":\"block\"}}")
+    }
+    rules.push_str("]")
+    rules.finish()
+}
+
+// A late completion from a closed or cancelled request must never turn
+// blocking on. Only the user's preference belongs in the session file.
+@derive(Copy)
+pub struct AdBlock {
+    enabled:bool = false
+    ticket:u64 = 0
+}
+
+pub fn AdBlock.wanted(a:AdBlock) -> bool { a.enabled || a.ticket != 0 }
+
+pub fn AdBlock.complete(mut a:AdBlock,ticket:u64,ok:bool) -> bool {
+    if ticket == 0 || ticket != a.ticket { return false }
+    a.ticket = 0
+    a.enabled = ok
+    true
+}

@@ -1,0 +1,43 @@
+namespace artery
+
+pub fn compile_ads(store:Cocoa,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let name = apple_string("dev.artery.ads.v1")
+    let source = apple_string(webkit_ad_rules())
+    defer Apple.release(name)
+    defer Apple.release(source)
+    Apple.compile_rules(store,name,source,reply)
+}
+
+// One content controller can be shared by many tabs. Remember exactly the
+// list Artery installed and leave every other content rule alone.
+pub fn installed_ads(config:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(Apple.contents(config),Apple.selector(c"arteryAdRules"))
+}
+
+pub fn apply_ads(config:Cocoa,list:Option<Cocoa>) needs { Apple } {
+    let controller = Apple.contents(config)
+    let key = Apple.selector(c"arteryAdRules")
+    if Apple.attached(controller,key) is .Some(old) {
+        if list is .Some(next) { if old.raw == next.raw { return } }
+        Apple.remove_rules(controller,old)
+    } else if list.is_none() { return }
+    if list is .Some(rules) { Apple.add_rules(controller,rules) }
+    Apple.associate(controller,key,list,1)
+}
+
+// Only subframe requests reach this function. The network stack parses
+// both hostnames. Never scan a destination path for ad-like substrings.
+pub fn ad_frame(view:Cocoa,action:Cocoa) -> bool needs { Apple } {
+    if installed_ads(Apple.configuration(view)).is_none() { return false }
+    let .Some(target) = Apple.url(Apple.action_request(action)) else { return false }
+    let .Some(proto) = Apple.scheme(target) else { return false }
+    let scheme = std.text.ascii_lower_str(read_string(proto,16))
+    if scheme != "http" && scheme != "https" { return false }
+    let .Some(url) = Apple.url(view) else { return false }
+    let .Some(main) = Apple.host(url) else { return false }
+    let .Some(host) = Apple.host(target) else { return false }
+    let top = std.text.ascii_lower_str(read_string(main,255))
+    let name = std.text.ascii_lower_str(read_string(host,255))
+    let load = if top.is_empty() || top == name { AdLoad.FirstParty } else { AdLoad.ThirdParty }
+    block_ad(true,load,name)
+}

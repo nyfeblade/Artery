@@ -110,6 +110,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let quit = false
                     let add_private:Option<Look> = .None
                     let private_saver = false
+                    let private_ads = false
                     let private_engine = 0u64
                     // Step-driven fixtures need regular turns. The wake, autosave,
                     // second window and live-page checks exercise production waits.
@@ -183,6 +184,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].new_private = false
                                 add_private = .Some(windows[i].look)
                                 private_saver = windows[i].memory_saver
+                                private_ads = windows[i].ads.wanted()
                                 private_engine = windows[i].search_engine
                             }
                             if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
@@ -242,6 +244,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let view = start_native(other,create([]),Cocoa { raw:nswindow(other) },true,target,menu)
                             view.look = look
                             view.set_saver(private_saver)
+                            view.set_ads(private_ads,.Restore)
                             view.set_search_engine(private_engine)
                             view.update_menu()
                             view.refresh()
@@ -279,13 +282,17 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
     if !temporary {
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
+        browser.set_ads(profile.ad_block,.Restore)
         browser.set_search_engine(profile.search_engine)
         browser.warning = profile.warning.clone()
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored
         // pages dormant, just as if the user selected a different tab.
         if Apple.count(links) != 0 { browser.open_links(links) }
-        else if browser.recovery == 0 { browser.resume_page() }
+        else if browser.recovery == 0 {
+            if browser.ads.ticket != 0 { browser.ad_resume = browser.active }
+            else { browser.resume_page() }
+        }
     }
     browser.update_menu()
     browser.refresh()

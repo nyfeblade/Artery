@@ -1,0 +1,84 @@
+namespace artery
+
+// The completion handler can outlive either the setting or the window.
+// Keep its result on the original window until the next app poll.
+priv fn ad_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if associated_number(window,Apple.selector(c"arteryAdTicket")) != ticket { return }
+    if value != 0 && error == 0 {
+        Apple.attach(window,Apple.selector(c"arteryPreparedAds"),Cocoa { raw:value },1)
+    }
+    set_associated_number(window,Apple.selector(c"arteryAdDone"),ticket)
+    wake_app()
+}
+
+pub fn clear_ad_request(window:Cocoa) needs { Apple } {
+    Apple.associate(window,Apple.selector(c"arteryAdTicket"),.None,1)
+    Apple.associate(window,Apple.selector(c"arteryAdDone"),.None,1)
+    Apple.associate(window,Apple.selector(c"arteryPreparedAds"),.None,1)
+}
+
+priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
+    let wanted = b.ads.wanted()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.ad_block = .Some(wanted) }
+    b.dirty = true
+}
+
+// Existing web views retain their own content controllers. An extension
+// tab may use a different one from the window's default configuration.
+priv fn NativeWindow.configure_ads(b:NativeWindow,list:Option<Cocoa>) needs { Apple } {
+    apply_ads(b.config,list)
+    for page in b.pages { apply_ads(Apple.configuration(page.view),list) }
+}
+
+@derive(Copy)
+pub enum AdSource { Restore, User }
+
+pub fn NativeWindow.set_ads(mut b:NativeWindow,on:bool,source:AdSource) needs { Apple,objc.BlockRuntime } {
+    let silent = source is .Restore
+    if on == b.ads.wanted() { return }
+    clear_ad_request(b.window)
+    b.ad_silent = silent
+    if !on {
+        b.ads = AdBlock {}
+        b.configure_ads(.None)
+        b.project_ads()
+        if !silent { b.notify("Ad blocker off") }
+        return
+    }
+    let number = Apple.window_number(b.window)
+    let ticket = Apple.clock(8)
+    b.ads = AdBlock { ticket }
+    set_associated_number(b.window,Apple.selector(c"arteryAdTicket"),ticket)
+    b.project_ads()
+    let reply = Apple.object_error_handler({ value,error => ad_reply(number,ticket,value,error) })
+    compile_ads(Apple.rules_store(Apple.rules_class()),reply)
+    objc.block_release(move reply)
+}
+
+pub fn NativeWindow.poll_ads(mut b:NativeWindow) needs { Apple } {
+    let ticket = b.ads.ticket
+    if ticket != 0 {
+        let ready = associated_number(b.window,Apple.selector(c"arteryAdDone")) == ticket
+        if !ready && Apple.clock(8)-ticket < 8000000000 { return }
+        let rules = Apple.attached(b.window,Apple.selector(c"arteryPreparedAds"))
+        if b.ads.complete(ticket,ready && rules.is_some()) {
+            if b.ads.enabled {
+                b.configure_ads(rules)
+                if !b.ad_silent { b.notify("Ad blocker on") }
+            } else { b.notify("Ad blocker unavailable") }
+            b.project_ads()
+        }
+        clear_ad_request(b.window)
+    }
+    // Delay session restoration until the opted-in rules are ready.
+    // Don't take focus back after the user has picked a different tab.
+    if b.ad_resume != 0 {
+        if b.covered && b.active == b.ad_resume { return }
+        let id = b.ad_resume
+        b.ad_resume = 0
+        if b.active == id && !b.covered && b.web().is_none() && b.recovery == 0 {
+            b.resume_page()
+        }
+    }
+}
