@@ -1,0 +1,213 @@
+namespace artery
+
+// A window only gives the open panel display names and counters. Native
+// paths, WebKit downloads and any server resume material stay out of Blood.
+@derive(std.Json)
+pub struct DownloadRow {
+    id: u64
+    label: str
+    status: str
+    detail: str = ""
+    percent: u64 = 101
+}
+
+@derive(std.Json)
+pub struct Downloads {
+    rows: Vec<DownloadRow> = []
+}
+
+pub fn Downloads.selected(list: Downloads, id: u64, previous: u64) -> u64 {
+    if list.rows.is_empty() { return 0 }
+    for i in 0..list.rows.len() {
+        if list.rows[i].id == id { return i }
+    }
+    std.num.min(previous,list.rows.len()-1)
+}
+
+@export("artery_downloads")
+pub fn update_downloads(slot: u64, bytes: [u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > 131072 { return false }
+    let list = std.json.decode_bytes<Downloads>(bytes) ?? Downloads {}
+    if list.rows.len() > 40 { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    let open = d.state.palette.panel is .Downloads
+    if open {
+        let at = d.state.palette.control
+        let id = if at < d.state.palette.files.rows.len() { d.state.palette.files.rows[at].id } else { 0 }
+        d.state.palette.control = list.selected(id,at)
+        d.state.palette.files = move list
+        d.scene.invalidate()
+    }
+    std.hot.box_put(slot,move d)
+    open
+}
+
+@derive(Copy)
+pub enum DownloadEvent {
+    Move { next: bool, page: bool = false }
+    Select { id: u64 }
+    Run { id: u64 = 0, remove: bool = false }
+    Clear
+    Close
+}
+
+priv fn file_action(move event: DownloadEvent) -> Intent { .File { event:move event } }
+
+pub fn DownloadRow.action(row: DownloadRow, remove: bool) -> str {
+    if remove {
+        if row.status == "saving" { return "cancelDownload" }
+        if row.status == "stopping" { return "" }
+        return "forgetDownload"
+    }
+    if row.status == "saved" { "revealDownload" } else { "" }
+}
+
+pub fn download_action(mut s: Chrome, move event: DownloadEvent, mut cmds: ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Downloads) { return }
+    let n = s.palette.files.rows.len()
+    let at = s.palette.control
+    match move event {
+        .Close => palette_dismiss(mut s,mut cmds)
+        .Clear => s.outbox.push(Request { name:"clearDownloads" })
+        .Move { next, page } => {
+            if n == 0 { return }
+            if page {
+                let pages = (n+3)/4
+                s.palette.control = ((at/4 + if next { 1 } else { pages-1 })%pages)*4
+            } else {
+                s.palette.control = (at + if next { 1 } else { n-1 }) % n
+            }
+        }
+        .Select { id } => s.palette.control = s.palette.files.selected(id,at)
+        .Run { id, remove } => {
+            if n == 0 { return }
+            let index = s.palette.files.selected(id,at)
+            let row = s.palette.files.rows[index]
+            if id != 0 && row.id != id { return }
+            let name = row.action(remove)
+            if !name.is_empty() { s.outbox.push(Request { name, id:row.id }) }
+        }
+    }
+}
+
+priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t: Look) {
+    let active = row.status == "saving"
+    let saved = row.status == "saved"
+    let stopped = row.status == "stopping"
+    let failed = row.status == "failed"
+    let progress = active && row.percent <= 100
+    let icon = if saved { "doc" } else if failed { "exclamationmark.circle" }
+        else if active { "arrow.down.circle" } else { "minus.circle" }
+    let style = v.style(ui.Style { bg:if current { .Some(t.tone(0.068)) } else { .None },radius:11.0,clip_children:true })
+    let action = v.style(ui.Style { bg:.Some(t.tone(0.055)),hover_bg:.Some(t.tone(0.11)),radius:8.0 })
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.70)),font:ui.Font.sized(12.0,0) })
+    let button = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,1) })
+    v.row_ix(row.id,ui.Box { h:.Fixed(62.0),align:.Center,gap:12.0,style,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+        v.system_symbol("status",icon,23.0,18.0,1,.Color(if active || failed { blood_red(1.0) } else { t.tone(0.73) }))
+        v.col("file",ui.Box { w:.Fill,h:.Fill,justify:.Center,gap:2.0 }) { mut v =>
+            v.text_box("name",row.label,.Fill,.Fixed(19.0),title)
+            v.text_box("detail",row.detail,.Fill,.Fixed(16.0),detail)
+            if progress {
+                let track = v.style(ui.Style { bg:.Some(t.tone(0.10)),radius:2.0 })
+                let fill = v.style(ui.Style { bg:.Some(blood_red(1.0)),radius:2.0 })
+                v.row("progress",ui.Box { w:.Fixed(320.0),h:.Fixed(3.0),style:track }) { mut v =>
+                    v.rect("done",ui.Box { w:.Fixed(row.percent.to_f32()*3.2),h:.Fixed(3.0),style:fill })
+                }
+            }
+        }
+        v.on_click(file_action(.Select { id:row.id }))
+        v.describe_click_label(row.label)
+        if !stopped {
+            let label = if saved { "Show in Finder" } else if active { "Cancel" } else { "Remove" }
+            v.row("action",ui.Box { w:.Hug,h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),style:action }) { mut v =>
+                v.text("label",label,button)
+            }
+            v.on_click(file_action(.Run { id:row.id,remove:!saved }))
+            v.describe_click_label("$label ${row.label}")
+        }
+    }
+}
+
+pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
+    let n = p.files.rows.len()
+    let first = (p.control/4)*4
+    let end = std.num.min(n,first+4)
+    let list_height = if n == 0 { 104.0 } else { std.num.min(n,4u64).to_f32()*62.0 }
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.16)),border_w:1.0,radius:20.0,
+        shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
+    let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(20.0,2) })
+    let normal = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(13.0,0) })
+    let done = v.style(ui.Style { bg:.Some(t.ink()),hover_bg:.Some(t.tone(0.86)),radius:9.0 })
+    let inverse = v.style(ui.Style { color:.Some(t.paper()),font:ui.Font.sized(13.0,2) })
+    v.stack("downloads",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(file_action(.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},file_action(.Close))
+        v.key(.Enter,ui.Mods {},file_action(.Run {}))
+        v.key(.Backspace,ui.Mods {},file_action(.Run { remove:true }))
+        v.key(.Down,ui.Mods {},file_action(.Move { next:true }))
+        v.key(.Up,ui.Mods {},file_action(.Move { next:false }))
+        v.key(.Tab,ui.Mods {},file_action(.Move { next:true }))
+        v.key(.Tab,ui.Mods { shift:true },file_action(.Move { next:false }))
+        v.key(.Left,ui.Mods {},file_action(.Move { next:false,page:true }))
+        v.key(.Right,ui.Mods {},file_action(.Move { next:true,page:true }))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(548.0),h:.Fixed(list_height+126.0),pad:ui.Insets.all(20.0),gap:12.0,style:card }) { mut v =>
+                v.describe_pane_title("Downloads")
+                v.row("head",ui.Box { h:.Fixed(30.0),align:.Center,gap:10.0,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+                    v.system_symbol("arrow","arrow.down.circle.fill",24.0,20.0,1,.Color(blood_red(1.0)))
+                    v.text("title","Downloads",heading)
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    if n > 4 {
+                        let start = first+1
+                        v.text("count","$start–$end of $n",detail)
+                        v.system_symbol("previous","chevron.left",24.0,12.0,1,.Color(t.ink()))
+                        v.on_click(file_action(.Move { next:false,page:true }))
+                        v.describe_click_label("Previous downloads")
+                        v.system_symbol("next","chevron.right",24.0,12.0,1,.Color(t.ink()))
+                        v.on_click(file_action(.Move { next:true,page:true }))
+                        v.describe_click_label("Next downloads")
+                    } else { v.text("where","This window",detail) }
+                }
+                v.col("list",ui.Box { h:.Fixed(list_height) }) { mut v =>
+                    if n == 0 {
+                        v.col("empty",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:8.0 }) { mut v =>
+                            v.system_symbol("tray","tray",32.0,25.0,0,.Color(t.tone(0.56)))
+                            v.text("label","No downloads in this window",detail)
+                        }
+                    }
+                    for i in first..end { download_row(mut v,p.files.rows[i],i == p.control,t) }
+                }
+                v.row("foot",ui.Box { h:.Fixed(32.0),align:.Center,gap:16.0,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+                    if n > 0 {
+                        let finished = false
+                        for row in p.files.rows {
+                            if row.status != "saving" && row.status != "stopping" { finished = true }
+                        }
+                        if finished {
+                            v.text("clear","Clear finished",normal)
+                            v.on_click(file_action(.Clear))
+                            v.describe_click_label("Clear finished downloads from the list")
+                        }
+                    }
+                    v.spacer("space",.Fill,.Fixed(1.0))
+                    if n > 0 {
+                        let status = p.files.rows[p.control].status
+                        if status == "saving" { v.text("hint","⌫  Cancel",detail) }
+                        else if status == "saved" { v.text("hint","↵  Show in Finder",detail) }
+                        else if status != "stopping" { v.text("hint","⌫  Remove",detail) }
+                    }
+                    v.row("done",ui.Box { w:.Fixed(74.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:done }) { mut v =>
+                        v.text("label","Done",inverse)
+                    }
+                    v.on_click(file_action(.Close))
+                    v.describe_click_label("Done")
+                }
+            }
+        }
+    }
+}

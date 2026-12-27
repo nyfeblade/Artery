@@ -34,7 +34,9 @@ final class Browser: NSWindowController {
   weak var originalResponder: NSResponder?
   var paletteTab: UInt64 = 0
   var pendingPalette: UInt64?
-  var paletteVisible = false
+  var paletteVisible = false {
+    didSet { if !paletteVisible { transfers.visible = false } }
+  }
   var renderedLayout: AppearancePreferences.Layout?
   var renderedDark: Bool?
   var renderedContrast: Bool?
@@ -108,8 +110,7 @@ final class Browser: NSWindowController {
     findBar.autoresizingMask =
       root.isFlipped ? [.minXMargin, .maxYMargin] : [.minXMargin, .minYMargin]
     root.addSubview(findBar)
-    transfers.window = w
-    transfers.notice = { [weak self] in self?.notify($0) }
+    transfers.browser = self
     session.onFailure = { [weak self] in self?.notify($0) }
     library.onFailure = session.onFailure
     if library.damaged { notify("Couldn’t read the library. The original file has been kept.") }
@@ -135,6 +136,7 @@ final class Browser: NSWindowController {
     guard !ended else { return }
     ended = true
     host.forget(self)
+    transfers.shutdown()
     AppearancePreferences.shared.unregister(self)
     library.flush()
     session.finish()
@@ -164,6 +166,7 @@ final class Browser: NSWindowController {
     var flags = artery_PageState(
       page: p != nil, busy: p?.busy == true, back: p?.canGoBack == true,
       forward: p?.canGoForward == true, editor: window?.firstResponder === editorView,
+      downloading: transfers.downloading,
       addon_available: canAddExtension, addon_active: (p as? WebPage)?.addon != nil,
       appearance: UInt64(style.mode.rawValue), layout: UInt64(style.layout.rawValue),
       dark: style.dark, contrast: style.contrast, recovery: session.resume.rawValue)
@@ -180,6 +183,7 @@ final class Browser: NSWindowController {
       }
     }
     if flags.addon_active { sendAccess() }
+    transfers.project(slot)
     window?.title = session.current.caption + (isPrivate ? " — Private" : "") + " — Artery"
   }
 
@@ -199,8 +203,16 @@ final class Browser: NSWindowController {
     #endif
     let wasEditing = window?.firstResponder === editorView
     if !focusPending && pendingPalette == nil && !host.poll(self, wait: wait) {
-      if blood_last_trap_code() != 0 { print("Blood UI halted", blood_last_trap_code()) }
-      return false
+      if blood_last_trap_code() != 0 {
+        print("Blood UI halted", blood_last_trap_code())
+        return false
+      }
+      guard transfers.activeCount > 0 else { return false }
+      transfers.confirmStop(transfers.activeCount, quit: false) { [weak self] in
+        self?.transfers.shutdown()
+        self?.window?.performClose(nil)
+      }
+      return true
     }
     #if TESTING
       onPhase?("input")

@@ -8,7 +8,8 @@ pub enum Intent {
     FocusPalette
     Pick { event: PickerEvent }
     Design { event: DesignEvent }
-    FocusDesign
+    FocusPanel
+    File { event: DownloadEvent }
     Review { index: u64 }
     FocusAddress
     RetainLocation
@@ -39,6 +40,7 @@ pub struct Chrome {
     private_mode: bool = false
     addon_active: bool = false
     access: Access = Access {}
+    downloading: bool = false
     addon_available: bool = false
     page: bool = false
     recovery: u64 = 0
@@ -54,7 +56,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
         .Review { index } => review_action(mut s,index,mut cmds)
-        .FocusDesign => cmds.focus(ui.Id.none())
+        .File { event } => download_action(mut s,move event,mut cmds)
+        .FocusPanel => cmds.focus(ui.Id.none())
         .RetainLocation => cmds.focus(address_id(s))
         .FocusAddress => {
             s.palette = Palette {}
@@ -112,7 +115,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },
-            "options" => "More options", "commands" => "Command palette",
+            "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
             "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
         }
@@ -201,6 +204,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 if !s.page { v.text("hint","⌘L",text) }
             }
             v.on_click(.Action { name:"location" })
+            if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
             if s.addon_active && !s.private_mode {
                 if s.access.status != "" && s.access.status != "clear" {
                     icon_button(mut v,t,"reviewExtension","exclamationmark.circle",true,0)

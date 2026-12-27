@@ -11,10 +11,12 @@ pub enum PickerEvent {
     Dismiss
 }
 
+@derive(Copy)
+pub enum Panel { Closed, Search, Design, Review, Downloads }
+
 pub struct Palette {
-    open: bool = false
-    design: bool = false
-    review: bool = false
+    panel: Panel = .Closed
+    files: Downloads = Downloads {}
     control: u64 = 7
     key_focus: bool = false
     query: ui.TextField = ui.TextField {}
@@ -24,6 +26,8 @@ pub struct Palette {
     first: u64 = 0
     reveal: bool = true
 }
+
+pub fn Palette.visible(p: Palette) -> bool { !(p.panel is .Closed) }
 
 pub fn Palette.cursor(p: Palette) -> u64 {
     if p.actions.is_empty() { p.search.cursor } else { p.action_cursor }
@@ -105,7 +109,7 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 }
 
 pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
-    if !s.palette.open { return }
+    if !(s.palette.panel is .Search) { return }
     s.palette.reveal = true
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
@@ -146,7 +150,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             choose(mut s,mut cmds)
         }
     }
-    if s.palette.open { cmds.focus(palette_id()) }
+    if s.palette.panel is .Search { cmds.focus(palette_id()) }
 }
 
 // Called at a host boundary. The read-only search snapshot lives only while
@@ -154,19 +158,21 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
 @export("artery_palette")
 pub fn open_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
-    if scope == 6 && d.state.can_review() {
-        d.state.palette = Palette { open:true,review:true,control:2 }
+    if scope == 7 {
+        d.state.palette = Palette { panel:.Downloads,control:0 }
+    } else if scope == 6 && d.state.can_review() {
+        d.state.palette = Palette { panel:.Review,control:2 }
     } else if scope == 5 {
-        d.state.palette = Palette { open:true,design:true,control:7 }
-    } else if d.state.palette.open && !d.state.palette.design && !d.state.palette.review && scope == 0 {
+        d.state.palette = Palette { panel:.Design,control:7 }
+    } else if (d.state.palette.panel is .Search) && scope == 0 {
         d.state.palette.more()
     } else {
         let search = std.hot.with_box<Window,Search>(handle) { w =>
             build_search(d.state,w.library,!w.closed.is_empty(),scope)
         }
-        d.state.palette = Palette { open:true, search:move search }
+        d.state.palette = Palette { panel:.Search, search:move search }
     }
-    let focus = if d.state.palette.design || d.state.palette.review { Intent.FocusDesign } else { Intent.FocusPalette }
+    let focus = if d.state.palette.panel is .Search { Intent.FocusPalette } else { Intent.FocusPanel }
     ui.dispatch_with(mut d.scene,mut d.state,move focus,draw_chrome,on_intent)
     d.scene.invalidate()
     std.hot.box_put(slot,move d)

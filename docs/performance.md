@@ -2,6 +2,17 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Alpha 0.10.0
+
+The [release checks](results/alpha-0100/checks.txt) include the new Downloads panel. The command benchmarks ran with Downloads closed and no active transfers. They measure time through Artery’s software passes on this Mac.
+
+| Workload | First ⌘K | Open p95 | Key p95 |
+| --- | ---: | ---: | ---: |
+| [101 tab records](results/alpha-0100/commands.json), first use followed by 25 warm opens and 175 keys | 27.35 ms | 20.42 ms warm | 18.42 ms |
+| [1,000 restored tabs](results/alpha-0100/packaged-1000.json), three live views, full library | Included in p95 | 28.11 ms | 9.09 ms |
+
+These are individual runs with different workloads. The first open met 30 ms in this sample. Previous samples exceeded the target. Neither workload times 100 fully loaded pages or measures when pixels reach the display. Repeated first-use measurements, the loaded-page workload and testing while files transfer remain important.
+
 ## Alpha 0.8.0
 
 ⌘K now opens in the first input and drawing pass. The [URL fixture](../tests/PaletteURLTests.swift) verifies that the shortcut can arrive in the same queue as the whole address and Return, even with a focused WebKit text area. Before the fix, the page received some of the keys. A separate limit in the pinned UI host could drop the end of a long burst. We now deliver those keys to the correct field in bounded batches.

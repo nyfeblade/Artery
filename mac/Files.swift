@@ -1,70 +1,6 @@
 import AppKit
 import WebKit
 
-@MainActor
-final class Transfers: NSObject, WKDownloadDelegate {
-  private var active: [ObjectIdentifier: WKDownload] = [:]
-  private var files: [ObjectIdentifier: URL] = [:]
-  weak var window: NSWindow?
-  #if TESTING
-    var fixtureDirectory: URL?
-  #endif
-  var notice: ((String) -> Void)?
-
-  func begin(_ download: WKDownload) {
-    active[ObjectIdentifier(download)] = download
-    download.delegate = self
-  }
-
-  func download(
-    _ download: WKDownload, decideDestinationUsing response: URLResponse,
-    suggestedFilename: String, completionHandler: @escaping (URL?) -> Void
-  ) {
-    guard let window, window.attachedSheet == nil else {
-      completionHandler(nil)
-      finish(download)
-      return
-    }
-    #if TESTING
-      if let directory = fixtureDirectory, response.url?.host() == "127.0.0.1" {
-        let url = directory.appending(path: "download.txt")
-        files[ObjectIdentifier(download)] = url
-        completionHandler(url)
-        return
-      }
-    #endif
-    let panel = NSSavePanel()
-    panel.canCreateDirectories = true
-    panel.nameFieldStringValue = (suggestedFilename as NSString).lastPathComponent
-    panel.message = "Save a download from \(response.url?.host() ?? "this page")"
-    panel.beginSheetModal(for: window) { [weak self] result in
-      guard result == .OK, let path = panel.url, let self else {
-        completionHandler(nil)
-        self?.finish(download)
-        return
-      }
-      self.files[ObjectIdentifier(download)] = path
-      completionHandler(path)
-      self.notice?("Downloading \(path.lastPathComponent)…")
-    }
-  }
-  private func finish(_ download: WKDownload) {
-    let key = ObjectIdentifier(download)
-    files.removeValue(forKey: key)
-    active.removeValue(forKey: key)
-  }
-  func downloadDidFinish(_ download: WKDownload) {
-    if let path = files[ObjectIdentifier(download)] { notice?("Saved \(path.lastPathComponent)") }
-    finish(download)
-  }
-  func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-    if active[ObjectIdentifier(download)] != nil {
-      notice?("Download failed. \(error.localizedDescription)")
-    }
-    finish(download)
-  }
-}
-
 extension WebPage {
   func webView(
     _ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload
@@ -95,17 +31,52 @@ extension WebPage {
     _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
   ) {
-    guard let window = webView.window, window.attachedSheet == nil else {
+    guard let browser = transfers?.browser, browser.page === self,
+      let window = browser.window, webView === web, webView.window === window,
+      window.attachedSheet == nil, !browser.paletteVisible, failure == nil,
+      let url = Bridge.safe(webView.url)
+    else {
       completionHandler(nil)
       return
     }
+    let source = frame.securityOrigin
+    guard ["https", "http"].contains(source.protocol), !source.host.isEmpty else {
+      completionHandler(nil)
+      return
+    }
+    let origin = "\(source.protocol)://\(source.host)" + (source.port > 0 ? ":\(source.port)" : "")
+    let selection = browser.selectionRevision
+    let document = revision
+    let many = parameters.allowsMultipleSelection
+    let folders = parameters.allowsDirectories
+    let deliver: ([URL]?) -> Void = { [weak self, weak browser, weak window] files in
+      guard let self, let browser, let window, browser.window === window,
+        browser.page === self, browser.selectionRevision == selection,
+        self.revision == document, self.url == url, self.web.window === window,
+        self.failure == nil, let files, !files.isEmpty, many || files.count == 1,
+        files.allSatisfy({ $0.isFileURL })
+      else {
+        completionHandler(nil)
+        return
+      }
+      completionHandler(files)
+    }
+    #if TESTING
+      if let choose = fixturePicker, url.host() == "127.0.0.1", source.host == "127.0.0.1" {
+        choose(origin, many, folders, deliver)
+        return
+      }
+    #endif
     let panel = NSOpenPanel()
-    panel.message = "Choose files to share with \(frame.securityOrigin.host)"
-    panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-    panel.canChooseDirectories = parameters.allowsDirectories
-    panel.canChooseFiles = !parameters.allowsDirectories
+    panel.message =
+      folders
+      ? "Share a folder and its contents with \(origin)"
+      : "Choose files to share with \(origin)"
+    panel.allowsMultipleSelection = many
+    panel.canChooseDirectories = folders
+    panel.canChooseFiles = !folders
     panel.beginSheetModal(for: window) { response in
-      completionHandler(response == .OK ? panel.urls : nil)
+      deliver(response == .OK ? panel.urls : nil)
     }
   }
 }

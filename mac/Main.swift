@@ -93,6 +93,10 @@ final class Application: NSObject, NSApplicationDelegate {
           try! Scale.run(url, count)
           return
         }
+        if ProcessInfo.processInfo.environment["ARTERY_TRANSFERS"] == "1" {
+          try! TransferTests.run(url)
+          return
+        }
         if ProcessInfo.processInfo.environment["ARTERY_URLS"] == "1" {
           PaletteURLTests.run(url)
           return
@@ -226,7 +230,22 @@ final class Application: NSObject, NSApplicationDelegate {
     links.removeAll()
   }
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-    quitting = true
+    let windows = [browser].compactMap { $0 } + privateWindows
+    let pending = Set(windows.flatMap { $0.transfers.activeIDs })
+    if let owner = windows.first(where: { $0.transfers.activeCount > 0 }) {
+      owner.transfers.confirmStop(pending.count, quit: true) { [weak self] in
+        guard let self else { return }
+        let current = [self.browser].compactMap { $0 } + self.privateWindows
+        guard Set(current.flatMap { $0.transfers.activeIDs }).isSubset(of: pending) else {
+          _ = self.applicationShouldTerminate(sender)
+          return
+        }
+        self.quitting = true
+        self.wakeForRequest()
+      }
+    } else {
+      quitting = true
+    }
     return .terminateCancel
   }
   func applicationWillTerminate(_ notification: Notification) {

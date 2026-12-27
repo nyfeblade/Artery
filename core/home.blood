@@ -34,7 +34,7 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
       if t.dark { v.canvas("horizon",size,dark_horizons) }
       else { v.canvas("horizon",size,horizons) }
       if s.recovery != 0 { recovery(mut v,s) }
-      else if !s.palette.open {
+      else if !s.palette.visible() {
         v.col("center",ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 26.0 }) { mut v =>
           v.row("brand",ui.Box { w: .Hug, h: .Fixed(50.0), align: .Center, gap: 12.0 }) { mut v =>
               v.canvas("mark",ui.Size { w: 42.0, h: 44.0 },mark)
@@ -69,9 +69,13 @@ pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
                 if s.page { v.surface("web",1,.Fill,.Fill) } else { home(mut v,s) }
             }
         }
-        if s.palette.review { draw_access(mut v,s) }
-        else if s.palette.design { draw_design(mut v,s.palette,t) }
-        else if s.palette.open { draw_palette(mut v,s.palette,t) }
+        match s.palette.panel {
+            .Closed => {}
+            .Search => draw_palette(mut v,s.palette,t)
+            .Design => draw_design(mut v,s.palette,t)
+            .Review => draw_access(mut v,s)
+            .Downloads => draw_downloads(mut v,s.palette,t)
+        }
     }
 }
 

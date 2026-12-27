@@ -1,0 +1,55 @@
+namespace artery
+
+test "transfer selection follows a stable id through insertion, removal and clearing" {
+    let list = Downloads {}
+    assert list.selected(1,7) == 0
+    for i in 0..9 {
+        list.rows.push(DownloadRow { id:10-i, label:"notes.txt", status:"saved" })
+    }
+    assert list.selected(6,3) == 4
+    let _ = list.rows.try_remove(0)
+    assert list.selected(6,4) == 3
+    assert list.selected(1,8) == 7
+    assert list.rows[0].action(false) == "revealDownload"
+    assert list.rows[0].action(true) == "forgetDownload"
+    let saving = DownloadRow { id:1, label:"notes.txt", status:"saving" }
+    assert saving.action(true) == "cancelDownload"
+    assert saving.action(false).is_empty()
+    saving.status = "stopping"
+    assert saving.action(false).is_empty() && saving.action(true).is_empty()
+    saving.status = "failed"
+    assert saving.action(false).is_empty() && saving.action(true) == "forgetDownload"
+}
+
+test "downloads fit at minimum size and draw only the selected group" {
+    let state = Chrome { palette:Palette { panel:.Downloads, control:6 }, downloading:true }
+    for i in 1..41 {
+        state.palette.files.rows.push(DownloadRow { id:i,label:"Example.zip",status:"saving",percent:52 })
+    }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    let panel = ui.key("window").child("downloads").child("position").child("panel")
+    for layout in [0u64,1u64,2u64] {
+        state.look = Look { layout, dark:layout == 0 }
+        scene.invalidate()
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(box) = scene.rect_of(panel) else { assert false; return }
+        assert box.x >= 0.0 && box.y >= 0.0 && box.x+box.w <= 720.0 && box.y+box.h <= 440.0
+        let rows = panel.child("list")
+        assert scene.rect_of(rows.index(4)).is_none()
+        assert scene.rect_of(rows.index(5)).is_some() && scene.rect_of(rows.index(8)).is_some()
+        assert scene.rect_of(rows.index(9)).is_none()
+    }
+    scene.close()
+}
+
+test "downloads command is local in both regular and private windows" {
+    for priv_mode in [true,false] {
+        let state = Chrome { private_mode:priv_mode }
+        let search = build_search(state,Library {},false,0)
+        search.filter("downloads")
+        assert search.rows[search.index(0)].command == "downloads"
+        search.filter("transfers")
+        assert search.rows[search.index(0)].command == "downloads"
+    }
+}

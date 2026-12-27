@@ -1,6 +1,7 @@
 """Launch the actual app against a disposable, loopback-only website."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
+import time
 import subprocess
 from threading import Thread
 from pathlib import Path
@@ -9,11 +10,37 @@ from shutil import copyfile
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if (self.path == '/upload' and self.headers.get('Content-Length') == '3'
+                and self.rfile.read(3) == b'Two'):
+            self.send_response(204)
+        else:
+            self.send_response(400)
+        self.end_headers()
+
     def do_GET(self):
         if self.path == '/away':
             self.send_response(302)
             self.send_header('Location', f'http://localhost:{self.server.server_port}/signin')
             self.end_headers()
+            return
+        if self.path in ('/slow', '/broken', '/unknown', '/late'):
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', 'attachment; filename="fixture.bin"')
+            chunks = 8 if self.path == '/late' else 128
+            if self.path != '/unknown':
+                self.send_header('Content-Length', str(chunks * 65536))
+            self.end_headers()
+            try:
+                for i in range(chunks):
+                    self.wfile.write(b'a' * 65536)
+                    self.wfile.flush()
+                    if self.path == '/broken':
+                        break
+                    time.sleep(0.08)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
             return
         if self.path == '/download':
             body = b'Artery test file'
@@ -30,6 +57,19 @@ class Fixture(BaseHTTPRequestHandler):
         body = f'''<!doctype html><meta charset="utf-8"><title>{title}</title>
         <style>body{{font:24px system-ui;padding:8%;color:#323940}}</style>
         <h1>{title}</h1><a href="/second">Next page</a>'''.encode()
+        if self.path == '/upload':
+            body = b'''<!doctype html><meta charset="utf-8"><title>Upload</title>
+            <style>body{margin:0}input{display:block;width:300px;height:60px}</style>
+            <input type="file" id="one"><input type="file" id="many" multiple>
+            <input type="file" id="folder" webkitdirectory>
+            <script>
+            window.got = '';
+            document.addEventListener('change', async event => {
+                const files = Array.from(event.target.files);
+                const values = await Promise.all(files.map(f => f.text()));
+                window.got = values.sort().join(',');
+            });
+            </script>'''
         if self.path == '/signin':
             body = Path('tests/extensions/signin.html').read_bytes()
         if self.path.startswith('/live/'):
@@ -71,6 +111,13 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
         app = Path('.build/v070.app')
     if os.environ.get('ARTERY_SCALE') and os.environ.get('ARTERY_REFERENCE') == '1':
         app = Path('.build/ReferenceTests.app')
+    if os.environ.get('ARTERY_TRANSFERS') == '1':
+        app = Path('.build/TransferTests.app')
+        subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)
+        subprocess.run(['plutil', '-replace', 'CFBundleIdentifier', '-string',
+                        'dev.artery.browser.transfertests', app / 'Contents/Info.plist'], check=True)
+        subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
+                        'mac/Artery.entitlements', app], check=True)
     if os.environ.get('ARTERY_EXTENSIONS') == '1':
         app = Path('.build/ExtensionTests.app')
         subprocess.run(['ditto', '.build/ArteryTests.app', app], check=True)

@@ -1,6 +1,6 @@
 # Artery
 
-**Local alpha 0.9.0**
+**Local alpha 0.10.0**
 
 A browser for Apple Silicon Macs built with Blood 0.0.24 and Blood UI. WebKit renders sites. Swift connects the app to macOS. This is a local development build. It is ad-hoc signed, sandboxed and intended for testing. Keep your daily browser and password manager for sensitive sessions.
 
@@ -14,6 +14,7 @@ The window uses off-white, black and Blood red. Open **Artery.app** beside this 
 | Search open tabs | ⇧⌘A |
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
+| Downloads | ⌥⌘L |
 | Select the full URL | ⌘L |
 | New or close tab | ⌘T or ⌘W |
 | Reopen a closed page | ⇧⌘T |
@@ -42,6 +43,14 @@ Press **⌘K**, type `example.com/docs` and press **Return** to open it in the c
 In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
 
 Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches.
+
+## Downloads and file sharing
+
+Press **⌥⌘L**, type **Downloads** in ⌘K, or click the download arrow while a file is transferring. Choose a new filename in the Mac save dialog. You can close the tab while the file finishes. Closing its window or quitting asks before interrupting an active download.
+
+Use ↑ and ↓ to select a file and ← and → to move between groups. Return reveals a saved file in Finder. Delete cancels a transfer or removes a finished entry. **Clear finished** removes completed, failed and cancelled entries from the list. Files on disk stay where you saved them, including files saved from a private window. Escape returns to the page.
+
+Each window keeps its own list in memory with up to eight active downloads and 32 recent results. Interrupted transfers need a fresh request from the site. The [file tests](docs/files.md) cover known and unknown sizes, failure, cancellation and delivering selected test files to a page.
 
 ## Large sessions
 
@@ -83,7 +92,7 @@ The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures
 
 ## Development limits
 
-The Mac app has a single regular window plus private windows. There is no password vault, verified third-party sign-in integration, permanent extension installation, cloud sync or second rendering engine. Authentication and protected content are unverified. The test server verifies attachment bytes in a temporary folder. The interactive file panel still needs manual validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
+The Mac app has a single regular window plus private windows. There is no password vault, verified third-party sign-in integration, permanent extension installation, cloud sync or second rendering engine. Authentication and protected content are unverified. The file tests use synthetic choices. Native file panels and real downloads outside the sandbox still need hands-on validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
 
 ## Read the project
 

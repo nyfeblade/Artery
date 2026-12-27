@@ -46,6 +46,7 @@ pub struct PageState {
     back: bool
     forward: bool
     editor: bool
+    downloading: bool
     addon_available: bool
     addon_active: bool
     appearance: u64
@@ -91,18 +92,19 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
         }
         if d.state.recent.len() >= 32 { let _ = d.state.recent.try_remove(0) }
         d.state.recent.push(active)
-        if d.state.palette.open { d.state.palette = Palette {} }
+        if d.state.palette.visible() { d.state.palette = Palette {} }
     }
     d.state.url = std.text.from_utf8_slice(url) ?? ""
     d.state.site = std.text.from_utf8_slice(host) ?? ""
     d.state.status = std.text.from_utf8_slice(status) ?? ""
     d.state.page = flags.page
     d.state.recovery = flags.recovery
+    d.state.downloading = flags.downloading
     d.state.addon_available = flags.addon_available
     d.state.addon_active = flags.addon_active
     if selected || !d.state.can_review() {
         d.state.access = Access {}
-        if d.state.palette.review {
+        if d.state.palette.panel is .Review {
             d.state.palette = Palette {}
             d.state.outbox.push(Request { name:"restoreFocus" })
         }
@@ -119,7 +121,7 @@ pub fn sync(slot: u64, handle: u64, flags: PageState, url: [u8], host: [u8], sta
             ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusHome,draw_chrome,on_intent)
         }
     }
-    if relayout && d.state.editing && !d.state.palette.open {
+    if relayout && d.state.editing && !d.state.palette.visible() {
         ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainLocation,draw_chrome,on_intent)
     }
     d.scene.invalidate()
@@ -152,7 +154,7 @@ pub fn render(slot: u64) {
     let d = std.hot.box_take<Desktop>(slot)
     provide { ui.WindowHost } {
         update_tab_window(mut d)
-        if d.state.palette.open && !d.state.palette.design && !d.state.palette.review { scroll_palette(mut d) }
+        if d.state.palette.panel is .Search { scroll_palette(mut d) }
         let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
         let active = d.scene.wants_frame_now()
         if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {

@@ -24,6 +24,9 @@ protocol Page: AnyObject {
 @MainActor
 final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
   weak var transfers: Transfers?
+  #if TESTING
+    var fixturePicker: ((String, Bool, Bool, @escaping ([URL]?) -> Void) -> Void)?
+  #endif
   var zoom: CGFloat {
     get { web.pageZoom }
     set { web.pageZoom = newValue }
@@ -195,6 +198,7 @@ final class WebPage: NSObject, Page, WKNavigationDelegate, WKUIDelegate {
     failed(error)
   }
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    revision &+= 1
     stopExtension()
     failure = "The page stopped responding. Reload to try again."
     changed()

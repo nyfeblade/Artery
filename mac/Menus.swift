@@ -82,6 +82,7 @@ extension Application {
     library.command("Save or Remove Bookmark", #selector(Browser.bookmark), "d")
     library.command("Saved Pages", #selector(Browser.savedPages), "b", [.command, .option])
     library.command("History", #selector(Browser.history), "y")
+    library.command("Downloads", #selector(Browser.downloads), "l", [.command, .option])
     library.addItem(.separator())
     let pause = library.command("Pause History", #selector(toggleHistory), target: self)
     pause.state = UserDefaults.standard.bool(forKey: "PauseHistory") ? .on : .off
@@ -175,6 +176,7 @@ extension Browser {
       target: NSApp.delegate)
     m.addItem(.separator())
     m.command("Command Palette", #selector(palette), "k", target: self)
+    m.command("Downloads", #selector(downloads), "l", [.command, .option], target: self)
     m.command("Open Location", #selector(focus), "l", target: self)
     m.command("Reload or Stop", #selector(reload), "r", target: self)
     m.addItem(.separator())
