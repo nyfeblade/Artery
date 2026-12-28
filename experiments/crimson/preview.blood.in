@@ -1,0 +1,364 @@
+namespace artery
+
+// Chrome never holds a page pointer. A stable Artery tab id owns each document.
+priv struct DocumentSlot {
+    id:u64
+    tab:crimson.browser.Tab
+    urls:Vec<str> = [""]
+    cursor:u64 = 0
+    started:u64 = 0
+}
+
+priv struct Preview {
+    ui_host:Desktop
+    renderer:crimson.browser.Renderer
+    slots:Vec<DocumentSlot> = []
+    active:u64 = 0
+    scale:f32 = 2.0
+    size:ui.Size = ui.Size { w:942.0,h:716.0 }
+    dirty:bool = true
+    finished:bool = false
+    notice_until:u64 = 0
+}
+
+priv fn Preview.focus(mut b:Preview,move event:Intent) {
+    let d = move b.ui_host
+    d.scene.invalidate()
+    ui.dispatch_with(mut d.scene,mut d.state,move event,draw_chrome,on_intent)
+    b.ui_host = move d
+}
+
+priv fn Preview.notify(mut b:Preview,message:str) needs {std.sys.Clock} {
+    b.ui_host.state.status = message.clone()
+    b.notice_until = std.sys.Clock.now()+2700000000u64
+    b.ui_host.scene.invalidate()
+}
+
+priv fn Preview.present(mut b:Preview) needs {ui.WindowHost} {
+    let d = move b.ui_host
+    update_tab_window(mut d)
+    if d.state.palette.panel is .Search { scroll_palette(mut d) }
+    let kind = d.scene.step_host_with(d.state,mut d.shell,draw_chrome)
+    let active = d.scene.wants_frame_now()
+    if !(kind is .Idle) || d.shell.has_pending_submit() || active != d.display_active {
+        let _ = d.shell.present(mut d.scene,kind,active)
+        d.display_active = active
+    }
+    b.ui_host = move d
+}
+
+priv fn Preview.reflect(mut b:Preview,reset:bool) {
+    let i = b.active
+    let s = move b.ui_host.state
+    let tab = b.slots[i].id
+    let cursor = b.slots[i].cursor
+    let target_url = b.slots[i].urls[cursor].clone()
+    s.page = !target_url.is_empty()
+    s.url = target_url.clone()
+    s.site = if !s.page { "Search or enter address" } else if target_url == "about:artery" { "Crimson Preview" }
+        else { target_url.split("/")[2].split("?")[0].split("#")[0].clone() }
+    s.page_title = if s.page { b.slots[i].tab.page.title.clone() } else { "" }
+    s.back = cursor > 0
+    s.forward = cursor+1 < b.slots[i].urls.len()
+    s.loading = false
+    if reset {
+        s.editing = false
+        s.field.set("")
+        s.home_field.set("")
+        s.status = ""
+        s.close_palette()
+        s.frame.owner = 0
+        s.inputs.clear()
+    }
+    if s.session.update(tab,s.url,s.page_title) || reset { s.revision += 1 }
+    b.ui_host.state = move s
+    b.ui_host.scene.invalidate()
+    b.dirty = true
+    if reset {
+        b.focus(if b.ui_host.state.page { Intent.FocusPanel } else { Intent.FocusHome })
+        reveal_tab(mut b.ui_host,b.ui_host.state.session.tile_count(),false)
+    }
+}
+
+priv fn Preview.new_tab(mut b:Preview) needs {std.sys.Fs,http.Client,std.sys.Clock} {
+    let id = b.ui_host.state.session.open(false)
+    let tab = b.renderer.load("about:blank",b.size.w,b.size.h,"",.None)
+    b.active = b.slots.len()
+    b.slots.push(DocumentSlot {id,tab:move tab})
+    b.reflect(true)
+}
+
+priv fn Preview.reflow(mut b:Preview) {
+    let i = b.active
+    if b.slots[i].tab.has_web_fonts {
+        let wf = std.mem.replace(mut b.slots[i].tab.web_fonts,crimson.font.FontSet.empty())
+        b.slots[i].tab.page.resize_with_fonts(b.size.w,b.size.h,wf)
+        b.slots[i].tab.web_fonts = move wf
+    } else {
+        b.slots[i].tab.page.resize_with_fonts(b.size.w,b.size.h,b.renderer.fonts)
+    }
+    b.dirty = true
+}
+
+priv fn Preview.select_tab(mut b:Preview,id:u64) {
+    for i in 0..b.slots.len() {
+        if b.slots[i].id != id { continue }
+        let _ = b.ui_host.state.session.select(id)
+        b.active = i
+        b.reflow()
+        b.reflect(true)
+        return
+    }
+}
+
+priv fn Preview.close_tab(mut b:Preview,id:u64) needs {std.sys.Fs,http.Client,std.sys.Clock} {
+    if b.ui_host.state.session.index(id).is_none() { return }
+    if b.slots.len() == 1 {
+        if !b.ui_host.state.page { b.finished = true; return }
+        b.new_tab()
+    }
+    let w = Window { session:move b.ui_host.state.session }
+    let selected = w.close(id)
+    b.ui_host.state.session = move w.session
+    for i in 0..b.slots.len() {
+        if b.slots[i].id == id { let _ = b.slots.try_remove(i); break }
+    }
+    b.select_tab(selected)
+}
+
+priv fn web_target(url:str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://")) && restorable_address(url) && target(url) is .Address { .. }
+}
+
+// Only deliberately entered addresses, local history and verified page links reach the loader.
+priv fn Preview.load(mut b:Preview,url:str,append:bool,from_page:bool) needs {std.sys.Fs,http.Client,std.sys.Clock,ui.WindowHost} {
+    let i = b.active
+    let origin:Option<crimson.net.SecurityContext> = .None
+    if from_page {
+        if !web_target(url) { b.notify("Link unavailable in this preview"); return }
+        origin = b.slots[i].tab.permitted(url)
+        if origin.is_none() { b.notify("Crimson blocked this link"); return }
+    } else if !(url == "" || url == "about:artery" || web_target(url)) {
+        b.notify("Enter an HTTP or HTTPS address")
+        return
+    }
+    let html = if url == "about:artery" { about_page() } else { "" }
+    if web_target(url) {
+        b.ui_host.state.loading = true
+        b.ui_host.state.status = "Loading ${visit_host(url)}"
+        b.ui_host.scene.invalidate()
+        b.present()
+    }
+    let tab = b.renderer.load(if url.is_empty() { "about:blank" } else { url.clone() },b.size.w,b.size.h,html,origin)
+    let resolved = if web_target(tab.page.url) { tab.page.url.clone() } else { url.clone() }
+    let failed = tab.page.url == "about:neterror"
+    let cursor = b.slots[i].cursor
+    if append {
+        while b.slots[i].urls.len() > cursor+1 { let _ = b.slots[i].urls.try_remove(cursor+1) }
+        b.slots[i].urls.push(resolved)
+        b.slots[i].cursor += 1
+    } else { b.slots[i].urls[cursor] = resolved }
+    b.slots[i].started = std.sys.Clock.now()
+    b.slots[i].tab = move tab
+    b.reflect(true)
+    if failed { b.notify("Crimson couldn’t load this page") }
+}
+
+priv fn Preview.command(mut b:Preview,r:Request) needs {std.sys.Fs,http.Client,std.sys.Clock,ui.WindowHost} {
+    let i = b.active
+    let id = if r.id == 0 { b.slots[i].id } else { r.id }
+    match r.name {
+        "quit" => b.finished = true
+        "new" => b.new_tab()
+        "close" => b.close_tab(id)
+        "select" => b.select_tab(id)
+        "nextTab" | "prevTab" => {
+            let next = b.ui_host.state.session.step(r.name == "nextTab")
+            b.select_tab(next)
+        }
+        "pin" => {
+            b.ui_host.state.session.pin(id)
+            b.ui_host.state.revision += 1
+            b.ui_host.scene.invalidate()
+        }
+        "pinHome" => {
+            if b.ui_host.state.session.index(id) is .Some(n) {
+                let url = b.ui_host.state.session.tabs[n].home_url.clone()
+                b.select_tab(id)
+                if web_target(url) { b.load(url,true,false) }
+            }
+        }
+        "dismissNotice" => {
+            b.notice_until = 0
+            b.ui_host.state.status = ""
+            b.ui_host.scene.invalidate()
+        }
+        "commands" => {
+            if b.ui_host.state.palette.visible() { b.ui_host.state.close_palette(); b.focus(.FocusPanel) }
+            else {
+                b.ui_host.state.palette = palette_for(b.ui_host.state)
+                b.focus(.FocusPalette)
+            }
+        }
+        "location" => b.focus(.FocusAddress)
+        "about" => b.load("about:artery",true,false)
+        "visit" => {
+            if web_target(r.value) { b.new_tab(); b.load(r.value,true,false) }
+        }
+        "go" => {
+            let url = if r.value == "about:artery" { r.value.clone() } else if target(r.value) is .Query {
+                let terms = escape_terms(r.value.trim())
+                "https://lite.duckduckgo.com/lite/?q=$terms"
+            } else { destination(r.value,0) }
+            if url.is_empty() { b.notify("Enter an HTTP or HTTPS address") }
+            else { b.load(url,true,false) }
+        }
+        "reload" | "back" | "forward" => {
+            if r.name == "back" {
+                if b.slots[i].cursor == 0 { return }
+                b.slots[i].cursor -= 1
+            }
+            if r.name == "forward" {
+                if b.slots[i].cursor+1 >= b.slots[i].urls.len() { return }
+                b.slots[i].cursor += 1
+            }
+            let pos = b.slots[i].cursor
+            let url = b.slots[i].urls[pos].clone()
+            b.load(url,false,false)
+        }
+        _ => {}
+    }
+}
+
+
+priv fn apply_input(mut page:crimson.engine.Page,fonts:crimson.font.FontSet,e:SurfaceInput) -> crimson.engine.ClickAction {
+    let changed = match e.kind {
+        "click" => return page.interact_click(e.x,e.y,fonts)
+        "text" => page.insert_text(e.text,fonts)
+        "erase" => page.backspace_focused(fonts)
+        "next" | "previous" => page.focus_next_control(e.kind == "previous",fonts)
+        "scroll" => {
+            let y = page.scroll_y
+            page.scroll_by_with_fonts(e.y,fonts)
+            y != page.scroll_y
+        }
+        _ => false
+    }
+    if changed { .Mutated } else { .None }
+}
+
+priv fn Preview.drain(mut b:Preview) needs {std.sys.Fs,http.Client,std.sys.Clock,ui.WindowHost} {
+    let requests = std.mem.replace(mut b.ui_host.state.outbox,[])
+    for r in requests {
+        b.command(r)
+        if b.finished { return }
+    }
+    let events = std.mem.replace(mut b.ui_host.state.inputs,[])
+    let i = b.active
+    for e in events {
+        if !valid_frame(b.ui_host.state,e) || b.ui_host.state.palette.visible() || b.ui_host.state.editing { continue }
+        let result = if b.slots[i].tab.has_web_fonts {
+            let fonts = std.mem.replace(mut b.slots[i].tab.web_fonts,crimson.font.FontSet.empty())
+            let act = apply_input(mut b.slots[i].tab.page,fonts,e)
+            b.slots[i].tab.web_fonts = move fonts
+            move act
+        } else { apply_input(mut b.slots[i].tab.page,b.renderer.fonts,e) }
+        match move result {
+            .Navigate { url } => { b.load(url,true,true); break }
+            .Mutated => b.dirty = true
+            .SubmitForm { .. } => b.notify("Form submission is unavailable in this preview")
+            .None => {}
+        }
+    }
+    let now = std.sys.Clock.now()
+    if b.notice_until != 0 && now >= b.notice_until {
+        b.ui_host.state.status = ""
+        b.notice_until = 0
+        b.ui_host.scene.invalidate()
+    }
+    if b.ui_host.state.page && b.renderer.tick(mut b.slots[i].tab,(now-b.slots[i].started)/1000000u64) { b.dirty = true }
+}
+
+priv fn Preview.draw(mut b:Preview) needs {ui.WindowHost} {
+    let vp = b.ui_host.scene.vp()
+    let w = std.num.max(1.0,vp.w-page_left(0).to_f32())
+    let h = std.num.max(1.0,vp.h-page_top(0).to_f32())
+    if w != b.size.w || h != b.size.h {
+        b.size = ui.Size {w,h}
+        b.reflow()
+    }
+    if !b.dirty { b.present(); return }
+    let i = b.active
+    let old = b.ui_host.state.frame.image
+    let revision = b.ui_host.state.frame.revision+1
+    if b.ui_host.state.page {
+        let pixels = if b.slots[i].tab.has_web_fonts {
+            let fonts = std.mem.replace(mut b.slots[i].tab.web_fonts,crimson.font.FontSet.empty())
+            let frame = b.slots[i].tab.page.render_scaled(b.scale,mut fonts)
+            b.slots[i].tab.web_fonts = move fonts
+            move frame
+        } else { b.slots[i].tab.page.render_scaled(b.scale,mut b.renderer.fonts) }
+        let texture = b.ui_host.shell.upload_image(pixels.rgba.view_of(),pixels.width.to_u64(),pixels.height.to_u64())
+        b.ui_host.state.frame = EngineFrame {image:texture,owner:b.slots[i].id,size:b.size,revision}
+        if b.ui_host.state.page_title != b.slots[i].tab.page.title { b.reflect(false) }
+    } else { b.ui_host.state.frame = EngineFrame {revision} }
+    b.dirty = false
+    b.ui_host.scene.invalidate()
+    b.present()
+    if !old.is_none() { b.ui_host.shell.release_image(old) }
+}
+
+priv fn Preview.poll(mut b:Preview) -> bool needs {ui.WindowHost} {
+    let d = move b.ui_host
+    let tab = b.active
+    let timed = b.slots[tab].tab.page.has_active_animations || b.slots[tab].tab.page.js_session.pending_timer_count() > 0
+    let wait = if d.scene.wants_frame() || timed { 16u64 } else { 100u64 }
+    let more = d.shell.poll_inputs_with(wait,mut d.events,mut d.scene,mut d.state,ui.OutlineText {},draw_chrome,on_intent)
+    b.ui_host = move d
+    more
+}
+
+priv fn run_preview(check:bool,capture:bool) -> u8 needs {ui.WindowHost,std.sys.Fs,std.sys.Clock,http.Client,std.sys.Stdio} {
+    let mode = if check { ui.SurfaceMode.Headless {} } else {
+        ui.SurfaceMode.Standard { tabbed:true,min_w_pt:720.0,min_h_pt:440.0 }
+    }
+    let sh = ui.Window.open(1180.0,760.0,"Artery Crimson",.Dark,mode)
+    if !sh.is_open() { return 2u8 }
+    let px = sh.pixel_size()
+    let scale = if check || px.w > 1700u32 { 2.0f32 } else { 1.0f32 }
+    let art = Art {available:true,word:picture(mut sh,wordmark_png()),wallpaper:picture(mut sh,ribbon_png())}
+    let d = Desktop {
+        shell:move sh
+        state:Chrome {look:Look {dark:true},art:move art}
+        scene:ui.Scene.open<Intent>(512,1180.0,760.0)
+    }
+    for _ in 0..512 { d.events.push(ui.engine.HostEvent {kind:0,mods:0,a:0,b:0,t_ns:0}) }
+    let b = Preview { ui_host:move d,renderer:crimson.browser.Renderer.open(),scale }
+    b.new_tab()
+    b.draw()
+    let result = 0u8
+    if check {
+        let _ = b.poll()
+        b.drain()
+        b.draw()
+        result = verify_preview(mut b,capture)
+    }
+    else {
+        while !b.finished && b.poll() {
+            b.drain()
+            if !b.finished { b.draw() }
+        }
+    }
+    b.ui_host.scene.close()
+    b.ui_host.shell.release_image(b.ui_host.state.frame.image)
+    b.ui_host.release_art()
+    b.ui_host.shell.close()
+    result
+}
+
+pub fn main() -> u8 needs {std.sys.Env,std.sys.Fs,std.sys.Stdio,std.sys.Clock} {
+    let args = std.os.args()
+    let check = args.len() > 0 && args[0] == "--verify"
+    let capture = check && args.len() == 2 && args[1] == "--capture"
+    provide { ui.WindowHost,http.Client.Host } { run_preview(check,capture) }
+}

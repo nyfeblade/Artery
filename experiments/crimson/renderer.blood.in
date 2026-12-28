@@ -1,0 +1,51 @@
+namespace crimson.browser
+
+pub struct Renderer {
+    pub fonts: crimson.font.FontSet
+    priv jar: crimson.net.CookieJar
+    priv cache: crimson.net.ResourceCache
+}
+pub fn Renderer.open() -> Renderer needs {std.sys.Fs} {
+    Renderer { fonts: load_system_fonts(), jar: crimson.net.CookieJar.new(), cache: crimson.net.ResourceCache.default() }
+}
+pub fn Renderer.load(mut r:Renderer, url:str, w:f32, h:f32, html:str, origin:Option<crimson.net.SecurityContext>) -> Tab needs {std.sys.Fs,http.Client,std.sys.Clock} {
+    if !html.is_empty() {
+        let doc = crimson.engine.Page.load_full(url,html,[],[],r.fonts,w,h)
+        return make_tab(LoadedPageResult {page: move doc,has_web_fonts:false,web_fonts:crimson.font.FontSet.empty(),web_font_count:0u64},url,"Ready")
+    }
+    let log = crimson.devtools.NetworkLog.new()
+    let source:Option<PageRequest> = if origin is .Some(policy) { .Some(PageRequest {policy:policy.clone(),purpose:.Navigation}) } else { .None }
+    let loaded = load_url_into_page(url,mut r.fonts,mut r.cache,mut r.jar,mut log,w,h,source)
+    make_tab(move loaded,url,"Ready")
+}
+pub fn Tab.permitted(tab:Tab,url:str) -> Option<crimson.net.SecurityContext> {
+    let req = document_request(tab,.Navigation)
+    if req.policy.prepare_resource(url,.Navigation) is .Ok(_) { return .Some(req.policy.clone()) }
+    .None
+}
+
+// Only active content receives timers and outstanding resource callbacks.
+pub fn Renderer.tick(mut r:Renderer,mut tab:Tab,elapsed:u64) -> bool needs {std.sys.Fs,http.Client,std.sys.Clock} {
+    let changed = false
+    if tab.script_policy.is_some() {
+        let log = crimson.devtools.NetworkLog.new()
+        changed = run_pending_scripts(mut tab,mut r.cache,mut r.jar,mut log,r.fonts)
+        if tab.page.has_pending_fetches() {
+            if tab.script_policy is .Some(policy) {
+                if crimson.host.dispatch_fetches(mut tab.page,policy,mut r.jar,r.fonts) {
+                    let _ = tab.page.rerender_canvases(mut r.fonts)
+                    changed = true
+                }
+            }
+        }
+    }
+    let now = std.sys.Clock.now()/1000000u64
+    if tab.page.js_session.pending_timer_count() > 0 || tab.page.has_active_animations {
+        let fonts = if tab.has_web_fonts { std.mem.replace(mut tab.web_fonts,crimson.font.FontSet.empty()) }
+            else { std.mem.replace(mut r.fonts,crimson.font.FontSet.empty()) }
+        if tab.page.js_session.pending_timer_count() > 0 && tab.page.tick_js_timers(now,fonts) { changed = true }
+        if tab.page.has_active_animations && tab.page.tick_css_animations(elapsed.to_f64(),fonts) { changed = true }
+        if tab.has_web_fonts { tab.web_fonts = move fonts } else { r.fonts = move fonts }
+    }
+    changed
+}

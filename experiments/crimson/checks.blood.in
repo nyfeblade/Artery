@@ -1,0 +1,109 @@
+namespace artery
+
+// Use the same scene, intent routing, navigation loader and compositor as the window.
+priv fn Preview.send(mut b:Preview,e:ui.Input) needs {std.sys.Clock,std.sys.Fs,ui.WindowHost,http.Client} {
+    b.ui_host.scene.input_with(mut b.ui_host.state,e,draw_chrome,on_intent)
+    b.drain()
+    b.draw()
+}
+priv fn Preview.key(mut b:Preview,ch:u32) needs {std.sys.Clock,std.sys.Fs,ui.WindowHost,http.Client} {
+    b.send(.Key { key:.Char {ch},mods:ui.Mods {cmd:true} })
+}
+priv fn Preview.type_for_check(mut b:Preview,value:str) needs {std.sys.Clock,std.sys.Fs,ui.WindowHost,http.Client} {
+    for ch in value.chars() { b.send(.Key {key:.Char {ch}}) }
+}
+priv fn Preview.click_element(mut b:Preview,name:str) -> bool needs {std.sys.Clock,std.sys.Fs,ui.WindowHost,http.Client} {
+    let .Some(node) = b.slots[b.active].tab.page.doc.find_by_id(name) else { return false }
+    let .Some(box) = b.slots[b.active].tab.page.layout.get_bounding_client_rect(node) else { return false }
+    let x = box.x+page_left(0).to_f32()+10.0
+    let y = box.y+page_top(0).to_f32()+10.0
+    b.send(.Down { x,y })
+    b.send(.Up { x,y })
+    true
+}
+
+priv fn verify_preview(mut b:Preview,capture:bool) -> u8 needs {ui.WindowHost,std.sys.Fs,std.sys.Clock,http.Client,std.sys.Stdio} {
+    if b.ui_host.state.art.word.image.is_none() || b.ui_host.state.art.wallpaper.image.is_none() { return 3u8 }
+    if capture && !b.ui_host.shell.screenshot("start.png") { return 9u8 }
+    if web_target("file:///tmp/example") || web_target("https://user@example.com/") || web_target("data:text/html,hi") { return 4u8 }
+    b.type_for_check("example.com")
+    if b.ui_host.state.home_field.value != "example.com" { return 31u8 }
+    b.send(.Key {key:.Enter})
+    if b.ui_host.state.page_title != "Example Domain" { return 32u8 }
+    b.key('[')
+    if b.ui_host.state.page { return 33u8 }
+    std.sys.Stdio.eprintln("PASS new tab search and live HTTPS from the center field")
+    b.key('l')
+    if !b.ui_host.state.editing { return 5u8 }
+    b.type_for_check("about:artery")
+    if b.ui_host.state.field.value != "about:artery" { return 6u8 }
+    b.send(.Key {key:.Enter})
+    if b.ui_host.state.page_title != "Crimson Preview" { return 7u8 }
+    if capture && !b.ui_host.shell.screenshot("crimson.png") { return 10u8 }
+    std.sys.Stdio.eprintln("PASS artwork, allowed schemes, address field and local page")
+    if !b.click_element("name") { return 11u8 }
+    for _ in 0..6 { b.send(.Key {key:.Backspace}) }
+    b.type_for_check("Crimson")
+    if !b.click_element("go") { return 12u8 }
+    if b.ui_host.state.page_title != "Hello, Crimson." {
+        std.sys.Stdio.eprintln("Unexpected title ${b.ui_host.state.page_title}")
+        return 13u8
+    }
+    if capture && !b.ui_host.shell.screenshot("typed.png") { return 14u8 }
+    b.send(.Wheel {x:520.0,y:440.0,dy:38.0})
+    if b.slots[b.active].tab.page.scroll_y < 1.0 { return 15u8 }
+    b.send(.Wheel {x:520.0,y:440.0,dy:-54.0})
+    std.sys.Stdio.eprintln("PASS input, JavaScript title, scrolling")
+    if !b.click_element("example") { return 16u8 }
+    if b.ui_host.state.page_title != "Example Domain" {
+        std.sys.Stdio.eprintln("Unexpected link ${b.ui_host.state.url} ${b.ui_host.state.page_title} ${b.ui_host.state.status}")
+        return 17u8
+    }
+    if capture && !b.ui_host.shell.screenshot("example.png") { return 18u8 }
+    b.key('[')
+    if b.ui_host.state.url != "about:artery" || !b.ui_host.state.forward { return 19u8 }
+    b.key(']')
+    if b.ui_host.state.page_title != "Example Domain" || b.ui_host.state.forward { return 20u8 }
+    b.key('r')
+    if b.ui_host.state.page_title != "Example Domain" { return 21u8 }
+    std.sys.Stdio.eprintln("PASS live HTTPS link, back, forward, reload")
+    let old = SurfaceInput {owner:b.ui_host.state.frame.owner,revision:b.ui_host.state.frame.revision,kind:"text",text:"stale"}
+    b.command(Request {name:"pin"})
+    b.draw()
+    if b.ui_host.state.session.tile_count() != 1 { return 22u8 }
+    b.key('t')
+    if b.slots.len() != 2 || b.ui_host.state.page { return 23u8 }
+    if valid_frame(b.ui_host.state,old) { return 24u8 }
+    b.key('k')
+    if !b.ui_host.state.palette.visible() { return 25u8 }
+    b.type_for_check("example.com")
+    if b.ui_host.state.palette.count() == 0 { return 26u8 }
+    if capture && !b.ui_host.shell.screenshot("palette.png") { return 27u8 }
+    b.send(.Key {key:.Enter})
+    if b.ui_host.state.page_title != "Example Domain" || valid_frame(b.ui_host.state,old) { return 28u8 }
+    b.key('w')
+    if b.slots.len() != 1 || b.ui_host.state.session.active != old.owner || valid_frame(b.ui_host.state,old) { return 29u8 }
+    b.command(Request {name:"pin"})
+    if b.ui_host.state.session.tile_count() != 0 { return 30u8 }
+    std.sys.Stdio.eprintln("PASS pin, new tab, ⌘K URL, close, stale input rejection, unpin")
+    b.key('t')
+    b.send(.Key {key:.Tab,mods:ui.Mods {ctrl:true}})
+    if b.ui_host.state.session.active != old.owner { return 36u8 }
+    b.send(.Key {key:.Tab,mods:ui.Mods {ctrl:true,shift:true}})
+    if b.ui_host.state.session.active == old.owner { return 37u8 }
+    b.key('w')
+    b.key('k')
+    b.type_for_check("example.com")
+    b.send(.Key {key:.Enter,mods:ui.Mods {cmd:true}})
+    if b.slots.len() != 2 || b.ui_host.state.page_title != "Example Domain" { return 38u8 }
+    std.sys.Stdio.eprintln("PASS tab cycling and ⌘Return from the command palette")
+    if capture {
+        b.key('l')
+        b.type_for_check("nyfeblade.github.io/Artery/")
+        b.send(.Key {key:.Enter})
+        std.sys.Stdio.eprintln("Site: ${b.ui_host.state.page_title} ${b.ui_host.state.url}")
+        if !b.ui_host.shell.screenshot("site.png") { return 34u8 }
+        if !b.ui_host.state.page_title.contains("Artery") { return 35u8 }
+    }
+    0u8
+}

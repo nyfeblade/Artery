@@ -1,0 +1,134 @@
+namespace artery
+
+@derive(Copy)
+pub struct EngineFrame {
+    image: ui.ImageId = ui.ImageId.none()
+    size: ui.Size = ui.Size { w:0.0,h:0.0 }
+    owner: u64 = 0
+    revision: u64 = 0
+}
+
+pub struct SurfaceInput {
+    owner: u64
+    revision: u64
+    kind: str
+    x: f32 = 0.0
+    y: f32 = 0.0
+    text: str = ""
+}
+
+priv fn valid_frame(s:Chrome,e:SurfaceInput) -> bool {
+    s.page && !s.private_mode && !s.sign_in && s.frame.owner != 0 &&
+    s.frame.owner == s.session.active && s.frame.owner == e.owner &&
+    s.frame.revision == e.revision && !s.frame.image.is_none() &&
+    (e.kind != "click" || (e.x >= 0.0 && e.x < s.frame.size.w && e.y >= 0.0 && e.y < s.frame.size.h))
+}
+
+priv fn surface_key(key:ui.KeyIn,mods:ui.Mods,owner:u64,revision:u64) -> ui.Reply<Intent> {
+    if mods.cmd || mods.ctrl || mods.opt { return .Pass }
+    let event = SurfaceInput { owner,revision,kind:"text" }
+    match key {
+        .Char { ch } => event.text = std.text.from_scalar(ch)
+        .Space => event.text = " "
+        .Backspace => event.kind = "erase"
+        .Tab => event.kind = if mods.shift { "previous" } else { "next" }
+        .Down => { event.kind = "scroll"; event.y = 48.0 }
+        .Up => { event.kind = "scroll"; event.y = -48.0 }
+        .PageDown => { event.kind = "scroll"; event.y = 400.0 }
+        .PageUp => { event.kind = "scroll"; event.y = -400.0 }
+        _ => return .Pass
+    }
+    .Send(Intent.Surface { event:move event })
+}
+
+priv fn page_host(mut v:ui.View<Intent>,s:Chrome) {
+    let owner = s.frame.owner
+    let revision = s.frame.revision
+    if owner != s.session.active || s.frame.image.is_none() {
+        v.spacer("loading",.Fill,.Fill)
+        return
+    }
+    v.image("web",s.frame.size,s.frame.image)
+    v.on_input({ move e =>
+        match e.kind {
+            .Down { button, .. } => if button is .Left { .Take } else { .Pass }
+            .Up { button } => if button is .Left {
+                .Send(Intent.Surface { event: SurfaceInput { owner,revision,kind:"click",x:e.x,y:e.y } })
+            } else { .Pass }
+            .Text { text } => .Send(Intent.Surface { event:SurfaceInput { owner,revision,kind:"text",text:text.clone() } })
+            .Wheel { dy,.. } => .Send(Intent.Surface { event:SurfaceInput { owner,revision,kind:"scroll",y:dy*3.0 } })
+            .Key { key,.. } => surface_key(key,e.mods,owner,revision)
+            _ => .Pass
+        }
+    })
+}
+
+priv fn shortcuts(mut v:ui.View<Intent>) {
+    let cmd = ui.Mods { cmd:true }
+    v.key(.Char { ch:'q' },cmd,.Action { name:"quit" })
+    v.key(.Char { ch:'k' },cmd,.Action { name:"commands" })
+    v.key(.Char { ch:'l' },cmd,.Action { name:"location" })
+    v.key(.Char { ch:'t' },cmd,.Action { name:"new" })
+    v.key(.Char { ch:'w' },cmd,.Action { name:"close" })
+    v.key(.Char { ch:'r' },cmd,.Action { name:"reload" })
+    v.key(.Char { ch:'[' },cmd,.Action { name:"back" })
+    v.key(.Char { ch:']' },cmd,.Action { name:"forward" })
+    v.key(.Tab,ui.Mods {ctrl:true},.Action {name:"nextTab"})
+    v.key(.Tab,ui.Mods {ctrl:true,shift:true},.Action {name:"prevTab"})
+}
+
+priv fn palette_for(s:Chrome) -> Palette {
+    let search = Search {}
+    search.command(Choice { title:"New Tab",symbol:"plus",command:"new",hint:"⌘T" },"open")
+    search.command(Choice { title:"Open Location",symbol:"magnifyingglass",command:"location",hint:"⌘L" },"address url")
+    if s.page {
+        search.command(Choice { title:"Reload Page",symbol:"arrow.clockwise",command:"reload",hint:"⌘R" },"refresh")
+        if s.back { search.command(Choice { title:"Go Back",symbol:"chevron.left",command:"back",hint:"⌘[" },"previous") }
+        if s.forward { search.command(Choice { title:"Go Forward",symbol:"chevron.right",command:"forward",hint:"⌘]" },"next") }
+    }
+    if s.session.index(s.session.active) is .Some(i) {
+        let pinned = s.session.tabs[i].pinned
+        search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },symbol:"pin",command:"pin",id:s.session.active },"tile")
+    }
+    search.command(Choice { title:"About Crimson Preview",symbol:"info.circle",command:"about" },"demo engine example")
+    search.command(Choice { title:"Close Tab",symbol:"xmark",command:"close",hint:"⌘W" },"remove")
+    for tab in s.session.tabs {
+        if tab.id == s.session.active { continue }
+        let name = if tab.title.is_empty() { "New tab" } else { tab.title.clone() }
+        search.add(Choice { title:name,symbol:"globe",command:"select",source:1,id:tab.id,url:tab.url.clone(),detail:visit_host(tab.url) },tab.url)
+    }
+    search.filter("")
+    Palette { panel:.Search,search:move search }
+}
+
+priv fn picture(mut sh:ui.Window,data:str) -> Picture needs {ui.WindowHost} {
+    let .Some(bytes) = crimson.net.decode_base64(data) else { return Picture {} }
+    let bank = crimson.paint.ImageBank.new()
+    if !bank.add_encoded("art",bytes.view_of()) { return Picture {} }
+    let .Some(img) = bank.images.try_remove(0u64) else { return Picture {} }
+    let width = img.w.to_u64()
+    let height = img.h.to_u64()
+    let image = sh.upload_image(img.rgba.view_of(),width,height)
+    Picture { image,width,height }
+}
+
+priv fn about_page() -> str {
+    r##"<!doctype html><html><head><title>Crimson Preview</title><style>
+    body{margin:0;background:#080808;color:#F5F5F5;font-family:Arial}
+    main{padding:58px 66px;height:860px}
+    header{font-size:14px;font-weight:bold;color:#F34155;padding-bottom:22px;border-bottom:1px solid #292929}
+    h1{font-size:58px;line-height:66px;margin:42px 0 16px}
+    p{font-size:18px;line-height:27px;color:#CDCfd1;margin:0 0 20px;max-width:650px}
+    input{display:block;width:260px;height:36px;padding:8px 12px;background:#202020;color:#f5f5f5;font-size:18px;border:1px solid #444;border-radius:10px;margin-bottom:14px}
+    #go{background:#DC1F3A;color:#F5F5F5;width:132px;padding:12px 14px;text-align:center;font-size:16px;border-radius:22px;font-weight:bold}
+    a{display:block;margin-top:28px;font-size:17px;color:#f5f5f5;width:270px}
+    footer{margin-top:38px;font-size:14px;color:#aaa;border-top:1px solid #292929;padding-top:22px}
+    </style></head><body><main><header>ARTERY &nbsp; / &nbsp; CRIMSON PREVIEW</header>
+    <h1 id="state">Hello, Artery.</h1>
+    <p>Crimson renders this page. Edit the name and update the title to see its JavaScript engine at work.</p>
+    <input id="name" type="text" value="Artery">
+    <div id="go" onclick="document.getElementById('state').textContent='Hello, '+document.getElementById('name').value+'.'; document.title=document.getElementById('state').textContent;">Update title</div>
+    <a id="example" href="https://example.com/">Open Example Domain &nbsp; →</a>
+    <footer>Use ⌘L for an address or ⌘K for commands. This experimental build shares one process with pages. Avoid sensitive sites and personal logins. Tabs and pins last until you quit.</footer>
+    </main></body></html>"##
+}

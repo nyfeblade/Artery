@@ -1,0 +1,182 @@
+--- a/workspace.blood
++++ b/workspace.blood
+@@ -9,6 +9,7 @@
+ Workspace {
+     toolchain: "0.0.25"
+     members: [
++        "apps/artery",
+         "pkg/core",
+         "pkg/font",
+         "pkg/woff2",
+--- a/apps/artery/package.blood
++++ b/apps/artery/package.blood
+@@ -1,8 +1,17 @@
+ Package {
+     name: "artery"
+     version: "0.16.0"
+-    toolchain: "0.0.25"
++    entry: "artery.main"
+     deps: [
++        Dep { name: "crimson.net", caps: [.Clock,.Fs,.Net,.Process,.Random,.Scheduler] }
++        Dep { name: "crimson.browser", caps: [.Clock,.Fs,.Net,.Process,.Random,.Scheduler] }
++        Dep { name: "crimson.js" }
++        Dep { name: "crimson.engine" }
++        Dep { name: "crimson.font" }
++        Dep { name: "crimson.paint" }
++        Dep { name: "crimson.dom" }
++        Dep { name: "crimson.layout" }
++        Dep { name: "crimson.core" }
+         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+     ]
+     ffi: Ffi { symbols: ["artery_*", "blood_mac_nswindow"] }
+--- a/apps/artery/core/chrome.blood
++++ b/apps/artery/core/chrome.blood
+@@ -3,6 +3,7 @@
+ // Messages produced by Blood's desktop widgets. The host handles page and OS
+ // operations only after poll_inputs_with releases the scene.
+ pub enum Intent {
++    Surface { event: SurfaceInput }
+     Action { name: str, id: u64 = 0 }
+     PinDrag { id:u64, event:ui.DragEvent }
+     Edit { change: ui.FieldChange }
+@@ -44,6 +45,8 @@
+ }
+
+ pub struct Chrome {
++    frame: EngineFrame = EngineFrame {}
++    inputs: Vec<SurfaceInput> = []
+     art: Art = Art {}
+     session: Session = Session {}
+     web_slot: u32 = 1
+@@ -123,6 +126,16 @@
+
+ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) -> ui.Cmds<Intent> {
+     match move msg {
++        .Surface { event } => {
++            if valid_frame(s,event) && !s.palette.visible() {
++                if event.kind == "click" {
++                    s.editing = false
++                    s.field.set("")
++                    cmds.focus(page_root(s.look.layout).child("web"))
++                }
++                if !s.editing { s.inputs.push(move event) }
++            }
++        }
+         .FocusPalette => cmds.focus(palette_id())
+         .PinDrag { id,event } => s.drag_to_pin(id,event)
+         .RetainFind => cmds.focus(find_id(s.look.layout))
+@@ -348,7 +361,7 @@
+     } else {
+         v.row("locationStrip",ui.Box { w: .Fill, h: .Fixed(38.0), align: .Center, gap: 5.0 }) { mut v =>
+             v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
+-                let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
++                let glyph = if s.url == "about:artery" { "info.circle" } else if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
+                 v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
+                 let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
+                 // A separate, clipped title must never displace the actual host.
+@@ -422,14 +435,22 @@
+                 let label = s.space_name.clone()
+                 v.describe_click_label("Workspace $label, switch to next")
+             }
+-            else { v.spacer("space",.Fill,.Fixed(1.0)) }
++            else {
++                let subtle = v.style(ui.Style { color:.Some(t.tone(0.7)),font:ui.Font.sized(12.0,1) })
++                v.row("engine",ui.Box { w:.Fill,h:.Fixed(28.0),gap:6.0,align:.Center,style:add }) { mut v =>
++                    v.system_symbol("dot","circle.fill",13.0,6.5,1,.Color(blood_red(1.0)))
++                    v.text("label","Crimson Preview",subtle)
++                }
++                v.on_click(.Action { name:"about" })
++                v.describe_click_label("About the Crimson preview")
++            }
+             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
+                 v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
+                 v.text("letter","K",text)
+             }
+             v.on_click(.Action { name:"commands" })
+             v.describe_click_label("Open Command Palette")
+-            icon_button(mut v,t,"options","ellipsis.circle",true,0)
+-        }
+-    }
+-}
++
++        }
++    }
++}
+--- a/apps/artery/core/home.blood
++++ b/apps/artery/core/home.blood
+@@ -70,6 +70,9 @@
+           if s.art.available { home_search(mut v,s,field.width) }
+           else if !s.editing { address_field(mut v,s,true) }
+           else { v.spacer("space",.Fixed(450.0),.Fixed(54.0)) }
++          let hint = v.style(ui.Style { color:.Some(t.tone(0.76)),font:ui.Font.sized(12.5,0) })
++          v.text("preview","Experimental engine  ·  Avoid personal logins",hint)
++          v.on_click(.Action { name:"about" })
+
+         }
+       }
+@@ -81,6 +84,7 @@
+     let t = s.look
+     let style = v.style(ui.Style { bg: .Some(t.frame()) })
+     v.stack("window",ui.Box { h:.Fill,style }) { mut v =>
++        shortcuts(mut v)
+         if !s.page { new_tab_background(mut v,s) }
+         if t.layout == 0 {
+             v.row("root",ui.Box { h:.Fill }) { mut v =>
+@@ -88,14 +92,14 @@
+                 v.col("content",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+                     page_bar(mut v,s)
+                     draw_find(mut v,s)
+-                    if s.page { v.surface("web",s.web_slot,.Fill,.Fill) } else { home(mut v,s) }
++                    if s.page { page_host(mut v,s) } else { home(mut v,s) }
+                 }
+             }
+         } else {
+             v.col("root",ui.Box { h:.Fill }) { mut v =>
+                 top_bar(mut v,s)
+                 draw_find(mut v,s)
+-                if s.page { v.surface("web",s.web_slot,.Fill,.Fill) } else { home(mut v,s) }
++                if s.page { page_host(mut v,s) } else { home(mut v,s) }
+             }
+         }
+         match s.palette.panel {
+--- a/apps/artery/core/palette.blood
++++ b/apps/artery/core/palette.blood
+@@ -170,7 +170,7 @@
+         .Escape => {
+             if !s.palette.ascend() { palette_dismiss(mut s,mut cmds) }
+         }
+-        .More => s.palette.more()
++        .More => {}
+         .Type { edit } => {
+             if s.palette.query.apply_change(edit) is .Changed {
+                 if !s.palette.actions.is_empty() { s.palette.filter_actions() }
+@@ -198,13 +198,9 @@
+                 }
+                 return
+             }
+-            if s.private_mode {
+-                s.palette.search.scope = if scope == 0 { if reverse { 4 } else { 1 } }
+-                    else if scope == 1 { if reverse { 0 } else { 4 } }
+-                    else { if reverse { 1 } else { 0 } }
+-            } else {
+-                s.palette.search.scope = (scope + if reverse { 4 } else { 1 }) % 5
+-            }
++            s.palette.search.scope = if scope == 0 { if reverse { 4 } else { 1 } }
++                else if scope == 1 { if reverse { 0 } else { 4 } }
++                else { if reverse { 1 } else { 0 } }
+             s.palette.search.filter(s.palette.query.value)
+         }
+         .Quick { destination } => {
+--- a/apps/artery/core/palette_view.blood
++++ b/apps/artery/core/palette_view.blood
+@@ -120,10 +120,6 @@
+             }
+             v.text("choose","$verb  ↵",strong)
+             v.on_click(pick(.Choose))
+-            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 {
+-                v.text("more","Actions  ⌘K",muted)
+-                v.on_click(pick(.More))
+-            }
+         }
+         if !p.parents.is_empty() {
+             v.text("return","Back  esc",muted)
