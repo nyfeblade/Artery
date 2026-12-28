@@ -287,7 +287,8 @@ test "logins cycles approved sites and sends the selected revision without navig
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         scene.input_with(mut s,.Commit { text:"logins" },draw_chrome,on_intent)
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-        assert s.palette.count() == 3 && s.palette.row(0).id == 100
+        assert s.palette.count() == 4 && s.palette.row(0).id == 100
+        assert s.palette.row(3).command == "previewLogins"
         scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
         assert s.palette.cursor() == 1 && s.palette.search.scope == 0
         scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
@@ -306,6 +307,28 @@ test "logins cycles approved sites and sends the selected revision without navig
         if current { assert cmd.name == "showExtension" && cmd.id == 100 && cmd.value == "204" }
         else { assert cmd.name == "switchExtension" && cmd.id == 32 && cmd.value == "203" }
         s.outbox.clear()
+    }
+    scene.close()
+}
+
+test "account commands reach the host once through the palette without credentials or a URL" {
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for term in ["try artery logins","browser passkey access"] {
+        let s = draft_window(1)
+        s.mac_passwords = true
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:term.clone() },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        let cmd = s.outbox[1]
+        assert cmd.name == (if term == "try artery logins" { "previewLogins" } else { "browserPasskeys" })
+        assert cmd.id == 0 && cmd.value.is_empty()
     }
     scene.close()
 }

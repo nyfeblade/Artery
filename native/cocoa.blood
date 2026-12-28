@@ -16,7 +16,31 @@ pub struct Rect { x:f64, y:f64, w:f64, h:f64 }
 @repr(C)
 pub struct Point { x:f64, y:f64 }
 
+@derive(Copy)
+@repr(C)
+pub struct KeychainRef { raw:u64 = 0 }
+
+@derive(Copy)
+@repr(C)
+pub struct KeychainLength { length:u32 = 0 }
+
 extern service Apple {
+    // The preview owns a short-lived test keychain. No default keychain,
+    // search-list or item enumeration calls are bound.
+    fn create_keychain(@ptr path:[u8],size:u32,@ptr key:[u8],prompt:bool,access:u64,mut result:KeychainRef) -> i32 = "SecKeychainCreate"
+    fn delete_keychain(chain:Cocoa) -> i32 = "SecKeychainDelete"
+    fn store_login(chain:Cocoa,service_size:u32,@ptr service:[u8],user_size:u32,@ptr user:[u8],size:u32,@ptr password:[u8],mut item:KeychainRef) -> i32 = "SecKeychainAddGenericPassword"
+    fn read_login(item:Cocoa,kind:u64,attributes:u64,mut size:KeychainLength,mut bytes:KeychainRef) -> i32 = "SecKeychainItemCopyContent"
+    fn free_login(attributes:u64,bytes:u64) -> i32 = "SecKeychainItemFreeContent"
+    @objc("initWithBytes:length:encoding:") fn login_value(raw:Cocoa,bytes:u64,size:u64,encoding:u64) -> Option<Cocoa>
+    fn current_task(allocator:u64) -> Option<Cocoa> = "SecTaskCreateFromSelf"
+    fn entitlement(task:Cocoa,name:Cocoa,error:u64) -> Option<Cocoa> = "SecTaskCopyValueForEntitlement"
+    @objc_class("ASAuthorizationWebBrowserPublicKeyCredentialManager") fn passkey_class() -> ObjcClass
+    @objc("authorizationStateForPlatformCredentials") fn passkey_state(manager:Cocoa) -> i64
+    @objc("requestAuthorizationForPublicKeyCredentials:") fn ask_passkeys(manager:Cocoa,reply:objc.ObjcBlock<fn(i64) -> ()>)
+    @objc("loadHTMLString:baseURL:") fn load_form(web:Cocoa,html:Cocoa,url:Cocoa) -> Option<Cocoa>
+    @objc_class("NSMutableDictionary") fn argument_class() -> ObjcClass
+    @objc("setObject:forKey:") fn argument(dict:Cocoa,value:Cocoa,key:Cocoa)
     @c_symbol("artery_media_request") fn capture_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
     fn add_capture(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
     @objc("webView") fn frame_view(frame:Cocoa) -> Option<Cocoa>

@@ -74,6 +74,46 @@ priv fn other_view(app:Cocoa,loop_ref:Cocoa,config:Cocoa,base:str,stage:str)
     read_fixture(app,loop_ref,view,base,stage)
 }
 
+// Use a disposable regular WebKit store and a separate private store. Each
+// visit gets a fresh view, so session storage must never follow it.
+priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let id = Apple.new_uuid(Apple.uuid_class())
+    let pool = Apple.pool()
+    let regular = LoadCheck.isolated(Apple.store_class(),id)
+    for stage in ["storage-write","storage-private","storage-read"] {
+        let temporary = stage == "storage-private"
+        let cfg = Apple.make(Apple.config_class())
+        if !temporary { Apple.use_store(cfg,regular) }
+        configure_browser_config(cfg,temporary)
+        assert Apple.persistent(Apple.store(cfg)) != temporary
+        let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:480.0,h:360.0 },cfg)
+        read_fixture(app,loop_ref,web,local,stage)
+        Apple.release(web)
+        Apple.release(cfg)
+    }
+    Apple.drain(pool)
+    tick(loop_ref,app)
+    let key = Apple.selector(c"arteryStorageDiscarded")
+    // Cache writes can outlive the view. Wait for WebKit to release its
+    // last reference, retrying only this disposable store and never the default.
+    let end = Apple.clock(8)+8000000000
+    loop {
+        set_associated_number(app,key,0)
+        let reply = Apple.cancel_reply({ error =>
+            set_associated_number(app,key,if error == 0 { 1 } else { 2 })
+        })
+        LoadCheck.discard(Apple.store_class(),id,reply)
+        objc.block_release(move reply)
+        while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
+        if associated_number(app,key) == 1 { break }
+        assert Apple.clock(8) < end
+        for _ in 0..5 { tick(loop_ref,app) }
+    }
+    Apple.associate(app,key,.None,1)
+    std.sys.Stdio.eprintln("PASS IndexedDB, Cache Storage, cookies and localStorage survived a new view, sessionStorage stayed local, private store isolated and test store removed")
+}
+
 // Exercise the production tab model while two real documents are live.
 // The fixture reports the same field, selection and scroll offset after
 // every resize. No keyboard events, script injection or system focus.
@@ -1209,8 +1249,107 @@ priv fn check_tab_organize_and_markdown(app:Cocoa,loop_ref:Cocoa,local:str,targe
     std.sys.Stdio.eprintln("PASS Close Duplicate Tabs and Sort Tabs by Domain preserved live editor, rewound cleanly and copied Markdown link")
 }
 
+priv fn check_account_callbacks() needs { Apple,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(Window {}),false)
+    for name in ["previewLogins","browserPasskeys"] {
+        b.act(Request { name:name.clone(),id:1 })
+        b.act(Request { name:name.clone(),value:"https://example.invalid" })
+        b.temporary = true
+        b.act(Request { name:name.clone() })
+        b.temporary = false
+        b.recovery = 1
+        b.act(Request { name:name.clone() })
+        b.recovery = 0
+        assert b.accounts.ticket == 0 && b.notice.is_empty()
+    }
+    let tag = Apple.selector(c"arteryAccountTicket")
+    for phase in [AccessPhase.Choosing,AccessPhase.Submitting] {
+        b.accounts = AccountAccess { phase,ticket:2,tab:b.active,choice:1 }
+        set_associated_number(b.window,tag,2)
+        assert !accept_account_reply(b.window,1,1)
+        let result = if phase is .Choosing { 3u64 } else { 1u64 }
+        assert accept_account_reply(b.window,2,result)
+        assert !accept_account_reply(b.window,2,1)
+        if phase is .Submitting { b.active += 1 }
+        b.poll_accounts()
+        assert b.accounts.ticket == 0 && b.notice.is_empty()
+        assert !accept_account_reply(b.window,2,1)
+    }
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS account commands denied payloads, private and recovery contexts, cancellation, stale tabs and repeated callbacks")
+}
+
+priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    assert !passkey_entitled()
+    let .Some(vault) = demo_vault() else { std.sys.Stdio.eprintln("FAIL demo keychain unavailable"); assert false; return }
+    let invalid = vault.password(0).is_none() && vault.password(3).is_none()
+    let first = vault.password(1)
+    let second = vault.password(2)
+    assert vault.destroy() && invalid
+    let .Some(a) = first else { assert false; return }
+    let .Some(b) = second else { assert false; return }
+    let good = read_string(a,64) == "synthetic-personal" && read_string(b,64) == "synthetic-studio"
+    Apple.release(a)
+    Apple.release(b)
+    assert good
+    std.sys.Stdio.eprintln("PASS isolated Keychain write / read / delete and passkey entitlement guard")
+    for scenario in 0..9 {
+        let choice = if scenario > 2 { 1u64 } else { scenario }
+        let .Some(preview) = new_preview() else { assert false; return }
+        let deadline = Apple.clock(8)+8000000000
+        while !preview.ready() && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        assert preview.ready()
+        let mutation = match scenario {
+            3 => "document.forms[0].action='https://other.invalid/session'",
+            4 => "document.forms[0].elements[1].type='text'",
+            5 => "document.forms[0].elements[0].value='existing@example.invalid'",
+            6 => "document.body.append(document.createElement('form'))",
+            7 => "document.forms[0].elements[1].hidden=true",
+            8 => "document.forms[0].elements[1].autocomplete='new-password'",
+            _ => ""
+        }
+        if !mutation.is_empty() {
+            assert probe_reader_dom(app,loop_ref,preview.web,app,"$mutation;return 1") == 1
+        }
+        let key = Apple.selector(c"arteryDemoTest")
+        set_associated_number(app,key,0)
+        let reply = Apple.object_error_handler({ value,error =>
+            let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) && Apple.value(Cocoa { raw:value }) == 1
+            set_associated_number(app,key,if ok { 1 } else { 2 })
+        })
+        assert !preview.submit(3,reply)
+        let started = preview.submit(choice,reply)
+        if choice != 0 { assert !preview.submit(choice,reply) }
+        objc.block_release(move reply)
+        assert started == (choice != 0)
+        if started {
+            while associated_number(app,key) == 0 && Apple.clock(8) < deadline { tick(loop_ref,app) }
+            assert associated_number(app,key) == (if scenario > 2 { 2u64 } else { 1u64 })
+        } else { assert associated_number(app,key) == 0 }
+        let verify = if scenario == 5 { "return +(document.forms[0].elements[0].value==='existing@example.invalid' && !document.forms[0].elements[1].value)" }
+            else { "return +(!document.forms[0].elements[0].value && !document.forms[0].elements[1].value)" }
+        assert probe_reader_dom(app,loop_ref,preview.web,app,verify) == 1
+        preview.retire()
+    }
+    std.sys.Stdio.eprintln("PASS offline login cancellation, two Keychain account choices, one submission per choice")
+    std.sys.Stdio.eprintln("PASS demo refused changed action, wrong type, previous input, extra form, hidden and new-password fields")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
+    if root == "--login-preview" {
+        provide { std.Unsafe } {
+            provide { Apple,LoadCheck,objc.BlockSys,objc.DarwinBlockRuntime } {
+                let pool = Apple.pool()
+                defer Apple.drain(pool)
+                let app = Apple.app(Apple.application_class())
+                check_background(app)
+                check_preview(app,LoadCheck.current(Apple.class_named(c"NSRunLoop")))
+            }
+        }
+        return
+    }
     let profiles = std.sys.Env.arg(2) ?? ""
     assert profiles.starts_with("/") && profiles.ends_with("/profiles")
     let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0
@@ -1296,6 +1435,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             apply_ads(config,.None)
             assert installed_ads(Apple.configuration(web)).is_none()
             read_fixture(app,loop_ref,web,local,"after")
+            check_account_callbacks()
+            check_storage(app,loop_ref,local)
+            other_view(app,loop_ref,config,local,"webauthn")
             check_trip(app,loop_ref,web,local)
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)

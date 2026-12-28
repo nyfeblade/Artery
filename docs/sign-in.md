@@ -2,6 +2,19 @@
 
 **Use test sites and synthetic accounts only.** A sandboxed Mac build ran a test extension on a local page. A single scripted button press completed the test form for either of two accounts. No production vault, password saving, MFA, trusted account picker or passkey ceremony has passed. Keep using your existing browser for sensitive sign-ins.
 
+## Artery Logins review
+
+The [0.74 preview](blood-host.md#artery-logins-preview) is a separate Artery experiment. It has no import function or access to an existing password manager. Keep existing accounts in their current manager.
+
+| Boundary | Current behavior | Required before personal use |
+| --- | --- | --- |
+| Account selection | The [native picker](../native/logins.blood) accepts no URL, username or tab ID. Its window ticket changes between selection and submission. A late result cannot authorize another selection. | Test focus changes, cancellation, tab closure and accessibility in a signed foreground build. Prove that a page cannot imitate or initiate a trusted choice. |
+| Storage | The [temporary adapter](../native/test_vault.blood) uses deprecated file-based APIs solely for disposable fixtures. It reads only item references returned by its own two inserts. A failed read or cleanup blocks submission. Synthetic files may remain after a crash. | Design a provisioned app-specific [data protection Keychain](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) adapter. Review access control, user presence, locking, signed upgrades, recovery, updates, deletion and interrupted writes. Keep secret operations off the main thread. |
+| Form | The [fixed offline form](../native/login_preview.blood) accepts a single top-level POST action. Named arguments carry the dummy values. The fixture confirms the pair and clears the fields. The browser never runs this code on a live tab. | Recheck the complete HTTPS origin, navigation revision, top frame, TLS, account match and explicit user intent immediately before filling. Test redirects, frames, overlays, edited fields, multiple forms, password changes, MFA, and extension access. Any script on a real site may read filled fields, even when the fill script runs in an isolated world. |
+| Passkeys | The [permission command](../native/passkeys.blood) checks the signature before requesting access. WebKit handles site challenges. The ad-hoc build never asks the OS to unlock a provider. | Review signed provisioning, user denial and revocation. Verify actual registration, authentication and cancellation with a controlled relying party and test accounts. Never copy provider private keys. |
+
+Independent security review and a tested recovery path are prerequisites for personal data. Keep account identifiers and secrets out of palette indexing, profile files, diagnostics, crash reports, clipboard and Rewind snapshots. Treat the [offscreen results](blood-host.md#074-verification) as evidence for this fixture only.
+
 ## Standalone Blood host
 
 Artery Blood 0.21.0 introduced a [site extension workflow](blood-host.md#extensions-for-one-site). It uses Browse and ⌘K. The sandboxed Blood fixture exercised both sample accounts, a real extension popup and revocation on a host change. [Two official Bitwarden packages](results/blood-host/0.21/manifests.log) reached the native permission sheet and were canceled there. The older startup experiments below used the Swift test host. Artery Blood 0.26.0 also implements [Mac app sign-in](blood-host.md#web-links-and-app-sign-in).

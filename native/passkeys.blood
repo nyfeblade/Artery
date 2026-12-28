@@ -1,0 +1,35 @@
+namespace artery
+
+// Arbitrary relying parties require a browser entitlement. Check the
+// running signature, never an Info.plist flag or a page's feature probe.
+fn passkey_entitled() -> bool needs { Apple } {
+    let .Some(task) = Apple.current_task(0) else { return false }
+    defer Apple.dispose(task)
+    let key = apple_string("com.apple.developer.web-browser.public-key-credential")
+    defer Apple.release(key)
+    let .Some(value) = Apple.entitlement(task,key,0) else { return false }
+    defer Apple.dispose(value)
+    Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
+}
+
+fn passkey_message(state:i64) -> str {
+    if state == 0 { "Browser passkey access allowed" }
+    else if state == 1 { "Browser passkey access denied" }
+    else { "Browser passkey access unavailable" }
+}
+
+// This requests permission only. The site still initiates WebAuthn in
+// WebKit. Artery never enumerates credentials or copies private keys.
+fn request_passkeys(manager:Cocoa) needs { Apple,objc.BlockRuntime } {
+    // A completion can arrive off the AppKit thread or after the window
+    // closes. Publish only an atomic number on this one request's manager.
+    let target = Apple.retain(manager)
+    let key = Apple.selector(c"arteryAuthorization")
+    let reply = Apple.sheet_handler({ state =>
+        let value = if state == 0 { 1u64 } else if state == 1 { 2u64 } else { 3u64 }
+        Apple.attach(target,key,Apple.number(Apple.number_class(),value),769)
+        Apple.release(target)
+    })
+    Apple.ask_passkeys(manager,reply)
+    objc.block_release(move reply)
+}

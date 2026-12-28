@@ -118,6 +118,8 @@ Version 0.72.0 adds [Tab Organization (`Close Duplicate Tabs`, `Sort Tabs by Dom
 
 Version 0.73.0 [protects live copies during duplicate cleanup and speeds up domain sorting](blood-host.md#073-verification). Test detached WebKit against same-URL pages with different state. Keep the tab and its document alive whenever a check is inconclusive. Further work includes checking custom editors and applying similar safeguards to other bulk actions.
 
+Version 0.74.0 adds a [Keychain-backed offline login preview](blood-host.md#074-verification). The next milestone is independent [credential storage and sign-in review](sign-in.md#artery-logins-review), then two synthetic accounts on a controlled HTTPS site. Test passkey registration and authentication separately on an appropriately signed build. Keep personal accounts and imports disabled.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

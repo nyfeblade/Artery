@@ -473,11 +473,11 @@ test "logins prefers the current document, exact origin and most recent approved
     ]
     let search = build_search(s,Library {},false,0)
     search.filter("  LoGiNs  ")
-    assert search.logins && search.order.len() == 5
+    assert search.logins && search.order.len() == 6
     assert search.result(0).command == "showExtension" && search.result(0).id == active && search.result(0).url == "13"
     assert search.result(1).id == same && search.result(1).hint == "Tab 2"
     assert search.result(2).id == recent && search.result(3).id == old
-    assert search.result(4).command == "passwords"
+    assert search.result(4).command == "passwords" && search.result(5).command == "previewLogins"
     search.filter("logins   EXAMPLE.ORG")
     assert search.order.len() == 4 && search.result(0).id == old
     search.filter("logins example.org:8443")
@@ -509,8 +509,8 @@ test "logins offers only live complete origins and explicit setup or Passwords c
     ]
     let search = build_search(s,Library {},false,4)
     search.filter("logins")
-    assert search.order.len() == 2 && search.result(0).command == "passwords"
-    assert search.result(1).command == "addExtension"
+    assert search.order.len() == 3 && search.result(0).command == "passwords"
+    assert search.result(1).command == "addExtension" && search.result(2).command == "previewLogins"
     search.filter("logins example")
     assert search.order.is_empty()
     search.scope = 0
@@ -525,5 +525,22 @@ test "logins offers only live complete origins and explicit setup or Passwords c
         assert hidden.order.len() == 1 && hidden.result(0).command == "passwords"
         hidden.filter("logins example")
         assert hidden.order.is_empty()
+    }
+}
+
+test "offline account preview and browser passkey permission take no page input" {
+    for mode in 0..5 {
+        let s = Chrome { mac_passwords:mode != 1,private_mode:mode == 2,sign_in:mode == 3,recovery:if mode == 4 { 1 } else { 0 } }
+        let search = build_search(s,Library {},false,0)
+        for term in ["try artery logins","browser passkey access"] {
+            search.filter(term)
+            let expected = if term == "try artery logins" { "previewLogins" } else { "browserPasskeys" }
+            if mode == 0 {
+                let row = search.result(0)
+                assert row.command == expected && row.id == 0 && row.url.is_empty() && row.source == 4
+            } else {
+                for row in search.rows { assert row.command != expected }
+            }
+        }
     }
 }

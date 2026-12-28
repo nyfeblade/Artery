@@ -37,4 +37,20 @@ sed '/"@indirect"/a\
     cd "$root"
     blood build artery.main --frozen -o "$root/check"
 )
+# Run the synthetic Keychain and WebKit login in its own sandbox. This
+# entry point never creates a window or reads the user's browser profile.
+login="$root/ArteryLoginCheck.app"
+mkdir -p "$login/Contents/MacOS"
+cp "$root/check" "$login/Contents/MacOS/ArteryLoginCheck"
+cat > "$login/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.artery.login-check</string>
+<key>CFBundleExecutable</key><string>ArteryLoginCheck</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSBackgroundOnly</key><true/>
+</dict></plist>
+PLIST
+codesign --force --sign - --entitlements native/Artery.entitlements "$login"
+"$login/Contents/MacOS/ArteryLoginCheck" --login-preview
 python3 tests/detached_webkit.py "$root/check" "$root/rules"

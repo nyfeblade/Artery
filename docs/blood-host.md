@@ -1,4 +1,4 @@
-# Artery Blood 0.73.0 for macOS
+# Artery Blood 0.74.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -163,9 +163,17 @@ The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmar
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
 
+## Artery Logins preview
+
+In a regular window, press **⌘K** and choose **Try Artery Logins**. Check the test address, then click either example account to sign in once. Cancel is the default. The result appears as a brief notification. The preview never asks you to type or import a password. It is unavailable in private, recovery and system sign-in windows.
+
+This is an offline demo. The account picker belongs to Artery. It cannot accept a destination from a page or a command. Selecting an account creates two synthetic records in a temporary macOS Keychain, reads the selected record by its item reference and deletes the store before passing the result to WebKit. A separate, nonpersistent view runs a fixed form at the reserved address `https://login.artery.invalid/sign-in`. It checks the account pair locally and cancels network submission. No tab receives the credentials. Real sites, imports and persistent account storage remain outside this preview.
+
+**⌘K → Browser Passkey Access** checks the app signature. The ad-hoc build reports that Apple approval is required for browser access. On an entitled build the command can check or request user permission through AuthenticationServices. Website WebAuthn challenges stay with WebKit. Permission alone does not establish that a passkey works.
+
 ## Find an approved site
 
-In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app and extension setup appear below the sites when available.
+In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app, extension setup and offline Artery Logins preview appear below the sites when available.
 
 Type `logins example.org` to filter by host, or include a port as in `logins example.org:8443`. Exact matches take priority over partial matches. Check the full site and tab number before pressing Return. **Tab** and **Shift-Tab** cycle through results. **Return** opens the selected extension action. Use [autofill](#autofill-with-a-site-extension) separately. A reload, closed tab or changed selection can invalidate the choice.
 
@@ -365,6 +373,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.74 verification
+
+Artery Blood 0.74.0 (build 59) adds [Try Artery Logins](#artery-logins-preview) and a passkey permission check. Tests ran without browser windows or personal accounts.
+
+- The [sandboxed login check](results/blood-host/0.74/detached.log) used the release entitlements and a separate background-only bundle. It stored two dummy records in an isolated macOS Keychain, retrieved each, rejected unknown selections and deleted the store. In a detached WebKit form each choice submitted once. Six altered forms failed, including a hidden password field, an existing username and a different action origin. No HTTP login request was made.
+- The [WebKit checks](results/blood-host/0.74/detached.log) read IndexedDB, Cache Storage, a cookie and localStorage from a second regular view. A private view had separate data. Session storage stayed with its tab. Two reads of a cacheable resource hit the loopback server once. These checks cover new views within one process. They do not measure retention after restart or service worker behavior.
+- The local signature lacked browser passkey access. A localhost page canceled WebAuthn creation and assertion before dispatch. Both calls returned `AbortError`. No authenticator, provider account or permission prompt was used. Successful passkey creation and authentication remain untested.
+- The [core checks](results/blood-host/0.74/core.log) cover palette dispatch on both Blood runners. [Binary inspection](results/blood-host/0.74/linkage.txt) records the linked frameworks and signing mode. Native sheet clicks, window focus and VoiceOver still need foreground testing.
 
 ## 0.73 verification
 

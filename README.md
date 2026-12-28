@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.73.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.74.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -51,6 +51,8 @@ If several numbered jumps or **⇧⌘]** and **⇧⌘[** presses arrive together
 Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.md#new-tab-and-appearance) includes Horizon, Ribbon, Bloom, Axis and two launch film stills. The Blood build uses the Split wordmark. Both Mac targets use its red initial in the Dock.
 
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
+
+Open **⌘K → Try Artery Logins** in a regular window for an [offline sign-in preview](docs/blood-host.md#artery-logins-preview). Choose one of two test accounts. Artery reads a dummy password from a disposable macOS Keychain and submits a built-in test form. Your open tabs and saved accounts stay separate. **Browser Passkey Access** checks the build’s eligibility. Real account storage, website fill and passkey sign-in are still unverified.
 
 Press **⌥⌘P** or type **passwords** in ⌘K to [open Apple Passwords](docs/blood-host.md#open-passwords). Artery sends no page address or search term to the app. Unlocking and browsing saved accounts happen in Passwords.
 

@@ -17,6 +17,81 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
+STORAGE = ("storage-write", "storage-private", "storage-read")
+WEBAUTHN_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-webauthn</title>
+<script>
+(async () => {
+    if (!isSecureContext || !window.PublicKeyCredential || !navigator.credentials) throw Error("unavailable");
+    const challenge = crypto.getRandomValues(new Uint8Array(32));
+    // Cancel before either call. Never show a system picker, create a key
+    // or ask an authenticator to look up even a synthetic account.
+    const controller = new AbortController();
+    controller.abort();
+    const signal = controller.signal;
+    const register = {
+        challenge,
+        rp: {name: "Artery fixture", id: "localhost"},
+        user: {id: new Uint8Array([1]), name: "test@example.invalid", displayName: "Test account"},
+        pubKeyCredParams: [{type: "public-key", alg: -7}]
+    };
+    for (const action of ["create", "get"]) {
+        const publicKey = action === "create" ? register : {challenge, rpId: "localhost"};
+        try {
+            await navigator.credentials[action]({publicKey, signal});
+            throw Error("unexpected success");
+        } catch (e) {
+            if (e.name !== "AbortError") throw e;
+        }
+    }
+    document.title = "ready-webauthn";
+})().catch(e => document.title = "webauthn-failed-" + e.name);
+</script>"""
+STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</title>
+<script>
+(async () => {
+    const stage = location.pathname.slice(1);
+    const writing = stage === "storage-write";
+    const db = await new Promise((resolve,reject) => {
+        const open = indexedDB.open("ArterySynthetic",1);
+        open.onupgradeneeded = () => open.result.createObjectStore("records");
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+    });
+    const value = await new Promise((resolve,reject) => {
+        const tx = db.transaction("records", writing ? "readwrite" : "readonly");
+        const store = tx.objectStore("records");
+        if (writing) store.put("indexed","key");
+        const request = store.get("key");
+        tx.oncomplete = () => resolve(request.result);
+        tx.onabort = () => reject(tx.error);
+    });
+    db.close();
+    const cache = await caches.open("ArterySyntheticCache");
+    if (writing) {
+        await cache.put("/offline",new Response("cached"));
+        localStorage.setItem("stored","local");
+        sessionStorage.setItem("temporary","tab");
+        document.cookie = "synthetic=cookie; path=/; SameSite=Strict";
+        for (let i=0; i<2; i++) {
+            const res = await fetch("/storage-asset");
+            if (await res.text() !== "asset") throw Error("resource");
+        }
+    }
+    const hit = await cache.match("/offline");
+    const offline = hit && await hit.text();
+    const local = localStorage.getItem("stored");
+    const cookie = document.cookie.includes("synthetic=cookie");
+    if (stage === "storage-private") {
+        if (value !== undefined || hit || local || cookie) throw Error("private");
+        await cache.put("/offline",new Response("private"));
+        localStorage.setItem("stored","private");
+    } else if (value !== "indexed" || offline !== "cached" || local !== "local" || !cookie) {
+        throw Error("persistent");
+    }
+    if (sessionStorage.getItem("temporary") !== (writing ? "tab" : null)) throw Error("session");
+    document.title = "ready-" + stage;
+})().catch(e => document.title = "storage-failed-" + e.name);
+</script>"""
 UNSENT = ("cancelled", "replaced", "rewind-idle", "shelf-4", "shelf-5")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
@@ -170,7 +245,7 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "route-work"
         elif stage.startswith("route-work") and not name:
             return self.send_error(400)
-        if stage not in PAGES + TRIP + ZOOMS + UNSENT + ("passage", "queued", "signin", "signin?locked", "signin?private"):
+        if stage not in PAGES + TRIP + ZOOMS + UNSENT + STORAGE + ("storage-asset", "webauthn", "passage", "queued", "signin", "signin?locked", "signin?private"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -182,7 +257,14 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             return
         mime = "text/html"
-        if stage.startswith("signin") and host == ads and not name:
+        if stage == "webauthn" and host == origin and not name:
+            data = WEBAUTHN_HTML
+        elif stage in STORAGE and host == origin and not name:
+            data = STORAGE_HTML
+        elif stage == "storage-asset" and host == origin and not name:
+            data = b"asset"
+            mime = "text/plain"
+        elif stage.startswith("signin") and host == ads and not name:
             data = SIGNIN
         elif stage == "passage" and host == origin and name in QUOTES:
             data = EDITOR if name == "draft" else ARTICLE
@@ -278,7 +360,7 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", mime)
         self.send_header("Access-Control-Allow-Origin", f"http://{origin}")
-        self.send_header("Cache-Control", "max-age=3600" if stage in ("nav-1", "nav-2", "nav-3") else "no-store")
+        self.send_header("Cache-Control", "max-age=3600" if stage in ("nav-1", "nav-2", "nav-3", "storage-asset") else "no-store")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -342,6 +424,7 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("sleep-clean", "site", "")] = 2
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1
@@ -396,6 +479,7 @@ def main():
     if hits != expected:
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
+    print("PASS two HTTP cache reads requested the resource once")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")

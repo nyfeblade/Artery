@@ -1,0 +1,120 @@
+namespace artery
+
+// The only login document we can create. No address parameter, no network
+// subresources, no external form action and no shared website data store.
+priv fn offline_form() -> str {
+    r#"<!doctype html><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <form method="post" action="/session" autocomplete="off">
+      <input name="username" type="email" autocomplete="username" required>
+      <input name="password" type="password" autocomplete="current-password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <script>
+      const form = document.forms[0];
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const user = fields.get('username'), secret = fields.get('password');
+        const accepted = (user === 'alex@example.invalid' && secret === 'synthetic-personal') ||
+                         (user === 'studio@example.invalid' && secret === 'synthetic-studio');
+        form.reset();
+        if (accepted) form.dataset.accepted = 'yes';
+      }, {once:true});
+      document.title = 'ready-login-preview';
+    </script>"#
+}
+
+pub struct LoginPreview {
+    priv web:Cocoa
+    priv submitted:bool = false
+    priv origin:str
+}
+
+fn new_preview() -> Option<LoginPreview> needs { Apple } {
+    let origin = "https://login.artery.invalid/sign-in"
+    let text = apple_string(origin)
+    defer Apple.release(text)
+    let .Some(url) = Apple.parse(Apple.url_class(),text) else { return .None }
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    configure_browser_config(config,true)
+    let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:420.0,h:300.0 },config)
+    let html = apple_string(offline_form())
+    defer Apple.release(html)
+    if Apple.load_form(web,html,url).is_none() { Apple.release(web); return .None }
+    .Some(LoginPreview { web,origin })
+}
+
+fn LoginPreview.retire(move preview:LoginPreview) needs { Apple } {
+    Apple.stop(preview.web)
+    Apple.release(preview.web)
+}
+
+fn LoginPreview.ready(preview:LoginPreview) -> bool needs { Apple } {
+    let web = preview.web
+    if preview.submitted || Apple.loading(web) || Apple.event_window(web).is_some() ||
+        Apple.persistent(Apple.store(Apple.configuration(web))) { return false }
+    let .Some(url) = Apple.url(web) else { return false }
+    let .Some(title) = Apple.title(web) else { return false }
+    read_string(Apple.address(url),128) == preview.origin && read_string(title,64) == "ready-login-preview"
+}
+
+// Pass data as named arguments only. Validate and submit in one JS turn in
+// an isolated world. The fixture's submit handler confirms the actual pair.
+priv fn submit_preview_script() -> str {
+    r#"
+    if (window !== top || location.href !== 'https://login.artery.invalid/sign-in' ||
+        location.origin !== 'https://login.artery.invalid' || document.forms.length !== 1 ||
+        document.querySelector('iframe,frame,base')) return false;
+    const form = document.forms[0];
+    const [user, pass, send] = form.elements;
+    if (form.elements.length !== 3 || form.method !== 'post' || form.target ||
+        form.action !== location.origin + '/session' || form.dataset.accepted ||
+        !(user instanceof HTMLInputElement) || user.type !== 'email' || user.autocomplete !== 'username' ||
+        !(pass instanceof HTMLInputElement) || pass.type !== 'password' || pass.autocomplete !== 'current-password' ||
+        !(send instanceof HTMLButtonElement) || send.type !== 'submit' ||
+        send.hasAttribute('formaction') || send.hasAttribute('formmethod') || send.hasAttribute('formtarget')) return false;
+    for (const field of [user, pass, send]) {
+        const style = getComputedStyle(field);
+        if (field.value || field.readOnly || field.matches(':disabled') || field.closest('[inert],[hidden]') ||
+            field.getClientRects().length === 0 || style.visibility !== 'visible' || style.opacity === '0') return false;
+    }
+    try {
+        user.value = account;
+        pass.value = secret;
+        if (!form.checkValidity()) return false;
+        form.requestSubmit(send);
+        return form.dataset.accepted === 'yes';
+    } finally {
+        user.value = pass.value = '';
+    }"#
+}
+
+fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
+    let name = demo_name(choice)
+    if name.is_empty() || !preview.ready() { return false }
+    preview.submitted = true
+    let .Some(vault) = demo_vault() else { return false }
+    let password = vault.password(choice)
+    let removed = vault.destroy()
+    let .Some(value) = password else { return false }
+    defer Apple.release(value)
+    if !removed { return false }
+    let args = Apple.make(Apple.argument_class())
+    defer Apple.release(args)
+    let account = apple_string(name)
+    defer Apple.release(account)
+    let login_key = apple_string("account")
+    defer Apple.release(login_key)
+    let secret_key = apple_string("secret")
+    defer Apple.release(secret_key)
+    Apple.argument(args,account,login_key)
+    Apple.argument(args,value,secret_key)
+    let world = apple_string("dev.artery.login-preview")
+    defer Apple.release(world)
+    let body = apple_string(submit_preview_script())
+    defer Apple.release(body)
+    Apple.call_script(preview.web,body,args,.None,Apple.world(Apple.world_class(),world),reply)
+    true
+}

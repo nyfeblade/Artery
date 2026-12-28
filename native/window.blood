@@ -69,6 +69,7 @@ pub struct NativeWindow {
     extension_supported:bool = false
     files:Transfers
     pending:ExtensionImport = ExtensionImport {}
+    accounts:AccountAccess = AccountAccess {}
     fill:FillTarget = FillTarget {}
     open_editor:bool = false
     find_owner:u64 = 0
@@ -134,6 +135,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     clear_quote_reply(b.window)
     b.clear_sleep()
     b.clear_reader()
+    b.clear_accounts()
     b.end_settings("")
     b.end_export("")
     b.dismiss_sites()
@@ -288,6 +290,9 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
         b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,wait)
     }
+    if b.accounts.phase is .Loading { wait = std.num.min(16u64,wait) }
+    if b.accounts.phase is .Authorizing { wait = std.num.min(150u64,wait) }
+    wait = wait_until(wait,now,b.accounts.deadline)
     if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.export.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
         wait = std.num.min(150u64,wait)
@@ -310,6 +315,7 @@ pub fn NativeWindow.sync_page_zoom(mut b:NativeWindow,i:u64) needs { Apple } {
 }
 
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    if b.accounts.ticket != 0 { b.poll_accounts() }
     if b.ads.ticket != 0 { b.poll_ads() }
     if b.sleep.ticket != 0 { let _ = b.poll_sleep(Apple.clock(8)) }
     if b.reader.ticket != 0 { let _ = b.poll_reader(Apple.clock(8)) }
