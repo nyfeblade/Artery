@@ -1,7 +1,7 @@
 namespace artery
 
 // Sleep and bulk closing share one in-flight check per window. The
-// isolated WebKit world compares fields locally and returns only a bitmask.
+// isolated WebKit world returns a risk mask or a clean page's scroll position.
 // An uncertain result must never authorize discarding a live document.
 priv const TAB_CHECK_NS: u64 = 500000000
 
@@ -63,7 +63,10 @@ priv fn sleep_probe_source() -> str {
             }
         }
     }
-    return mask;
+    if (mask || history.scrollRestoration === 'manual') return mask;
+    // Leave the low three bits for safety flags. Never return field values.
+    const y = Math.max(0, Math.round(window.scrollY));
+    return Number.isSafeInteger(y) && y < 67108864 ? y * 8 : 4;
     "#
 }
 
@@ -71,6 +74,7 @@ pub fn clear_sleep_probe(observer:Cocoa) needs { Apple } {
     Apple.associate(observer,Apple.selector(c"arterySleepTicket"),.None,1)
     Apple.associate(observer,Apple.selector(c"arterySleepDone"),.None,1)
     Apple.associate(observer,Apple.selector(c"arterySleepResult"),.None,1)
+    Apple.associate(observer,Apple.selector(c"arterySleepScroll"),.None,1)
 }
 
 pub fn receive_sleep_result(observer:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
@@ -79,7 +83,11 @@ pub fn receive_sleep_result(observer:Cocoa,ticket:u64,value:u64,error:u64) -> bo
         associated_number(observer,Apple.selector(c"arterySleepDone")) == ticket { return false }
     let mask = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
         let raw = Apple.value(Cocoa { raw:value })
-        if raw <= 4 { raw } else { 4u64 }
+        if raw <= 4 { raw }
+        else if raw < 536870912 && raw % 8 == 0 {
+            set_associated_number(observer,Apple.selector(c"arterySleepScroll"),raw/8)
+            0u64
+        } else { 4u64 }
     } else { 4u64 }
     set_associated_number(observer,Apple.selector(c"arterySleepResult"),mask+1)
     set_associated_number(observer,Apple.selector(c"arterySleepDone"),ticket)
@@ -324,12 +332,14 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         }
     }
     let out = SleepOutcome {}
+    let held = b.held_restores()
     let retire:Vec<u64> = []
     let pins = b.pins_for_check()
     let positions = Map.new<u64,u64>()
     for i in 0..b.pages.len() { positions.insert(b.pages[i].id,i) }
     for probe in b.sleep.probes {
         let code = associated_number(probe.observer,Apple.selector(c"arterySleepResult"))
+        let offset = associated_number(probe.observer,Apple.selector(c"arterySleepScroll"))
         clear_sleep_probe(probe.observer)
         let .Some(i) = positions.get_cloned(probe.id) else { continue }
         let page = b.pages[i]
@@ -343,6 +353,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         if !still_eligible { out.other += 1; continue }
         let mask = if code == 0 { 4u64 } else { code-1 }
         if sleep_safe(mask) {
+            if b.sleep.closing.is_none() && !b.dormant.save(page,held,offset) { out.other += 1; continue }
             retire.push(probe.id)
             out.slept += 1
         } else {
@@ -358,7 +369,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         b.finish_tab_close(plan,retire)
         return .None
     }
-    if !retire.is_empty() { b.retire_ids(retire) }
+    if !retire.is_empty() { b.retire_views(retire) }
     b.notify(sleep_notice(out))
     b.dirty = true
     .Some(out)

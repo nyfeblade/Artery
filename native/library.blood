@@ -44,6 +44,7 @@ pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) nee
         if !message.is_empty() { w.invalidate_bookmarks(); b.library_menu_dirty = true }
     } else if link_index(w.library.history,url) is .Some(i) {
         let _ = w.library.history.try_remove(i)
+        b.clear_wake_states()
         message = "Visit removed"
     }
     std.hot.box_put(b.handle,move w)
@@ -83,7 +84,7 @@ pub fn NativeWindow.confirm_clear_history(mut b:NativeWindow) needs { Apple,objc
     if b.temporary { b.notify("No history in this window"); return }
     if b.clear_history_phase != 0 || Apple.sheet(b.window).is_some() { return }
     let alert = removal_alert("Clear Artery history?",
-        "This removes visits, recently closed tabs and Rewind history across all workspaces in this window. Open tabs, bookmarks, WebKit page navigation and site data stay on this Mac.",
+        "This removes visits, recently closed tabs and Rewind history across all workspaces in this window. Sleeping tabs will reopen at their saved URLs. Open tabs, bookmarks, live page navigation and site data stay on this Mac.",
         "Clear History")
     defer Apple.release(alert)
     let number = Apple.window_number(b.window)
@@ -120,6 +121,7 @@ pub fn NativeWindow.poll_clear_history(mut b:NativeWindow,mut profile:Profile) n
         if profile.pending { return }
         b.clear_history_phase = 0
         if profile.clear_all_history(b.handle) {
+            b.clear_wake_states()
             b.notify("History cleared")
             b.notice_kind = 1
         } else {

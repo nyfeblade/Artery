@@ -20,6 +20,9 @@ pub struct Surface {
     interrupted: bool = false
     retry: str = ""
     deferred: str = ""
+    resume_state: Option<Cocoa> = .None
+    resume_offset: u64 = 0
+    resume_url: str = ""
     committed: bool = false
     provisional: bool = false
     stored: bool = false
@@ -42,9 +45,9 @@ pub struct Surface {
     capture:PageCapture = PageCapture {}
 }
 
-// The view and its identity exist immediately. Hold only the first plain
-// browser GET while preparing rules. A new destination replaces it. Never
-// queue a request from the website, a body or a navigation delegate.
+// While preparing rules, hold the first browser GET or a same-tab restore.
+// A new destination replaces either. Never enqueue a request from the site,
+// a body or a navigation delegate.
 pub fn Surface.request_page(mut page:Surface,request:Cocoa,ads:AdBlock) needs { Apple } {
     if ads.waiting() && !page.committed && !page.provisional && !Apple.loading(page.view) {
         let .Some(url) = Apple.url(request) else { return }
@@ -52,18 +55,21 @@ pub fn Surface.request_page(mut page:Surface,request:Cocoa,ads:AdBlock) needs { 
         if read_string(method,16) != "GET" { return }
         let address = read_string(Apple.address(url),65536)
         if !restorable_address(address) { return }
+        page.clear_resume()
         page.deferred = move address
         page.failed = false
         page.retry = ""
         page.message = ""
         return
     }
+    page.clear_resume()
     page.deferred = ""
     let _ = Apple.navigate(page.view,request)
 }
 
-pub fn Surface.cancel_waiting(mut page:Surface) -> bool {
+pub fn Surface.cancel_waiting(mut page:Surface) -> bool needs { Apple } {
     if page.deferred.is_empty() { return false }
+    page.clear_resume()
     page.retry = move page.deferred
     page.deferred = ""
     page.failed = true
@@ -75,6 +81,14 @@ pub fn Surface.release_waiting(mut page:Surface,ads:AdBlock) needs { Apple } {
     if ads.enabled && installed_ads(Apple.configuration(page.view)).is_none() { return }
     let link = move page.deferred
     page.deferred = ""
+    if page.resume_state is .Some(state) {
+        // Setting interactionState starts the navigation itself.
+        page.resume_state = .None
+        if page.resume_offset != 0 { page.resume_url = move link }
+        Apple.restore_interaction(page.view,state)
+        Apple.release(state)
+        return
+    }
     if page_request(link) is .Some(request) { let _ = Apple.navigate(page.view,request) }
 }
 
@@ -95,6 +109,7 @@ pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
 }
 
 pub fn Surface.retire(move page:Surface) needs { Apple } {
+    page.clear_resume()
     invalidate_icon(page.observer)
     page.watch(false)
     if page.capture.granted != 0 || page.capture.devices != 0 { page.end_streams() }
@@ -135,6 +150,10 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
             invalidate_icon(page.observer)
             page.icon = .Waiting
             page.icon_ticket = 0
+        }
+        if page.resume_offset != 0 && (event == 2 || event == 3 || event == 6 || event == 11) {
+            if event == 2 { page.restore_scroll() }
+            page.clear_resume()
         }
         page.awaiting_title = false
         page.provisional = event == 4

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.94.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.95.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -52,7 +52,7 @@ Artery asks Blood UI to [synchronize the address bar with tab changes](docs/bloo
 
 Use **⌘1–⌘8** for the first eight tabs in order, starting with your pins. **⌘9** always goes to the last tab. Look for [shortcut hints in ⌘K](docs/blood-host.md#038-verification) or choose **Browse → Go to Tab**.
 
-Artery Blood briefly keeps recent pages ready for fast switching. To use less memory, choose **Browse → Memory Saver** or type **memory saver** in ⌘K. It keeps your live tabs and drafts and limits how many views stay ready to display. Want to explicitly free background WebKit processes on demand? Choose **Browse → Sleep Inactive Tabs** or type **sleep** in ⌘K to [put clean background tabs to sleep](docs/blood-host.md#060-verification) while automatically keeping pinned tabs, active splits, unsaved form edits and playing media live. See the [100-tab comparison](docs/blood-host.md#041-verification).
+Artery Blood briefly keeps recent pages ready for fast switching. To use less memory, choose **Browse → Memory Saver** or type **memory saver** in ⌘K. It keeps your live tabs and drafts and limits how many views stay ready to display. Want to explicitly free background WebKit processes on demand? Choose **Browse → Sleep Inactive Tabs** or type **sleep** in ⌘K to [put clean background tabs to sleep](docs/blood-host.md#wake-a-sleeping-tab) while automatically keeping pinned tabs, active splits, unsaved form edits and playing media live. When you return, Artery restores Back and Forward and tries to return you to the same spot on the page. See the [100-tab comparison](docs/blood-host.md#041-verification).
 
 If several numbered jumps or **⇧⌘]** and **⇧⌘[** presses arrive together, Artery opens just the destination. Skipped tabs stay asleep. Press **⌘K**, **⌘L** or **⌘T** and start typing while the page loads.
 

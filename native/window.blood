@@ -53,6 +53,7 @@ pub struct NativeWindow {
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
     sleep:SleepSweep = SleepSweep {}
+    dormant:SleepStore = SleepStore {}
     reader:ReaderRequest = ReaderRequest {}
     divider:Divider
     mounted_left:u64 = 0
@@ -158,6 +159,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
     b.clear_sleep()
+    b.dormant.clear()
     b.clear_reader()
     b.clear_accounts()
     b.end_settings("")
@@ -239,14 +241,22 @@ pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
     b.present()
 }
 
-// Address-only tabs stay cold until actually shown. Selection, split
+// Address-only and sleeping tabs stay cold until shown. Selection, split
 // restoration and a queued link all use the same first-load gate.
 fn NativeWindow.wake_tab(mut b:NativeWindow,id:u64,frame:Rect) needs { Apple } {
     if id == 0 || b.recovery != 0 || (id != b.active && id != b.split.other(b.active)) ||
         b.index(id).is_some() { return }
-    let .Some(request) = page_request(b.saved_link(id)) else { return }
+    let link = b.saved_link(id)
+    let .Some(request) = page_request(link) else { return }
     let i = b.make_view(id,frame)
-    b.pages[i].request_page(request,b.ads)
+    if b.dormant.take(id,link) is .Some(row) {
+        b.pages[i].deferred = move link
+        b.pages[i].resume_state = .Some(row.state)
+        b.pages[i].resume_offset = row.offset
+        b.pages[i].release_waiting(b.ads)
+    } else {
+        b.pages[i].request_page(request,b.ads)
+    }
     b.dirty = true
 }
 
@@ -257,7 +267,7 @@ fn NativeWindow.park_unstarted(mut b:NativeWindow,id:u64) needs { Apple } {
     if id == b.active || b.split.other(id) != 0 { return }
     let .Some(i) = b.index(id) else { return }
     let page = b.pages[i]
-    if page.deferred.is_empty() || page.committed || page.provisional || page.failed ||
+    if page.resume_state.is_some() || page.deferred.is_empty() || page.committed || page.provisional || page.failed ||
         page.opener != 0 || page.addon.is_some() || Apple.loading(page.view) || Apple.url(page.view).is_some() ||
         page.deferred != b.saved_link(id) { return }
     if b.pages.try_remove(i) is .Some(old) {
@@ -268,6 +278,7 @@ fn NativeWindow.park_unstarted(mut b:NativeWindow,id:u64) needs { Apple } {
 }
 
 fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
+    let _ = b.dormant.take(id,"")
     b.make_view(id,b.frame())
 }
 

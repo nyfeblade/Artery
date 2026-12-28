@@ -1,0 +1,134 @@
+namespace artery
+
+// WebKit's opaque state can contain sensitive history. Keep one +1 reference
+// per sleeping tab, local to the owning window. Never decode or persist it.
+priv const SLEEP_TAB_BYTES:u64 = 1048576
+priv const SLEEP_WINDOW_BYTES:u64 = 16777216
+priv const SLEEP_TAB_LIMIT:u64 = 256
+
+pub struct SleepRecord {
+    id:u64
+    address:str
+    state:Cocoa
+    offset:u64
+    bytes:u64
+}
+
+pub struct SleepStore {
+    rows:Vec<SleepRecord> = []
+    bytes:u64 = 0
+}
+
+@derive(Copy)
+pub struct HeldRestores {
+    count:u64 = 0
+    bytes:u64 = 0
+}
+
+// Count views waiting on content rules once per sweep.
+fn NativeWindow.held_restores(b:NativeWindow) -> HeldRestores needs { Apple } {
+    let held = HeldRestores {}
+    for page in b.pages {
+        if page.resume_state is .Some(state) {
+            held.bytes += Apple.byte_count(state)
+            held.count += 1
+        }
+    }
+    held
+}
+
+fn SleepStore.save(mut store:SleepStore,page:Surface,held:HeldRestores,offset:u64) -> bool needs { Apple } {
+    if store.rows.len()+held.count >= SLEEP_TAB_LIMIT || store.bytes+held.bytes >= SLEEP_WINDOW_BYTES ||
+        Apple.attached(page.observer,Apple.selector(c"arteryNoSleepState")).is_some() { return false }
+    let .Some(item) = Apple.history_item(Apple.history_list(page.view),0) else { return false }
+    let .Some(url) = Apple.url(item) else { return false }
+    if read_string(Apple.address(url),65536) != page.address { return false }
+    let .Some(state) = Apple.interaction_state(page.view) else { return false }
+    // The public API allows other representations. Keep the view alive
+    // if WebKit ever returns an object whose size we cannot bound.
+    if !Apple.kind(state,Apple.data_class()) { return false }
+    let bytes = Apple.byte_count(state)
+    if bytes == 0 || bytes > SLEEP_TAB_BYTES || bytes+store.bytes+held.bytes > SLEEP_WINDOW_BYTES { return false }
+    store.rows.push(SleepRecord { id:page.id,address:page.address.clone(),state:Apple.retain(state),offset,bytes })
+    store.bytes += bytes
+    true
+}
+
+// Transfer ownership once. An empty address unconditionally discards it.
+fn SleepStore.take(mut store:SleepStore,id:u64,address:str) -> Option<SleepRecord> needs { Apple } {
+    for i in 0..store.rows.len() {
+        if store.rows[i].id != id { continue }
+        let .Some(row) = store.rows.try_remove(i) else { return .None }
+        store.bytes -= row.bytes
+        if !address.is_empty() && row.address == address { return .Some(move row) }
+        Apple.release(row.state)
+        break
+    }
+    .None
+}
+
+fn SleepStore.clear(mut store:SleepStore) needs { Apple } {
+    for row in store.rows { Apple.release(row.state) }
+    store.rows = []
+    store.bytes = 0
+}
+
+fn Surface.clear_resume(mut page:Surface) needs { Apple } {
+    if page.resume_state is .Some(state) { Apple.release(state) }
+    page.resume_state = .None
+    page.resume_offset = 0
+    page.resume_url = ""
+}
+
+// Try exactly once on the first start/commit pair of the replacement view.
+// Respect an existing position and sites that manage their own scrolling.
+fn Surface.restore_scroll(page:Surface) needs { Apple } {
+    if page.resume_offset == 0 || page.resume_url.is_empty() || page.failed ||
+        associated_number(page.observer,Apple.selector(c"arteryFileDocument")) != 2 ||
+        Apple.loading(page.view) { return }
+    let script = apple_string(r#"
+        const untouched = () => location.href === expected && history.scrollRestoration === 'auto' &&
+            window.scrollY === 0 && window.scrollX === 0;
+        if (!untouched()) return;
+        // WebKit can reset scroll after didFinish. Wait for layout without
+        // delaying navigation. A detached view may never receive a frame.
+        const start = performance.now();
+        let interacted = false;
+        const cancel = () => { interacted = true; };
+        const events = ['wheel', 'pointerdown', 'keydown', 'scroll', 'pagehide'];
+        for (const event of events) addEventListener(event, cancel, true);
+        await new Promise(resolve => {
+            const timer = setTimeout(resolve, 80);
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+                clearTimeout(timer);
+                resolve();
+            }));
+        });
+        for (const event of events) removeEventListener(event, cancel, true);
+        if (!interacted && performance.now() - start < 500 && untouched()) {
+            window.scrollTo({top: offset, behavior: 'instant'});
+        }
+    "#)
+    let world = apple_string("dev.artery.sleep-check")
+    let args = Apple.make(Apple.argument_class())
+    let key = apple_string("expected")
+    let value = apple_string(page.resume_url)
+    let position = apple_string("offset")
+    defer Apple.release(position)
+    defer Apple.release(value)
+    defer Apple.release(key)
+    defer Apple.release(args)
+    defer Apple.release(world)
+    defer Apple.release(script)
+    Apple.argument(args,value,key)
+    Apple.argument(args,Apple.number(Apple.number_class(),page.resume_offset),position)
+    Apple.run_script(page.view,script,args,.None,Apple.world(Apple.world_class(),world),.None)
+}
+
+// A single history item or site cannot be removed from an opaque stack.
+// Keep ordinary tab URLs, including held loads, and drop all saved stacks.
+fn NativeWindow.clear_wake_states(mut b:NativeWindow) needs { Apple } {
+    if b.sleep.closing.is_none() && b.sleep.ticket != 0 { b.clear_sleep() }
+    b.dormant.clear()
+    for i in 0..b.pages.len() { b.pages[i].clear_resume() }
+}

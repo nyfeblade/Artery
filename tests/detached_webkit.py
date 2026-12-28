@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -403,6 +403,8 @@ class Fixture(BaseHTTPRequestHandler):
                     b"overlay while keeping the original document untouched beneath it.</p>"
                     b"<pre><code>let calm = true;</code></pre></article>"
                 )
+            elif stage == "sleep-article":
+                data = b"<!doctype html><title>ready-sleep-article</title><body style='height:6000px'>Read</body>"
             elif stage == "reader-short":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-reader-short</title><p>Short notice.</p>"
             else:
@@ -568,6 +570,9 @@ def main():
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4
     expected[("storage-asset", "site", "data")] = 2
+    expected[("sleep-first", "site", "")] = 2
+    expected[("sleep-article", "site", "")] = 2
+    expected[("sleep-last", "site", "")] = 2
     expected[("sleep-clean", "site", "")] = 2
     expected[("canvas-notes", "site", "")] = 2
     for path in ("icon-ranked", "icon-root", "icon-inline", "icon-mark.svg", "favicon.ico"):
@@ -640,6 +645,7 @@ def main():
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS 12 script reads made four requests across two stores and two clears, six regular fetches made two requests")
+    print("PASS sleeping article fetched twice total across both history traversals and wake, two visits to each neighbor")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")

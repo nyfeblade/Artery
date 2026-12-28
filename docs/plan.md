@@ -158,6 +158,8 @@ Version 0.93.0 matches site icons to 16-point tab and pin slots. The [Retina che
 
 Version 0.94.0 adds [Group Tabs](blood-host.md#group-several-tabs), reversible folder actions and an [8 MB app ZIP budget](blood-host.md#download-size). Keep the full feature set and all backgrounds offline. Compare [Search](competition.md#search) on the same Mac before drawing performance conclusions. Validate the picker with keyboard, pointer and VoiceOver on the next approved foreground run.
 
+Version 0.95.0 adds [same-window wake](blood-host.md#wake-a-sleeping-tab) to explicit sleep. Test changing article heights, pages with their own scroll containers and 100 tabs under memory pressure before expanding this behavior. Keep sleep a deliberate choice.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

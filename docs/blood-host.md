@@ -1,4 +1,4 @@
-# Artery Blood 0.94.0 for macOS
+# Artery Blood 0.95.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Wake a sleeping tab
+
+Use **Browse → Sleep Inactive Tabs** or type **sleep** in ⌘K. Select a sleeping tab to reopen the page with Back and Forward available. Artery tries to return to the same vertical position on the first load. It leaves the page alone if the address changes, the page has already scrolled or the site manages its own position. Pages that change height as they load may land at a different point.
+
+This command releases eligible WebKit views. It skips pinned or visible tabs, pages with detected edits, playing media or ongoing capture, and tabs you mark **Keep Tab Live**. Use **Keep Tab Live** for work such as a drawing in a canvas that the browser cannot detect.
+
+The [sleep check](../native/sleep.blood) runs in an isolated world. Clean pages can return a vertical offset. The [sleeping tab store](../native/sleep_state.blood) keeps WebKit’s opaque navigation state in the same window’s memory. This state may include previous page data. Artery never writes it to the session file. Saved state is limited to 1 MiB per tab, 16 MiB and 256 tabs per window, including pending restores. Tabs that exceed those limits or have a recorded non-GET navigation stay live.
+
+Closing the window discards these states. Removing visits or clearing site data also discards the window’s saved stacks because Artery cannot edit individual entries inside them. Sleeping tabs can still reopen their saved URLs. Clearing only the cache keeps the stacks.
 
 ## Tab folders
 
@@ -535,6 +545,14 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) checks the final Apple Silicon app ZIP against a limit of 8,000,000 bytes. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The transparent wordmarks, small previews and Dock icon stay unchanged. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.95 verification
+
+Artery Blood 0.95.0 (build 80) restores [sleeping tabs](#wake-a-sleeping-tab) in the same window.
+
+- The [windowless WebKit test](results/blood-host/0.95/detached.log) visits three local pages and goes back to the article in the middle. It verifies a vertical offset of 1,370 CSS pixels immediately before sleep and again after wake. It then navigates back once and forward twice. The server sees two requests for each page across the whole sequence.
+- The test holds the restore while content rules are pending and releases it twice to check for duplicate loads. It covers the window limits, the non-GET flag, different addresses, history clearing, prior scroll and site-managed positioning. It uses isolated test pages. Scroll inside nested containers, changing layouts and time to first interaction on a visible page remain unverified.
+- [Core and helper checks](results/blood-host/0.95/core.log) include both runners, helper tests, lint and the public C interface. [Host linkage](results/blood-host/0.95/linkage.txt) records the local executable.
 
 ## 0.94 verification
 

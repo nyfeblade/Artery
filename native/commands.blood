@@ -41,6 +41,7 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
         b.resume_page()
     }
     if close {
+        let _ = b.dormant.take(id,"")
         if b.split.other(b.active) == id { b.present() }
         b.warm.forget(id)
         if b.index(id) is .Some(i) {
@@ -105,6 +106,11 @@ priv fn NativeWindow.set_pin_home(mut b:NativeWindow,id:u64) needs { Apple } {
 }
 
 pub fn NativeWindow.retire_ids(mut b:NativeWindow,ids:Vec<u64>) needs { Apple } {
+    for id in ids { let _ = b.dormant.take(id,"") }
+    b.retire_views(ids)
+}
+
+fn NativeWindow.retire_views(mut b:NativeWindow,ids:Vec<u64>) needs { Apple } {
     if ids.is_empty() { return }
     let retired = Set.new<u64>()
     for id in ids { let _ = retired.insert(id) }

@@ -57,9 +57,9 @@ priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple 
     }
     if !top && frame.is_some() && ad_frame(view,action) { return 0 }
     if !limited && (top || frame.is_none()) && offer_link(owner,view,action) { return 0 }
+    let request = Apple.action_request(action)
+    let get = if Apple.method(request) is .Some(method) { read_string(method,16) == "GET" } else { false }
     if top {
-        let request = Apple.action_request(action)
-        let get = if Apple.method(request) is .Some(method) { read_string(method,16) == "GET" } else { false }
         if limited && Apple.url(request) is .Some(url) {
             if !within_grant(owner,url) {
                 if get { leave_site(owner,url) } else { page_event(owner.raw,9) }
@@ -68,6 +68,8 @@ priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple 
         }
         Apple.associate(owner,Apple.selector(c"arteryRequestURL"),if get { Apple.url(request) } else { .None },1)
     }
+    // A previous frame may also have submitted a form. Keep this view live.
+    if !get && frame.is_some() { set_associated_number(owner,Apple.selector(c"arteryNoSleepState"),1) }
     1
 }
 

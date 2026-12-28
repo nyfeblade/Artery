@@ -350,6 +350,129 @@ priv fn send_detached_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.Block
 
 // Explicit Tab Sleep must retire clean background pages while keeping active
 // tabs, dirty form drafts and playing media tabs live without reloading them.
+priv fn check_sleep_guards(mut b:NativeWindow,j:u64,frame:Rect,base:str) needs { Apple,std.sys.Stdio } {
+    b.pages[j].read_events()
+    let _ = b.pages[j].refresh(b.handle)
+    let id = b.pages[j].id
+    let observer = b.pages[j].observer
+    let held = HeldRestores {}
+    assert !b.dormant.save(b.pages[j],HeldRestores { count:256 },0)
+    assert !b.dormant.save(b.pages[j],HeldRestores { bytes:16777215 },0)
+    let key = Apple.selector(c"arteryNoSleepState")
+    set_associated_number(observer,key,1)
+    assert !b.dormant.save(b.pages[j],held,0)
+    Apple.associate(observer,key,.None,1)
+    assert b.dormant.save(b.pages[j],held,0)
+    assert b.dormant.take(id+1,"$base/sleep-last").is_none() && b.dormant.rows.len() == 1
+    assert b.dormant.take(id,"$base/sleep-first").is_none() && b.dormant.bytes == 0
+    assert b.dormant.save(b.pages[j],held,0)
+    b.clear_wake_states()
+    assert b.dormant.rows.is_empty() && b.dormant.bytes == 0
+    assert b.dormant.save(b.pages[j],held,20)
+    b.retire_views([id])
+    b.ads = AdBlock { ticket:13 }
+    b.wake_tab(id,frame)
+    let .Some(index) = b.index(id) else { assert false; return }
+    assert b.pages[index].resume_state.is_some() && b.held_restores().count == 1
+    assert b.held_restores().bytes > 0 && b.pages[index].resume_offset == 20
+    b.clear_wake_states()
+    assert b.pages[index].resume_state.is_none() && b.pages[index].resume_offset == 0
+    assert b.pages[index].deferred == "$base/sleep-last" && b.pages[index].cancel_waiting()
+    assert Apple.url(b.pages[index].view).is_none()
+    std.sys.Stdio.eprintln("PASS sleeping tab limits, non-GET guard, stale address and history clear before and during wake")
+}
+
+priv fn check_sleep_history(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"$base/sleep-first","First")
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let i = b.make_view(id,frame)
+    let view = b.pages[i].view
+    for stage in ["sleep-first","sleep-article","sleep-last"] {
+        read_fixture(app,loop_ref,view,base,stage)
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+    }
+    assert Apple.back(view).is_some()
+    await_title(app,loop_ref,view,"sleep-article")
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    assert Apple.has_back(view) && Apple.has_forward(view)
+    // Wait out WebKit's own Back scroll before simulating the reader.
+    let loaded = Apple.clock(8)+300000000
+    while Apple.clock(8) < loaded { tick(loop_ref,app) }
+    assert probe_reader_dom(app,loop_ref,view,b.pages[i].observer,"window.scrollTo(0,1370); return window.scrollY;") == 1370
+    let settle = Apple.clock(8)+200000000
+    while Apple.clock(8) < settle { tick(loop_ref,app) }
+    let start_y = probe_reader_dom(app,loop_ref,view,b.pages[i].observer,"return window.scrollY;")
+    std.sys.Stdio.eprintln("Sleeping at $start_y")
+    assert start_y == 1370
+    let ticket = b.prepare_sleep(Apple.clock(8))
+    assert ticket != 0
+    send_detached_checks(b,ticket)
+    let outcome:Option<SleepOutcome> = .None
+    let deadline = Apple.clock(8)+8000000000
+    while outcome.is_none() && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+        outcome = b.poll_sleep(Apple.clock(8))
+    }
+    assert outcome.is_some() && b.index(id).is_none()
+    assert b.dormant.rows.len() == 1 && b.dormant.bytes > 0
+    b.active = id
+    b.ads = AdBlock { ticket:12 }
+    b.wake_tab(id,frame)
+    let .Some(j) = b.index(id) else { assert false; return }
+    let revived = b.pages[j].view
+    assert b.dormant.rows.is_empty() && b.dormant.bytes == 0
+    assert b.pages[j].resume_state.is_some() && b.pages[j].resume_offset == 1370
+    assert !Apple.loading(revived) && Apple.url(revived).is_none()
+    b.ads = AdBlock {}
+    b.release_waiting()
+    b.release_waiting()
+    assert b.pages[j].resume_state.is_none()
+    await_title(app,loop_ref,revived,"sleep-article")
+    b.pages[j].read_events()
+    let resumed = Apple.clock(8)+300000000
+    while Apple.clock(8) < resumed { tick(loop_ref,app); b.pages[j].read_events() }
+    let offset = probe_reader_dom(app,loop_ref,revived,b.pages[j].observer,"return window.scrollY;")
+    let back = Apple.has_back(revived)
+    let ahead = Apple.has_forward(revived)
+    std.sys.Stdio.eprintln("Wake at $offset with back $back and forward $ahead")
+    assert offset == 1370 && back && ahead
+    // A late attempt must respect the current document and reader.
+    let observer = b.pages[j].observer
+    b.pages[j].resume_url = "$base/sleep-article"
+    b.pages[j].resume_offset = 1780
+    b.pages[j].restore_scroll()
+    let keep = Apple.clock(8)+160000000
+    while Apple.clock(8) < keep { tick(loop_ref,app) }
+    assert probe_reader_dom(app,loop_ref,revived,observer,"return window.scrollY;") == 1370
+    assert probe_reader_dom(app,loop_ref,revived,observer,"window.scrollTo(0,0); history.scrollRestoration = 'manual'; return 1;") == 1
+    b.pages[j].restore_scroll()
+    let manual = Apple.clock(8)+160000000
+    while Apple.clock(8) < manual { tick(loop_ref,app) }
+    assert probe_reader_dom(app,loop_ref,revived,observer,"history.scrollRestoration = 'auto'; return window.scrollY + 1;") == 1
+    b.pages[j].resume_url = "$base/sleep-first"
+    b.pages[j].restore_scroll()
+    b.pages[j].clear_resume()
+    let changed = Apple.clock(8)+160000000
+    while Apple.clock(8) < changed { tick(loop_ref,app) }
+    assert probe_reader_dom(app,loop_ref,revived,observer,"return window.scrollY + 1;") == 1
+    std.sys.Stdio.eprintln("PASS sleeping tab respected existing scroll, site-managed positioning and changed URL")
+    assert Apple.back(revived).is_some()
+    await_title(app,loop_ref,revived,"sleep-first")
+    assert Apple.forward(revived).is_some()
+    await_title(app,loop_ref,revived,"sleep-article")
+    assert Apple.forward(revived).is_some()
+    await_title(app,loop_ref,revived,"sleep-last")
+    check_sleep_guards(mut b,j,frame,base)
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS sleeping tab restored reading position, back and forward")
+}
+
 priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
     needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let w = restore([])
@@ -389,7 +512,7 @@ priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
     assert out.slept == 1 && out.edits == 1 && out.media == 1 && out.other == 0
     assert b.index(1).is_some() && b.index(clean).is_none() && b.index(dirty).is_some() && b.index(media).is_some()
     assert b.notice == "Put 1 tab to sleep · Kept 2 live"
-    // Waking the slept background tab reloads it cleanly on demand.
+    // Waking the slept background tab restores it on demand.
     b.active = clean
     b.wake_tab(clean,frame)
     let .Some(ci) = b.index(clean) else { assert false; return }
@@ -1988,6 +2111,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_trip(app,loop_ref,web,local)
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)
+            check_sleep_history(app,loop_ref,local)
             check_sleep(app,loop_ref,local)
             check_read_shelf(app,loop_ref,local)
             check_workspaces(app,loop_ref,local,profiles)
