@@ -472,6 +472,7 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
 // Focusing WebKit even briefly would cause the next projection to clear it.
 priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
     b.covered = false
+    Apple.associate(b.window,Apple.selector(c"arteryLoginTabChanged"),.None,1)
     if b.login_picker.tab != 0 { b.end_login_picker() }
     b.files.visible = false
     b.dismiss_sites()
@@ -489,6 +490,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     let id = if r.id == 0 { b.active } else { r.id }
     if b.find_owner != 0 && !is_find(cmd) && !cmd.starts_with("zoom") && cmd != "bookmark" {
         b.end_find(true)
+    }
+    if cmd == "refreshLoginTab" {
+        b.refresh_login_tab(r.id,r.value)
+        return
     }
     if cmd == "refreshLogin" {
         if r.value.is_empty() { b.refresh_login_picker(r.id) }

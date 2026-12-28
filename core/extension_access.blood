@@ -56,6 +56,64 @@ fn Chrome.refresh_login(mut s:Chrome,ticket:u64,document:u64) -> bool {
 pub struct LoginRow {
     index:u64
     priority:u64
+    // None keeps the original command. Zero holds its place during a load.
+    replacement:Option<u64> = .None
+}
+
+// Every grant has a fresh tab ID. Keep search terms, ranking and position
+// frozen while only the document offered by that tab changes.
+fn Search.note_login_tab(mut search:Search,tab:u64,origin:str,document:u64) -> bool {
+    for i in 0..search.login_rows.len() {
+        let index = search.login_rows[i].index
+        if index >= search.rows.len() { continue }
+        let row = search.rows[index]
+        if row.command != "switchExtension" || row.id != tab { continue }
+        let original = std.num.parse_u64(row.url) ?? 0
+        let replacement = if origin == row.detail && original != 0 && document > original { document } else { 0u64 }
+        if search.login_rows[i].replacement is .Some(previous) {
+            if replacement == previous { return false }
+        } else if document == original && origin == row.detail { return false }
+        search.login_rows[i].replacement = .Some(replacement)
+        return true
+    }
+    false
+}
+
+fn Search.login_tab_choice(search:Search,index:u64,move row:Choice) -> Choice {
+    for target in search.login_rows {
+        if target.index != index { continue }
+        let .Some(document) = target.replacement else { break }
+        if document == 0 {
+            return Choice { command:"loginUnavailable",symbol:"key.slash",title:"Extension unavailable",
+                detail:row.detail.clone(),hint:row.hint.clone() }
+        }
+        return Choice { command:"refreshLoginTab",id:row.id,url:"$document",symbol:"arrow.clockwise",
+            title:"Refresh Extension",detail:row.detail.clone(),hint:"${row.hint} · Page changed" }
+    }
+    move row
+}
+
+fn Chrome.refresh_login_tab(mut s:Chrome,tab:u64,origin:str,document:u64) -> bool {
+    let p = s.palette
+    if s.private_mode || !s.app_extensions || s.recovery != 0 || tab == 0 || tab == s.session.active ||
+        document == 0 || !(p.panel is .Search) || !p.actions.is_empty() || p.cursor() >= p.count() ||
+        s.session.index(tab).is_none() { return false }
+    let row = p.row(p.cursor())
+    if row.command != "refreshLoginTab" || row.id != tab || row.url != "$document" || row.detail != origin { return false }
+    let index = p.search.index(p.cursor())
+    for i in 0..s.extension_tabs.len() {
+        let target = s.extension_tabs[i]
+        if target.id != tab || target.origin != origin || target.document >= document ||
+            p.search.rows[index].url != "${target.document}" { continue }
+        for j in 0..s.palette.search.login_rows.len() {
+            if s.palette.search.login_rows[j].index != index { continue }
+            s.palette.search.rows[index].url = "$document"
+            s.palette.search.login_rows[j].replacement = .None
+            s.extension_tabs[i].document = document
+            return true
+        }
+    }
+    false
 }
 
 fn Search.login_row(mut search:Search,priority:u64) {

@@ -1,6 +1,6 @@
 # Where Blood runs
 
-The [primary macOS browser](blood-host.md) starts in [Blood](../native/main.blood). Blood 0.0.25 handles the app lifecycle, browser interface, session state and calls to macOS frameworks. WebKit handles page rendering and JavaScript. This target links the core directly into the executable.
+The [primary macOS browser](blood-host.md) starts in [Blood](../native/main.blood). Blood 0.0.26 handles the app lifecycle, browser interface, session state and calls to macOS frameworks. WebKit handles page rendering and JavaScript. This target links the core directly into the executable.
 
 ## Desktop alpha
 

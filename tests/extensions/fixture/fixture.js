@@ -18,18 +18,32 @@ if (form && location.hostname === '127.0.0.1' && location.pathname === '/signin'
     form.elements.password.value = 'demo-' + name
     form.requestSubmit()
   }
+  // Acknowledge only the receipt issued by this document for this step.
+  // Never write a URL, an account name or any field content into storage.
+  const pending = new Map()
+  function acknowledge(reply, event) {
+    const receipt = crypto.randomUUID()
+    pending.set(receipt, {event, url: location.href})
+    reply(receipt)
+  }
+  browser.storage.onChanged.addListener((changes, area) => {
+    const receipt = changes.receipt?.newValue
+    if (area !== 'local' || !pending.has(receipt)) return
+    const {event, url} = pending.get(receipt)
+    pending.delete(receipt)
+    if (form.isConnected && location.href === url) form.dispatchEvent(new Event(event))
+  })
   let fills = 0
   browser.runtime.onMessage.addListener((message, sender, reply) => {
     if (window === top && sender.id === browser.runtime.id &&
-        message?.fixtureRoute === location.href && ['#email', '#password'].includes(location.hash)) {
-      form.dispatchEvent(new Event('fixture-route'))
-      reply(true)
+        message?.fixtureRoute === location.href &&
+        (['#email', '#password'].includes(location.hash) || location.search === '?locked')) {
+      acknowledge(reply, 'fixture-route')
       return
     }
     if (message?.fixtureLocked === true && window === top && sender.id === browser.runtime.id &&
         message.fixtureURL === location.href && location.search === '?locked') {
-      form.dispatchEvent(new Event('fixture-locked'))
-      reply(true)
+      acknowledge(reply, 'fixture-locked')
       return
     }
     if (message?.fixtureFill === true && window === top && sender.id === browser.runtime.id &&
@@ -41,15 +55,13 @@ if (form && location.hostname === '127.0.0.1' && location.pathname === '/signin'
         if (location.hash === '#email' && field.name === 'username') field.value = 'art@example.invalid'
         else if (location.hash === '#password' && field.type === 'password') field.value = 'demo-art'
         else return
-        form.dispatchEvent(new Event('fixture-step'))
-        reply(true)
+        acknowledge(reply, 'fixture-step')
         return
       }
       const name = ['art', 'studio'][fills++ % 2]
       form.elements.username.value = name + '@example.invalid'
       form.elements.password.value = 'demo-' + name
-      form.dispatchEvent(new Event('fixture-fill'))
-      reply(true)
+      acknowledge(reply, 'fixture-fill')
       return
     }
     const choice = message?.fixtureAccount

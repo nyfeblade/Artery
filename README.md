@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.106.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.107.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -100,7 +100,7 @@ The desktop alpha uses a Swift host in a separate sandbox. The feature guide bel
 
 ## Build and run
 
-Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.25 on your path.
+Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.26 on your path.
 
 ```sh
 git clone https://github.com/nyfeblade/Artery.git
@@ -253,7 +253,7 @@ A second local snapshot covers damage to the main file. Artery keeps unreadable 
 
 On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Extensions → Open Site With Extension…** or search for it in ⌘K. Pick a trusted WebExtension ZIP, review the site, then choose **Allow in New Tab**. Click the puzzle piece or press ⇧⌘E for its toolbar action. **Close Extension Tab** ends the session.
 
-On a two-step sign-in page, use **⇧⌘L** or the key beside the address for each step if the extension offers autofill. If the site reloads or changes steps while **⌘K** is open, your search stays in place. Once the same approved site is ready, choose **Refresh Autofill** or **Refresh Extension**. Check the page and press Return again to run the command. Leaving the site ends the grant. [How Artery handles sign-in steps](docs/blood-host.md#autofill-with-a-site-extension).
+On a two-step sign-in page, use **⇧⌘L** or the key beside the address for each step if the extension offers autofill. If the site reloads or changes steps while **⌘K** is open, your search stays in place. Once the same approved site is ready, choose **Refresh Autofill** or **Refresh Extension**. Check the page and press Return again to run the command. When two approved tabs use the same site, check the tab number. Refreshing a result keeps you in your current tab until you choose **Switch and Show Extension**. Leaving the site ends the grant. [How Artery handles sign-in steps](docs/blood-host.md#autofill-with-a-site-extension).
 
 Choose **Extensions → Extension Access…** or type **extension access** in ⌘K to inspect the current tab’s grant. A warning icon replaces the puzzle piece if WebKit reports errors or the popup misses its deadline. Click it to review the issue, retry or close the extension tab.
 
@@ -267,7 +267,7 @@ The normal window saves URLs, titles, order, pins and selection in two local JSO
 
 ## Tests and packaging
 
-Use Blood 0.0.25, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
+Use Blood 0.0.26, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
 
 ```sh
 scripts/alpha.sh

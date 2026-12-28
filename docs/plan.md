@@ -182,6 +182,8 @@ Version 0.105.0 [refreshes expired login choices in place](blood-host.md#0105-ve
 
 Version 0.106.0 [preserves login search during navigation](blood-host.md#0106-verification). Same-address reloads, a sign-in callback and leaving the approved origin have windowless coverage. Check the foreground flow with a trusted test extension when approved. Keep account data synthetic.
 
+Version 0.107.0 moves both builds to [Blood 0.0.26](toolchain.md) and [refreshes background login results](blood-host.md#0107-verification) without losing a draft. Check switching and focus in a visible window when approved.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

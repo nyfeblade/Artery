@@ -56,6 +56,7 @@ pub fn Palette.action_at(p: Palette, i: u64) -> view Choice from { p } {
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
     if !p.actions.is_empty() { return p.action_at(i).to_owned() }
     let item = p.search.result(i).to_owned()
+    if item.command == "switchExtension" { return p.search.login_tab_choice(p.search.index(i),move item) }
     if p.login_refresh.previous != 0 && p.login_refresh.matches(item) {
         if p.login_refresh.ticket == 0 {
             return Choice { command:"loginUnavailable",symbol:"key.slash",
@@ -199,6 +200,10 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         return
     }
     if name == "loginUnavailable" { return }
+    if name == "refreshLoginTab" {
+        s.outbox.push(Request { name,id:selected.id,value:selected.url.clone() })
+        return
+    }
     if name == "refreshLogin" {
         s.outbox.push(Request { name,id:selected.id })
         return

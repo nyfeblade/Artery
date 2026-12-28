@@ -602,10 +602,12 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
         defer Apple.release(held)
         defer Apple.release(press)
         assert !repeated_login_return(owner,held,10)
-        set_associated_number(owner,Apple.selector(c"arteryLoginPicker"),1)
-        assert repeated_login_return(owner,held,10) == (code == 36 || code == 76)
-        assert !repeated_login_return(owner,press,10) && !repeated_login_return(owner,held,11)
-        Apple.associate(owner,Apple.selector(c"arteryLoginPicker"),.None,1)
+        for flag in [Apple.selector(c"arteryLoginPicker"),Apple.selector(c"arteryLoginTabChanged")] {
+            set_associated_number(owner,flag,1)
+            assert repeated_login_return(owner,held,10) == (code == 36 || code == 76)
+            assert !repeated_login_return(owner,press,10) && !repeated_login_return(owner,held,11)
+            Apple.associate(owner,flag,.None,1)
+        }
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
     check_closed_keys(app,loop_ref,base,cls)

@@ -1,6 +1,6 @@
 # Blood upgrades
 
-Artery pins 0.0.25 in [package.blood](../package.blood). Treat every release before 1.0.0 as potentially incompatible. Keep our session format version independent from the compiler version. Do not accept loss of user data as a cost of upgrading the language.
+Artery pins 0.0.26 in [package.blood](../package.blood). Treat every release before 1.0.0 as potentially incompatible. Keep our session format version independent from the compiler version. Do not accept loss of user data as a cost of upgrading the language.
 
 ## Procedure
 
@@ -10,6 +10,17 @@ Artery pins 0.0.25 in [package.blood](../package.blood). Treat every release bef
 4. Run Blood tests in both engines, check, lint and compile a fresh release dynamic library and header. Compare generated declarations with [the reviewed contract](../tests/api.txt). Investigate any signature, ownership or layout change before updating the snapshot. Relink the Swift target against that exact library and header.
 5. Use [the archive test](../tests/Archive.swift) to read the previous session, open a tab, save atomically and reopen. Test a real WebKit window, sandbox and network behavior. Repeat [the performance workloads](performance.md). Retain failures and performance regressions in the report.
 6. Update the pin and release notes together after verification. Roll back the source, compiler and generated artifacts together if the migration fails.
+
+## 0.0.25 → 0.0.26
+
+Reviewed the [0.0.26 patch notes](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and API diff against [the last 0.0.25 build](https://github.com/nyfeblade/Artery/commit/a9943abb20712e8c028a799fb32cd5ddc3873f5a). The Apple Silicon archive SHA-256 matched the publisher’s `d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028`. The compiler reported store vintage `33f2e756`. All ten locked packages now resolve to `5e39bf1df33b6f948a10ad29dc8060682bf0233d` and verified offline.
+
+- The rewrite moved three selection constructors to `ui.doc.Selection`. The first test run refused all three until both manifests declared `ui.doc` under `test_deps`. No Artery code used the renamed Odometer methods flagged by the rewrite.
+- Native blocks now require explicitly copyable captures. The login worker copies only the borrowed queue handle and immutable system constant handles. The store still owns the queue and drains it on shutdown. Lint flags the size of the two records (144 and 128 bytes). This keeps the constants typed and the worker free of raw pointer access. Review the cost if these operations ever move onto the per-frame path.
+- The two [vendored Objective-C files](../native/objc/README.md) matched the tagged package byte for byte. Checking the full package separately still refused seven definitions needing `std.Unsafe`. Keep the narrow local package.
+- A fresh 0.0.25 library wrote a synthetic session with a pinned home URL, a selected tab, a Unicode title and a pending next ID. A fresh 0.0.26 library produced identical bytes. The C header was unchanged and matched [the reviewed declarations](../tests/api.txt). A command-line harness ran [the archive assertions](../tests/Archive.swift) against both the 0.0.25 session and the original 0.0.22 fixture. The Swift comparison app relinked and passed local signature verification.
+
+See [0.107 verification](blood-host.md#0107-verification) for host results. No visible windows, live keyboard checks, rendering benchmarks or personal profiles were used. Keep the previous source and preview for rollback.
 
 ## 0.0.24 → 0.0.25
 

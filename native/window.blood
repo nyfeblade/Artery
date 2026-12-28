@@ -359,6 +359,12 @@ pub fn NativeWindow.sync_page_zoom(mut b:NativeWindow,i:u64) needs { Apple } {
     if current != target { Apple.set_zoom(view,target.to_f64()/100.0) }
 }
 
+fn NativeWindow.refresh_page(mut b:NativeWindow,i:u64) -> PageUpdate needs { Apple } {
+    let update = b.pages[i].refresh(b.handle)
+    if b.covered && !(update is .Quiet) && b.pages[i].addon.is_some() { b.project_login_tab(i) }
+    update
+}
+
 pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     if b.login_picker.tab != 0 {
         if !b.covered || b.files.closing { b.end_login_picker() }
@@ -412,7 +418,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         let active = b.pages[i].id == b.active
         let beside = b.pages[i].id == peer
         if !active && !beside && b.pages[i].update is .Quiet { continue }
-        let update = b.pages[i].refresh(b.handle)
+        let update = b.refresh_page(i)
         if !(update is .Quiet) {
             if b.titles.request(update,now) { b.dirty = true }
             let arrived = b.pages[i].visit

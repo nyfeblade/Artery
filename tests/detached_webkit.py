@@ -253,6 +253,8 @@ steps.onclick = () => {
 }
 form.addEventListener('fixture-route', () => {
     const step = document.title
+    if (location.search === '?locked' && !submitted && empty() && !fills)
+        form.dataset.lockedRoute = 'seen'
     if (!submitted && fields.length === 1 && !fields[0].value &&
         ['ready-email', 'ready-password', 'ready-retry'].includes(step))
         document.title = step + '-seen'
@@ -744,7 +746,7 @@ def main():
         profiles(root, server.server_port)
         binary = helper(Path(sys.argv[1]).resolve(), root, server.server_port)
         if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
-            expected["signin", "target", ""] = 3
+            expected["signin", "target", ""] = 6
             expected["signin?departed", "site", ""] = 1
             expected["signin?locked", "target", ""] = 1
             expected["signin?private", "target", ""] = 1

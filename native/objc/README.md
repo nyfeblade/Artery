@@ -1,11 +1,11 @@
 # Objective-C block support
 
-The files below come from the [Blood 0.0.25 source tree](https://github.com/anomalyco/blood/tree/427981f4d5a53da52eaa1f70b75170bd23c2de46/pkg/objc) under the [MIT license](../../licenses/Blood.txt). They are unmodified. The local package manifest restricts imports to the two block functions and four runtime symbols used in these files.
+The files below come from the [Blood 0.0.26 source tree](https://github.com/anomalyco/blood/tree/5e39bf1df33b6f948a10ad29dc8060682bf0233d/pkg/objc) under the [MIT license](../../licenses/Blood.txt). They are unmodified. The local package manifest restricts imports to the two block functions and four runtime symbols used in these files.
 
 - `block.blood` contains the compiler-recognized block types and ownership operations.
 - `objc.blood` contains their validation helper and the runtime definitions.
 
-The 0.0.25 compiler refuses the fetched package’s class builder because it requires `std.Unsafe`. Artery compiles the two files it needs as a local workspace member. This excludes the class builder and requires no `std.Unsafe` grant. Recheck the full package when changing the toolchain.
+The 0.0.26 compiler refuses the fetched package’s class builder because it requires `std.Unsafe`. Artery compiles the two files it needs as a local workspace member. This excludes the class builder and requires no `std.Unsafe` grant. Recheck the full package when changing the toolchain.
 
 ## SHA-256
 

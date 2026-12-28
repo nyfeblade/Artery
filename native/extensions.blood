@@ -299,6 +299,37 @@ pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
     std.hot.box_put(b.slot,move d)
 }
 
+// Update the existing result only on a page event. No scripts or timers
+// run in hidden tabs on behalf of the command picker.
+fn NativeWindow.project_login_tab(b:NativeWindow,i:u64) needs { Apple } {
+    if !b.covered || b.temporary || b.pages[i].id == b.active { return }
+    let .Some(addon) = b.pages[i].addon else { return }
+    let tab = b.pages[i].id
+    let document = b.pages[i].extension_document()
+    let changed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        if !(d.state.palette.panel is .Search) ||
+            !d.state.palette.search.note_login_tab(tab,addon.access.origin,document) { return false }
+        d.scene.invalidate()
+        true
+    }
+    if changed { set_associated_number(b.window,Apple.selector(c"arteryLoginTabChanged"),1) }
+}
+
+// Never select, navigate or contact an extension on Refresh. A fresh
+// switchExtension request must still pass the normal foreground checks.
+fn NativeWindow.refresh_login_tab(b:NativeWindow,tab:u64,value:str) needs { Apple } {
+    let document = std.num.parse_u64(value) ?? 0
+    if !b.covered || !b.running || b.files.closing || !b.extension_supported || b.prompt.ticket != 0 ||
+        !b.matches_extension(tab,document,false) { return }
+    let .Some(i) = b.index(tab) else { return }
+    let .Some(addon) = b.pages[i].addon else { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.session.active == b.active && d.state.refresh_login_tab(tab,addon.access.origin,document) {
+            d.scene.invalidate()
+        }
+    }
+}
+
 fn NativeWindow.matches_extension(b:NativeWindow,id:u64,document:u64,current:bool) -> bool needs { Apple } {
     if b.temporary || b.recovery != 0 || document == 0 || (id == b.active) != current { return false }
     let .Some(i) = b.index(id) else { return false }
@@ -350,6 +381,7 @@ pub fn NativeWindow.leave_extension(mut b:NativeWindow,i:u64,id:u64,observer:Coc
         return
     }
     if b.login_picker.tab == id { b.withdraw_login_picker() }
+    b.project_login_tab(i)
     if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
     if b.pages.try_remove(i) is .Some(old) { old.retire() }
     let index = b.create_view(id)

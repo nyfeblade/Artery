@@ -1,4 +1,4 @@
-# Artery Blood 0.106.0 for macOS
+# Artery Blood 0.107.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -381,7 +381,7 @@ Use a trusted test package and synthetic accounts only. On macOS 15.4 or later, 
 1. Review the site and unverified package name. Cancel is the default. The sheet reports withheld permissions and the subset WebKit did not recognize.
 2. **Allow in New Tab** requests the address again. Your original document stays open. Artery discards the approval if the source tab or document changed.
 3. Press **⇧⌘E** or use the puzzle piece to show the extension’s toolbar action. Search for **Extension Access** to check the site, temporary storage and WebKit status. After three seconds without a popup, Artery cancels the action and shows a warning. Open **Extension Access** to retry.
-4. From another tab or New Tab in that window, type **password manager** in ⌘K. Select **Switch and Show Extension** using the site and tab number. If the target page changed while you were searching, Artery stays on the current tab. Open ⌘K again to see updated choices. A reload also dismisses the old popup.
+4. From another tab or New Tab in that window, type **password manager** in ⌘K. Select **Switch and Show Extension** using the site and tab number. If that tab reloads, the result stays in place and becomes unavailable. When **Page changed** appears, choose **Refresh Extension** to review the updated result. Your draft stays in the current tab. Check the tab number, then choose **Switch and Show Extension** again to switch. A reload also dismisses the old popup.
 5. Close the extension tab to end the grant. Duplicating, reopening or restoring the tab carries over only the page. A GET to a different host, port or scheme leaves the extension behind. Cross-origin form submissions and popup windows from the extension tab are blocked. Private windows have no extension controls.
 
 An approved extension can read and change the site and matching frames on any port, including sign-in forms. It can send data over the network. The tab shares ordinary site cookies. Closing it cannot undo account or website changes. Buttons inside the webpage may come from the site itself. Artery grants only the host pattern and temporary extension storage if requested. It does not verify publishers, unlock vaults, index accounts or install packages persistently.
@@ -532,7 +532,7 @@ Blood 0.0.24 rejected the fetched `objc` package’s class-builder functions bec
 
 ## Build and verify
 
-Use the official Blood 0.0.25 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
+Use the official Blood 0.0.26 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
 
 ```sh
 blood pkg fetch
@@ -583,6 +583,29 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.107 verification
+
+Artery Blood 0.107.0 (build 92) keeps an approved background tab’s login result in place through a reload. [Search](../core/extension_access.blood) tracks the document against its tab ID. [The host](../native/extensions.blood) checks the current approval and document again on Refresh. Only a separate switch command can select the other tab and request its extension.
+
+[The Blood UI test](../core/palette_levels_tests.blood) changes the second of two results on the same site. [The WebKit fixture](../tests/detached_provider.blood.in) changes the first, with a partially typed address in a third tab. Eight isolated runs rejected a queued refresh after another page change. The other result, address draft, selection and keyboard focus survived. The fixture stops before dispatching the final foreground command.
+
+An initial packaging run timed out waiting for the locked provider. A subsequent run showed the email step had already advanced to its acknowledged state before the test observed the intermediate title. The [fixture](../tests/detached_webkit.py) now records the locked route acknowledgement independently of storage readiness. The test checks the page transition in the same task as the click and waits for the provider separately. Further runs missed a password-step acknowledgement, a locked response and a retry-step acknowledgement, including one failure in isolation. A route notification alone did not establish that the previous message had finished. The synthetic page now reports completion only after the background script receives its reply and returns the matching opaque receipt. The exact cause of the earlier timeouts is unconfirmed. Eight sequential runs with receipts passed without resending a command.
+
+Both Blood 0.0.26 runners passed 280 tests each. See the [build checks](results/blood-host/0.107/core.log), [windowless WebKit results](results/blood-host/0.107/detached.log) and [linkage](results/blood-host/0.107/linkage.txt). The compiler reports two size advisories for the copied handles used by the synthetic login worker. No additional Keychain permissions were granted. Real accounts, provider popups in a visible window, system passkey approval and signed distribution remain unverified.
+
+### Warm selection on 0.0.26
+
+[Six paired runs](results/blood-host/0.107/selection.csv) compared the 0.106 and 0.107 release builds of the same [windowless benchmark](../tests/checkpoint_input.blood.in) on an Apple M1 Pro running macOS 27.2.1. The builds alternated first position. Each process used 100 synthetic tabs with 24 pins and 512 history entries. Each row combines 31 measured samples per process after five warmups, giving 186 samples. The 95th percentile uses nearest rank.
+
+| Bookmarks | Build | Median | 95th percentile |
+| ---: | --- | ---: | ---: |
+| 0 | 0.106 | 0.231 ms | 0.291 ms |
+| 0 | 0.107 | 0.250 ms | 0.306 ms |
+| 10,000 | 0.106 | 0.311 ms | 0.413 ms |
+| 10,000 | 0.107 | 0.330 ms | 0.434 ms |
+
+The median increased by about 0.019 ms in each condition. Timing starts at background save dispatch and includes entering the final search digit, pressing Return, selecting a tab and updating the Blood UI model. It excludes opening search, earlier input, WebKit rendering and display latency. Both the compiler and app changed, so these measurements cannot isolate a cause.
 
 ## 0.106 verification
 

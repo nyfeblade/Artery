@@ -311,6 +311,56 @@ test "logins cycles approved sites and sends the selected revision without navig
     scene.close()
 }
 
+test "one background login refresh preserves the other grant, draft and selected result" {
+    let s = draft_window(3)
+    let site = "https://studio.example"
+    let query = "logins studio"
+    s.app_extensions = true
+    s.editing = true
+    s.field.set("notes.test/unfinished")
+    s.extension_tabs = [
+        ExtensionShortcut { id:1,document:41,origin:site.clone() },
+        ExtensionShortcut { id:2,document:41,origin:site.clone() }
+    ]
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:query.clone() },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.count() == 2 && s.palette.cursor() == 1 && s.palette.row(1).id == 2
+    assert !s.palette.search.note_login_tab(2,site,41)
+    assert s.palette.search.note_login_tab(2,site,0)
+    assert s.palette.row(1).command == "loginUnavailable" && s.palette.row(1).hint == "Tab 2"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.visible() && s.outbox.is_empty() && s.palette.cursor() == 1
+    assert s.palette.search.note_login_tab(2,site,42)
+    assert s.palette.row(1).command == "refreshLoginTab" && s.palette.row(1).detail == site
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:1 } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "refreshLoginTab"
+    assert s.outbox[0].id == 2 && s.outbox[0].value == "42" && scene.eph.focus == palette_id()
+    assert s.palette.search.note_login_tab(2,site,43)
+    assert !s.refresh_login_tab(2,site,42) && !s.refresh_login_tab(1,site,43)
+    assert !s.refresh_login_tab(2,"https://other.example",43)
+    s.outbox.clear()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].value == "43"
+    assert s.refresh_login_tab(2,site,43) && !s.refresh_login_tab(2,site,43)
+    assert s.palette.query.value == query && s.palette.cursor() == 1 && s.session.active == 3
+    assert s.field.value == "notes.test/unfinished" && s.editing && scene.eph.focus == palette_id()
+    assert s.palette.row(0).id == 1 && s.palette.row(0).url == "41"
+    assert s.palette.row(1).id == 2 && s.palette.row(1).url == "43"
+    assert s.palette.search.note_login_tab(1,"https://other.example",45)
+    assert s.palette.row(0).command == "loginUnavailable" && !s.refresh_login_tab(1,site,45)
+    s.outbox.clear()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "switchExtension"
+    assert s.outbox[1].id == 2 && s.outbox[1].value == "43"
+    scene.close()
+}
+
 test "refreshing an expired sign-in keeps the query, position and other grants, then requires a new choice" {
     for fill in [false,true] {
         let s = draft_window(3)

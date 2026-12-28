@@ -71,6 +71,8 @@ Artery Blood 0.104.0 [expires pending choices when an existing field changes](bl
 
 Artery Blood 0.105.0 adds [refresh in ⌘K](blood-host.md#0105-verification). An expired choice on the same site can show **Refresh Autofill** or **Refresh Extension**. Refresh keeps your search open. Check the current step and choose the command again to let the provider act. In that version a changed address, navigation or tab switch required a fresh search.
 
+Artery Blood 0.107.0 [handles login results from other tabs](blood-host.md#0107-verification). While searching, a reload can disable one tab’s result even if a second tab uses the same provider and site. Check the tab number before refreshing. A refresh never selects the tab or contacts the provider. A separate action is required to switch.
+
 Artery Blood 0.106.0 [keeps your query through a reload or step change](blood-host.md#0106-verification). The selected action is unavailable while the page loads or processes a sign-in callback. Refresh becomes available once the original approved site is ready. A tab switch still requires a new search. An outside site gets a clean view without the grant.
 
 ## What happens in the desktop alpha

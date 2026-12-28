@@ -113,6 +113,8 @@ fn practice_password(site:PracticeSite) -> Option<Cocoa> needs { Apple } {
 // A window owns one serial queue. Only that queue touches its private
 // Keychain references until shutdown has drained the outstanding work.
 // There is no lookup by name or URL, and no fallback to a default store.
+// Only borrowed handles cross the queue. DemoStore retains ownership.
+@derive(Copy)
 pub struct DemoWorker {
     queue:Cocoa
     keys:Option<LoginKeys> = .None
@@ -147,11 +149,11 @@ priv fn item_key(choice:u64) -> Cocoa needs { Apple } {
 }
 
 fn DemoStore.open(mut store:DemoStore) -> DemoWorker needs { Apple } {
-    if store.worker is .Some(queue) { return DemoWorker { queue,keys:store.keys.clone() } }
+    if store.worker is .Some(queue) { return DemoWorker { queue,keys:store.keys } }
     let queue = Apple.make(Apple.operation_queue())
     Apple.serial(queue,1)
     store.worker = .Some(queue)
-    DemoWorker { queue,keys:store.keys.clone() }
+    DemoWorker { queue,keys:store.keys }
 }
 
 // Preserve the +1 Core Foundation references from the temporary chain.
@@ -256,7 +258,7 @@ fn DemoStore.close(move store:DemoStore) -> bool needs { Apple,objc.BlockRuntime
     let .Some(queue) = worker else { return true }
     // Queue workers never wait for the main thread. Finish before releasing
     // the worker, including when the window was closed during a deletion.
-    let owner = DemoWorker { queue,keys:move keys }
+    let owner = DemoWorker { queue,keys }
     let cleanup = Apple.void_handler(|| -> () {
         let pool = Apple.pool()
         defer Apple.drain(pool)
