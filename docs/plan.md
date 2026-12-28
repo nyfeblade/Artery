@@ -162,6 +162,8 @@ Version 0.95.0 adds [same-window wake](blood-host.md#wake-a-sleeping-tab) to exp
 
 Version 0.96.0 keeps [sign-in popups](blood-host.md#sign-in-popups) with their opener through cleanup and workspace changes. Verify trusted clicks, redirects, user cancellation and focus return against a controlled identity provider on the next approved foreground run. Keep real accounts out of testing.
 
+Version 0.97.0 protects [session recovery](blood-host.md#sign-in-and-restart) during sign-in across workspaces, pins and popups. Follow up with a controlled sign-in that returns to an ordinary page after a redirect. Verify that the final page survives restart and that stale callbacks cannot overwrite it.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

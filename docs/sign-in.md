@@ -12,6 +12,12 @@ Use [Use Another Account](blood-host.md#use-another-account) for a second test s
 
 Only the test target substitutes the visible-window check and allows a scripted popup. The test covers a regular window model and a private one. It does not establish that a real identity provider accepts the browser, receives its cookies, approves a passkey or returns focus to the right control on screen.
 
+## Session recovery
+
+The [restart fixture](../tests/detached_popup.blood.in) sends a synthetic code and state to a loopback page, checks its query and fragment inside WebKit, then writes a checkpoint and simulates an interrupted session. The [server](../tests/detached_webkit.py) checks the request count and compares both saved copies. A second profile tests migration from a legacy mirror.
+
+The [filter](../core/signin_recovery.blood) checks parameter names in the query and fragment, including one layer of percent escapes. It handles common OAuth, OpenID Connect and SAML fields. It cannot identify every single-use link, bare code on an unfamiliar path, nested URL, custom field or secret embedded in a path. It does not change user-saved bookmarks, WebKit site data, live navigation lists, read-only archives, or preserved damaged files. See [sign-in and restart](blood-host.md#sign-in-and-restart).
+
 ## Passkeys on macOS
 
 WebKit handles website WebAuthn requests inside `WKWebView`. Keep that implementation and let the operating system present the credential chooser. Direct browser requests for arbitrary relying parties require a separate managed entitlement. Approval for this capability does not grant access to another browser’s vault. [Apple’s browser guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) · [Managed entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential)

@@ -1,0 +1,112 @@
+namespace artery
+
+test "sign-in handoffs match field names across query and fragment without reading values" {
+    for url in [
+        "https://app.test/return?co%64e=sample&StAtE=example",
+        "https://app.test/#/finish?state=example&code=sample",
+        "https://app.test/login-callback?code=sample",
+        "https://app.test/%63allback?code=sample",
+        "https://app.test/?code=sample&iss=example",
+        "https://app.test/?error=denied&state=example",
+        "https://app.test/?client_id=sample&response_type=code",
+        "https://app.test/?redirect_uri=sample&client_id=example",
+        "https://app.test/?q=regular#ACCESS%5ftoken=sample",
+        "https://app.test/#id_token=sample",
+        "https://app.test/?refresh_token=sample",
+        "https://app.test/?oauth_verifier=sample",
+        "https://app.test/?SAMLResponse=sample",
+        "https://app.test/?SAMLRequest=sample"
+    ] { assert login_handoff(url) }
+    for url in [
+        "https://app.test/?q=access_token=sample#section",
+        "https://app.test/?q=https://site.test/?code=sample&state=CA",
+        "https://app.test/?q=https%3A%2F%2Fsite.test%2F%3Fid_token%3Dsample",
+        "https://app.test/?state=CA&sort=recent#news",
+        "https://app.test/area?code=US",
+        "https://callback.test/?code=US",
+        "https://app.test/?q=%25&%gg=sample&%ff=sample&%a=sample",
+        "https://app.test/?this-is-a-long-field-name-with-more-than-forty-eight-bytes=sample",
+        "https://app.test/?q=🌲#code-example",
+        "https://app.test/path&access_token=example",
+        "https://app.test/?my_access_token=sample",
+        "https://app.test/#documentation"
+    ] { assert !login_handoff(url) }
+}
+
+test "handoff snapshots preserve ordinary child tabs, exact filters and workspace identity" {
+    let w = restore([])
+    let docs = "https://docs.test/?lang=en&code=GB#read"
+    assert w.session.update(1,docs,"Reading")
+    let article = w.open_popup(1,false)
+    assert w.session.update(article,docs,"Another link")
+    let callback = w.open_popup(1,true)
+    let link = "https://app.test/return?state=sample&code=example"
+    assert w.session.update(callback,link,"Temporary")
+    let parents = Map.new<u64,u64>()
+    parents.insert(article,1)
+    parents.insert(callback,1)
+    let s = w.session.clone()
+    let pairs:Vec<TabSplit> = []
+    assert s.protect_handoffs(parents,mut pairs) && !s.protect_handoffs(parents,mut pairs) && s.valid()
+    assert s.active == 1 && s.next > callback && s.tabs.len() == 2 && s.tabs[1].url == docs
+    assert w.session.active == callback && w.session.tabs[2].url == link
+    assert w.create_space("Work") != 0
+    let archived = restore(std.bytes.of_str(std.json.encode(w.parked_spaces[0].session)))
+    assert archived.session.tabs.len() == 3 && archived.session.tabs[2].url.is_empty()
+}
+
+test "recovery keeps a known pin home and discards a temporary pin target" {
+    let w = restore([])
+    let home = "https://docs.test/home#intro"
+    let callback = "https://app.test/#access_token=example"
+    assert w.session.update(1,home,"Docs")
+    w.session.pin(1)
+    assert w.session.update(1,callback,"Temporary")
+    let other = w.session.open(false)
+    assert w.session.update(other,callback,"Temporary")
+    w.session.pin(other)
+    assert w.session.update(other,home,"Ready")
+    let s = w.session.clone()
+    let pairs:Vec<TabSplit> = []
+    assert s.protect_handoffs(Map.new<u64,u64>(),mut pairs) && s.valid()
+    assert s.tabs[0].url == home && s.tabs[0].title.is_empty() && s.tabs[0].pinned
+    assert s.tabs[1].home_url.is_empty() && s.tabs[1].url == home && s.tabs[1].title == "Ready"
+    assert w.session.tabs[0].url == callback
+}
+
+test "recently closed and layout undo cannot replay a temporary sign-in" {
+    let w = restore([])
+    let auth = w.session.open(false)
+    assert w.session.update(auth,"https://app.test/callback?code=sample","Temporary")
+    w.record_rewind("close tab")
+    assert w.rewind_stack[0].tabs[1].url.is_empty() && w.rewind_stack[0].tabs[1].title.is_empty()
+    let _ = w.close(auth)
+    assert w.closed.is_empty()
+    let .Some(outcome) = w.rewind(Set.new<u64>()) else { assert false; return }
+    assert outcome.reloaded == 0 && w.session.active == auth && w.session.tabs[1].url.is_empty()
+    assert w.session.valid()
+}
+
+test "a completed sign-in restores normally and only transient panes lose their split" {
+    let w = restore([])
+    let docs = "https://docs.test/notes"
+    let callback = "https://app.test/callback?code=sample"
+    let final_page = "https://app.test/editor?file=2#page-4"
+    assert w.session.update(1,docs,"Notes")
+    let done = w.open_popup(1,true)
+    assert w.session.update(done,callback,"Temporary")
+    assert w.session.update(done,final_page,"Editor")
+    let other = w.session.open(false)
+    assert w.session.update(other,docs,"Another")
+    let child = w.open_popup(other,true)
+    assert w.session.update(child,callback,"Temporary")
+    let parents = Map.new<u64,u64>()
+    parents.insert(child,other)
+    parents.insert(done,1)
+    let safe = TabSplit { left:1,right:done,share:655 }
+    let pairs:Vec<TabSplit> = [safe,TabSplit { left:other,right:child }]
+    assert w.session.protect_handoffs(parents,mut pairs)
+    assert w.session.valid() && w.session.tabs.len() == 3 && w.session.active == other
+    assert w.session.tabs[1].url == final_page && w.session.tabs[1].title == "Editor"
+    assert pairs.len() == 1 && pairs[0] == safe && w.session.restorable_pairs(pairs).len() == 1
+}

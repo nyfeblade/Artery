@@ -1,4 +1,4 @@
-# Artery Blood 0.96.0 for macOS
+# Artery Blood 0.97.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -147,7 +147,7 @@ In a regular window press **⌘K** and type `closed`, or choose **Library → Re
 
 [Closed tabs](results/blood-host/0.84/closed.png) · [Reopen actions](results/blood-host/0.84/actions.png)
 
-Artery keeps up to 25 closed web tabs per workspace in memory. Each result shows the workspace and site. The search uses the display title and host. The original address, including any query and fragment, stays in the window model until you reopen the page. The page loads in a new tab with its pin and saved home, if any. Form contents, page state, navigation lists and extension grants do not come back.
+Artery keeps up to 25 closed web tabs per workspace in memory. Each result shows the workspace and site. The search uses the display title and host. Ordinary pages keep the original address, including the query and fragment. [Temporary sign-in links](#sign-in-and-restart) are excluded. The page loads in a new tab with its pin and saved home, if any. Form contents, page state, navigation lists and extension grants do not come back.
 
 Rewind removes restored tabs from the list. Closing a workspace drops its entries. The list ends with the window and stays out of private windows and system sign-in. Private windows keep their own in-memory **⇧⌘T** stack.
 
@@ -253,7 +253,7 @@ By default, an HTTP or HTTPS link opened with **Artery Blood** from another Mac 
 
 When several links arrive together, the last accepted link takes focus. The others wait in arrival order. Type `queued` in **⌘K** to find them. An incoming link can use an empty tab once. Pinned tabs, split pairs and New Tab drafts keep their places. A pending permission question or open palette can delay delivery until you finish.
 
-For regular tabs with the ad blocker on, each accepted destination enters the session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments. A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
+For regular tabs with the ad blocker on, each accepted destination enters the session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments, except for [temporary sign-in links](#sign-in-and-restart). A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
 
 ### Little Artery
 
@@ -447,7 +447,7 @@ You can keep working in another workspace while a sign-in tab finishes. Artery o
 
 **Sleep Inactive Tabs** and group cleanup keep both tabs live until the popup closes. The protection also covers links that open an independent tab. Choosing **Return Pin to Home** moves the original page and its popup relationship to the regular tab. Closing a tab or workspace yourself can interrupt the sign-in.
 
-When a popup closes itself, Artery keeps it out of Recently Closed and removes it from Rewind layouts. **⌘W** still gives you the usual reopen action. These rules apply to undo. The normal history, session and site data rules still apply while browsing. See the [test scope](sign-in.md#popup-compatibility).
+When a popup closes itself, Artery keeps it out of Recently Closed and removes it from Rewind layouts. **⌘W** still lets you reopen ordinary pages. [Temporary sign-in links](#sign-in-and-restart) have separate recovery rules. See the [test scope](sign-in.md#popup-compatibility).
 
 ### Retry a page
 
@@ -476,11 +476,19 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 - Open another tab to put the pair aside. Select either member to return. A tab can be in one pair at a time. **Change Split View** keeps the focused tab and replaces its partner. The previous partner stays open.
 - Press `⌘\` to separate the pages. Closing one side keeps the other in front. Private windows keep their pairs only until they close.
 
+## Sign-in and restart
+
+If you quit during a sign-in, start it again from the site. Artery keeps the live request intact and excludes recognized sign-in links from both session copies, visit history, Recently Closed and Rewind. Memory Saver leaves these pages awake. The rule covers all workspaces.
+
+An ordinary sign-in popup with its opener in the same workspace drops out of the saved session. If you were viewing that popup, Artery selects the opener on restart. A pin returns to its saved home when available. Other affected tabs keep their place as empty tabs. When reading an older session, Artery applies the same URL checks before loading a page and schedules a rewrite of both writable copies.
+
+The [Blood checks](../core/signin_recovery.blood) recognize common sign-in parameters, including paired code and state fields and tokens in fragments. A filter like `?code=US` on a catalog page survives. Sites can use other formats, and some ordinary links can resemble callbacks. Keep sensitive accounts in your daily browser. [Scope and limits](sign-in.md#session-recovery)
+
 ## What survives a restart
 
 The Blood host has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
 
-- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, default search engine, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
+- `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, default search engine, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address subject to the [sign-in checks](#sign-in-and-restart). Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
 - Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
@@ -555,6 +563,14 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) checks the final Apple Silicon app ZIP against a limit of 8,000,000 bytes. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The transparent wordmarks, small previews and Dock icon stay unchanged. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.97 verification
+
+Artery Blood 0.97.0 (build 82) adds [restart protection for sign-in links](#sign-in-and-restart).
+
+- The [core checks](results/blood-host/0.97/core.log) cover encoded field names, query strings, fragment routes, ordinary filters, pins, Recently Closed and Rewind. A finished sign-in keeps its ordinary destination. An unrelated split keeps its divider after a temporary tab disappears.
+- The [windowless checks](results/blood-host/0.97/detached.log) load a synthetic callback once in WebKit. The page sees its original query and fragment. An interrupted session returns to the opener, keeps an ordinary filtered page and clears the callback in a parked workspace. Both saved copies are checked for sample markers. A legacy mirror restores a pin to its home.
+- [Host linkage](results/blood-host/0.97/linkage.txt) records the local binary. The test uses a simulated interruption and a local server. It does not establish recovery from power loss, real provider acceptance or passkey support.
 
 ## 0.96 verification
 

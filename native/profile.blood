@@ -34,7 +34,20 @@ pub struct SavedWindow {
     custom_ad_domains:Vec<str> = []
 }
 
-priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
+// Apply the same policy to every workspace on write and on legacy
+// restore. Revalidate splits after a transient child or URL disappears.
+priv fn SavedWindow.protect_handoffs(mut saved:SavedWindow,parents:Map<u64,u64>) -> bool {
+    let changed = saved.session.protect_handoffs(parents,mut saved.pairs)
+    for i in 0..saved.spaces.len() {
+        if saved.spaces[i].session.protect_handoffs(parents,mut saved.spaces[i].pairs) {
+            saved.spaces[i].pairs = saved.spaces[i].session.restorable_pairs(saved.spaces[i].pairs)
+            changed = true
+        }
+    }
+    changed
+}
+
+priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Apple } {
     if bytes.is_empty() { return .None }
     let saved = std.json.decode_bytes<SavedWindow>(bytes) catch { std.json.Bad { .. } => { return .None } }
     if saved.version != 1 || saved.mode > 2 || saved.layout > 2 || !saved.session.valid() ||
@@ -54,6 +67,7 @@ priv fn window_from(bytes:[u8]) -> Option<SavedWindow> needs { Apple } {
             if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
         }
     }
+    if saved.protect_handoffs(Map.new<u64,u64>()) { dirty = true }
     .Some(move saved)
 }
 
@@ -144,8 +158,10 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         }
     }
     if !p.marker.exists { p.tabs.blocked = true; p.links.blocked = true }
-    let main = window_from(p.tabs.primary.data)
-    let alt = window_from(p.tabs.mirror.data)
+    let migrate = false
+    let main = window_from(p.tabs.primary.data,mut migrate)
+    let alt = window_from(p.tabs.mirror.data,mut migrate)
+    if migrate && !p.tabs.blocked { p.tabs.dirty = true; p.due = 1 }
     p.tabs.bad_primary = p.tabs.primary.exists && main.is_none()
     p.tabs.bad_mirror = p.tabs.mirror.exists && alt.is_none()
     if main.is_none() && alt.is_some() { p.recovery = 2 }
@@ -197,6 +213,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
 pub struct SaveJob {
     tabs:Copies
     links:Copies
+    parents:Map<u64,u64>
     window:Option<SavedWindow> = .None
     library:Option<Library> = .None
     reviewed:bool = false
@@ -208,6 +225,7 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
     match move job.window {
         .Some(saved) => {
             if saved.session.valid() {
+                let _ = saved.protect_handoffs(job.parents)
                 saved.pairs = saved.session.restorable_pairs(saved.pairs)
                 let text = std.json.encode(saved)
                 if text.len() > 16777216 && !saved.pin_art.is_empty() {
@@ -274,7 +292,7 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
 }
 
 priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) -> SaveJob {
-    let job = SaveJob { tabs:move p.tabs,links:move p.links }
+    let job = SaveJob { tabs:move p.tabs,links:move p.links,parents:Map.new<u64,u64>() }
     p.tabs = Copies {}
     p.links = Copies {}
     p.due = 0
@@ -404,6 +422,11 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     }
     if approved.is_some() || ((quit || (p.due != 0 && now >= p.due)) && (p.tabs.dirty || p.links.dirty)) {
         let job = p.capture(handle,move approved)
+        if job.window.is_some() {
+            for page in b.pages {
+                if page.opener != 0 { job.parents.insert(page.id,page.opener) }
+            }
+        }
         if quit || input.is_closed() {
             job.flush()
             p.accept(mut b,move job,now)

@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -342,6 +342,8 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "revisit"
         elif stage == "revisit" and not name:
             return self.send_error(400)
+        elif stage == "login-callback?code=sample-return&state=sample-context" and not name:
+            stage = "login-callback"
         elif stage == "route-work?id=7" and not name:
             stage = "route-work"
         elif stage.startswith("route-work") and not name:
@@ -540,6 +542,8 @@ class Fixture(BaseHTTPRequestHandler):
 
 def profiles(root, port):
     root.mkdir(mode=0o700)
+    (root / "login_recovery").mkdir(mode=0o700)
+    (root / "login_legacy").mkdir(mode=0o700)
     (root / "spaces").mkdir(mode=0o700)
     (root / "zoom").mkdir(mode=0o700)
     (root / "settings").mkdir(mode=0o700)
@@ -549,6 +553,12 @@ def profiles(root, port):
     (root / "routing").mkdir(mode=0o700)
     (root / "custom_ads").mkdir(mode=0o700)
     base = f"http://localhost:{port}/"
+    legacy = {"version": 1, "mode": 0, "layout": 0,
+              "session": {"version": 1, "active": 1, "next": 3, "tabs": [
+                  {"id": 1, "url": base + "docs#id_token=sample-legacy",
+                   "title": "sample-title", "pinned": True, "home_url": base + "home"},
+                  {"id": 2, "url": base + "docs?code=US", "title": "Docs", "pinned": False}]}}
+    (root / "login_legacy/window-v1.json.recovery").write_bytes(json.dumps(legacy).encode())
     for name in ("old", "off", "on", "recover", "bad", "external"):
         folder = root / name
         folder.mkdir(mode=0o700)
@@ -570,6 +580,13 @@ def profiles(root, port):
 
 
 def check_profile(root):
+    for folder in ("login_recovery", "login_legacy"):
+        primary = root / folder / "window-v1.json"
+        data = primary.read_bytes()
+        assert data == primary.with_suffix(".json.recovery").read_bytes()
+        assert b"sample-" not in data and b"login-callback" not in data
+        assert b"docs?code=US" in data
+    print("PASS login recovery kept both copies free of sample callbacks and preserved ordinary queries")
     primary = root / "on/window-v1.json"
     mirror = primary.with_suffix(".json.recovery")
     assert primary.read_bytes() == mirror.read_bytes()
@@ -611,6 +628,7 @@ def main():
     expected["icons", "site", "icon-bad.png"] = 3
     for stage in SHADOW:
         expected[(stage, "site", "")] = 3
+    expected[("login-callback", "site", "")] = 1
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1

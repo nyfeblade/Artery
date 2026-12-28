@@ -1,0 +1,132 @@
+namespace artery
+
+// Only inspect field names. A nested URL or search term inside a value
+// is not a callback. Decode one layer of escapes without decoding values.
+priv fn handoff_hex(b:u8) -> u64 {
+    if b >= 48 && b <= 57 { return b.to_u64()-48 }
+    if b >= 65 && b <= 70 { return b.to_u64()-55 }
+    if b >= 97 && b <= 102 { return b.to_u64()-87 }
+    16
+}
+
+priv fn handoff_key(raw:str) -> str {
+    if raw.is_empty() || raw.len() > 48 { return "" }
+    if !raw.contains("%") { return std.text.ascii_lower_str(raw) }
+    let out = std.bytes.Bytes.new()
+    let i = 0u64
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b == 37 {
+            if i+2 >= raw.len() { return "" }
+            let high = handoff_hex(raw.byte(i+1))
+            let low = handoff_hex(raw.byte(i+2))
+            if high > 7 || low > 15 { return "" }
+            b = (16*high+low).to_u8()
+            i += 2
+        }
+        if b < 32 || b > 126 { return "" }
+        out.push_byte(b)
+        i += 1
+    }
+    std.text.ascii_lower_str(out.to_str() ?? "")
+}
+
+priv fn callback_path(path:str) -> bool {
+    let parts = path.split("/")
+    for i in 3..parts.len() {
+        let name = handoff_key(parts[i])
+        if name == "callback" || name.ends_with("-callback") || name == "signin" ||
+            name == "login" || name == "oauth" || name == "oauth2" || name == "sso" ||
+            name == "signin-oidc" || name == "redirect" { return true }
+    }
+    false
+}
+
+// Recognize OAuth/OIDC and SAML handoffs in both the query and fragment,
+// including fragment routers. Do not treat every code or state as a login.
+pub fn login_handoff(url:str) -> bool {
+    if !url.contains("=") { return false }
+    let start = for i in 0..url.len() {
+        if url.byte(i) == 63 || url.byte(i) == 35 { break i }
+    } else { return false }
+    let code = false
+    let context = false
+    let client = false
+    let flow = false
+    let failure = false
+    let key = start+1
+    let value = false
+    let fragment = url.byte(start) == 35
+    for i in start+1..url.len() {
+        let b = url.byte(i)
+        if b == 38 || b == 35 || (b == 63 && fragment && !value) {
+            if b == 35 { fragment = true }
+            key = i+1
+            value = false
+        } else if b == 61 && !value {
+            value = true
+            if i-key > 48 { continue }
+            match handoff_key(url[key..i].clone()) {
+                "access_token" | "id_token" | "refresh_token" | "oauth_token" |
+                "oauth_verifier" | "samlresponse" | "samlrequest" => { return true }
+                "code" => { code = true }
+                "state" | "iss" | "session_state" => { context = true }
+                "client_id" => { client = true }
+                "response_type" | "request_uri" | "redirect_uri" | "code_challenge" => { flow = true }
+                "error" => { failure = true }
+                _ => {}
+            }
+        }
+    }
+    (client && flow) || (failure && context) || (code && (context || client || callback_path(url[0..start])))
+}
+
+// Operate exclusively on copies destined for replay. A live login needs
+// its original address, view, page title and connection to its opener.
+@derive(Copy)
+enum HandoffChange { Unchanged, Home, Page }
+
+fn Tab.protect_handoff(mut tab:Tab) -> HandoffChange {
+    let unsafe_home = login_handoff(tab.home_url)
+    if unsafe_home {
+        tab.home_url = ""
+        tab.pin_trips = false
+    }
+    if !login_handoff(tab.url) { return if unsafe_home { .Home } else { .Unchanged } }
+    tab.url = tab.home_url.clone()
+    tab.title = ""
+    .Page
+}
+
+pub fn Session.protect_handoffs(mut s:Session,parents:Map<u64,u64>,mut pairs:Vec<TabSplit>) -> bool {
+    let changed = false
+    let detached = Set.new<u64>()
+    let i = s.tabs.len()
+    while i > 0 {
+        i -= 1
+        match s.tabs[i].protect_handoff() {
+            .Unchanged => { continue }
+            .Home => { changed = true; continue }
+            .Page => { changed = true }
+        }
+        if !pairs.is_empty() { let _ = detached.insert(s.tabs[i].id) }
+        // A login child with a surviving opener needs no blank tab on
+        // restart. Never switch workspaces or drop a user's pin or folder.
+        let id = s.tabs[i].id
+        if s.tabs[i].pinned || !s.tabs[i].tab_folder.is_empty() { continue }
+        let .Some(parent) = parents.get_cloned(id) else { continue }
+        if id == parent || s.index(parent).is_none() { continue }
+        if s.active == id { s.active = parent }
+        let _ = s.tabs.try_remove(i)
+    }
+    // Drop affected pairs before validating the pair count against the
+    // smaller tab list. Unrelated panes keep their exact divider positions.
+    if detached.len() != 0 {
+        let kept:Vec<TabSplit> = []
+        for pair in pairs {
+            if !detached.contains(pair.left) && !detached.contains(pair.right) { kept.push(pair) }
+        }
+        pairs = move kept
+    }
+    changed
+}

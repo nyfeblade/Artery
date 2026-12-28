@@ -100,3 +100,68 @@ priv fn check_popups(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS sign-in popups returned one cross-origin result and closed in their own workspace across both switch timings")
     std.sys.Stdio.eprintln("PASS pending popup invalidated a clean sleep reply, survived Close Other Tabs and released its opener on completion")
 }
+
+priv fn save_login_fixture(mut p:Profile,mut b:NativeWindow)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime } {
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && p.tabs.primary_written
+}
+
+priv fn check_handoff_restart(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
+    needs { Apple,LoadCheck,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/login_recovery"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    let docs = "$base/docs?code=US&sort=latest#intro"
+    assert w.session.update(1,docs,"Reading")
+    assert w.create_space("Work") == 2
+    assert w.session.update(w.session.active,"$base/auth#access_token=sample-fragment","sample-title")
+    assert w.switch_space(1)
+    let child = w.open_popup(1,true)
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.active = child
+    let i = b.make_view(child,Rect { x:0.0,y:0.0,w:600.0,h:400.0 })
+    b.pages[i].opener = 1
+    let address = "$base/login-callback?code=sample-return&state=sample-context#finish"
+    let .Some(request) = page_request(address) else { assert false; return }
+    assert Apple.navigate(b.pages[i].view,request).is_some()
+    await_title(app,loop_ref,b.pages[i].view,"login-callback")
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    assert b.pages[i].committed && b.pages[i].address == address
+    assert probe_reader_dom(app,loop_ref,b.pages[i].view,b.pages[i].observer,
+        "return location.search === '?code=sample-return&state=sample-context' && location.hash === '#finish' ? 1 : 0;") == 1
+    save_login_fixture(mut p,mut b)
+    assert b.pages[i].address == address
+    assert !b.pages[i].remember(b.handle,true)
+    close_model(move b)
+
+    // Simulate interruption with a durable checkpoint and a stale marker.
+    assert commit_file("$path/window.open",[1])
+    let reopened = restore([])
+    let again = open_profile(path,mut reopened)
+    assert again.fd >= 0 && again.recovery == 1
+    assert reopened.session.active == 1 && reopened.session.tabs.len() == 1
+    assert reopened.session.tabs[0].url == docs && reopened.session.next > child
+    assert reopened.parked_spaces.len() == 1
+    assert reopened.parked_spaces[0].session.tabs[0].url.is_empty()
+    assert reopened.parked_spaces[0].session.tabs[0].title.is_empty()
+    assert Archive.release(again.fd) == 0
+
+    let prior = restore([])
+    let old = open_profile("$root/login_legacy",mut prior)
+    assert old.fd >= 0 && old.recovery == 2 && old.tabs.dirty
+    assert prior.session.tabs[0].url == "$base/home" && prior.session.tabs[0].title.is_empty()
+    assert prior.session.tabs[1].url == "$base/docs?code=US"
+    let migrated = detached_model(std.hot.box_new(move prior),false)
+    save_login_fixture(mut old,mut migrated)
+    close_model(move migrated)
+    std.sys.Stdio.eprintln("PASS login recovery kept the live callback intact, restored its opener and migrated a legacy mirror")
+}
