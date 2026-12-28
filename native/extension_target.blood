@@ -75,12 +75,14 @@ fn popup_document(obj:Cocoa) -> u64 needs { Apple } {
     let .Some(observer) = Apple.attached(obj,Apple.selector(c"arteryPopupObserver")) else { return 0 }
     let document = associated_number(observer,Apple.selector(c"arteryFileDocument"))
     if document == 0 { return 0 }
-    // Both counters only advance over the lifetime of this grant. Keep
-    // the real document revision unchanged for media, files and navigation.
-    document+associated_number(observer,Apple.selector(c"arteryExtensionRoute"))
+    // All three counters advance within the same grant. Keep the actual
+    // document revision unchanged for media, file and navigation events.
+    document+associated_number(observer,Apple.selector(c"arteryExtensionRoute"))+
+        associated_number(obj,Apple.selector(c"arteryLoginFields"))
 }
 
 pub fn dismiss_popup(obj:Cocoa) needs { Apple } {
+    end_login_choice(obj,true)
     set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
     Apple.associate(obj,Apple.selector(c"arteryPopupDocument"),.None,1)
     // A stalled action may already own a WebKit view even if the

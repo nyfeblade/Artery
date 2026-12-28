@@ -93,16 +93,24 @@ fn practice_guard() -> str {
     "#
 }
 
-// The two calls share only a one-use ticket and weak references to this
-// exact form in a private WebKit world. Never put a marker in the page DOM.
+// The private world binds one attempt to these live controls for at
+// most the lookup deadline. Never put a marker in the page DOM.
 // A cloned form can pass structural checks but cannot inherit a click.
 fn practice_reserve() -> str {
     let check = practice_guard()
+    let guard = login_control_guard()
     let reserve = r#"
     if (typeof account !== 'undefined' || typeof secret !== 'undefined') return false;
-    globalThis.__arteryLogin = {attempt, nodes:new WeakSet([form,user,pass,send])};
+    globalThis.__arteryLogin?.consume();
+    delete globalThis.__arteryLogin;
+    const controls = [form,user,pass,send];
+    const consume = guardControls(controls, 10000, () => {
+        if (globalThis.__arteryLogin?.attempt === attempt) delete globalThis.__arteryLogin;
+    });
+    if (!consume) return false;
+    globalThis.__arteryLogin = {attempt, consume, nodes:new WeakSet(controls)};
     return true;"#
-    "$check\n$reserve"
+    "$check\n$guard\n$reserve"
 }
 
 fn practice_recheck() -> str {
@@ -110,10 +118,36 @@ fn practice_recheck() -> str {
     let consume = r#"
     const state = globalThis.__arteryLogin;
     if (!state || state.attempt !== attempt) return false;
-    delete globalThis.__arteryLogin;"#
+    delete globalThis.__arteryLogin;
+    if (!state.consume()) return false;"#
     let match_nodes = r#"
     if (![form,user,pass,send].every(node => state.nodes.has(node))) return false;"#
     "$consume\n$check\n$match_nodes"
+}
+
+fn cancel_practice_script() -> str {
+    r#"
+    const pending = globalThis.__arteryLogin;
+    if (!pending || pending.attempt !== attempt) return false;
+    delete globalThis.__arteryLogin;
+    pending.consume();
+    return true;"#
+}
+
+fn PracticeTarget.cancel_check(target:PracticeTarget,page:Surface) needs { Apple } {
+    if target.ticket == 0 || target.view != page.view.raw ||
+        target.document != associated_number(page.observer,Apple.selector(c"arteryFileDocument")) { return }
+    let ticket = target.ticket
+    let key = apple_string("attempt")
+    let value = apple_string("$ticket")
+    let name = apple_string("dev.artery.practice-login")
+    let body = apple_string(cancel_practice_script())
+    defer Apple.release(body)
+    defer Apple.release(name)
+    defer Apple.release(value)
+    defer Apple.release(key)
+    let args = Apple.script_argument(Apple.dict_class(),value,key)
+    Apple.run_script(page.view,body,args,.None,Apple.world(Apple.world_class(),name),.None)
 }
 
 priv fn practice_script() -> str {

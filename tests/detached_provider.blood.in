@@ -80,6 +80,8 @@ priv fn provider_handoff(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
         "history.replaceState(null,'','/signin?code=example&state=fixture'); document.title='ready-handoff'; return 1") == 1
     await_title(app,loop_ref,view,"handoff")
     assert LoadCheck.provider_url(obj,context).is_none()
+    b.pages[0].watch_login_choice(false)
+    assert associated_number(obj,choice_key(false)) == 0
     assert !b.matches_extension(active,old,true) && !b.matches_fill(ticket)
     b.pages[0].read_events()
     let _ = b.pages[0].refresh(b.handle)
@@ -95,6 +97,90 @@ priv fn provider_handoff(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
     assert provider_document(mut b) != old && b.fill.ticket != ticket && b.matches_fill(b.fill.ticket)
     assert LoadCheck.provider_url(obj,context).is_some()
     std.sys.Stdio.eprintln("PASS sign-in handoff withheld the host tab URL, login choice and fill until a clean address returned")
+}
+
+// The same tab, document, address and title throughout. Exercise the
+// actual isolated world without presenting a window or extension popup.
+priv fn check_fixed_address(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(addon) = b.pages[0].addon else { assert false; return }
+    let obj = addon.target
+    let web = b.pages[0].view
+    let owner = b.pages[0].observer
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    let route = b.pages[0].extension_route
+    let initial = b.pages[0].extension_document()
+    let picker = choice_key(false)
+    let popup = choice_key(true)
+    assert associated_number(obj,picker) == 0 && associated_number(obj,popup) == 0
+    let swap = "const el=document.forms[0].elements.password;el.replaceWith(el.cloneNode(true));return 1"
+    assert probe_reader_dom(app,loop_ref,web,owner,swap) == 1
+    assert provider_document(mut b) == initial
+    b.begin_login_picker()
+    assert b.login_picker == 0
+    b.covered = true
+    b.temporary = true
+    b.begin_login_picker()
+    assert b.login_picker == 0 && associated_number(obj,picker) == 0
+    b.temporary = false
+    b.begin_login_picker()
+    assert b.login_picker == b.active
+    let abandoned = associated_number(obj,picker)
+    assert abandoned != 0
+    b.end_login_picker()
+    b.begin_login_picker()
+    let second = associated_number(obj,picker)
+    assert second != 0 && second != abandoned
+    assert !finish_login_choice(obj,picker,abandoned,initial,true)
+    let harmless = r#"
+        const f=document.forms[0], note=document.createElement('span');
+        f.prepend(note); note.textContent='hint'; note.remove();
+        f.elements.username.value='sample';
+        f.elements.username.dispatchEvent(new Event('input',{bubbles:true}));
+        return +(f.elements.username.value === 'sample');"#
+    assert probe_reader_dom(app,loop_ref,web,owner,harmless) == 1
+    assert provider_document(mut b) == initial && associated_number(obj,picker) == second
+    assert probe_reader_dom(app,loop_ref,web,owner,"document.forms[0].elements.username.value='';return 1") == 1
+    b.end_login_picker()
+    b.covered = false
+    assert b.login_picker == 0
+    assert probe_reader_dom(app,loop_ref,web,owner,swap) == 1
+    assert provider_document(mut b) == initial && associated_number(obj,picker) == 0
+    std.sys.Stdio.eprintln("PASS closing the chooser stopped field tracking, unrelated edits and late replies left a fresh choice intact")
+    for change in [
+        swap.clone(),
+        "const f=document.forms[0],p=f.elements.password;p.remove();f.prepend(p);return 1",
+        "const f=document.forms[0];f.replaceWith(f.cloneNode(true));document.forms[0].replaceWith(f);return 1",
+        "const p=document.forms[0].elements.password;p.type='text';p.type='password';return 1",
+        "const f=document.forms[0];f.action='/step';f.removeAttribute('action');return 1"
+    ] {
+        let before = b.pages[0].extension_document()
+        let previous = b.fill.ticket
+        let menu = change == swap
+        if !menu {
+            set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),before)
+            set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+7000000000)
+        }
+        if menu {
+            b.covered = true
+            b.begin_login_picker()
+        } else { b.pages[0].watch_login_choice(true) }
+        let key = choice_key(!menu)
+        let token = associated_number(obj,key)
+        assert token != 0 && probe_reader_dom(app,loop_ref,web,owner,change) == 1
+        let deadline = Apple.clock(8)+3000000000
+        while associated_number(obj,key) == token && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        assert associated_number(obj,key) == 0 && !finish_login_choice(obj,key,token,before,true)
+        if menu { b.end_login_picker(); b.covered = false }
+        assert !b.matches_fill(previous) && !b.matches_extension(b.active,before,true)
+        let .Some(current) = b.pages[0].addon else { assert false; return }
+        assert current.update(true) == "clear"
+        assert associated_number(obj,Apple.selector(c"arteryDeadline")) == 0
+        assert associated_number(obj,Apple.selector(c"arteryPopupDocument")) == 0
+        assert provider_document(mut b) == before+1 && b.fill.ticket != previous && b.matches_fill(b.fill.ticket)
+        assert b.pages[0].extension_route == route && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
+    }
+    std.sys.Stdio.eprintln("PASS five fixed-address form changes expired prior login actions and pending popup state without navigation")
 }
 
 priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
@@ -150,6 +236,7 @@ priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert revised != original && !b.matches_extension(b.active,original,true)
     assert b.fill.ticket != ticket && !b.request_fill(ticket)
     std.sys.Stdio.eprintln("PASS reload invalidated the login choice and fill ticket, background fill refused")
+    check_fixed_address(app,loop_ref,mut b)
     let _ = provider_step(app,loop_ref,mut b,"email")
     provider_reply(app,loop_ref,b,"identified")
     let _ = provider_step(app,loop_ref,mut b,"password")

@@ -35,6 +35,7 @@ fn remove_archive(url:Cocoa) needs { Apple } {
 }
 
 pub fn Extension.stop(move e:Extension) needs { Apple } {
+    end_login_choice(e.target,false)
     dismiss_popup(e.target)
     Apple.closed_tab(e.controller,e.target,true)
     Apple.closed_window(e.controller,e.target)
@@ -187,7 +188,12 @@ pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
     }
     if !selected { return "" }
     let revision = associated_number(target,Apple.selector(c"arteryPopupDocument"))
-    if revision != 0 && revision != popup_document(target) { dismiss_popup(target) }
+    if revision != 0 {
+        if revision != popup_document(target) { dismiss_popup(target) }
+        else if Apple.attached(target,Apple.selector(c"arteryPopover")) is .Some(popup) && !Apple.shown(popup) {
+            dismiss_popup(target)
+        }
+    }
     let deadline = associated_number(target,Apple.selector(c"arteryDeadline"))
     if deadline != 0 && Apple.clock(8) >= deadline {
         dismiss_popup(target)
@@ -202,7 +208,7 @@ pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
     move status
 }
 
-pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
+pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let .Some(i) = b.index(b.active) else { return }
     let .Some(addon) = b.pages[i].addon else { return }
     let view = b.pages[i].view
@@ -228,6 +234,7 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
                 Apple.attach(obj,Apple.selector(c"arteryPopupAction"),item,1)
                 set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),document)
                 set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000)
+                b.pages[i].watch_login_choice(true)
             }
             Apple.perform_action(addon.context,obj)
             return
@@ -294,7 +301,7 @@ fn NativeWindow.matches_extension(b:NativeWindow,id:u64,document:u64,current:boo
     b.pages[i].extension_document() == document
 }
 
-pub fn NativeWindow.switch_extension(mut b:NativeWindow,id:u64,value:str,current:bool) needs { Apple } {
+pub fn NativeWindow.switch_extension(mut b:NativeWindow,id:u64,value:str,current:bool) needs { Apple,objc.BlockRuntime } {
     let document = std.num.parse_u64(value) ?? 0
     let owner = if command_window() is .Some(w) { w.raw } else { 0u64 }
     if owner == b.window.raw && foreground_window(b.window) && b.matches_extension(id,document,current) {

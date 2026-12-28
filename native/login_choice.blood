@@ -1,0 +1,163 @@
+namespace artery
+
+// WebKit holds the nodes in a private world. Only the validity of an
+// outstanding choice can leave it. No field values or input events.
+fn login_control_guard() -> str {
+    r#"
+    function guardControls(fields, lifetime, invalidate) {
+        const nodes = new Set();
+        for (const field of fields) {
+            for (const root of [field, field.form]) {
+                for (let el = root; el && !nodes.has(el); el = el.parentNode) {
+                    nodes.add(el);
+                    if (nodes.size > 512) return null;
+                }
+            }
+        }
+        function changed(records) {
+            for (const record of records) {
+                if (record.type === 'attributes') return true;
+                for (const child of record.removedNodes) if (nodes.has(child)) return true;
+            }
+            return false;
+        }
+        const observer = new MutationObserver(records => {
+            if (changed(records)) expire();
+        });
+        for (const node of nodes) {
+            const attrs = ['hidden','inert','aria-hidden'];
+            if (node instanceof HTMLInputElement || node instanceof HTMLButtonElement)
+                attrs.push('type','form','id','name','autocomplete','readonly','disabled',
+                    'formaction','formtarget','formmethod','formenctype','formnovalidate');
+            if (node instanceof HTMLFormElement)
+                attrs.push('id','action','method','target','enctype','novalidate');
+            if (node instanceof HTMLFieldSetElement) attrs.push('disabled');
+            observer.observe(node, {childList:true, attributeFilter:attrs});
+        }
+        const deadline = setTimeout(expire, lifetime);
+        function expire() { consume(); invalidate(); }
+        function consume() {
+            clearTimeout(deadline);
+            const intact = !changed(observer.takeRecords());
+            observer.disconnect();
+            return intact;
+        }
+        return consume;
+    }"#
+}
+
+// Only the current autofill tab gets this one-shot check while a provider
+// choice is open. Observe the paths of existing controls, never the entire
+// document subtree. The direct demo login uses the guard on its exact form.
+priv fn login_choice_script() -> str {
+    let guard = login_control_guard()
+    let watch = r#"
+    if (self !== top || location.href !== expected) return 1;
+    globalThis.pendingChoice?.cancel();
+    const fields = document.querySelectorAll(
+        'input:is([type=password i],[type=email i],[name=username i],[autocomplete~=username i],' +
+        '[autocomplete~=current-password i],[autocomplete~=new-password i],[autocomplete~=one-time-code i])'
+    );
+    if (!fields.length) return 0;
+    if (fields.length > 64) return 1;
+    return await new Promise(resolve => {
+        const consume = guardControls(fields, 60000, () => {
+            delete globalThis.pendingChoice;
+            resolve(1);
+        });
+        if (!consume) { resolve(1); return; }
+        globalThis.pendingChoice = {token, cancel() {
+            consume();
+            delete globalThis.pendingChoice;
+            resolve(0);
+        }};
+    });"#
+    "$guard\n$watch"
+}
+
+priv fn choice_world() -> Cocoa needs { Apple } {
+    let name = apple_string("dev.artery.login-choice")
+    defer Apple.release(name)
+    Apple.world(Apple.world_class(),name)
+}
+
+fn choice_key(popup:bool) -> Cocoa needs { Apple } {
+    if popup { Apple.selector(c"arteryPopupWatch") } else { Apple.selector(c"arteryPickerWatch") }
+}
+
+// The callback retains only the provider's target. Closing its tab detaches
+// both borrowed objects and retires the ticket before releasing the view.
+fn finish_login_choice(obj:Cocoa,key:Cocoa,ticket:u64,document:u64,changed:bool) -> bool needs { Apple } {
+    if ticket == 0 || associated_number(obj,key) != ticket { return false }
+    Apple.associate(obj,key,.None,1)
+    if !changed || document == 0 || popup_document(obj) != document { return false }
+    let .Some(owner) = Apple.attached(obj,Apple.selector(c"arteryPopupObserver")) else { return false }
+    let revision = Apple.selector(c"arteryLoginFields")
+    set_associated_number(obj,revision,associated_number(obj,revision)+1)
+    page_event(owner.raw,5)
+    true
+}
+
+fn end_login_choice(obj:Cocoa,popup:bool) needs { Apple } {
+    let key = choice_key(popup)
+    let ticket = associated_number(obj,key)
+    if ticket == 0 { return }
+    Apple.associate(obj,key,.None,1)
+    let .Some(view) = Apple.attached(obj,Apple.selector(c"arteryWebView")) else { return }
+    let body = apple_string("if (globalThis.pendingChoice?.token === '$ticket') globalThis.pendingChoice.cancel()")
+    defer Apple.release(body)
+    Apple.run_script(view,body,Apple.empty_dict(Apple.dict_class()),.None,choice_world(),.None)
+}
+
+fn Surface.watch_login_choice(page:Surface,popup:bool) needs { Apple,objc.BlockRuntime } {
+    let .Some(addon) = page.addon else { return }
+    if !addon.can_fill || Apple.hidden(page.view) { return }
+    let document = page.extension_document()
+    if document == 0 { return }
+    let .Some(url) = Apple.url(page.view) else { return }
+    let obj = addon.target
+    end_login_choice(obj,!popup)
+    let key = choice_key(popup)
+    let ticket = std.num.max(Apple.clock(8),associated_number(obj,key)+1)
+    set_associated_number(obj,key,ticket)
+    let args = Apple.make(Apple.argument_class())
+    let label = apple_string("expected")
+    let token = apple_string("$ticket")
+    let field = apple_string("token")
+    let body = apple_string(login_choice_script())
+    defer Apple.release(args)
+    defer Apple.release(label)
+    defer Apple.release(token)
+    defer Apple.release(field)
+    defer Apple.release(body)
+    Apple.argument(args,Apple.address(url),label)
+    Apple.argument(args,token,field)
+    let target = Apple.retain(obj)
+    let reply = Apple.object_error_handler({ value,error =>
+        let changed = error != 0 || value == 0 || !Apple.kind(Cocoa { raw:value },Apple.number_class()) ||
+            Apple.value(Cocoa { raw:value }) != 0
+        let _ = finish_login_choice(target,key,ticket,document,changed)
+        Apple.release(target)
+    })
+    Apple.call_script(page.view,body,args,.None,choice_world(),reply)
+    objc.block_release(move reply)
+}
+
+// Ordinary tabs do no script work. Use the live fill offer to avoid a
+// second pass over the tab list when opening or dismissing command search.
+fn NativeWindow.begin_login_picker(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.login_picker != 0 { b.end_login_picker() }
+    if !b.covered || b.temporary || !b.extension_supported || b.recovery != 0 || !b.running ||
+        b.files.closing || b.fill.ticket == 0 || b.fill.tab != b.active || b.prompt.ticket != 0 { return }
+    let .Some(i) = b.index(b.active) else { return }
+    b.login_picker = b.active
+    b.pages[i].watch_login_choice(false)
+}
+
+fn NativeWindow.end_login_picker(mut b:NativeWindow) needs { Apple } {
+    let tab = b.login_picker
+    b.login_picker = 0
+    if tab != 0 && b.index(tab) is .Some(i) && b.pages[i].addon is .Some(addon) {
+        end_login_choice(addon.target,false)
+    }
+}

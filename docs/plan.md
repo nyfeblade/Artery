@@ -174,7 +174,9 @@ Version 0.101.0 [measures the first ⌘K query after import, restore and filing]
 
 Version 0.102.0 [restores removed bookmarks](blood-host.md#restore-a-removed-bookmark) from a notice, the picker, ⌘K or the Library menu. [Windowless checks](blood-host.md#0102-verification) cover 10,000 folders, an overlapping autosave, stale commands, private windows and keyboard focus. Physical pointer and VoiceOver checks remain open.
 
-Version 0.103.0 [tracks in-page sign-in steps](blood-host.md#0103-verification) for approved site extensions. The isolated test covers two-step forms, a same-address retry, queued actions, callback privacy and returning to the tab. Test providers that replace a form without a URL change and verify real foreground account selection separately.
+Version 0.103.0 [tracks in-page sign-in steps](blood-host.md#0103-verification) for approved site extensions. The isolated test covers two-step forms, a same-address retry, queued actions, callback privacy and returning to the tab. Verify real foreground account selection separately.
+
+Version 0.104.0 [expires stale login choices at a fixed address](blood-host.md#0104-verification). Detached checks cover replacement, edits reversed before a reply, canceled and superseded choices, and fresh retries. Verify focus, dismissal and keyboard selection in a foreground build when approved. Keep real credentials out of the preview.
 
 ## Local alpha checkpoint
 

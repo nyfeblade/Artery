@@ -295,6 +295,37 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $old })() === false)") == 1
         assert probe_reader_dom(app,loop_ref,view,observer,use) == 1
         assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
+        // Keep the original nodes and restore all attributes before the
+        // lookup comes back. The final form passes the structural check.
+        for edit in [
+            "const marker=document.createElement('span');f.replaceWith(marker);marker.replaceWith(f)",
+            "a.remove();f.prepend(a)",
+            "b.remove();c.before(b)",
+            "c.remove();f.append(c)",
+            "f.setAttribute('action','/other');f.setAttribute('action','/authenticate')",
+            "b.type='text';b.type='password'",
+            "c.disabled=true;c.disabled=false"
+        ] {
+            assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+            let apply = "const f=document.forms[0],[a,b,c]=f.elements;$edit;return 1"
+            assert probe_reader_dom(app,loop_ref,view,observer,apply) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,probe) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
+        }
+        // Synchronous change and recheck in the same task, before the
+        // observer callback. Unrelated text edits must leave it valid.
+        let sync = "if (!(()=>{ $pre })()) return 0;const p=document.forms[0].elements[1];p.disabled=true;p.disabled=false;return +((()=>{ $use })() === false)"
+        assert probe_reader_dom(app,loop_ref,view,observer,sync) == 1
+        let cancel = cancel_practice_script()
+        let stop = "const attempt='1';$cancel"
+        let late = "const attempt='0';$cancel"
+        assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $late })() === false)") == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"document.forms[0].append('hint');return 1") == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,use) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,stop) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
         for changed in ["f","f.elements[0]","f.elements[1]","f.elements[2]"] {
             assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
             let replace = "const f=document.forms[0],el=$changed;el.replaceWith(el.cloneNode(true));return 1"
@@ -315,6 +346,7 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         Apple.release(view)
         Apple.release(config)
     }
+    std.sys.Stdio.eprintln("PASS both practice profiles rejected seven reverted form changes, same-task edits and canceled attempts")
     std.sys.Stdio.eprintln("PASS both practice profiles rejected old tickets, replay and identical replacements of form, username, password and button")
     std.sys.Stdio.eprintln("PASS both practice profiles refused lookalike URLs, missing TLS trust and 14 altered forms each")
 }

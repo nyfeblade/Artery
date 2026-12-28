@@ -1,4 +1,4 @@
-# Artery Blood 0.103.0 for macOS
+# Artery Blood 0.104.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -309,7 +309,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
-The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control with an identical copy invalidates the click. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
+The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
 
 Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
@@ -351,6 +351,8 @@ In a regular window, [approve a trusted test extension](#extensions-for-one-site
 - Open **⌘K**, type **autofill**, check the site and press Return. **Password manager** still opens the provider picker or popup.
 
 When a site asks for your email first, advance to the next step and use the key again for the password. If the URL changes, Artery closes an outdated provider popup and retires previous ⌘K login choices. Switching away from the tab cancels a queued fill even if you switch straight back. A new address never triggers the autofill command by itself.
+
+If the sign-in form changes while you’re choosing, open **⌘K** or the extension again and check the current fields. An old choice can expire even at the same URL. Artery checks existing sign-in controls in the selected tab while command search or a provider popup is open. This check requires an approved extension with an autofill action. It expires after one minute and never reads what you type.
 
 Artery withholds the key, site-specific login choices and the tab URL it supplies to the extension on [recognized sign-in callbacks](#sign-in-and-restart). They can return when the site moves to a clean address. An extension with permission to run its own scripts can still see that page. Only grant access to providers you trust.
 
@@ -577,6 +579,16 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.104 verification
+
+Artery Blood 0.104.0 (build 89) retires stale sign-in choices when the page replaces an existing login field without changing the URL. The [Blood host](../native/login_choice.blood) starts a temporary check in an isolated WebKit world on the main frame. It watches the recognized controls, their form and the paths connecting them to the document. Removing a tracked node or changing a watched attribute like type or action cancels the choice. A new choice supersedes the previous one. No field value, selector or form detail comes back to Artery.
+
+The [extension check](../tests/detached_provider.blood.in) ran on an approved synthetic provider in an isolated store. It covered an identical copy of the password field, removal and reinsertion of that field, a temporary form swap, a reverted field type and a reverted form destination. All five expired the previous login action. The test also checks pending popup state, late replies, a canceled picker, edits to a text field and an unrelated page hint. The provider still completed the next synthetic steps after a fresh command.
+
+The [one-click demo](../native/practice.blood) separately binds a click to the precise form, username, password and button during its ten-second lookup. [Local fixtures](../tests/detached_practice.blood.in) for each practice site restored all original controls and attributes before rechecking. Before this change, all seven reverted edits per fixture passed the final structural check. The new check refused all seven, including a temporarily disabled submit button. It also refused an edit reversed before WebKit could deliver the change notification. Canceling a stale attempt left the new one available. These checks ran offline without sending a login request.
+
+The extension check is advisory. The provider controls its own popup, scripts and filling. A change can race a dispatch, and a command already sent cannot be recalled. Forms introduced later, controls in frames or shadow trees and unrecognized fields still depend on the provider. [Windowless results](results/blood-host/0.104/detached.log) cover synthetic sites and pending popup state. Visible popup behavior, real vaults and production passkeys remain unverified. [Core checks](results/blood-host/0.104/core.log) and [linked frameworks](results/blood-host/0.104/linkage.txt) record the rest of this build.
 
 ## 0.103 verification
 

@@ -472,6 +472,7 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
 // Focusing WebKit even briefly would cause the next projection to clear it.
 priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
     b.covered = false
+    if b.login_picker != 0 { b.end_login_picker() }
     b.files.visible = false
     b.dismiss_sites()
     let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
@@ -607,6 +608,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.overlay(true)
         if scope <= 4 {
             b.offer_extensions()
+            if scope == 0 { b.begin_login_picker() }
             b.offer_tab_history()
         }
         show_palette(b.slot,b.handle,scope)
