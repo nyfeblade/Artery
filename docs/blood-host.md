@@ -1,4 +1,4 @@
-# Artery Blood 0.119.0 for macOS
+# Artery Blood 0.120.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -139,6 +139,14 @@ With a single page in view, **Shift-click** a web link. The original stays on th
 **Discard Shelf Item** checks the selected shelf page before closing it. Artery keeps it open if it detects unsaved form edits or playing media, if you type or click during the check, or if it can’t confirm that the page is safe to close. Save your work or pause playback before trying again. Press **Escape** to return to the original and keep the other pages open. For work held only in a site’s own memory, use **Keep Tab Live**. The check can miss changes in a custom editor.
 
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
+
+### Rewind Window
+
+Press **⌥⌘Z** or type `rewind` in **⌘K** to undo the last change to your tab layout. The command shows what will be undone. You can rewind several changes in sequence. A series of divider adjustments takes one step.
+
+If you discard a shelf item and then rearrange the tabs, the first Rewind restores the order. The next one reopens the discarded page in its original pane. Artery keeps the other live pages in place, including their newer addresses and drafts. Closing a page can still lose unsaved work on that page.
+
+The notice counts only pages affected by this step. **Loading** means a visible page needs to load. **Queued** means a restored background page will load when selected. Pages already waiting in the background stay out of both counts.
 
 ### Auto Side Trips for pins
 
@@ -2265,3 +2273,15 @@ The fixture also changed each page’s URL twice with `history.replaceState`, si
 - [Both core runners](results/blood-host/0.119/core.log) passed 316 tests each on Blood 0.0.26. All 17 helper tests passed and the public C interface matched.
 - [420 detached checkpoints](results/blood-host/0.119/detached.log) passed, including repeated page loads and the login and extension cases that share these counters.
 - [Executable details](results/blood-host/0.119/linkage.txt) cover the locally signed Apple Silicon build.
+
+## 0.120 verification
+
+Artery Blood 0.120.0 (build 105) fixes the [Rewind Window](#rewind-window) notice. The previous count included every saved address without a live view. For example, undoing a sort with three waiting tabs reported three reloads even though the browser requested none. The [layout restore](../core/rewind.blood) now distinguishes the two visible panes from tabs restored to the background and skips entries that were already queued.
+
+The [WebKit test](../tests/detached_webkit.blood.in) used a five-link reading shelf in both regular and private window models. It discarded the first item, moved a tab, swapped panes and adjusted the divider twice. After a further address change and text edit, four Rewinds restored the original order, pane positions, split ratio and active tab. The newer title, address, draft and text selection survived. The first item reopened with its original tab ID and rejected the previous view’s discard reply.
+
+The [loopback server](../tests/detached_webkit.py) counted one additional load of the discarded item per run. The original editor and the other two visited pages each loaded once per run. Neither unvisited item received a request. A separate close-group test reported one visible load and one background restore. The duplicate cleanup test reported one queued tab, and undoing a sort reported no loads.
+
+- [Core checks](results/blood-host/0.120/core.log) passed 318 tests on each Blood 0.0.26 runner, all 17 helper tests and the public C interface comparison.
+- [434 detached checkpoints](results/blood-host/0.120/detached.log) include repeated page loads and both shelf runs. They use synthetic content. Physical shortcut handling, visible notice layout and VoiceOver still need a foreground trial.
+- [Executable details](results/blood-host/0.120/linkage.txt) record the local Apple Silicon build.

@@ -42,7 +42,7 @@ test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and 
     let live = Set.new<u64>()
     for tab in w.session.tabs { let _ = live.insert(tab.id) }
     let .Some(r1) = w.rewind(live) else { assert false; return }
-    assert r1.label == "close duplicate tabs" && r1.reloaded == 3 && w.session.tabs.len() == 7
+    assert r1.label == "close duplicate tabs" && r1.loading == 0 && r1.queued == 3 && w.session.tabs.len() == 7
 
     // Close duplicates again, add a c.test tab at index 1 to test sorting across www. and blank tabs.
     let again = w.plan_tab_close(.Duplicates,Set.new<u64>())
@@ -64,7 +64,7 @@ test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and 
     let live2 = Set.new<u64>()
     for tab in w.session.tabs { let _ = live2.insert(tab.id) }
     let .Some(r2) = w.rewind(live2) else { assert false; return }
-    assert r2.label == "sort tabs by domain" && r2.reloaded == 0 && w.session.tabs[4].id == t8
+    assert r2.label == "sort tabs by domain" && r2.loading == 0 && r2.queued == 0 && w.session.tabs[4].id == t8
 
     // Command palette visibility and shortcut hints.
     let s = Chrome { page:true,url:"https://docs.test/guide",site:"docs.test" }

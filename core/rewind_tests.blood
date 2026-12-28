@@ -33,7 +33,7 @@ test "Rewind restores multi-tab close, pin order, splits, divider width and relo
     let _ = live.insert(two)
     let _ = live.insert(three)
     let .Some(out) = w.rewind(live) else { assert false; return }
-    assert out.label == "close other tabs" && out.reloaded == 1 && out.retired.is_empty()
+    assert out.label == "close other tabs" && out.loading == 0 && out.queued == 1 && out.retired.is_empty()
     assert w.session.tabs.len() == 4 && w.session.active == two
     assert w.visible_split().left == two && w.visible_split().right == three && w.visible_split().share == 720
     assert w.session.valid()
@@ -41,7 +41,8 @@ test "Rewind restores multi-tab close, pin order, splits, divider width and relo
     // Rewinding again restores the pre-resize 500 share in one step.
     let _ = live.insert(four)
     let .Some(out2) = w.rewind(live) else { assert false; return }
-    assert out2.label == "resize panes" && out2.reloaded == 0
+    assert out2.notice() == "Pane sizes restored"
+    assert out2.label == "resize panes" && out2.loading == 0 && out2.queued == 0
     assert w.visible_split().share == 500 && w.rewind_label().is_empty()
 }
 
@@ -71,7 +72,8 @@ test "Close Tabs Below, Move Tab and 100-tab Rewind keep pins grouped and bounde
     let live = Set.new<u64>()
     for t in w.session.tabs { let _ = live.insert(t.id) }
     let .Some(rev) = w.rewind(live) else { assert false; return }
-    assert rev.label == "close tabs below" && rev.reloaded == 50 && w.session.tabs.len() == 100
+    assert rev.notice() == "Layout restored · 50 tabs queued"
+    assert rev.label == "close tabs below" && rev.loading == 0 && rev.queued == 50 && w.session.tabs.len() == 100
 
     // Stack stays bounded at 24 snapshots and never leaks into JSON archives.
     for _ in 0..30 {
@@ -119,8 +121,50 @@ test "Rewind keeps a new editor, parked draft, queued URL and new pin while drop
     let _ = live.insert(editor)
     let _ = live.insert(draft)
     let .Some(out) = w.rewind(live) else { assert false; return }
-    assert out.retired.len() == 1 && out.retired[0] == blank && out.reloaded == 0
+    assert out.retired.len() == 1 && out.retired[0] == blank && out.loading == 0 && out.queued == 0
     assert w.session.tabs[0].id == pin && w.session.active == 1 && w.session.valid()
     assert w.session.index(draft).is_some() && w.session.index(editor).is_some()
     assert w.session.index(queued).is_some() && w.session.tabs.len() == 5
+}
+
+test "Rewind counts only pages changed by undoing a shelf move and discard" {
+    let w = restore([])
+    assert w.session.update(1,"https://draft.test/","Draft")
+    let first = w.start_trip(1)
+    assert w.session.update(first,"https://a.test/","First")
+    let next = w.queue_trip_link(1,"https://b.test/")
+    let cold = w.queue_trip_link(1,"https://c.test/")
+    assert w.discard_trip_item(first) == first
+    assert w.move_tab(cold,true)
+    assert w.session.update(next,"https://b.test/later","Later")
+    let live = Set.new<u64>()
+    let _ = live.insert(1)
+    let _ = live.insert(next)
+    let .Some(moved) = w.rewind(live) else { assert false; return }
+    assert moved.loading == 0 && moved.queued == 0
+    assert w.session.tabs[1].id == next && w.session.tabs[1].url == "https://b.test/later"
+    let .Some(discarded) = w.rewind(live) else { assert false; return }
+    assert discarded.loading == 1 && discarded.queued == 0 && w.session.active == first
+    assert w.session.tabs[3].id == cold && w.session.valid()
+    assert moved.notice() == "Tab order restored"
+    assert discarded.notice() == "Layout restored · 1 tab loading"
+}
+
+test "Rewind reports two visible loads, background restores and existing queues separately" {
+    let w = restore([])
+    assert w.session.update(1,"https://one.test/","Original")
+    let two = w.session.open(true)
+    assert w.session.update(two,"https://two.test/","Peer")
+    assert w.pair_with(two)
+    let unseen = w.queue_link(1,"https://cold.test/")
+    let removed = w.queue_link(1,"https://closed.test/")
+    assert unseen != 0 && removed != 0
+    w.record_rewind("close tabs")
+    let _ = w.session.tabs.pop() catch { std.NotFound { .. } => { assert false;return } }
+    let .Some(r) = w.rewind(Set.new<u64>()) else { assert false;return }
+    assert r.loading == 2 && r.queued == 1
+    assert r.notice() == "Layout restored · 2 loading · 1 queued"
+    assert w.session.tabs.len() == 4 && w.session.valid()
+    assert RewindOutcome { loading:2 }.notice() == "Layout restored · 2 tabs loading"
+    assert RewindOutcome { queued:1 }.notice() == "Layout restored · 1 tab queued"
 }

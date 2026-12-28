@@ -21,8 +21,26 @@ pub struct LayoutSnapshot {
 
 pub struct RewindOutcome {
     label: str = ""
-    reloaded: u64 = 0
+    loading: u64 = 0
+    queued: u64 = 0
     retired: Vec<u64> = []
+}
+
+pub fn RewindOutcome.notice(out:RewindOutcome) -> str {
+    let now = out.loading
+    let later = out.queued
+    if now != 0 && later != 0 { return "Layout restored · $now loading · $later queued" }
+    if now == 1 { return "Layout restored · 1 tab loading" }
+    if now > 1 { return "Layout restored · $now tabs loading" }
+    if later == 1 { return "Layout restored · 1 tab queued" }
+    if later > 1 { return "Layout restored · $later tabs queued" }
+    match out.label {
+        "move tab up" | "move tab down" | "sort tabs by domain" => "Tab order restored",
+        "resize panes" => "Pane sizes restored",
+        "turn on auto side trips" => "Auto Side Trips off",
+        "turn off auto side trips" => "Auto Side Trips on",
+        _ => "Layout restored"
+    }
 }
 
 priv fn same_tabs(a: Vec<Tab>, b: Vec<Tab>) -> bool {
@@ -159,12 +177,17 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
     if total > 20000 || !w.return_transfer(transfer,owner) { return .None }
     w.forget_returned_tab(transfer)
     let snap = w.rewind_stack.pop() catch { std.NotFound { .. } => { return .None } }
-    let reloaded = 0u64
+    // An existing background tab can lack a view without ever having
+    // closed. Match by snapshot position, even after a sort or transfer.
+    let retained = Vec.filled<bool>(snap.tabs.len(),false)
+    let loading = 0u64
+    let queued = 0u64
     let extra_pins:Vec<Tab> = []
     let current = move w.session.tabs
     for tab in move current {
         let id = tab.id
         if restored.get_cloned(id) is .Some(pos) {
+            retained[pos] = true
             snap.tabs[pos].url = move tab.url
             snap.tabs[pos].title = move tab.title
         } else if tab.pinned {
@@ -176,25 +199,30 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
             snap.tabs.push(move tab)
         }
     }
+    w.session.active = snap.active
+    w.pairs = move snap.pairs
     w.session.tabs = []
+    let peer = w.visible_split().other(w.session.active)
     for tab in move snap.tabs {
         if !tab.pinned && !extra_pins.is_empty() {
             for pin in move extra_pins { w.session.tabs.push(move pin) }
             extra_pins = []
         }
         if tab.id >= w.session.next { w.session.next = tab.id+1 }
-        if restored.get_view(tab.id).is_some() && !tab.url.is_empty() &&
-            restorable_address(tab.url) && !live_ids.contains(tab.id) { reloaded += 1 }
+        if restored.get_cloned(tab.id) is .Some(pos) && !live_ids.contains(tab.id) {
+            let visible = tab.id == w.session.active || tab.id == peer
+            if (visible || !retained[pos]) && !tab.url.is_empty() && restorable_address(tab.url) {
+                if visible { loading += 1 } else { queued += 1 }
+            }
+        }
         w.session.tabs.push(move tab)
     }
     for pin in move extra_pins { w.session.tabs.push(move pin) }
     w.forget_restored(restored)
-    w.session.active = snap.active
-    w.pairs = move snap.pairs
     w.trips = move snap.trips
     w.shelves = move snap.shelves
     w.tabs_revision += 1
-    .Some(RewindOutcome { label:snap.label,reloaded,retired })
+    .Some(RewindOutcome { label:snap.label,loading,queued,retired })
 }
 
 pub fn Session.has_other_unpinned(s: Session, keep_id: u64) -> bool {

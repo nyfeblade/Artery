@@ -339,7 +339,8 @@ priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
     assert closed.len() == 1 && closed[0] == three
     b.retire_ids(closed)
     let .Some(out) = b.rewind_window(frame) else { assert false; return }
-    assert out.label == "close other tabs" && out.reloaded == 2 && out.retired.len() == 1
+    assert out.notice() == "Layout restored · 1 loading · 1 queued"
+    assert out.label == "close other tabs" && out.loading == 1 && out.queued == 1 && out.retired.len() == 1
     assert b.active == 1 && b.split.left == 1 && b.split.right == two && b.split.share == 660
     assert b.index(1).is_some() && b.index(two).is_some() && b.index(three).is_none()
     let .Some(one_i) = b.index(1) else { assert false; return }
@@ -557,15 +558,100 @@ priv fn shelf_reply(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,id:u64) -> u64
     ticket
 }
 
+// Rewind three layout changes and then a discard. Check the old and
+// new WebKit documents separately from the tab IDs in the snapshot.
+priv fn rewind_shelf(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,pane:Rect,first:u64,
+    second:u64,third:u64,fourth:u64,fifth:u64,stale:u64)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(i) = b.index(second) else { assert false;return }
+    let home = b.pages[0].view
+    let editor = b.pages[i].view
+    let owner = b.pages[i].observer
+    let original = b.split
+    b.record_selection()
+    b.split = std.hot.with_box_mut<Window,TabSplit>(b.handle) { mut w =>
+        assert w.move_tab(fifth,true)
+        w.record_rewind("swap panes")
+        w.swap_panes()
+        for share in [440u64,490u64] {
+            w.record_rewind("resize panes")
+            w.resize_panes(share)
+        }
+        w.visible_split()
+    }
+    assert b.split.left == second && b.split.share == 490
+    let edit = r#"
+        history.pushState(null, '', '#later')
+        document.title = 'Newer title'
+        const f = document.querySelector('textarea')
+        f.value = 'Later draft'
+        f.setSelectionRange(1, 7)
+        return 1
+    "#
+    assert probe_reader_dom(app,loop_ref,editor,owner,edit) == 1
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    let current = b.pages[i].address.clone()
+    assert current.ends_with("#later")
+    for label in ["resize panes","swap panes","move tab up"] {
+        let .Some(r) = b.rewind_window(pane) else { assert false;return }
+        assert r.label == label && r.loading == 0 && r.queued == 0 && r.retired.is_empty()
+        if label == "resize panes" {
+            assert b.split == TabSplit { left:second,right:1,share:1000-original.share }
+        } else { assert b.split == original }
+        assert b.active == second && b.pages.len() == 3 && b.index(first).is_none()
+        assert b.index(fourth).is_none() && b.index(fifth).is_none()
+        assert std.hot.with_box<Window,bool>(b.handle) { w =>
+            w.closed.len() == 1 && w.session.tabs[3].id == (if label == "move tab up" { fourth } else { fifth })
+        }
+    }
+    let .Some(r) = b.rewind_window(pane) else { assert false;return }
+    assert r.label == "discard shelf item" && r.loading == 1 && r.queued == 0 && r.retired.is_empty()
+    assert r.notice() == "Layout restored · 1 tab loading"
+    assert b.active == first && b.split == TabSplit { left:1,right:first,share:original.share }
+    assert b.pages.len() == 4 && b.index(fourth).is_none() && b.index(fifth).is_none()
+    let .Some(j) = b.index(first) else { assert false;return }
+    await_title(app,loop_ref,b.pages[j].view,"shelf-1")
+    b.pages[j].read_events()
+    let _ = b.pages[j].refresh(b.handle)
+    assert b.pages[j].commits == 1 && b.pages[0].view.raw == home.raw
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        assert w.session.valid() && w.session.tabs.len() == 6 && w.closed.is_empty()
+        assert w.trip() == SideTrip { home:1,away:first } && w.shelf_state() == ShelfState { pos:1,total:5 }
+        let ids = [1u64,first,second,third,fourth,fifth]
+        for k in 0..ids.len() { assert w.session.tabs[k].id == ids[k] }
+        w.session.tabs[2].url == current && w.session.tabs[2].title == "Newer title"
+    }
+    // A late clean reply belongs to the retired view, even though the
+    // replacement has the same tab number and address.
+    b.record_selection()
+    let fresh = b.prepare_shelf_discard(first,Apple.clock(8))
+    assert fresh != 0 && fresh != stale
+    let zero = Apple.number(Apple.number_class(),0)
+    assert !accept_tab_reply(b.window,stale,0,first,zero.raw,0)
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane) == 0 && b.active == first
+    b.clear_sleep()
+    assert b.step_trip_shelf(true,pane) == second
+    let .Some(k) = b.index(second) else { assert false;return }
+    assert b.pages[k].view.raw == editor.raw && b.pages[k].commits == 1
+    let intact = r#"
+        const f = document.querySelector('textarea')
+        return +(location.hash === '#later' && f.value === 'Later draft' &&
+            f.selectionStart === 1 && f.selectionEnd === 7)
+    "#
+    assert probe_reader_dom(app,loop_ref,editor,owner,intact) == 1
+    std.sys.Stdio.eprintln("PASS shelf Rewind restored width, panes, order and active tab, kept newer URL, draft and selection, refused an old discard reply")
+}
+
 // Read in Place must queue multiple links beside the live home page without
 // fetching them until stepped to, reuse already-visited shelf views without
 // reloading, allow discarding a shelf item without waking unvisited links,
 // and return to the intact home document with draft, selection and scroll.
-priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
+priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str,temporary:bool)
     needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     assert w.session.update(1,"$base/shelf-home","Home")
-    let b = detached_model(std.hot.box_new(move w),false)
+    let b = detached_model(std.hot.box_new(move w),temporary)
     let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
     let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
     let observer = listener(b.target)
@@ -581,6 +667,7 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
     // Start Side Trip with link #1 and queue 4 more links lazily on the shelf.
     let first = std.hot.with_box_mut<Window,u64>(b.handle) { mut win =>
         let away = win.start_trip(1)
+        win.resize_panes(610)
         let _ = win.session.update(away,"$base/shelf-1","Shelf 1")
         away
     }
@@ -667,15 +754,16 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
 
     // Discard shelf-1 -> advances cleanly to already-live shelf-2 without waking shelf-4 or shelf-5.
     b.record_selection()
-    let _ = shelf_reply(app,loop_ref,mut b,first)
+    let discarded = shelf_reply(app,loop_ref,mut b,first)
     assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == first
     assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0
     let .Some(edit_idx) = b.index(second) else { assert false; return }
     let intact = "return +(document.querySelector('textarea').value==='unsent notes')"
     assert probe_reader_dom(app,loop_ref,b.pages[edit_idx].view,b.pages[edit_idx].observer,intact) == 1
-    stop_window_focus(center,b.window)
     assert b.active == second && b.index(first).is_none() && b.index(fourth).is_none() && b.index(fifth).is_none()
 
+    rewind_shelf(app,loop_ref,mut b,pane_rect,first,second,third,fourth,fifth,discarded)
+    stop_window_focus(center,b.window)
     // Return to home page: draft, selection and 400px scroll survive intact.
     assert b.commit_trip(second,false) && b.active == 1
     Apple.set_frame(b.pages[0].view,frame)
@@ -1816,9 +1904,11 @@ priv fn check_tab_organize_and_markdown(app:Cocoa,loop_ref:Cocoa,local:str,targe
 
     // Two Rewinds restore pre-sort order then the closed duplicate while keeping dormant tabs cold.
     let .Some(rw1) = b.rewind_window(frame) else { assert false; return }
-    assert rw1.label == "sort tabs by domain" && rw1.reloaded == 3 && b.pages.len() == 1
+    assert rw1.notice() == "Tab order restored"
+    assert rw1.label == "sort tabs by domain" && rw1.loading == 0 && rw1.queued == 0 && b.pages.len() == 1
     let .Some(rw2) = b.rewind_window(frame) else { assert false; return }
-    assert rw2.label == "close duplicate tabs" && rw2.reloaded == 4 && b.pages.len() == 1
+    assert rw2.notice() == "Layout restored · 1 tab queued"
+    assert rw2.label == "close duplicate tabs" && rw2.loading == 0 && rw2.queued == 1 && b.pages.len() == 1
     assert std.hot.with_box<Window,u64>(b.handle) { win => win.session.tabs.len() } == 5
 
     // Verify Markdown link formatting + isolated pasteboard copy without touching user clipboard.
@@ -2223,7 +2313,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_popups(app,loop_ref,local)
             check_sleep_history(app,loop_ref,local)
             check_sleep(app,loop_ref,local)
-            check_read_shelf(app,loop_ref,local)
+            check_read_shelf(app,loop_ref,local,false)
+            check_read_shelf(app,loop_ref,local,true)
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_media_and_inspector(app,loop_ref,local)

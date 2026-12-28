@@ -705,6 +705,9 @@ def main():
     expected[("sleep-last", "site", "")] = 2
     expected[("sleep-clean", "site", "")] = 2
     expected[("canvas-notes", "site", "")] = 2
+    for stage in ("shelf-home", "shelf-2", "shelf-3"):
+        expected[stage, "site", ""] = 2
+    expected["shelf-1", "site", ""] = 4  # One visit and one Rewind per window mode.
     for path in ("icon-ranked", "icon-root", "icon-inline", "icon-mark.svg", "favicon.ico"):
         expected["icons", "site", path] = 1
     for path in ("icon-retina", "icon-raster", "icon-small", "icon-lines.svg?v=2", "icon-16.png"):
@@ -789,6 +792,7 @@ def main():
     print("PASS each popup and opener loaded once per flow without retries or form submissions")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS one editor load and one request per visited source across three Side Trips in each window mode")
+    print("PASS regular and private shelf Rewind fetched only the discarded page again, two queued links stayed unloaded")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS bookmark and history switches reused one editor request and only selected the cold tab once")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")
