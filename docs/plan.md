@@ -186,6 +186,8 @@ Version 0.107.0 moves both builds to [Blood 0.0.26](toolchain.md) and [refreshes
 
 Version 0.108.0 adds [Open Site in Profile](blood-host.md#0108-verification). The detached checks exercise the destination store and preserve drafts. With permission, verify window activation, a cold profile launch, returning to Personal and sign-in using synthetic accounts.
 
+Version 0.109.0 adds [Resume Address Draft](blood-host.md#resume-an-address-draft). [Offscreen checks](blood-host.md#0109-verification) cover an interrupted split, a restored profile and a same-address reload. With permission, check native focus and input methods while switching between windows.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -421,7 +421,7 @@ priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,root:str)
     assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
         d.state.editing && d.state.field.value == "Unfinished 東京"
     }
-    check_profile_visit(mut b,app,loop_ref,site,rect,root)
+    check_profile_visit(mut b,app,loop_ref,site,rect,root,cls)
     assert !b.begin_private_site(site,rect)
     let child = detached_model(std.hot.box_new(restore([])),true)
     assert Apple.store(child.config).raw != Apple.store(b.config).raw
@@ -821,7 +821,7 @@ priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
 
 // Use a disposable named store. Hold the first request behind the real ad
 // rules gate so the synthetic HTTPS host is never contacted.
-priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str,rect:Rect,root:str)
+priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str,rect:Rect,root:str,cls:ObjcClass)
     needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let uuid = Apple.new_uuid(Apple.uuid_class())
     let pool = Apple.pool()
@@ -942,7 +942,149 @@ priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str
         }
         close_model(move dest)
     }
+    check_profile_edit(app,loop_ref,cls,key,site,rect,root)
     Apple.drain(pool)
     discard_test_store(app,loop_ref,uuid)
     std.sys.Stdio.eprintln("PASS Open Site in Profile from search and Browse staged only the HTTPS root in a separate named store, kept both drafts and refused stale or busy targets")
+}
+
+// Keep the source page and its companion alive while a different profile
+// sends a site. The receiving profile must never expose the interrupted text.
+priv fn check_profile_edit(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,key:str,site:str,rect:Rect,root:str)
+    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,2)
+    b.temporary = false
+    b.person = 2
+    let .Some(store) = named_store(key) else { assert false;return }
+    Apple.use_store(b.config,store)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.private_mode = false
+        d.scene.prefer(.Instant)
+        d.shell = ui.Window.open(1024.0,640.0,"",.Light,.Headless {})
+    }
+    let expected = TabSplit { left:1,right:2,share:660 }
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        assert w.session.select(1) == 1 && w.pair_with(2)
+        w.resize_panes(660)
+        assert w.visible_split() == expected
+        w.session.active
+    }
+    b.split = expected
+    for id in [1u64,2u64] {
+        let i = b.make_view(id,rect)
+        let address = apple_string("https://notes.test/live/$id")
+        let html = apple_string("<title>ready-notes-$id</title>")
+        let .Some(url) = Apple.parse(Apple.url_class(),address) else { assert false;return }
+        assert Apple.load_form(b.pages[i].view,html,url).is_some()
+        Apple.release(address)
+        Apple.release(html)
+        await_title(app,loop_ref,b.pages[i].view,"notes-$id")
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+        assert b.pages[i].committed && b.pages[i].address == "https://notes.test/live/$id"
+    }
+    let left = b.pages[0].view.raw
+    let right = b.pages[1].view.raw
+    b.project_live_tabs()
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/1")
+    begin_location(b.slot)
+    render_desktop(b.slot)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.scene.input_with(mut d.state,.Commit { text:"local edit 東京" },draw_chrome,on_intent)
+        d.retain_selection()
+        assert d.state.can_park_address()
+    }
+    let _ = b.begin_ads()
+    assert b.accept_profile_site(2,key,site) && b.active == 3
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    assert b.split.left == 0
+    b.wake_tab(b.active,rect)
+    assert b.pages.len() == 3 && b.pages[2].deferred == "$site/" && b.pages[2].opener == 0
+    b.project_address()
+    project_external_tab(b,"$site/")
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        !d.state.editing && d.state.draft_ticket == 0 && d.state.field.value.is_empty()
+    }
+    let .Some(parked) = b.pages[0].address_draft else { assert false;return }
+    // The other pane can sleep. The one holding the edit must survive
+    // Memory Saver and Close Other Tabs until explicitly closed.
+    assert b.sleepable_count() == 1
+    let ticket = parked.ticket
+    assert ticket != 0 && !b.resume_address(ticket)
+    let snapshot_text = std.hot.with_box<Window,str>(b.handle) { w =>
+        std.json.encode(SavedWindow { session:w.session.clone(),mode:0,layout:0,pairs:w.pairs.clone() })
+    }
+    assert !snapshot_text.contains("local edit") && !snapshot_text.contains("東京")
+    let saved = std.json.decode_bytes<SavedWindow>(std.bytes.of_str(snapshot_text)) catch { std.json.Bad { .. } => { assert false;return } }
+    let cold = detached_model(std.hot.box_new(Window { pairs:saved.session.restorable_pairs(saved.pairs),session:move saved.session }),false)
+    Apple.use_store(cold.config,store)
+    cold.person = 2
+    cold.active = std.hot.with_box_mut<Window,u64>(cold.handle) { mut w =>
+        assert w.session.select(1) == 1 && w.visible_split() == expected
+        w.session.active
+    }
+    let _ = cold.begin_ads()
+    assert cold.accept_profile_site(2,key,site) && cold.active == 4
+    cold.wake_tab(cold.active,rect)
+    assert cold.pages.len() == 1 && cold.pages[0].id == 4 && cold.pages[0].deferred == "$site/"
+    assert std.hot.with_box_mut<Window,bool>(cold.handle) { mut w =>
+        w.session.select(2) == 2 && w.visible_split() == expected
+    }
+    close_model(move cold)
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    assert b.split == expected && left == b.pages[0].view.raw && right == b.pages[1].view.raw
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/1")
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.offers_address_draft() && d.state.draft_ticket == ticket &&
+            d.state.field.value.is_empty() && d.state.url == "https://notes.test/live/1"
+    }
+    assert !b.resume_address(ticket+1)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.site = authority(d.state.url)
+        d.state.companion_site = "notes.test"
+        d.state.companion_https = true
+    }
+    b.act(Request { name:"commands" })
+    render_desktop(b.slot)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.scene.input_with(mut d.state,.Commit { text:"resume address" },draw_chrome,on_intent)
+        assert d.state.palette.row(0).command == "resumeAddressDraft"
+    }
+    render_desktop(b.slot)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        assert d.shell.screenshot("$root/../draft.png")
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    }
+    b.dirty = false
+    b.commands()
+    assert !b.covered && !b.resume_address(ticket)
+    render_desktop(b.slot)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.field.value == "local edit 東京" }
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.draft_ticket == 0 }
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.eph.focus == address_id(d.state) }
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(2) }
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/2")
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/1")
+    let next = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.draft_ticket }
+    assert next > ticket && !b.resume_address(ticket)
+    let address = apple_string("https://notes.test/live/1")
+    let html = apple_string("<title>ready-replaced</title>")
+    let .Some(url) = Apple.parse(Apple.url_class(),address) else { assert false;return }
+    assert Apple.load_form(b.pages[0].view,html,url).is_some()
+    Apple.release(address)
+    Apple.release(html)
+    await_title(app,loop_ref,b.pages[0].view,"replaced")
+    assert !b.resume_address(next)
+    b.pages[0].read_events()
+    assert b.pages[0].address_draft.is_none()
+    Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS Profile delivery preserved a 66/34 split and local address draft, woke no dormant panes and rejected replay and same-URL reload")
 }

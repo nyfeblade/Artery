@@ -642,6 +642,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         show_palette(b.slot,b.handle,scope)
         return
     }
+    if cmd == "resumeAddressDraft" {
+        let resumed = b.resume_address(r.id)
+        if b.covered { b.uncover(resumed) }
+        else if resumed { let _ = Apple.focus(b.window,b.editor) }
+        return
+    }
     let design = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Design }
     let resize = cmd == "widenPane" || cmd == "narrowPane" || cmd == "equalPanes" || cmd == "swapPanes"
     let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "backdrop" || cmd == "resetLook"))
@@ -990,7 +996,8 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
             (switches_tab(items[i+1].name) || files_tabs(items[i+1].name) || items[i+1].name == "switchExtension" ||
-                items[i+1].name == "anotherAccount" || items[i+1].name == "openProfileSite" || items[i+1].name == "clearBrowserCache" ||
+                items[i+1].name == "resumeAddressDraft" || items[i+1].name == "anotherAccount" ||
+                items[i+1].name == "openProfileSite" || items[i+1].name == "clearBrowserCache" ||
                 items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
         b.dispatch(items[i])
     }

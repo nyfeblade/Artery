@@ -88,3 +88,36 @@ pub fn Desktop.retain_selection(mut d: Desktop) {
         else { retain_field_selection(mut d.state.field,d.scene,key) }
     }
 }
+
+// While a page is displayed, always show its real host. Search and the
+// toolbar only receive a one-use handle to the interrupted edit.
+pub fn Chrome.offers_address_draft(s:Chrome) -> bool {
+    s.draft_ticket != 0 && s.page && !s.editing && !s.loading && !s.sign_in && !s.little && s.recovery == 0
+}
+
+pub fn Chrome.can_park_address(s:Chrome) -> bool {
+    if !s.editing || !s.page || s.editing_epoch == 0 || s.editing_epoch != s.address_epoch ||
+        s.sign_in || s.little || s.recovery != 0 || s.loading || s.field.value == s.url ||
+        s.field.value.len() > 65536 || !restorable_address(s.url) || login_handoff(s.url) { return false }
+    let text = s.field.value.trim()
+    if text.is_empty() || login_handoff(text) { return false }
+    !text.contains("://") || restorable_address(text)
+}
+
+pub fn Chrome.take_address(mut s:Chrome) -> ui.TextField {
+    let rev = s.field.rev
+    let field = move s.field
+    s.field = ui.TextField { rev }
+    field.blur()
+    move field
+}
+
+pub fn Desktop.resume_address(mut d:Desktop,move field:ui.TextField) {
+    field.rev = d.state.field.rev+1
+    d.state.field = move field
+    d.state.editing = true
+    d.state.editing_epoch = d.state.address_epoch
+    d.state.draft_ticket = 0
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainLocation,draw_chrome,on_intent)
+    d.scene.invalidate()
+}

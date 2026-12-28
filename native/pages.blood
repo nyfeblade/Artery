@@ -44,6 +44,9 @@ pub struct Surface {
     icon_ticket:u64 = 0
     icon_pinned:bool = false
     saved_icon_ticket:u64 = 0
+    address_epoch:u64 = 0
+    address_document:u64 = 0
+    address_draft:Option<AddressDraft> = .None
     capture:PageCapture = PageCapture {}
 }
 
@@ -149,6 +152,7 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
             continue
         }
         if event == 4 || event == 1 || event == 3 || event == 6 {
+            page.forget_address()
             page.reset_capture()
             page.reader_active = false
             invalidate_icon(page.observer)
@@ -244,6 +248,7 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Appl
     if address != page.address || title != page.title {
         changed = true
         if address != page.address {
+            page.forget_address()
             update = .Immediate
             page.awaiting_title = false
         } else if update is .Quiet { update = .Title }

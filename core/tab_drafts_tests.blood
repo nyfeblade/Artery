@@ -270,3 +270,122 @@ test "workspace switches and moving a blank tab keep both drafts and closing the
         assert std.hot.with_box<Desktop,bool>(slot) { d => d.drafts.is_empty() }
     }
 }
+
+test "address drafts require a changed edit on the current page and skip sign-in callbacks" {
+    let url = "https://notes.test/paper"
+    let s = Chrome { page:true,url:url.clone(),editing:true,editing_epoch:3,address_epoch:3 }
+    for value in ["","  ",url.clone(),"https://user:pass@notes.test/","https://notes.test/callback?code=example"] {
+        s.field.set(value)
+        assert !s.can_park_address()
+    }
+    s.field.set("compare 東京")
+    assert s.can_park_address()
+    s.address_epoch = 4
+    assert !s.can_park_address()
+    s.address_epoch = 3
+    s.url = "https://notes.test/signin?code=sample"
+    assert !s.can_park_address()
+    s.url = url.clone()
+    s.sign_in = true
+    assert !s.can_park_address()
+    s.sign_in = false
+    s.loading = true
+    assert !s.can_park_address()
+    s.loading = false
+    s.recovery = 1
+    assert !s.can_park_address()
+}
+
+test "interrupted addresses resume explicitly with selection and undo but never enter command search" {
+    provide { ui.WindowHost } {
+        for restricted in [false,true] {
+            let slot = draft_desktop(restricted)
+            defer end_desktop(slot)
+            let w = restore([])
+            assert w.session.update(1,"https://note.test/","Note")
+            let handle = std.hot.box_new(move w)
+            defer destroy(handle)
+            draw_draft_tab(slot,handle,true,0)
+            std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.address_epoch = 9 }
+            begin_location(slot)
+            std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
+                let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            }
+            draft_input(slot,.Commit { text:"unfinished café",composed:true })
+            draft_input(slot,.Key { key:.Left,mods:ui.Mods { shift:true } })
+            let d = std.hot.box_take<Desktop>(slot)
+            assert d.state.field.value == "unfinished café"
+            assert d.state.can_park_address()
+            assert d.state.field.selected() == "é"
+            let rev = d.state.field.rev
+            let edit = d.state.take_address()
+            std.hot.box_put(slot,move d)
+            let second = open_tab(handle,false)
+            draw_draft_tab(slot,handle,false,0)
+            check_draft(slot,"","",false)
+            assert select_tab(handle,1) == 1 && second == 2
+            draw_draft_tab(slot,handle,true,1)
+            let shown = std.hot.box_take<Desktop>(slot)
+            assert !shown.state.editing && shown.state.field.value.is_empty() && shown.state.url == "https://note.test/"
+            shown.state.draft_ticket = 31
+            assert shown.state.offers_address_draft()
+            let search = build_search(shown.state,Library {},false,0)
+            let found = false
+            for row in search.rows {
+                assert !row.terms.contains("unfinished café") && !row.title.contains("unfinished café")
+                if row.command == "resumeAddressDraft" {
+                    assert row.id == 31 && row.detail.is_empty() && row.url.is_empty()
+                    found = true
+                }
+            }
+            assert found
+            shown.resume_address(move edit)
+            let _ = shown.scene.step_with(shown.state,mut shown.shell,ui.OutlineText {},draw_chrome)
+            assert !shown.state.offers_address_draft() && shown.state.field.rev > rev
+            std.hot.box_put(slot,move shown)
+            draft_input(slot,.Commit { text:"e" })
+            check_draft(slot,"","unfinished cafe",true)
+            draft_input(slot,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } })
+            check_draft(slot,"","unfinished café",true)
+            draft_input(slot,.Key { key:.Escape })
+            check_draft(slot,"","",false)
+            begin_location(slot)
+            check_draft(slot,"","https://note.test/",true)
+        }
+    }
+}
+
+test "address draft pencil targets only the current page in all three layouts" {
+    for layout in [0u64,1u64,2u64] {
+        for selected in [0u64,1u64,2u64] {
+            let s = Chrome { page:true,site:"notes.test",url:"https://notes.test/1",draft_ticket:57,
+                companion_site:"music.test",look:Look { layout,dark:layout == 2 } }
+            let _ = s.session.open(false)
+            let _ = s.session.open(true)
+            let button = toolbar_id(layout).child("locationStrip").child("resumeAddressDraft")
+            if selected != 0 {
+                s.split = TabSplit { left:1,right:2 }
+                s.session.active = selected
+                button = page_root(layout).child("pair").index(selected).child("resumeAddressDraft")
+            }
+            let scene = ui.Scene.open<Intent>(512,1180.0,640.0)
+            let shell = ui.FakeShell {}
+            scene.prefer(.Instant)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            if selected != 0 {
+                assert scene.rect_of(page_root(layout).child("pair").index(3-selected).child("resumeAddressDraft")).is_none()
+            }
+            let .Some(bounds) = scene.rect_of(button) else { assert false;return }
+            let x = bounds.x+bounds.w/2.0
+            let y = bounds.y+bounds.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "resumeAddressDraft" && s.outbox[0].id == 57
+            s.draft_ticket = 0
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.rect_of(button).is_none()
+            scene.close()
+        }
+    }
+}

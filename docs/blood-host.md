@@ -1,4 +1,4 @@
-# Artery Blood 0.108.0 for macOS
+# Artery Blood 0.109.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Resume an address draft
+
+On a loaded webpage, press **⌘L**, type part of a search or address and switch tabs before pressing Return. When you come back, the bar shows the site you’re actually on. Click the pencil or press **⌘K** and choose **Resume Address Draft**. The selection and Undo history come back with the text. Press Escape to discard a resumed edit. **⌘L** still selects the actual URL when the field is closed.
+
+Each live page holds one interrupted edit in memory. Switching to a different split pane, workspace or a tab opened by another profile works the same way. If a pane is too narrow for the pencil, use ⌘K. Sleeping and bulk tab cleanup skip pages holding a draft. Reloading, navigating to a different address, explicitly closing the page or quitting clears it. Reopening a closed tab only restores the site.
+
+Artery skips empty or unchanged text, recognized sign-in callbacks and edits made on loading or failed pages. The draft stays out of session files and command search. New Tab keeps its existing behavior and shows your text directly when you return.
+
+[Command preview](results/blood-host/0.109/draft.png) · [Verification](#0109-verification)
 
 ## Wake a sleeping tab
 
@@ -1998,3 +2008,26 @@ A later [instrumented attempt](results/blood-host/0.18/initial/occluded.log) sto
 ## Before replacing the desktop alpha
 
 Keep the desktop alpha available while comparing the two builds on the same tasks. Verify camera and microphone behavior on hardware with test accounts. Exercise more navigation cases, third-party sign-in windows, accessibility, input methods, keyboard layouts and actual websites. Verify real password-manager and passkey flows separately. The development build makes no claim of safe everyday use or speed superiority.
+
+## 0.109 verification
+
+Artery Blood 0.109.0 (build 94) adds [Resume Address Draft](#resume-an-address-draft). The [Blood UI](../core/tab_drafts.blood) retains selection and Undo while the [live page](../native/address_draft.blood) holds the field. A one-use ticket connects the pencil and command to that page. The host checks the active tab, document revision and current WebKit address before resuming. A page with a draft is ineligible for [automatic sleep and bulk close](../native/sleep.blood).
+
+Each Blood 0.0.26 runner passed [286 checks](results/blood-host/0.109/core.log). They include regular and private editing, Unicode, Undo, Escape and pencil clicks in all three layouts with either pane active. The 17 helper tests passed. The shared C interface matches its fixture. Two existing copy-size advisories remain in the demo login worker. The [executable](results/blood-host/0.109/linkage.txt) links to system WebKit.
+
+The [windowless fixture](../tests/detached_keys.blood.in) used two loaded WebKit views in a disposable named store. Opening a site in that profile preserved the original 66/34 split, both views and a local edit. The typed text stayed out of the saved window. After decoding that window in a fresh model, the next delivery left both original panes unloaded. On the live pair, the fixture resumed the edit from ⌘K and refused a replay, a request on the wrong tab and a same-URL reload. The [results](results/blood-host/0.109/detached.log) and [offscreen command image](results/blood-host/0.109/draft.png) cover model and Blood UI behavior. Native focus between real windows, VoiceOver and live input methods still require a foreground check with permission.
+
+### Switching tabs during a save
+
+Run `scripts/bench-checkpoint.sh` with the pinned toolchain. The [raw data](results/blood-host/0.109/switch.csv) includes 31 samples after five warmups per condition. The model holds 100 tabs, 24 pins with artwork and 512 history records. Each time starts at a due save. Query ready includes typing the final character in ⌘K. Selection ready includes pressing Return, projecting the selected tab and laying out Blood UI. The final column of the CSV measures acknowledgement by the save worker. This benchmark excludes real web views, display latency, app launch and network time.
+
+| Bookmarks | Cumulative time to | Median | p95 | Maximum |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Dispatch save | 0.027 ms | 0.056 ms | 0.146 ms |
+| 0 | Query ready | 0.123 ms | 0.256 ms | 0.275 ms |
+| 0 | Selection ready | 0.243 ms | 0.394 ms | 0.395 ms |
+| 0 | Save acknowledged | 1.325 ms | 3.884 ms | 4.507 ms |
+| 10,000 | Dispatch save | 0.034 ms | 0.049 ms | 0.051 ms |
+| 10,000 | Query ready | 0.160 ms | 0.257 ms | 0.439 ms |
+| 10,000 | Selection ready | 0.302 ms | 0.469 ms | 0.588 ms |
+| 10,000 | Save acknowledged | 2.766 ms | 9.348 ms | 10.626 ms |
