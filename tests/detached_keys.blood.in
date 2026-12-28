@@ -302,7 +302,72 @@ priv fn check_switch_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa,remote:bool,scenari
     close_keyboard(move b)
 }
 
-priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+// Drive the production chooser and host queue, using a detached view
+// as the first responder. The loopback server counts every page load.
+priv fn check_closed_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
+    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,1)
+    let original = b.root
+    defer Apple.release(original)
+    b.root = Apple.make(Apple.view_class())
+    Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    let ticket = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        assert w.session.update(1,"$base/queued/parked","Stay asleep")
+        for name in ["restore","later"] {
+            let id = w.session.open(true)
+            assert w.session.update(id,"$base/queued/$name","Notes $name")
+            assert w.close(id) == 1
+        }
+        assert w.create_space("Work") == 2
+        w.closed[0].ticket
+    }
+    b.active = 4
+    assert b.restore_closed(1,ticket,false) == 0
+    b.temporary = false
+    b.recovery = 1
+    assert b.restore_closed(1,ticket,true) == 0
+    b.recovery = 0
+    assert b.restore_closed(2,ticket,false) == 0
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    let home = b.make_view(4,b.frame())
+    let original_view = b.pages[home].view
+    b.project_live_tabs()
+    project_external_tab(b,"")
+    for background in [true,false] {
+        b.act(Request { name:"showClosed" })
+        assert b.covered
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            assert d.state.palette.count() == (if background { 2u64 } else { 1u64 })
+            d.scene.input_with(mut d.state,.Commit { text:if background { "later" } else { "restore" } },draw_chrome,on_intent)
+            assert d.state.palette.count() == 1
+            d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { cmd:background,shift:background } },draw_chrome,on_intent)
+            assert d.state.outbox.len() == 2 && d.state.outbox[1].value == "1"
+        }
+        b.dirty = false
+        b.commands()
+        assert !b.covered && b.pages[home].view.raw == original_view.raw
+        if background {
+            assert b.active == 4 && b.pages.len() == 1 && b.index(5).is_none()
+            assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                w.space_id == 2 && w.parked_spaces[0].session.active == 1 &&
+                    w.parked_spaces[0].session.tabs[1].id == 5 && w.closed.len() == 1
+            }
+        }
+    }
+    assert b.active == 6 && b.pages.len() == 2 && b.index(1).is_none() && b.index(5).is_none()
+    assert b.restore_closed(1,ticket,false) == 0
+    assert Apple.event_window(b.pages[1].view).is_none()
+    await_title(app,loop_ref,b.pages[1].view,"queued-restore")
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.space_id == 1 && w.session.active == 6 && w.session.valid() && w.closed.is_empty()
+    }
+    Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS Recently Closed routed background and foreground keyboard actions, refused stale, private, recovery and wrong-workspace requests")
+}
+
+priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
     let nav = Apple.selector(c"arteryNavigationItems")
@@ -310,6 +375,7 @@ priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,ImeCheck,FileReply,Policy
     Apple.attach(app,nav,menu,1)
     defer Apple.associate(app,nav,.None,1)
     defer Apple.release(menu)
+    check_closed_keys(app,loop_ref,base,cls)
     for remote in [true,false] {
         for scenario in ["direct","actions","late"] { check_switch_keys(app,cls,menu,remote,scenario) }
     }

@@ -55,6 +55,8 @@ priv fn action_score(item: Choice, q: str) -> u64 {
         "pairTab" => "split view",
         "pairURL" => "split view",
         "copy" => "copy link address",
+        "restoreClosed" => "restore tab",
+        "queueClosed" => "queue tab",
         "duplicate" => "clone tab",
         "keepLive" => "protect tab keep awake",
         "releaseLive" => "stop keeping tab live unprotect",
@@ -118,11 +120,13 @@ pub fn Choice.can_pair(item: Choice, current: u64) -> bool {
 // Resolve the shortcut against the same actions a user can see. When
 // filtering, an action hidden by the filter cannot be invoked.
 pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
-    if p.search.scope >= 6 || p.cursor() >= p.count() { return false }
+    if (p.search.scope >= 6 && !p.search.showing_closed) || p.cursor() >= p.count() { return false }
     let nested = !p.actions.is_empty()
     if !nested {
         let row = p.search.result(p.search.cursor)
-        if row.source == 4 || row.url.is_empty() { return false }
+        if row.source == 8 {
+            if !(destination is .Background) { return false }
+        } else if row.source == 4 || row.url.is_empty() { return false }
         if (destination is .Background) && !p.search.can_queue(row) { return false }
         if destination is .Beside {
             if !row.can_pair(p.search.beside) { return false }
@@ -133,7 +137,7 @@ pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
     for i in 0..p.count() {
         let action = p.action_at(i).command
         let matches = match destination {
-            .Background => action == "queueLink",
+            .Background => action == "queueLink" || action == "queueClosed",
             .Beside => action == "pairTab" || action == "pairURL",
             .NewTab => action == "visit"
         }

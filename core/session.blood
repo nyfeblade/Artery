@@ -35,7 +35,7 @@ pub struct Window {
     saved_index: Vec<Choice> = []
     saved_revision: u64 = 0
     session: Session = Session {}
-    closed: Vec<Tab> = []
+    closed: Vec<ClosedTab> = []
     pairs: Vec<TabSplit> = []
     trips: Vec<SideTrip> = []
     shelves: Vec<TripShelf> = []
@@ -158,31 +158,13 @@ pub fn Window.close(mut w: Window, id: u64) -> u64 {
     let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
     let partner = w.separate(id)
     w.remove_from_shelves(id)
-    if !tab.url.is_empty() {
-        if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
-        w.closed.push(move tab)
-    }
+    w.remember_closed(move tab)
     if w.session.active == id {
         let n = w.session.tabs.len()
         if n == 0 { return w.session.open(false) }
         w.session.active = if partner != 0 { partner } else { w.session.tabs[std.num.min(i, n-1)].id }
     }
     w.session.active
-}
-
-pub fn Window.reopen(mut w: Window) -> u64 {
-    let tab = w.closed.pop() catch { std.NotFound { .. } => { return 0 } }
-    // A new ID prevents callbacks from a retired renderer touching this tab.
-    let id = w.session.open(false)
-    let saved_home = tab.home_url.clone()
-    let _ = w.session.update(id, tab.url, tab.title)
-    if tab.pinned {
-        w.session.pin(id)
-        if !saved_home.is_empty() && restorable_address(saved_home) {
-            if w.session.index(id) is .Some(pos) { w.session.tabs[pos].home_url = saved_home }
-        }
-    }
-    id
 }
 
 pub fn Session.valid(s: Session) -> bool {

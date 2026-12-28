@@ -26,7 +26,9 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
     let site = item.detail
     let hint = item.hint
     let approved = (item.command == "showExtension" || item.command == "switchExtension") && !site.is_empty()
-    v.describe_click_label(if item.workspace != 0 { "$name, $site, switch workspace" } else if approved { "$name, $site, $hint" } else if item.source != 7 { name }
+    v.describe_click_label(if item.source == 8 { "Reopen $name, $site" }
+        else if item.command == "restoreClosed" || item.command == "queueClosed" { "$name, $site" }
+        else if item.workspace != 0 { "$name, $site, switch workspace" } else if approved { "$name, $site, $hint" } else if item.source != 7 { name }
         else if item.command == "go" { "Search with $name" }
         else if !item.hint.is_empty() { "$name, default search engine" } else { "Set $name as default" })
     if current { v.describe_live_polite() }
@@ -44,6 +46,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         else if p.search.scope == 6 { "Filter sites" }
         else if p.search.scope == 12 { "Choose a tab or enter a URL" }
         else if p.search.scope == 14 { "Choose a default search engine" }
+        else if p.search.scope == 15 { "Find a closed tab by title, site or workspace" }
         else if p.search.scope == 0 && p.search.engine.is_some() { "URL, tabs, commands or ? to search the web" }
         else if p.search.scope == 0 { "Enter a URL or search tabs and commands" }
         else { "Filter results" }
@@ -61,12 +64,12 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Tab,ui.Mods { shift:true },pick(.Source { reverse:true }))
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
-            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else if p.search.queued { "Queued" } else { scope_name(p.search.scope) },hint)
-            if !actions && p.search.scope < 6 { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
+            v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else if p.search.showing_closed { "Closed" } else if p.search.queued { "Queued" } else { scope_name(p.search.scope) },hint)
+            if !actions && (p.search.scope < 6 || p.search.showing_closed) { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
-        if !actions && p.search.scope < 6 {
+        if !actions && (p.search.scope < 6 || p.search.showing_closed) {
             v.on_click(pick(.Source {}))
-            v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else if p.search.queued { "Next queued tab" } else { "Change search category" })
+            v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else if p.search.showing_closed { "Next closed tab" } else if p.search.queued { "Next queued tab" } else { "Change search category" })
         }
     }
 }
@@ -98,11 +101,12 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 {
             let selected = p.row(at-1)
-            let verb = if p.search.scope == 12 { "Pair" } else if nested && p.search.scope == 6 { "Review" } else { match selected.source {
+            let verb = if selected.command == "queueClosed" { "Queue" } else if selected.command == "restoreClosed" { "Reopen" }
+                else if p.search.scope == 12 { "Pair" } else if nested && p.search.scope == 6 { "Review" } else { match selected.source {
                 1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions",
                 7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
             } }
-            if !nested && p.search.scope < 6 {
+            if !nested && (p.search.scope < 6 || p.search.showing_closed) {
                 if p.search.can_queue(selected) {
                     v.text("background","Background  ⇧⌘↵",muted)
                     v.on_click(pick(.Quick { destination:.Background }))
@@ -160,6 +164,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.web && p.query.value.trim() == "?" { "Type a search after ?" }
                         else if p.search.web { "Use a short search phrase or enter an address without ?" }
                         else if p.search.logins { "No matching sites with an approved extension" }
+                        else if p.search.showing_closed && p.search.closed_count == 0 { "No recently closed tabs in this window" }
+                        else if p.search.showing_closed { "No matching closed tabs" }
                         else if p.search.queued && p.search.queued_rows.is_empty() { "⌘-click a link to load it later" }
                         else if p.search.queued { "No matching queued tabs" }
                         else if !p.query.value.is_empty() { "No matching results" }

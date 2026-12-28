@@ -1,0 +1,165 @@
+namespace artery
+
+// One window-local timeline, with the same 25-entry limit per workspace
+// as Shift-Command-T. Neither the timeline nor its tickets are archived.
+// Rewind can close the same tab ID twice, so a tab ID is not a ticket.
+pub struct ClosedTab {
+    ticket:u64
+    workspace:u64
+    id:u64
+    url:str
+    title:str
+    site:str
+    pinned:bool
+    home_url:str
+}
+
+fn Window.remember_closed(mut w:Window,move tab:Tab) {
+    let site = visit_host(tab.url)
+    if site.is_empty() { return }
+    let count = 0u64
+    let i = w.closed.len()
+    while i > 0 {
+        i -= 1
+        if w.closed[i].workspace != w.space_id { continue }
+        count += 1
+        if count == 25 { let _ = w.closed.try_remove(i); break }
+    }
+    let ticket = std.sync.next_unique_id()
+    if ticket == 0 { ticket = std.sync.next_unique_id() }
+    w.closed.push(ClosedTab { ticket,site,workspace:w.space_id,id:tab.id,url:move tab.url,
+        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url })
+}
+
+fn Window.drop_space_records(mut w:Window,space:u64) {
+    let i = w.closed.len()
+    while i > 0 {
+        i -= 1
+        if w.closed[i].workspace == space { let _ = w.closed.try_remove(i) }
+    }
+}
+
+fn Window.forget_restored(mut w:Window,restored:Map<u64,u64>) {
+    let i = w.closed.len()
+    while i > 0 {
+        i -= 1
+        if restored.get_view(w.closed[i].id).is_some() { let _ = w.closed.try_remove(i) }
+    }
+}
+
+priv fn Window.last_closed(w:Window) -> Option<u64> {
+    let i = w.closed.len()
+    while i > 0 {
+        i -= 1
+        if w.closed[i].workspace == w.space_id { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Window.can_reopen(w:Window) -> bool { w.last_closed().is_some() }
+
+pub fn Window.reopen(mut w:Window) -> u64 {
+    let .Some(pos) = w.last_closed() else { return 0 }
+    w.reopen_at(pos,false)
+}
+
+// Allocate a new ID. Never revive an opener, renderer, grant or form.
+priv fn Session.restore_closed(mut session:Session,move tab:ClosedTab,background:bool) -> u64 {
+    let id = session.open(background)
+    let _ = session.update(id,tab.url,tab.title)
+    if tab.pinned {
+        session.pin(id)
+        if !tab.home_url.is_empty() && restorable_address(tab.home_url) {
+            if session.index(id) is .Some(pos) { session.tabs[pos].home_url = move tab.home_url }
+        }
+    }
+    id
+}
+
+priv fn Window.reopen_at(mut w:Window,pos:u64,background:bool) -> u64 {
+    if w.total_tabs() >= 20000 { return 0 }
+    let space = w.closed[pos].workspace
+    let here = space == w.space_id
+    let parked = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == space { break i }
+    } else { w.parked_spaces.len() }
+    if !here && parked == w.parked_spaces.len() { return 0 }
+    if !here { w.sync_next_id() }
+    if w.session.next >= std.u64.MAX/2 { return 0 }
+    let .Some(tab) = w.closed.try_remove(pos) else { return 0 }
+    if here { return w.session.restore_closed(move tab,background) }
+    let id = w.parked_spaces[parked].session.restore_closed(move tab,background)
+    // Make the new ID unavailable to the current workspace immediately.
+    if background { w.session.next = id+1 }
+    else { let _ = w.switch_space(space) }
+    id
+}
+
+// No fallback to another entry when a menu is stale or a site was cleared.
+pub fn Window.reopen_choice(mut w:Window,space:u64,ticket:u64,background:bool) -> u64 {
+    if space == 0 || ticket == 0 { return 0 }
+    let pos = for i in 0..w.closed.len() {
+        if w.closed[i].workspace == space && w.closed[i].ticket == ticket { break i }
+    } else { return 0 }
+    let id = w.reopen_at(pos,background)
+    if id != 0 { w.tabs_revision += 1 }
+    id
+}
+
+// Keep full URLs, fragments and pin homes in the window model. A result
+// hands the browser only an opaque ticket and the original workspace ID.
+fn Search.index_closed(mut search:Search,closed:Vec<ClosedTab>,space:u64,name:str,parked:Vec<Workspace>) {
+    search.closed_enabled = true
+    let i = closed.len()
+    while i > 0 {
+        i -= 1
+        let record = closed[i]
+        let label = if record.workspace == space { name } else {
+            for other in parked {
+                if other.id == record.workspace { break other.name }
+            } else { "" }
+        }
+        if label.is_empty() { continue }
+        let host = record.site
+        let title = if record.title.trim().is_empty() || record.title.len() > 512 ||
+            record.title.contains("://") || record.title.starts_with(host) {
+            host.clone()
+        } else { record.title.clone() }
+        let detail = if title == host { label.clone() } else { "$label · $host" }
+        let keywords = "$label $host"
+        search.add(Choice { title,detail,source:8,command:"restoreClosed",id:record.ticket,workspace:record.workspace,
+            symbol:if record.pinned { "pin.fill" } else { "clock.arrow.circlepath" } },keywords)
+    }
+    search.closed_count = search.rows.len()
+}
+
+// Sort by relevance, preserving newest-first order for equal matches.
+// A direct prefix and the Library menu use the same local result set.
+fn Search.match_closed(mut search:Search,q:str) -> bool {
+    let term = if search.scope == 15 { q.trim() }
+        else if search.scope != 0 && search.scope != 1 { return false }
+        else if q == "closed" || q == "closed tabs" || q == "recently closed" || q == "recently closed tabs" { "" }
+        else if q.starts_with("closed tabs ") { q[12..q.len()].trim() }
+        else if q.starts_with("recently closed tabs ") { q[21..q.len()].trim() }
+        else if q.starts_with("closed ") { q[7..q.len()].trim() }
+        else if q.starts_with("recently closed ") { q[16..q.len()].trim() }
+        else { return false }
+    search.showing_closed = true
+    search.previous = ""
+    let stride = search.rows.len()+search.saved.rows.len()+1
+    let words = term.split(" ")
+    for i in 0..search.closed_count {
+        let row = search.rows[i]
+        let score = 500u64
+        for word in words {
+            if word.is_empty() { continue }
+            let hit = std.num.max(fuzzy(row.label,word),fuzzy(row.terms,word))
+            // A hostname must match literally, never across scattered letters.
+            if hit == 0 || (word.contains(".") && hit < 300) { score = 0; break }
+            score = std.num.min(score,hit)
+        }
+        if score > 0 { search.order.push((500-score)*stride+i) }
+    }
+    search.order.sort()
+    true
+}

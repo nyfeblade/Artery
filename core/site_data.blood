@@ -22,7 +22,7 @@ pub struct VisitHosts {
 pub fn Window.visit_hosts(w: Window) -> VisitHosts {
     let result = VisitHosts {}
     for link in w.library.history { result.history.push(visit_host(link.url)) }
-    for tab in w.closed { result.closed.push(visit_host(tab.url)) }
+    for tab in w.closed { result.closed.push(tab.site.clone()) }
     move result
 }
 
@@ -35,7 +35,8 @@ pub fn list_hosts(handle: u64, mut out: [u8]) -> u64 {
 // The review is for a finite list of exact hosts. Never remove a visit
 // based on a query, display substring or prefix of the URL.
 pub fn Window.clear_hosts(mut w: Window, names: Vec<str>) -> bool {
-    if names.is_empty() || names.len() > 537 { return false }
+    // 512 visits and up to 25 closures in each of eight workspaces.
+    if names.is_empty() || names.len() > 512+25*8 { return false }
     let selected = Set.new<str>()
     for host in names {
         if host.is_empty() || host.len() > 255 { return false }
@@ -51,11 +52,36 @@ pub fn Window.clear_hosts(mut w: Window, names: Vec<str>) -> bool {
     count = w.closed.len()
     while count > 0 {
         count -= 1
-        if selected.contains(visit_host(w.closed[count].url)) {
+        if selected.contains(w.closed[count].site) {
             let _ = w.closed.try_remove(count)
+        } else if !w.closed[count].home_url.is_empty() && selected.contains(visit_host(w.closed[count].home_url)) {
+            w.closed[count].home_url = ""
         }
     }
+    discard_site_undo(mut w.rewind_stack,selected)
+    for i in 0..w.parked_spaces.len() { discard_site_undo(mut w.parked_spaces[i].rewind_stack,selected) }
     true
+}
+
+// A Rewind entry restores a whole layout. Discard the affected snapshot
+// so it cannot recreate a forgotten URL or a broken split.
+priv fn discard_site_undo(mut undo:Vec<LayoutSnapshot>,selected:Set<str>) {
+    let i = undo.len()
+    while i > 0 {
+        i -= 1
+        let found = for tab in undo[i].tabs {
+            if (!tab.url.is_empty() && selected.contains(visit_host(tab.url))) ||
+                (!tab.home_url.is_empty() && selected.contains(visit_host(tab.home_url))) { break true }
+        } else { false }
+        if found { let _ = undo.try_remove(i) }
+    }
+}
+
+pub fn Window.clear_visits(mut w:Window) {
+    w.library.history.clear()
+    w.closed.clear()
+    w.rewind_stack.clear()
+    for i in 0..w.parked_spaces.len() { w.parked_spaces[i].rewind_stack.clear() }
 }
 
 // Prepare a candidate library before touching live history or undo state.

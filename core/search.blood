@@ -49,6 +49,9 @@ pub struct Search {
     queue_from: u64 = 0
     queued_rows: Vec<u64> = []
     queued: bool = false
+    closed_enabled:bool = false
+    closed_count:u64 = 0
+    showing_closed:bool = false
     previous: str = ""
     previous_scope: u64 = 0
     order: Vec<u64> = []
@@ -223,6 +226,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     }
     search.logins = false
     search.queued = false
+    search.showing_closed = false
     search.web = search.scope == 0 && search.engine.is_some() && input.starts_with("?")
     if search.web || search.scope == 14 {
         search.previous = ""
@@ -230,6 +234,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         return
     }
     let q = std.text.ascii_lower_str(input)
+    if search.closed_enabled && search.match_closed(q) { return }
     if search.queue_from != 0 && (search.scope == 0 || search.scope == 1) && (q == "queued" || q.starts_with("queued ")) {
         search.previous = ""
         search.queued = true
@@ -263,7 +268,8 @@ pub fn Search.filter(mut search: Search, value: str) {
     search.previous = q.clone()
     let stride = search.rows.len()+search.saved.rows.len()+1
     if search.missed.len() != candidates { search.missed = Vec.filled<bool>(candidates,false) }
-    for i in 0..candidates {
+    // Closed titles are opt-in. Skip this prefix entirely for ordinary searches.
+    for i in search.closed_count..candidates {
         let row = search.item(i)
         // The unfiltered home list stays local. Tabs is the explicit overview.
         if row.workspace != 0 && (search.scope == 12 || (search.scope == 0 && q.is_empty())) { continue }
@@ -388,7 +394,7 @@ pub fn Window.prepare_index(mut w: Window) {
 pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
     let saved = move s.saved_cache
     s.saved_cache = SavedRows {}
-    if s.private_mode { return build_search(s,w.library,!w.closed.is_empty(),scope) }
+    if s.private_mode { return build_search(s,w.library,w.can_reopen(),scope) }
     // An import can prebuild rows on the window before the first search.
     // Later openings reuse the editor's rows only for this exact revision.
     if w.saved_revision == 0 || saved.revision != w.saved_revision || saved.rows.is_empty() {
@@ -396,16 +402,20 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
         saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
         w.saved_index = []
     }
-    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,move saved,w.parked_spaces)
+    build_indexed_search(s,w.library,w.can_reopen(),scope,move saved,w.parked_spaces,w.closed,w.space_id,w.space_name)
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
-    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[])
+    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],0,"")
 }
 
-priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>) -> Search {
+priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>,
+    closed:Vec<ClosedTab>,space:u64,space_name:str) -> Search {
     let search = Search { scope,engine:s.search_engine,custom_engines:s.custom_engines.clone(),beside:if s.page { s.session.active } else { 0 } }
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
+    if space != 0 && search.queue_from != 0 && !s.private_mode && !s.sign_in {
+        search.index_closed(closed,space,space_name,parked)
+    }
     let seen = Set.new<u64>()
     let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
     for age in 0..s.recent.len() {
@@ -428,6 +438,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
     if s.recovery != 0 {
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
+    }
+    if search.closed_enabled {
+        search.command(Choice { title:"Recently Closed Tabs",command:"showClosed",symbol:"clock.arrow.circlepath",detail:"Find a closed tab in any workspace" },"restore closed tabs search recently closed")
     }
     if can_reopen { search.command(Choice { title:"Reopen Closed Tab",command:"reopen",symbol:"arrow.uturn.backward",hint:"⇧⌘T" },"undo restore rct") }
     if !s.rewind_label.is_empty() {

@@ -201,6 +201,17 @@ pub fn NativeWindow.switch_workspace(mut b:NativeWindow,target:u64,frame:Rect) -
     true
 }
 
+// A palette entry cannot supply a URL. Resolve the original closure in
+// this window, then wake only the restored tab on foreground requests.
+fn NativeWindow.restore_closed(mut b:NativeWindow,space:u64,ticket:u64,background:bool) -> u64 needs { Apple } {
+    if b.temporary || b.recovery != 0 || !b.running || b.files.closing || b.clear_history_phase != 0 { return 0 }
+    let created = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.reopen_choice(space,ticket,background) }
+    if created == 0 { return 0 }
+    if !background { b.activate_workspace(b.frame()) }
+    b.dirty = true
+    created
+}
+
 // Select in the model first so a dormant workspace wakes only the requested
 // page and its split peer. Never open the previously selected page on the way.
 pub fn NativeWindow.select_workspace_tab(mut b:NativeWindow,space:u64,tab:u64,frame:Rect) -> bool needs { Apple } {
@@ -520,6 +531,23 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             return
         }
     }
+    if cmd == "showClosed" {
+        if b.temporary || b.recovery != 0 { return }
+        b.files.visible = false
+        b.overlay(true)
+        show_palette(b.slot,b.handle,15)
+        return
+    }
+    if cmd == "restoreClosed" || cmd == "queueClosed" {
+        let background = cmd == "queueClosed"
+        let space = std.num.parse_u64(r.value) ?? 0
+        let result = b.restore_closed(space,r.id,background)
+        if result != 0 && !background { b.present() }
+        if b.covered { b.uncover(background || result == 0) }
+        if result == 0 { b.notify("Couldn’t reopen this tab") }
+        else if background { b.notify("Reopened in background") }
+        return
+    }
     if cmd == "chooseSplit" && b.web().is_none() { return }
     if cmd == "chooseSplit" || cmd == "chooseEngine" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
@@ -831,7 +859,8 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     for i in 0..items.len() {
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
-            (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension") { continue }
+            (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension" ||
+                items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
         b.dispatch(items[i])
     }
     b.bind_palette(items)

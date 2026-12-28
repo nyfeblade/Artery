@@ -1,4 +1,4 @@
-# Artery Blood 0.83.0 for macOS
+# Artery Blood 0.84.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -60,6 +60,25 @@ With the field empty, press **Tab** to browse tabs in every workspace in this wi
 
 Filtering runs locally and leaves sleeping pages alone. Artery checks both the workspace and tab before switching. If the tab moved or closed, you stay where you are. Private and sign-in windows cannot search regular workspaces.
 
+## Find a closed tab
+
+In a regular window press **⌘K** and type `closed`, or choose **Library → Recently Closed Tabs**. The newest closure appears first. Type a title, site or workspace name to narrow the list. For example, `closed work invoice` finds an invoice you closed in Work. Tab and the arrow keys move through the results.
+
+| Shortcut | Result |
+| --- | --- |
+| Return | Reopens the selected page in its original workspace and switches there. |
+| ⇧⌘Return | Restores the tab to that workspace in the background. It loads when selected. |
+| ⌘K again | Shows both actions. Escape returns to the same selection. |
+| ⇧⌘T | Reopens the most recent closure in your current workspace. |
+
+[Closed tabs](results/blood-host/0.84/closed.png) · [Reopen actions](results/blood-host/0.84/actions.png)
+
+Artery keeps up to 25 closed web tabs per workspace in memory. Each result shows the workspace and site. The search uses the display title and host. The original address, including any query and fragment, stays in the window model until you reopen the page. The page loads in a new tab with its pin and saved home, if any. Form contents, page state, navigation lists and extension grants do not come back.
+
+Rewind removes restored tabs from the list. Closing a workspace drops its entries. The list ends with the window and stays out of private windows and system sign-in. Private windows keep their own in-memory **⇧⌘T** stack.
+
+**Clear History** removes visits, all recently closed tabs and Rewind history across the window’s workspaces. **Remove Visits** and **Forget Site** also clear matching closed tabs and discard Rewind layouts containing that site. If a closed pin was away from a forgotten home site, reopening it makes its remaining page the new home. Open tabs and bookmarks stay in place.
+
 ## Searchable actions
 
 Find a tab with **⌘K** and press **⌘K** again. Type `pin`, `duplicate`, `split` or `copy link` and press Return. The footer shows which tab will receive the action. Pinning a background tab leaves the current page active.
@@ -74,7 +93,7 @@ Find a tab with **⌘K** and press **⌘K** again. Type `pin`, `duplicate`, `spl
 | Escape | Step back one level, including the previous query, category, row and text selection |
 | ⌘Z | Undo an edit in the current field |
 
-Typing in Actions filters just that list. An empty list accepts no selection. Shortcuts in this list apply only to actions still shown. **Search Open Tabs**, **Show Saved Pages**, **Show History**, **Search the Web**, **Split View** and **Search Engine** also support going back. Artery remembers up to eight levels while the palette is open. Clicking outside dismisses the whole palette.
+Typing in Actions filters just that list. An empty list accepts no selection. Shortcuts in this list apply only to actions still shown. **Search Open Tabs**, **Show Saved Pages**, **Show History**, **Recently Closed Tabs**, **Search the Web**, **Split View** and **Search Engine** also support going back. Artery remembers up to eight levels while the palette is open. Clicking outside dismisses the whole palette.
 
 ## Web search
 
@@ -419,6 +438,26 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.84 verification
+
+Artery Blood 0.84.0 (build 69) adds [Recently Closed](#find-a-closed-tab) to the Library menu and ⌘K.
+
+- Both [core runners](results/blood-host/0.84/core.log) passed 207 tests each. The [new checks](../core/recently_closed_tests.blood) cover eight workspaces, 200 closures, mixed search terms, keyboard and pointer selection, pin homes, fresh tab IDs, Rewind, stale results, bookmarks and history clearing.
+- The [offscreen host tests](results/blood-host/0.84/detached.log) sent both shortcuts through Blood UI and the browser’s command queue with a stand-in for the window. A loopback server counted one request for the chosen page and zero for the old workspace selection and background restore. Clearing history in a test profile removed both workspaces’ closed entries and retained the bookmark.
+- The [Apple Silicon preview](results/blood-host/0.84/linkage.txt) passed local signing checks. Physical shortcuts, focus in a foreground window and VoiceOver remain unverified.
+
+### Recently Closed search timing
+
+Run `scripts/bench-workspace-search.sh` for the [release-build benchmark](../tests/workspace_search.blood.in). The [recorded run](results/blood-host/0.84/search.txt) measures building the local search results and filtering once. It drops five warmups, checks every destination and takes 101 samples per case. One tab uses one workspace. The larger cases use eight, with 25 closed entries in each populated stack.
+
+| Open tabs | Open-tab query, empty stacks, p95 | Open-tab query, full stacks, p95 | Closed-tab query, full stacks, p95 |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.009 ms | 0.012 ms | 0.011 ms |
+| 10 | 0.022 ms | 0.041 ms | 0.036 ms |
+| 100 | 0.061 ms | 0.084 ms | 0.087 ms |
+
+At 100 open tabs, full stacks added about 0.022 ms to the ordinary query’s p95 in this run. The worst sample in the table was 0.447 ms for an ordinary query with ten tabs and full stacks. These are local model timings with synthetic titles. They exclude keyboard delivery, drawing, display latency and page loads.
 
 ## 0.83 verification
 

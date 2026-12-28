@@ -1,0 +1,216 @@
+namespace artery
+
+priv fn closed_sample(mut w:Window,url:str,title:str) -> u64 {
+    let id = w.session.open(true)
+    assert w.session.update(id,url,title)
+    let _ = w.close(id)
+    w.closed[w.closed.len()-1].ticket
+}
+
+priv fn closed_chrome(w:Window) -> Chrome {
+    Chrome { session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()),page:true }
+}
+
+test "closed tabs keep the newest 25 per workspace and local reopen order" {
+    let w = restore([])
+    let first = closed_sample(mut w,"https://old.test/","Old")
+    for n in 1..26 { let _ = closed_sample(mut w,"https://notes.test/$n","Page $n") }
+    assert w.closed.len() == 25 && w.closed[0].title == "Page 1"
+    let ticket = w.closed[14].ticket
+    for n in 2..9 {
+        assert w.create_space("Space $n") == n
+        assert !w.can_reopen() && w.reopen() == 0
+        for i in 0..26 { let _ = closed_sample(mut w,"https://notes.test/$n/$i","More $n $i") }
+    }
+    assert w.closed.len() == 200
+    let s = closed_chrome(w)
+    let result = w.open_search(mut s,15)
+    assert result.showing_closed && result.order.len() == 200 && result.result(0).title == "More 8 25"
+    assert result.result(199).title == "Page 1"
+    let prior = w.session.active
+    let revision = w.tabs_revision
+    assert w.reopen_choice(1,first,false) == 0 && w.reopen_choice(8,ticket,false) == 0
+    assert w.tabs_revision == revision && w.session.active == prior
+    let id = w.reopen_choice(1,ticket,false)
+    assert id > prior && w.space_id == 1 && w.session.active == id && w.session.tabs[1].title == "Page 15"
+    assert w.reopen_choice(1,ticket,false) == 0 && w.reopen() > id
+    assert w.session.tabs[2].title == "Page 25" && w.closed.len() == 198
+    assert !w.close_active_space().is_empty() && w.closed.len() == 175
+    for row in w.closed { assert row.workspace != 1 }
+}
+
+test "closed tab search stays opt in and separate from cached bookmarks, private and recovery" {
+    let w = restore([])
+    let ticket = closed_sample(mut w,"https://one.test/hidden?secret=one#part","Needle report")
+    let _ = closed_sample(mut w,"https://other.test/other?secret=data","https://other.test/other?secret=data")
+    assert w.create_space("Studio") == 2
+    for i in 0..260 { assert w.library.bookmark(Link { url:"https://docs.test/$i",title:"Manual $i" }) }
+    let s = closed_chrome(w)
+    for _ in 0..2 {
+        let query = w.open_search(mut s,0)
+        for value in ["","needle","hidden","one.test","secret"] {
+            query.filter(value)
+            for i in 0..query.order.len() { assert query.result(i).source != 8 }
+        }
+        query.filter("Closed")
+        assert query.order.len() == 2 && query.result(0).title == "other.test"
+        for i in 0..2 {
+            let row = query.result(i)
+            assert row.url.is_empty() && row.home_url.is_empty() && !row.terms.contains("secret")
+            assert !row.detail.contains("hidden") && !row.title.contains("secret")
+        }
+        for value in ["closed needle","recently closed main needle","closed one.test","closed tabs needle","recently closed tabs needle"] {
+            query.filter(value)
+            assert query.order.len() == 1 && query.result(0).id == ticket && query.result(0).workspace == 1
+        }
+        query.filter("closed secret")
+        assert query.order.is_empty()
+        query.filter("manual 210")
+        assert query.result(0).title == "Manual 210" && !query.showing_closed
+        query.filter("closed.test")
+        assert query.result(0).command == "go"
+        s.palette = Palette { panel:.Search,search:move query }
+        s.close_palette()
+        assert s.saved_cache.rows.len() == 260
+    }
+    for i in 0..4 {
+        let gated = closed_chrome(w)
+        gated.private_mode = i == 0
+        gated.recovery = if i == 1 { 2 } else { 0 }
+        gated.sign_in = i == 2
+        if i == 3 { gated.live_tabs = .None }
+        let query = w.open_search(mut gated,0)
+        assert !query.closed_enabled && query.closed_count == 0
+        for row in query.rows { assert row.source != 8 && row.command != "showClosed" }
+    }
+}
+
+test "closed pins can return lazily to a parked space with a fresh ID and original home" {
+    let w = restore([])
+    let id = w.session.open(false)
+    assert w.session.update(id,"https://pin.test/","Home")
+    w.session.pin(id)
+    assert w.session.update(id,"https://work.test/notes?q=4#two","Live")
+    assert w.close(id) == 1
+    let ticket = w.closed[0].ticket
+    assert w.create_space("Other") == 2
+    let active = w.session.active
+    let fresh = w.reopen_choice(1,ticket,true)
+    assert fresh > active && w.space_id == 2 && w.session.active == active && w.closed.is_empty()
+    assert w.session.open(true) > fresh
+    assert w.switch_space(1) && w.session.active == 1 && w.session.valid()
+    let pin = w.session.tabs[0]
+    assert pin.id == fresh && pin.pinned && pin.url == "https://work.test/notes?q=4#two"
+    assert pin.home_url == "https://pin.test/" && !w.session.update(id,"https://late.test/","Late")
+}
+
+test "closed entries cannot be replayed after Rewind or site and window history clearing" {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://one.test/report","Report")
+    w.record_rewind("close tab")
+    let _ = w.close(id)
+    let stale = w.closed[0].ticket
+    assert w.rewind(Set.new<u64>()).is_some() && w.closed.is_empty()
+    w.record_rewind("close tab")
+    let _ = w.close(id)
+    let latest = w.closed[0].ticket
+    assert latest != stale && w.reopen_choice(1,stale,false) == 0
+    assert w.create_space("Other") == 2
+    w.record_rewind("keep unrelated")
+    let keep = closed_sample(mut w,"https://another.test/","Unrelated")
+    let same = closed_sample(mut w,"https://one.test/two","Another")
+    assert w.library.bookmark(Link {url:"https://one.test/open",title:"Bookmark"})
+    assert w.session.update(w.session.active,"https://one.test/live","Stay")
+    assert w.visit_hosts().closed.len() == 3 && w.clear_hosts(["one.test"])
+    assert w.closed.len() == 1 && w.closed[0].ticket == keep && w.parked_spaces[0].rewind_stack.is_empty()
+    assert w.session.tabs[0].title == "Stay" && w.library.saved.len() == 1 && w.rewind_stack.len() == 1
+    assert w.reopen_choice(1,latest,false) == 0 && w.reopen_choice(2,same,true) == 0
+    assert w.switch_space(1)
+    w.clear_visits()
+    assert w.closed.is_empty() && w.parked_spaces[0].rewind_stack.is_empty()
+    assert w.reopen_choice(2,keep,false) == 0 && w.space_id == 1 && w.library.saved.len() == 1
+}
+
+test "closed tab actions preserve search on Escape and route only the selected ticket" {
+    let w = restore([])
+    let ticket = closed_sample(mut w,"https://todo.test/42?token=x","Review #42")
+    let _ = closed_sample(mut w,"https://todo.test/43","Review #43")
+    assert w.create_space("Notes") == 2
+    let scene = ui.Scene.open<Intent>(512,860.0,580.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for mode in 0..4 {
+        let s = closed_chrome(w)
+        let scope = if mode == 0 { 0u64 } else { 15u64 }
+        s.look = Look { dark:mode == 1,contrast:mode == 2 }
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,scope) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let query = if mode == 0 { "closed review" } else { "review" }
+        scene.input_with(mut s,.Commit { text:query.clone() },draw_chrome,on_intent)
+        assert s.palette.count() == 2 && s.palette.row(0).title == "Review #43"
+        scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+        assert s.palette.cursor() == 1 && s.palette.row(1).id == ticket
+        assert !s.palette.quick_action(.Beside) && !s.palette.quick_action(.NewTab)
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 2 && s.palette.row(1).command == "queueClosed"
+        if mode == 2 {
+            scene.input_with(mut s,.Commit { text:"queue" },draw_chrome,on_intent)
+            assert s.palette.count() == 1
+        } else {
+            scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+            assert s.palette.query.value == query && s.palette.cursor() == 1
+        }
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if mode == 3 { ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:1 } },draw_chrome,on_intent) }
+        else { scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:mode == 1,shift:mode == 1 } },draw_chrome,on_intent) }
+        assert s.outbox.len() == 2 && !s.palette.visible()
+        let request = s.outbox[1]
+        assert request.name == (if mode == 1 || mode == 2 { "queueClosed" } else { "restoreClosed" })
+        assert request.id == ticket && request.value == "1"
+    }
+    scene.close()
+}
+
+test "closed tab search never reuses an old window, invalid address, or retired workspace" {
+    let w = restore([])
+    let first = closed_sample(mut w,"https://same.test/","Title")
+    let other = restore([])
+    let second = closed_sample(mut other,"https://same.test/","Title")
+    assert first != second && other.reopen_choice(1,first,false) == 0
+    let bad = w.session.open(true)
+    assert w.session.update(bad,"https://user@invalid.test/","Never")
+    let _ = w.close(bad)
+    assert w.closed.len() == 1
+    assert w.create_space("Old") == 2
+    let last = closed_sample(mut w,"https://old.test/","Before reset")
+    let saved = w.export_spaces()
+    w.restore_spaces("Restored",[],saved,true)
+    assert w.closed.is_empty() && w.reopen_choice(2,last,true) == 0 && w.reopen_choice(1,first,false) == 0
+    let s = closed_chrome(w)
+    let q = w.open_search(mut s,0)
+    q.filter("closed")
+    assert q.showing_closed && q.order.is_empty()
+    q.filter("closed.test")
+    assert !q.showing_closed && q.result(0).command == "go"
+}
+
+test "closed tabs clear a drifted pin home and matching Rewind layouts without changing an open page" {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://home.test/","Home")
+    w.session.pin(id)
+    assert w.session.update(id,"https://travel.test/","Travel")
+    w.record_rewind("close")
+    let _ = w.close(id)
+    let ticket = w.closed[0].ticket
+    assert w.create_space("Other") == 2
+    assert w.clear_hosts(["home.test"])
+    assert w.closed.len() == 1 && w.parked_spaces[0].rewind_stack.is_empty()
+    assert w.reopen_choice(1,ticket,false) != 0
+    assert w.session.tabs[0].home_url == "https://travel.test/"
+    assert w.session.tabs[0].pinned && w.session.valid()
+}

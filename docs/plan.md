@@ -136,6 +136,8 @@ Versions 0.81.0 and 0.82.0 added [workspace tab search](blood-host.md#081-verifi
 
 Version 0.83.0 adds [removal and restoration of offline sample logins](blood-host.md#083-verification). Keep these disposable stores separate from any future app-scoped production Keychain. The [review requirements](sign-in.md#artery-logins-review) remain in force.
 
+Version 0.84.0 adds [Recently Closed](blood-host.md#find-a-closed-tab) across workspaces. The [offscreen checks](blood-host.md#084-verification) cover foreground and background restore, request counts and clearing history. Verify physical shortcuts and VoiceOver in a foreground build with permission.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

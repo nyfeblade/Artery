@@ -482,6 +482,7 @@ def main():
     expected[("reader-article", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
+    expected[("queued", "site", "restore")] = 1
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:
         top = "target" if stage == "direct" else "site"
@@ -524,6 +525,7 @@ def main():
     print("PASS two HTTP cache reads requested the resource once")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
+    print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")
     print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")
     if ("signin", "target", "") in expected:
         assert not (root / "Provider.zip").exists()

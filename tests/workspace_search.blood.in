@@ -39,10 +39,61 @@ fn time_search(per:u64) needs { BenchClock,std.sys.Stdio } {
     std.sys.Stdio.eprintln("$n ${builds[50]} ${builds[95]} ${filters[50]} ${filters[95]} ${totals[50]} ${totals[95]}")
 }
 
+// Include the cost of creating the search snapshot. Keep tab count
+// constant while comparing ordinary queries with and without closures.
+fn time_closed(tabs:u64,fill:bool) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    let count = std.num.min(tabs,8u64)
+    let ticket = 0u64
+    for space in 0..count {
+        if space > 0 { assert w.create_space("Space $space") != 0 }
+        let n = tabs/count + if space < tabs%count { 1u64 } else { 0u64 }
+        for i in 0..n {
+            if i != 0 { let _ = w.session.open(false) }
+            let id = w.session.active
+            assert w.session.update(id,"https://docs.test/$id","Open page $space $i")
+        }
+        if fill {
+            for i in 0..25 {
+                let id = w.session.open(true)
+                assert w.session.update(id,"https://notes.test/$i","Report $i")
+                let _ = w.close(id)
+                if space == 0 && i == 17 { ticket = w.closed[17].ticket }
+            }
+        }
+    }
+    assert w.total_tabs() == tabs
+    let closed = w.closed.len()
+    let s = Chrome { session:w.session.clone(),page:true,space_name:w.space_name.clone(),
+        spaces:w.space_summaries(),search_engine:.Some(0),live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    for term in ["open page 0 0","closed main report 17"] {
+        let recent = term.starts_with("closed")
+        if recent && !fill { continue }
+        let totals = Vec.new<u64>()
+        for k in 0..106 {
+            let start = BenchClock.now(8)
+            let q = w.open_search(mut s,0)
+            q.filter(term)
+            let end = BenchClock.now(8)
+            if recent { assert q.result(0).id == ticket && q.result(0).workspace == 1 }
+            else { assert q.result(0).id == 1 && q.result(0).source == 1 }
+            if k >= 5 { totals.push(end-start) }
+        }
+        totals.sort()
+        let kind = if recent { "closed" } else { "open" }
+        std.sys.Stdio.eprintln("$tabs $closed $kind ${totals[50]} ${totals[95]} ${totals[100]}")
+    }
+}
+
 pub fn main() needs { std.sys.Stdio } {
     provide { std.Unsafe } {
         provide { BenchClock } {
             for per in [2u64,20u64,200u64] { time_search(per) }
+            std.sys.Stdio.eprintln("tabs closed query p50_ns p95_ns max_ns")
+            for tabs in [1u64,10u64,100u64] {
+                time_closed(tabs,false)
+                time_closed(tabs,true)
+            }
         }
     }
 }

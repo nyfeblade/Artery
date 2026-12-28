@@ -16,7 +16,6 @@ pub struct Workspace {
     id: u64 = 1
     name: str = "Main"
     session: Session = Session {}
-    closed: Vec<Tab> = []
     pairs: Vec<TabSplit> = []
     trips: Vec<SideTrip> = []
     shelves: Vec<TripShelf> = []
@@ -83,7 +82,7 @@ pub fn Window.space_summaries(w: Window) -> Vec<SpaceSummary> {
     move rows
 }
 
-priv fn Window.sync_next_id(mut w: Window) {
+fn Window.sync_next_id(mut w: Window) {
     let ceiling = w.session.next
     for sp in w.parked_spaces {
         if sp.session.next > ceiling { ceiling = sp.session.next }
@@ -142,7 +141,6 @@ pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
         id:w.space_id,
         name:w.space_name.clone(),
         session:move w.session,
-        closed:move w.closed,
         pairs:move w.pairs,
         trips:move w.trips,
         shelves:move w.shelves,
@@ -154,7 +152,6 @@ pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
     w.space_name = label
     w.session = move fresh
     w.session.next = next_id
-    w.closed = []
     w.pairs = []
     w.trips = []
     w.shelves = []
@@ -175,7 +172,6 @@ pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
         id:w.space_id,
         name:w.space_name.clone(),
         session:move w.session,
-        closed:move w.closed,
         pairs:move w.pairs,
         trips:move w.trips,
         shelves:move w.shelves,
@@ -186,7 +182,6 @@ pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
     w.space_id = next.id
     w.space_name = move next.name
     w.session = move next.session
-    w.closed = move next.closed
     w.pairs = move next.pairs
     w.trips = move next.trips
     w.shelves = move next.shelves
@@ -284,10 +279,10 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
         if w.parked_spaces[i].id == next_id { break i }
     } else { return [] }
     let .Some(next) = w.parked_spaces.try_remove(pos) else { return [] }
+    w.drop_space_records(w.space_id)
     w.space_id = next.id
     w.space_name = move next.name
     w.session = move next.session
-    w.closed = move next.closed
     w.pairs = move next.pairs
     w.trips = move next.trips
     w.shelves = move next.shelves
@@ -425,6 +420,7 @@ pub fn valid_saved_spaces(active: Session, space_name: str, active_domains: Vec<
 
 pub fn Window.restore_spaces(mut w: Window, space_name: str, active_domains: Vec<str>, spaces: Vec<SavedSpace>, clear_pairs: bool) {
     w.parked_spaces.clear()
+    w.closed.clear()
     w.space_id = 1
     w.space_name = if valid_space_name(space_name) { space_name.trim().clone() } else { "Main" }
     w.space_domains = if valid_space_domains(active_domains) { active_domains.clone() } else { [] }

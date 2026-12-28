@@ -13,12 +13,14 @@ The current site appears first when it has a matching entry. Filter by domain or
 
 Only actions that apply to the chosen group appear. If a site is misbehaving, clearing just the cache first can preserve your login. Removing website data may sign you out and discard unsynced offline work.
 
+In [Artery Blood 0.84](blood-host.md#find-a-closed-tab), removing visits applies to closed tabs in every workspace in this window. It also drops any Rewind layout containing a matching URL or pin home, so undo cannot bring the page back. A closed pin on a different site loses only its matching home address.
+
 ## Scope and limits
 
 - Artery uses [WebKit’s website records](https://developer.apple.com/documentation/webkit/wkwebsitedatarecord) as the groups for stored website data. A group can include multiple hosts, schemes and ports. The app uses [record-specific removal](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/removedata%28oftypes%3Afor%3Acompletionhandler%3A%29?language=swift) on the window’s own store. It makes no global, date-based deletion request.
 - Website data includes cookies, session and local storage, IndexedDB, WebSQL, fetch caches, service workers, file system data, media keys, device ID hash salts, and the disk and memory caches exposed by the adapter. Artery omits unrecognized or ambiguous record names. A record name uses the ASCII form of its host. The picker receives categories and counts without fetching cookie values or reading page storage.
 - For visits, the picker uses the longest matching WebKit group on a complete domain label. It handles numeric addresses exactly. When WebKit has no corresponding record, the history row is for that host only. Artery removes only the exact hosts represented in the confirmed group. Private windows have their own site data and in-memory closed tabs. They do not read the regular library.
-- Open pages can write new data immediately. The picker checks WebKit again after removal and reports remaining data. Close the relevant tabs first if they keep recreating it. Clearing a site keeps open tabs, their back lists, bookmarks, snapshots, downloads and separate extension storage. It cannot remove server-side information or records in other applications.
+- Open pages can write new data immediately. The picker checks WebKit again after removal and reports remaining data. Close the relevant tabs first if they keep recreating it. Clearing a site keeps open tabs, their back lists, bookmarks, downloads and separate extension storage. It cannot remove server-side information or records in other applications.
 - Before applying an action, Artery checks the window, selection, page revision, group, operation, affected host list and relevant counts or types again. It asks for another review if those checks change. A failed history file write stops the combined action before the request to WebKit. The library and WebKit are independent stores. A crash between writes or incomplete WebKit removal can leave one step committed.
 
 ## Standalone Blood build

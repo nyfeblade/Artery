@@ -768,13 +768,21 @@ priv fn check_history_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     let c2 = w2.session.open(true)
     assert w2.session.update(c2,"https://closed.test/two","Closed Two")
     let _ = w2.close(c2)
-    assert w2.closed.len() == 1
+    let stale = w2.closed[0].ticket
+    assert w2.create_space("Work") == 2
+    let c3 = w2.session.open(true)
+    assert w2.session.update(c3,"https://closed.test/three","Closed Three")
+    w2.record_rewind("close tab")
+    let _ = w2.close(c3)
+    assert w2.closed.len() == 2
     let h2 = std.hot.box_new(move w2)
     assert p2.clear_all_history(h2)
-    let ok_cleared = std.hot.with_box<Window,bool>(h2) { win =>
-        win.library.history.is_empty() && win.closed.is_empty() && win.library.saved.len() == 1
+    let ok_cleared = std.hot.with_box_mut<Window,bool>(h2) { mut win =>
+        win.reopen_choice(1,stale,false) == 0 && win.space_id == 2 && win.rewind_stack.is_empty() &&
+            win.library.history.is_empty() && win.closed.is_empty() && win.library.saved.len() == 1
     }
     assert ok_cleared
+    std.sys.Stdio.eprintln("PASS clearing history invalidated closed tabs in active and parked workspaces and retained the bookmark")
     std.hot.box_drop<Window>(h2)
     assert commit_file("$root/history/window.open",[]) && Archive.release(p2.fd) == 0
 
@@ -1742,7 +1750,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_keep_live(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
-            check_keys(app)
+            check_keys(app,loop_ref,local)
             check_background_tabs(app,loop_ref,local)
             check_links_batch(app,loop_ref,local,list,profiles)
             check_startup(app,loop_ref,local,store,list,profiles)
