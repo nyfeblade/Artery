@@ -73,7 +73,7 @@ test "workspace commands and sidebar switcher follow regular vs private boundari
     search.filter("new workspace")
     assert search.result(0).command == "newSpace"
     search.filter("close workspace")
-    assert search.result(0).command == "closeSpace"
+    assert search.result(0).command == "closeSpace" && search.result(0).id == 1
     // Private windows hide all workspace commands.
     let priv_win = Chrome { page:true,private_mode:true,space_name:"Main",spaces:move spaces }
     let psearch = build_search(priv_win,Library {},false,0)
@@ -93,4 +93,55 @@ test "workspace commands and sidebar switcher follow regular vs private boundari
     scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
     assert s.outbox.len() == 1 && s.outbox[0].name == "nextSpace"
     scene.close()
+}
+
+test "Rewind transfers a moved page back once with current URL and valid independent layouts" {
+    let w = restore([])
+    assert w.session.update(1,"https://notes.test/start","Start")
+    w.session.pin(1)
+    let peer = w.session.open(true)
+    assert w.session.update(peer,"https://notes.test/peer","Peer")
+    assert w.pair_with(peer)
+    let work = w.create_space("Work")
+    let original = w.session.active
+    assert w.session.update(original,"https://work.test/","Work")
+    w.record_rewind("an independent change")
+    assert w.switch_space(1) && w.move_tab_to_space(1,work)
+    assert w.session.active == peer && w.visible_split().left == 0
+    assert w.switch_space(work) && w.session.active == 1
+    w.record_rewind("change to the moved tab")
+    assert w.pair_with(original)
+    assert w.session.update(1,"https://notes.test/revised","Revised")
+    assert w.switch_space(1)
+    let live = Set.new<u64>()
+    let _ = live.insert(1)
+    let .Some(out) = w.rewind(live) else { assert false; return }
+    assert out.label == "move tab to workspace" && w.session.active == 1
+    assert w.total_tabs() == 3 && w.visible_split().other(1) == peer
+    assert w.session.tabs[0].pinned && w.session.tabs[0].home_url == "https://notes.test/start"
+    assert w.session.tabs[0].url == "https://notes.test/revised" && w.session.tabs[0].title == "Revised"
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,w.export_spaces())
+    assert w.switch_space(work) && w.session.active == original && w.session.index(1).is_none()
+    assert w.pairs.is_empty() && w.rewind_label() == "an independent change"
+    assert w.rewind(live).is_some() && w.total_tabs() == 3
+}
+
+test "Rewind cannot steal a tab moved onward and handles the last tab in each workspace" {
+    let w = restore([])
+    let two = w.create_space("Work")
+    let three = w.create_space("Notes")
+    assert w.switch_space(1) && w.move_tab_to_space(1,two)
+    assert w.switch_space(two) && w.move_tab_to_space(1,three)
+    assert w.switch_space(1)
+    let before = std.json.encode(w.export_spaces())
+    assert w.rewind(Set.new<u64>()).is_none()
+    assert w.rewind_stack.len() == 1 && before == std.json.encode(w.export_spaces())
+    assert w.switch_space(two) && w.rewind(Set.new<u64>()).is_some()
+    assert w.session.active == 1 && w.total_tabs() == 4
+    assert w.switch_space(1) && w.rewind(Set.new<u64>()).is_some()
+    assert w.total_tabs() == 3 && w.session.active == 1
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,w.export_spaces())
+    let newest = w.session.open(false)
+    assert !w.close_active_space().is_empty()
+    assert w.session.open(false) > newest
 }

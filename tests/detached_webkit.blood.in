@@ -1355,6 +1355,127 @@ priv fn check_tab_organize_and_markdown(app:Cocoa,loop_ref:Cocoa,local:str,targe
     std.sys.Stdio.eprintln("PASS Close Duplicate Tabs and Sort Tabs by Domain preserved live editor, rewound cleanly and copied Markdown link")
 }
 
+// A canvas can keep its whole undo history in a JavaScript closure. Only
+// the page can verify it. The sleep probe correctly sees no form edits.
+priv fn check_keep_live(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    for temporary in [false,true] {
+        let w = restore([])
+        for _ in 0..2 {
+            let original = w.session.open(true)
+            assert w.session.update(original,"$base/canvas-notes","Editor")
+        }
+        let other = w.session.open(true)
+        assert w.session.update(other,"$base/rewind-idle","Cold")
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:3,view,observer,committed:true }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,view,base,"canvas-notes")
+        let _ = b.pages[0].refresh(b.handle)
+        assert probe_reader_dom(app,loop_ref,view,observer,"document.dispatchEvent(new Event('draw-line')); return 1") == 1
+        assert read_sleep_mask(app,loop_ref,view,observer,b.pages[0].address) == 0
+        assert b.sleepable_count() == 1
+        b.project_live_tabs()
+        let live = std.hot.with_box<Desktop,LiveTab>(b.slot) { d => d.state.live_tab(3) }
+        let stamp = live.ticket
+        assert stamp != 0 && !live.kept
+        let keep = Request { name:"keepLive",id:3,value:"$stamp" }
+        b.act(Request { name:"keepLive",id:2,value:"$stamp" })
+        b.act(Request { name:"keepLive",id:3,value:"0" })
+        assert !b.pages[0].live.kept
+        let ticket = b.prepare_tab_close(.Duplicates,1,Apple.clock(8))
+        assert ticket != 0 && b.sleep.probes.len() == 1
+        b.act(keep)
+        assert b.pages[0].live.kept && b.sleepable_count() == 0
+        assert b.prepare_sleep(Apple.clock(8)) == 0
+        send_detached_checks(b,ticket)
+        while b.sleep.ticket != 0 {
+            tick(loop_ref,app)
+            let _ = b.poll_sleep(Apple.clock(8))
+        }
+        assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.active == 1
+        assert b.prepare_sleep(Apple.clock(8)) == 0
+        b.project_live_tabs()
+        let held = std.hot.with_box<Desktop,LiveTab>(b.slot) { d => d.state.live_tab(3) }
+        let second = held.ticket
+        assert held.kept && second != stamp && second != 0
+        let release = Request { name:"releaseLive",id:3,value:"$second" }
+        b.act(Request { name:"releaseLive",id:3,value:"$stamp" })
+        assert b.pages[0].live.kept
+        for kind in [TabCloseKind.Duplicates,TabCloseKind.Others,TabCloseKind.Below] {
+            assert b.prepare_tab_close(kind,1,Apple.clock(8)) == 0
+            assert std.hot.with_box<Window,bool>(b.handle) { model =>
+                model.session.index(3).is_some() && model.session.tabs.len() == (if kind is .Duplicates { 4 } else { 2 })
+            }
+            if !(kind is .Duplicates) { assert b.rewind_window(frame).is_some() }
+            assert b.pages.len() == 1 && b.pages[0].live.kept
+        }
+        if !temporary {
+            let work = b.create_workspace("Notes",frame)
+            assert work != 0 && b.sleepable_count() == 0 && !b.workspace_kept()
+            b.act(Request { name:"closeSpace",id:1 })
+            assert std.hot.with_box<Window,bool>(b.handle) { model => model.space_id == work }
+            b.act(release)
+            assert b.pages[0].live.kept && b.switch_workspace(1,frame)
+            assert std.hot.with_box_mut<Window,bool>(b.handle) { mut model => model.move_tab_to_space(3,work) }
+            assert b.switch_workspace(work,frame) && b.active == 3 && b.workspace_kept()
+            b.act(Request { name:"closeSpace",id:work })
+            assert b.notice == "Move or release kept tabs first"
+            assert b.switch_workspace(1,frame) && b.rewind_window(frame).is_some()
+            assert b.workspace_kept() && b.sleepable_count() == 0 && b.active == 1
+            assert std.hot.with_box<Window,bool>(b.handle) { model =>
+                model.parked_spaces[0].session.index(3).is_none() && model.session.index(3).is_some()
+            }
+        }
+        let verify = "document.dispatchEvent(new Event('check-lines')); return +(document.body.dataset.kept === 'yes')"
+        assert probe_reader_dom(app,loop_ref,view,observer,verify) == 1
+        b.act(release)
+        b.act(keep)
+        assert !b.pages[0].live.kept && b.sleepable_count() == 1
+        let late = b.prepare_sleep(Apple.clock(8))
+        assert late != 0
+        let before = b.pages[0].live.ticket
+        b.act(Request { name:"keepLive",id:3,value:"$before" })
+        let after = b.pages[0].live.ticket
+        b.act(Request { name:"releaseLive",id:3,value:"$after" })
+        assert !b.pages[0].live.kept
+        assert accept_tab_reply(b.window,late,0,3,Apple.number(Apple.number_class(),0).raw,0)
+        let _ = b.poll_sleep(Apple.clock(8))
+        assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw
+        b.project_live_tabs()
+        // Keep it again, then deliberately close and rewind the same tab
+        // ID. Neither its protection nor the old command may be inherited.
+        let fresh = b.pages[0].live.ticket
+        b.act(Request { name:"keepLive",id:3,value:"$fresh" })
+        assert b.pages[0].live.kept
+        b.act(Request { name:"close",id:3 })
+        assert b.pages.is_empty() && b.rewind_window(frame).is_some() && b.pages.is_empty()
+        let replacement = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let replacement_observer = listener(b.target)
+        configure_page(replacement,replacement_observer)
+        let restored = Surface { id:3,view:replacement,observer:replacement_observer }
+        restored.watch(true)
+        b.pages.push(move restored)
+        b.live_changed = true
+        b.project_live_tabs()
+        b.act(Request { name:"keepLive",id:3,value:"$fresh" })
+        assert !b.pages[0].live.kept && b.pages[0].live.ticket != fresh
+        b.active = 3
+        let _ = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(3) }
+        b.act(Request { name:"toggleKeepLive" })
+        assert b.pages[0].live.kept
+        b.act(Request { name:"toggleKeepLive" })
+        assert !b.pages[0].live.kept
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS Keep Tab Live retained JS-only canvas work through sleep, all group commands, in-flight replies and Rewind, rejected stale actions and kept workspace ownership unique")
+}
+
 priv fn check_account_callbacks() needs { Apple,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let b = detached_model(std.hot.box_new(Window {}),false)
     for name in ["previewLogins","browserPasskeys"] {
@@ -1584,6 +1705,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_tab_organize_and_markdown(app,loop_ref,local,target)
             check_duplicate_safety(app,loop_ref,local)
             check_group_cleanup(app,loop_ref,local)
+            check_keep_live(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

@@ -126,6 +126,8 @@ Version 0.76.0 moves the demo Keychain work to a background queue and adds [prac
 
 Version 0.77.0 extends [draft protection](blood-host.md#077-verification) to all three group close commands, checks nested open shadow roots and reduces the cost of closing many duplicates. Editors that hold edits only in JavaScript still need a way for users to keep a tab open during cleanup.
 
+Version 0.78.0 adds [Keep Tab Live](blood-host.md#keep-tab-live) for pages with in-memory work, preserves draft fields across workspace switches and [fixes Rewind after moving a tab](blood-host.md#078-verification). Check third-party editors, tab visibility and accessibility on a separate test account before claiming daily-use reliability.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

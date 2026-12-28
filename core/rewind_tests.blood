@@ -104,3 +104,23 @@ test "Rewind and tab management commands appear in command palette when applicab
     search.filter("move tab down")
     assert search.result(0).command == "moveTabDown"
 }
+
+test "Rewind keeps a new editor, parked draft, queued URL and new pin while dropping an empty placeholder" {
+    let w = restore([])
+    w.record_rewind("change")
+    let draft = w.session.open(false)
+    let editor = w.session.open(false)
+    assert w.session.update(editor,"https://work.test/","Work")
+    let queued = w.queue_link(editor,"https://queued.test/")
+    let pin = w.session.open(true)
+    w.session.pin(pin)
+    let blank = w.session.open(true)
+    let live = Set.new<u64>()
+    let _ = live.insert(editor)
+    let _ = live.insert(draft)
+    let .Some(out) = w.rewind(live) else { assert false; return }
+    assert out.retired.len() == 1 && out.retired[0] == blank && out.reloaded == 0
+    assert w.session.tabs[0].id == pin && w.session.active == 1 && w.session.valid()
+    assert w.session.index(draft).is_some() && w.session.index(editor).is_some()
+    assert w.session.index(queued).is_some() && w.session.tabs.len() == 5
+}

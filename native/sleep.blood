@@ -9,6 +9,7 @@ pub struct SleepProbe {
     id:u64 = 0
     view:u64 = 0
     revision:u64 = 0
+    live_ticket:u64 = 0
     address:str = ""
     observer:Cocoa
 }
@@ -128,7 +129,7 @@ priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,pins:Set<u64>
         id,
         active:id == b.active,
         split,
-        pinned,
+        pinned,kept:page.live.kept,
         committed:page.committed,
         provisional:page.provisional || page.leaving,
         failed:page.failed,
@@ -140,6 +141,42 @@ priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,pins:Set<u64>
         picker,
         inspecting:page.inspectable,
         reader:page.reader_active
+    }
+}
+
+// A tab can hold unsaved work entirely in page memory. Keep this flag
+// on the live view. It travels with a workspace move and dies on close.
+fn NativeWindow.change_keep_live(mut b:NativeWindow,r:Request) needs { Apple } {
+    if !b.running || b.files.closing || b.recovery != 0 { return }
+    let menu = r.name == "toggleKeepLive"
+    let id = if menu { b.active } else { r.id }
+    let .Some(i) = b.index(id) else { return }
+    let current = b.pages[i].live
+    if menu {
+        if r.id != 0 || !r.value.is_empty() { return }
+    } else {
+        let ticket = std.num.parse_u64(r.value) ?? 0
+        if ticket == 0 || ticket != current.ticket || current.kept != (r.name == "releaseLive") { return }
+        let present = std.hot.with_box<Window,bool>(b.handle) { w => w.session.index(id).is_some() }
+        if !present { return }
+    }
+    // Changing the setting also invalidates any pending clean reply.
+    b.live_serial += 1
+    b.pages[i].live = LiveTab { ticket:b.live_serial,kept:!current.kept }
+    b.live_changed = true
+    b.notify(if current.kept { "Tab cleanup allowed" } else { "Kept tab live" })
+}
+
+fn NativeWindow.workspace_kept(b:NativeWindow) -> bool {
+    let kept = Set.new<u64>()
+    for page in b.pages {
+        if page.live.kept { let _ = kept.insert(page.id) }
+    }
+    if kept.len() == 0 { return false }
+    std.hot.with_box<Window,bool>(b.handle) { w =>
+        for tab in w.session.tabs {
+            if kept.contains(tab.id) { break true }
+        } else { false }
     }
 }
 
@@ -164,10 +201,11 @@ pub fn NativeWindow.prepare_sleep(mut b:NativeWindow,now:u64) -> u64 needs { App
 
 // A parked New Tab draft has no WebKit view to inspect. Count it as
 // live so it cannot be closed without approval. Copy only its identifier.
-priv fn NativeWindow.live_tab_ids(b:NativeWindow) -> Set<u64> {
+fn NativeWindow.live_tab_ids(b:NativeWindow) -> Set<u64> {
     let ids = std.hot.with_box<Desktop,Set<u64>>(b.slot) { d =>
         let drafts = Set.new<u64>()
         for draft in d.drafts { let _ = drafts.insert(draft.id) }
+        if d.state.has_draft() { let _ = drafts.insert(d.state.session.active) }
         move drafts
     }
     for page in b.pages { let _ = ids.insert(page.id) }
@@ -222,7 +260,7 @@ priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:O
         probes.push(SleepProbe {
             id:page.id,
             view:page.view.raw,
-            revision,
+            revision,live_ticket:page.live.ticket,
             address:page.address.clone(),
             observer:page.observer
         })
@@ -299,7 +337,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         let current = if Apple.url(page.view) is .Some(url) { read_string(Apple.address(url),65536) } else { "" }
         let still_eligible = page.view.raw == probe.view && page.observer.raw == probe.observer.raw &&
             current == probe.address &&
-            rev == probe.revision &&
+            rev == probe.revision && page.live.ticket == probe.live_ticket &&
             page.address == probe.address &&
             can_sleep_tab(b.sleep_candidate(i,pins),false)
         if !still_eligible { out.other += 1; continue }

@@ -1,4 +1,4 @@
-# Artery Blood 0.77.0 for macOS
+# Artery Blood 0.78.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -75,6 +75,14 @@ Choose **Browse → Search Engine…** or type **search engine** in ⌘K. Choose
 - **Stay local.** Ordinary typing filters local results. Artery builds search URLs locally without asking for suggestions. A recognized address goes in ⌘K without the `?`. The web picker declines recognized addresses and invalid input.
 
 The regular window remembers your engine. A new private window copies the current choice. Changes there end when the window closes. Launching the app directly with `--private` starts with DuckDuckGo. Opening a search sends the terms to that provider. The resulting URL can include your query in [saved tabs and bookmarks](#what-survives-a-restart).
+
+## Keep Tab Live
+
+For a canvas, code editor or long-running task, press **⌘K**, type **Keep Tab Live** and press Return. You can also check **Browse → Keep Tab Live**. To protect another loaded tab without switching, find the tab in **⌘K**, press **⌘K** again and choose the same action. A small bolt appears on its tab, pin or search result. Search for `kept live` to find protected tabs in the current workspace.
+
+**Sleep Inactive Tabs**, **Close Other Tabs**, **Close Tabs Below** and **Close Duplicate Tabs** skip the protected page. **Close Workspace** asks you to move or release protected tabs first. Use **Allow Tab Cleanup** in ⌘K or uncheck the Browse item to remove protection. Both actions leave the page open. Queued pages must load before you can protect them.
+
+The setting belongs to a live view in one window. It follows a tab between workspaces. A separate tab on the same site stays independent. A direct close, navigation, refresh, WebKit process failure or quit can still lose your work. Keep saving important edits. The setting and New Tab drafts stay in memory and never enter the session archive.
 
 ## Memory Saver
 
@@ -386,6 +394,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.78 verification
+
+Artery Blood 0.78.0 (build 63) adds [Keep Tab Live](#keep-tab-live). **⌥⌘Z** now restores the layout while keeping newer live tabs, queued links, pins and unfinished New Tab searches. It preserves current addresses on surviving tabs. Switching workspaces retains both New Tab fields and their selections.
+
+Rewind transfers a moved tab back from its destination exactly once. The destination drops snapshots that could recreate the same tab. Independent history remains available. If the tab moved on to a third workspace, return to the second workspace and undo the later move first.
+
+- Both [core runners](results/blood-host/0.78/core.log) passed 188 tests each. Keyboard actions protected and released tab 97 without leaving tab 100. The UI checks located the bolt in both tab layouts and the pin grid. Workspace tests covered blank drafts, current URLs, restored splits and distinct IDs after undo.
+- The [detached tests](results/blood-host/0.78/detached.log) used a local WebKit canvas whose model lived in a JavaScript closure. The automated form scan saw no edits. In regular and private window models the page verified the drawing after sleep and all three group commands. A request counter verified one load per model. The tests also rejected old actions following a close and Rewind, a late clean reply after changing the setting twice, and a workspace close targeting the previous workspace.
+- The [Apple Silicon app](results/blood-host/0.78/linkage.txt) passed signature verification. The run used synthetic input without opening a browser window. Physical keyboard shortcuts, menu interaction, VoiceOver and third-party editors remain unverified.
 
 ## 0.77 verification
 

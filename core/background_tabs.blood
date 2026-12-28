@@ -45,11 +45,32 @@ priv fn Window.stage_address(mut w:Window,url:str,slot:Option<u64>) -> u64 {
     w.session.tabs[i].id
 }
 
-// The native host projects just live IDs, never WebKit objects. A missing
+// A ticket belongs to one view and is consumed on a change. A stale
+// palette action must not follow a reused tab ID after close and Rewind.
+@derive(Copy)
+pub struct LiveTab {
+    ticket:u64 = 0
+    kept:bool = false
+}
+
+pub fn Chrome.live_tab(s:Chrome,id:u64) -> LiveTab {
+    if s.live_tabs is .Some(live) && live.get_cloned(id) is .Some(state) { return state }
+    LiveTab {}
+}
+
+pub fn LiveTab.action(state:LiveTab,id:u64) -> Choice {
+    let ticket = state.ticket
+    Choice { title:if state.kept { "Allow Tab Cleanup" } else { "Keep Tab Live" },
+        command:if state.kept { "releaseLive" } else { "keepLive" },id,url:"$ticket",
+        symbol:if state.kept { "bolt.slash" } else { "bolt.fill" },
+        detail:if state.kept { "Allow sleep and group closing" } else { "Skip sleep and group closing" } }
+}
+
+// The native host projects only local state, never WebKit objects. A missing
 // snapshot disables background commands on hosts without lazy loading.
 pub fn Chrome.waiting_tab(s:Chrome,tab:Tab) -> bool {
     if tab.url.is_empty() || tab.id == s.session.active || s.split.other(s.session.active) == tab.id { return false }
-    if s.live_tabs is .Some(live) { !live.contains(tab.id) } else { false }
+    if s.live_tabs is .Some(live) { live.get_view(tab.id).is_none() } else { false }
 }
 
 pub fn Search.can_queue(search:Search,row:Choice) -> bool {

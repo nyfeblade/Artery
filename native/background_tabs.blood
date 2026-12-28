@@ -1,12 +1,18 @@
 namespace artery
 
-// Rebuild only on view creation or retirement, never on a warm switch.
+// Rebuild on view or protection changes, never on a warm switch.
 // Command search and both tab strips can then recognize a dormant URL.
 fn NativeWindow.project_live_tabs(mut b:NativeWindow) {
     if !b.live_changed { return }
     b.live_changed = false
-    let ids = Set.new<u64>()
-    for page in b.pages { let _ = ids.insert(page.id) }
+    let ids = Map.new<u64,LiveTab>()
+    for i in 0..b.pages.len() {
+        if b.pages[i].live.ticket == 0 {
+            b.live_serial += 1
+            b.pages[i].live.ticket = b.live_serial
+        }
+        ids.insert(b.pages[i].id,b.pages[i].live)
+    }
     let d = std.hot.box_take<Desktop>(b.slot)
     d.state.live_tabs = .Some(move ids)
     d.state.revision += 1

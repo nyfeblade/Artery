@@ -32,7 +32,7 @@ priv fn check_background_tabs(app:Cocoa,loop_ref:Cocoa,base:str)
     assert b.drain_links(1,owner) == 99 && b.drain_links(1,owner) == 0
     b.project_live_tabs()
     assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
-        if d.state.live_tabs is .Some(ids) { ids.contains(1) && !ids.contains(74) } else { false }
+        if d.state.live_tabs is .Some(ids) { ids.get_view(1).is_some() && ids.get_view(74).is_none() } else { false }
     }
     for i in 2..101 { b.wake_tab(i,frame) }
     assert b.pages.len() == 1 && b.active == 1
@@ -80,7 +80,7 @@ priv fn check_background_tabs(app:Cocoa,loop_ref:Cocoa,base:str)
     await_title(app,loop_ref,b.pages[2].view,"queued-36")
     b.project_live_tabs()
     assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
-        if d.state.live_tabs is .Some(ids) { ids.contains(74) && ids.contains(37) && !ids.contains(100) } else { false }
+        if d.state.live_tabs is .Some(ids) { ids.get_view(74).is_some() && ids.get_view(37).is_some() && ids.get_view(100).is_none() } else { false }
     }
     b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(1) }
     b.split = TabSplit {}

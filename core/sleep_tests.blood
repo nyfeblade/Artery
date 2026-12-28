@@ -3,6 +3,7 @@ namespace artery
 test "tab sleep eligibility protects visible, pinned, active, loading, extension and popup tabs" {
     let base = SleepCandidate { id:5,committed:true,restorable:true }
     assert can_sleep_tab(base,false) && can_sleep_tab(base,true)
+    assert !can_sleep_tab(SleepCandidate { id:5,committed:true,restorable:true,kept:true },true)
     assert !can_sleep_tab(SleepCandidate { id:0,committed:true,restorable:true },true)
     assert !can_sleep_tab(SleepCandidate { id:5,active:true,committed:true,restorable:true },true)
     assert !can_sleep_tab(SleepCandidate { id:5,split:true,committed:true,restorable:true },true)
@@ -44,4 +45,49 @@ test "Sleep Inactive Tabs appears in command palette only when background tabs a
     assert some.result(0).command == "sleepInactive"
     assert some.result(0).title == "Sleep Inactive Tabs"
     assert some.result(0).detail == "3 background tabs"
+}
+
+test "Keep Tab Live and its inverse only target live tabs in this window" {
+    let s = Chrome { page:true,private_mode:true }
+    let active = s.session.open(false)
+    let bg = s.session.open(true)
+    let cold = s.session.open(true)
+    for id in [active,bg,cold] { assert s.session.update(id,"https://example.test/$id","Tab $id") }
+    let live = Map.new<u64,LiveTab>()
+    live.insert(active,LiveTab { ticket:75 })
+    live.insert(bg,LiveTab { ticket:91,kept:true })
+    s.live_tabs = .Some(move live)
+    let p = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    p.search.filter("keep tab live")
+    assert p.row(0).command == "keepLive" && p.row(0).id == active && p.row(0).url == "75"
+    p.search.filter("kept live")
+    assert p.row(0).id == bg && p.row(0).symbol == "bolt.fill"
+    p.more()
+    p.query.set("allow tab cleanup")
+    p.filter_actions()
+    assert p.count() == 1 && p.row(0).command == "releaseLive" && p.row(0).id == bg
+    assert p.row(0).url == "91" && s.session.active == active
+    p.close_actions()
+    p.search.filter("queued")
+    assert p.count() == 1 && p.row(0).id == cold
+    p.more()
+    for item in p.actions { assert item.command != "keepLive" && item.command != "releaseLive" }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(tab_scroll_id().index(bg).child("kept")).is_some()
+    assert scene.rect_of(tab_scroll_id().index(active).child("kept")).is_none()
+    s.look.layout = 1
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let top = ui.key("window").child("root").child("sidebar").child("horizontal").index(bg)
+    assert scene.rect_of(top.child("kept")).is_some()
+    s.look.layout = 0
+    s.session.pin(bg)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let tile = ui.key("window").child("root").child("sidebar").child("pins").index(0).index(bg)
+    assert scene.rect_of(tile.child("kept").child("bolt")).is_some()
+    scene.close()
 }

@@ -68,6 +68,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Ad Blocker",command:"adBlock" },
         Shortcut { title:"Allow Ads on This Site",command:"toggleSiteAds" },
         Shortcut { title:"Memory Saver",command:"memorySaver" },
+        Shortcut { title:"Keep Tab Live",command:"toggleKeepLive" },
         Shortcut { title:"Sleep Inactive Tabs",command:"sleepInactive" },
         Shortcut { title:"Suspend Media in Tab",command:"toggleMediaSuspend",key:"M",mods:1179648 },
         Shortcut { title:"Pause Media in Background Tabs",command:"pauseBackgroundMedia" },
@@ -228,6 +229,13 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 } else if cmd == "memorySaver" {
                     let item = Apple.menu_entry(b.menu,i)
                     let state = if b.memory_saver { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "toggleKeepLive" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let index = b.index(b.active)
+                    let hide = index.is_none()
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if index is .Some(idx) && b.pages[idx].live.kept { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "sleepInactive" {
                     let item = Apple.menu_entry(b.menu,i)

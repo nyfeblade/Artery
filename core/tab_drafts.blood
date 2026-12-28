@@ -9,12 +9,16 @@ pub struct TabDraft {
     editing: bool
 }
 
+pub fn Chrome.has_draft(s:Chrome) -> bool {
+    !s.page && !s.sign_in && s.recovery == 0 &&
+        (!s.home_field.value.is_empty() || ((s.editing || !s.art.available) && !s.field.value.is_empty()))
+}
+
 pub fn Desktop.park_draft(mut d: Desktop) {
     let id = d.state.session.active
-    if id == 0 || d.state.page || d.state.sign_in || d.state.recovery != 0 { return }
+    if id == 0 || !d.state.has_draft() { return }
     let address = (d.state.editing || !d.state.art.available) && !d.state.field.value.is_empty()
     let center = !d.state.home_field.value.is_empty()
-    if !address && !center { return }
     let field_rev = d.state.field.rev
     let home_rev = d.state.home_field.rev
     let a = move d.state.field
@@ -28,11 +32,21 @@ pub fn Desktop.park_draft(mut d: Desktop) {
     d.drafts.push(TabDraft { id,center:move h,location:move a,editing:address && d.state.editing })
 }
 
-pub fn Desktop.prune_drafts(mut d: Desktop) {
-    if d.drafts.is_empty() { return }
-    let blank = Set.new<u64>()
-    for tab in d.state.session.tabs {
+priv fn Session.collect_blank(s: Session, mut blank: Set<u64>) {
+    for tab in s.tabs {
         if tab.url.is_empty() { let _ = blank.insert(tab.id) }
+    }
+}
+
+// A workspace switch hides its tabs from Chrome without closing them.
+// Only retain drafts for blank tab IDs still owned by this window.
+pub fn Desktop.prune_drafts(mut d: Desktop, handle:u64) {
+    if d.drafts.is_empty() { return }
+    let blank = std.hot.with_box<Window,Set<u64>>(handle) { w =>
+        let ids = Set.new<u64>()
+        w.session.collect_blank(mut ids)
+        for sp in w.parked_spaces { sp.session.collect_blank(mut ids) }
+        move ids
     }
     let i = d.drafts.len()
     while i > 0 {

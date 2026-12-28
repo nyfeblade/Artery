@@ -111,7 +111,7 @@ pub fn pin_icon(slot: u64, id: u64, rgba: [u8]) -> bool {
     accepted
 }
 
-priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: ui.ImageId) {
+priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: Look, icon: ui.ImageId) {
     let raised = if t.dark { ui.Color.srgb(64,64,64,1.0) } else { t.paper() }
     let resting = if t.dark { ui.Color.srgb(28,28,28,1.0) } else { t.tone(0.075) }
     let tile = v.style(ui.Style {
@@ -145,6 +145,12 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: 
                 v.decorative()
             }
         }
+        if kept {
+            v.row("kept",ui.Box { w:.Fill,h:.Fill,align:.End,pad:ui.Insets.all(4.0) }) { mut v =>
+                v.system_symbol("bolt","bolt.fill",10.0,8.5,0,.Color(t.tone(0.75)))
+                v.decorative()
+            }
+        }
         if v.hover_within(key) {
             let control = v.style(ui.Style { radius:6.0,hover_bg:.Some(t.tone(0.12)) })
             v.row("actions",ui.Box { w:.Fill,h:.Fill,justify:.End }) { mut v =>
@@ -166,7 +172,8 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, t: Look, icon: 
     }
     v.on_click(.Action { name:"select",id })
     let label = if tab.title.is_empty() { if host.is_empty() { "New tab" } else { host.clone() } } else { tab.title.clone() }
-    v.describe_click_label(if drifted { "Pinned tab, $label, drifted from home" } else { "Pinned tab, $label" })
+    let name = if drifted { "Pinned tab, $label, drifted from home" } else { "Pinned tab, $label" }
+    v.describe_click_label(if kept { "$name, kept live" } else { name })
 }
 
 pub fn pins(mut v: ui.View<Intent>, s: Chrome) {
@@ -176,7 +183,7 @@ pub fn pins(mut v: ui.View<Intent>, s: Chrome) {
         for row in 0..((n+2)/3) {
             v.row_ix(row,ui.Box { h:.Fixed(42.0),gap:8.0 }) { mut v =>
                 for i in (row*3)..std.num.min(n,row*3+3) {
-                    pin_tile(mut v,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.look,s.tab_image(s.session.tabs[i].id))
+                    pin_tile(mut v,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.live_tab(s.session.tabs[i].id).kept,s.look,s.tab_image(s.session.tabs[i].id))
                 }
             }
         }

@@ -65,15 +65,15 @@ test "only a matching recent Command-click queues a link and Shift-click remains
 test "parked tabs in the native host are searchable and show a clock until live" {
     let w = restore([])
     let id = w.queue_link(1,"https://example.test/read?hidden=1")
-    let s = Chrome { session:move w.session,live_tabs:.Some(Set.new<u64>()) }
+    let s = Chrome { session:move w.session,live_tabs:.Some(Map.new<u64,LiveTab>()) }
     assert s.waiting_tab(s.session.tabs[1]) && !s.waiting_tab(s.session.tabs[0])
     let search = build_search(s,Library {},false,1)
     search.filter("waiting")
     assert search.order.len() == 1 && search.result(0).id == id && search.result(0).symbol == "clock"
     search.filter("hidden")
     assert search.order.is_empty()
-    let live = Set.new<u64>()
-    assert live.insert(id)
+    let live = Map.new<u64,LiveTab>()
+    live.insert(id,LiveTab { ticket:1 })
     s.live_tabs = .Some(move live)
     assert !s.waiting_tab(s.session.tabs[1])
     let awake = build_search(s,Library {},false,1)
@@ -86,7 +86,7 @@ test "Shift Command Return queues an address, a saved page, a visit or an explic
     assert lib.bookmark(Link { title:"Project",url:"https://project.test/page?full=yes" })
     lib.history.push(Link { title:"Manual",url:"https://docs.test/manual" })
     for scope in [0u64,2u64,3u64,7u64] {
-        let s = Chrome { live_tabs:.Some(Set.new<u64>()),search_engine:.Some(0),private_mode:scope==7 }
+        let s = Chrome { live_tabs:.Some(Map.new<u64,LiveTab>()),search_engine:.Some(0),private_mode:scope==7 }
         let _ = s.session.open(false)
         let source = s.session.open(false)
         s.palette = Palette { panel:.Search,search:build_search(s,lib,false,if scope==7 { 0 } else { scope }) }
@@ -118,7 +118,7 @@ test "Shift Command Return queues an address, a saved page, a visit or an explic
 }
 
 test "background shortcut cannot open commands, tab records, filtered actions or recovery results" {
-    let s = Chrome { live_tabs:.Some(Set.new<u64>()),mac_passwords:true }
+    let s = Chrome { live_tabs:.Some(Map.new<u64,LiveTab>()),mac_passwords:true }
     let a = s.session.open(false)
     let _ = s.session.open(false)
     assert s.session.update(a,"https://example.org/","Display")
@@ -142,8 +142,9 @@ test "queued filter isolates dormant pages and preserves secondary actions in a 
     let w = restore([])
     assert w.session.update(1,"https://live.test/","Queued")
     for n in 2..101 { assert w.queue_link(1,"https://journal.test/$n?q=private") == n }
-    let live = Set.new<u64>()
-    assert live.insert(1) && live.insert(9)
+    let live = Map.new<u64,LiveTab>()
+    live.insert(1,LiveTab { ticket:1 })
+    live.insert(9,LiveTab { ticket:2 })
     let s = Chrome { page:true,session:move w.session,live_tabs:.Some(move live),search_engine:.Some(0) }
     let lib = Library {}
     assert lib.bookmark(Link { title:"Queued",url:"https://saved.test/" })
@@ -176,7 +177,7 @@ test "queued filter isolates dormant pages and preserves secondary actions in a 
 test "a parked sidebar tab can be closed without selection and the palette footer queues once" {
     let w = restore([])
     let id = w.queue_link(1,"https://read.test/article")
-    let s = Chrome { session:move w.session,live_tabs:.Some(Set.new<u64>()) }
+    let s = Chrome { session:move w.session,live_tabs:.Some(Map.new<u64,LiveTab>()) }
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     scene.prefer(.Instant)
     let shell = ui.FakeShell {}

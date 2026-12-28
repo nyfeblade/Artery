@@ -239,3 +239,34 @@ test "a late center-field edit cannot dismiss another tab's active location draf
     assert s.editing && s.field.value == "work.test" && s.home_field.value == "new"
     scene.close()
 }
+
+test "workspace switches and moving a blank tab keep both drafts and closing the workspace forgets them" {
+    provide { ui.WindowHost } {
+        let slot = draft_desktop(false)
+        defer end_desktop(slot)
+        let handle = std.hot.box_new(restore([]))
+        defer destroy(handle)
+        draw_draft_tab(slot,handle,false,0)
+        draft_input(slot,.Commit { text:"original query" })
+        begin_location(slot)
+        draw_draft_tab(slot,handle,false,0)
+        draft_input(slot,.Commit { text:"draft.test/path" })
+        let work = std.hot.with_box_mut<Window,u64>(handle) { mut w => w.create_space("Work") }
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"","",false)
+        draft_input(slot,.Commit { text:"second query" })
+        assert std.hot.with_box_mut<Window,bool>(handle) { mut w => w.switch_space(1) }
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"original query","draft.test/path",true)
+        assert std.hot.with_box_mut<Window,bool>(handle) { mut w => w.move_tab_to_space(1,work) }
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"","",false)
+        assert std.hot.with_box_mut<Window,bool>(handle) { mut w => w.switch_space(work) }
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"original query","draft.test/path",true)
+        assert std.hot.with_box_mut<Window,bool>(handle) { mut w => w.close_active_space().len() == 2 }
+        draw_draft_tab(slot,handle,false,0)
+        check_draft(slot,"","",false)
+        assert std.hot.with_box<Desktop,bool>(slot) { d => d.drafts.is_empty() }
+    }
+}

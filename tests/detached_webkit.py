@@ -98,7 +98,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
-TRIP = SHADOW + ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -299,6 +299,18 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage in TRIP and host == origin and not name:
             if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main", "org-main"):
                 data = EDITOR
+            elif stage == "canvas-notes":
+                # No field value, editable element, storage or unload handler.
+                data = b"""<!doctype html><canvas></canvas><script>
+                (() => {
+                    let strokes = [];
+                    document.addEventListener('draw-line', () => strokes.push([81, 56]));
+                    document.addEventListener('check-lines', () => {
+                        document.body.dataset.kept = strokes.length === 1 && strokes[0][1] === 56 ? 'yes' : 'no';
+                    });
+                })();
+                document.title = 'ready-canvas-notes';
+                </script>"""
             elif stage in SHADOW:
                 data = b"""<!doctype html><meta charset=utf-8><draft-box></draft-box><script>
                 customElements.define('draft-box', class extends HTMLElement {
@@ -442,6 +454,7 @@ def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("sleep-clean", "site", "")] = 2
+    expected[("canvas-notes", "site", "")] = 2
     for stage in SHADOW:
         expected[(stage, "site", "")] = 3
     expected[("zoom-a", "site", "")] = 1

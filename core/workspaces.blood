@@ -211,12 +211,22 @@ pub fn Window.step_space(mut w: Window, next: bool) -> u64 {
 // Move a live or dormant tab to another workspace without changing its tab ID,
 // preserving its live WebKit surface with zero reloads.
 pub fn Window.move_tab_to_space(mut w: Window, tab_id: u64, target_space: u64) -> bool {
+    w.transfer_to_space(tab_id,target_space,true)
+}
+
+// Rewind uses the same ownership transfer in reverse, without enqueuing
+// a second move in the other workspace.
+fn Window.transfer_to_space(mut w: Window, tab_id:u64, target_space:u64, record:bool) -> bool {
     if tab_id == 0 || target_space == 0 || target_space == w.space_id { return false }
+    if w.session.tabs.len() == 1 && w.total_tabs() >= 20000 { return false }
     let .Some(tab_idx) = w.session.index(tab_id) else { return false }
     let dst = for i in 0..w.parked_spaces.len() {
         if w.parked_spaces[i].id == target_space { break i }
     } else { return false }
-    w.record_rewind("move tab to workspace")
+    if record {
+        let previous = w.parked_spaces[dst].session.active
+        w.snapshot("move tab to workspace",SpaceMove { tab:tab_id,destination:target_space,previous })
+    }
     let .Some(tab) = w.session.tabs.try_remove(tab_idx) else { return false }
     let partner = w.separate(tab_id)
     w.remove_from_shelves(tab_id)
@@ -254,6 +264,7 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
     let next_id = for row in rows {
         if row.id != w.space_id { break row.id }
     } else { return [] }
+    w.sync_next_id()
     let retired:Vec<u64> = []
     for tab in w.session.tabs { retired.push(tab.id) }
     let pos = for i in 0..w.parked_spaces.len() {

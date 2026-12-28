@@ -125,8 +125,7 @@ pub fn NativeWindow.retire_ids(mut b:NativeWindow,ids:Vec<u64>) needs { Apple } 
 }
 
 pub fn NativeWindow.rewind_window(mut b:NativeWindow,frame:Rect) -> Option<RewindOutcome> needs { Apple } {
-    let live = Set.new<u64>()
-    for page in b.pages { let _ = live.insert(page.id) }
+    let live = b.live_tab_ids()
     let w = std.hot.box_take<Window>(b.handle)
     let result = w.rewind(live)
     let active = w.session.active
@@ -146,7 +145,12 @@ pub fn NativeWindow.rewind_window(mut b:NativeWindow,frame:Rect) -> Option<Rewin
 }
 
 priv fn NativeWindow.apply_rewind(mut b:NativeWindow) needs { Apple } {
-    let .Some(outcome) = b.rewind_window(b.frame()) else { return }
+    let .Some(outcome) = b.rewind_window(b.frame()) else {
+        if (std.hot.with_box<Window,bool>(b.handle) { w => !w.rewind_stack.is_empty() }) {
+            b.notify("Couldn’t rewind this layout safely")
+        }
+        return
+    }
     b.present()
     let label = outcome.label
     let n = outcome.reloaded
@@ -199,6 +203,14 @@ pub fn NativeWindow.switch_workspace(mut b:NativeWindow,target:u64,frame:Rect) -
 
 priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:str) needs { Apple } {
     if b.temporary { return }
+    if cmd == "closeSpace" {
+        let active = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+        if id != active { return }
+        if b.workspace_kept() {
+            b.notify("Move or release kept tabs first")
+            return
+        }
+    }
     let frame = b.frame()
     if cmd == "newSpace" {
         if b.create_workspace(value,frame) == 0 {
@@ -597,6 +609,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "memorySaver" {
         b.set_saver(!b.memory_saver)
         b.notify(if b.memory_saver { "Memory Saver on" } else { "Memory Saver off" })
+    } else if cmd == "keepLive" || cmd == "releaseLive" || cmd == "toggleKeepLive" {
+        b.change_keep_live(r)
     } else if cmd == "sleepInactive" {
         b.sleep_inactive()
     } else if cmd == "toggleMediaSuspend" {
@@ -823,6 +837,9 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
                 if target == 0 { continue }
                 if target != b.active || b.recovery == 0 { b.dispatch(Request { name:"select",id:target }) }
                 if b.active != target { continue }
+            } else if command == "closeSpace" {
+                let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+                b.dispatch(Request { name:command,id:space })
             } else { b.dispatch(Request { name:command }) }
             b.bind_input(code)
         }

@@ -2,7 +2,15 @@ namespace artery
 
 // In-memory per-window layout undo. Never serialize this stack to disk
 // and never share snapshots across windows or private sessions.
+@derive(Copy)
+pub struct SpaceMove {
+    tab: u64 = 0
+    destination: u64 = 0
+    previous: u64 = 0
+}
+
 pub struct LayoutSnapshot {
+    transfer: SpaceMove = SpaceMove {}
     label: str = ""
     tabs: Vec<Tab> = []
     active: u64 = 0
@@ -60,22 +68,26 @@ pub fn Window.rewind_label(w: Window) -> str {
 }
 
 pub fn Window.record_rewind(mut w: Window, label: str) {
+    w.snapshot(label,SpaceMove {})
+}
+
+fn Window.snapshot(mut w: Window, label: str, transfer:SpaceMove) {
     if w.session.tabs.is_empty() { return }
-    if !w.rewind_stack.is_empty() {
+    if transfer.tab == 0 && !w.rewind_stack.is_empty() {
         let top = w.rewind_stack[w.rewind_stack.len()-1]
         // Repeated divider steps coalesce onto the original pre-resize width.
         if label == "resize panes" && top.label == "resize panes" &&
             top.active == w.session.active &&
             same_tab_ids(top.tabs,w.session.tabs) &&
             same_pair_members(top.pairs,w.pairs) { return }
-        if top.active == w.session.active &&
+        if top.transfer.tab == 0 && top.active == w.session.active &&
             same_tabs(top.tabs,w.session.tabs) &&
             same_pairs(top.pairs,w.pairs) &&
             same_trips(top.trips,w.trips) { return }
     }
     if w.rewind_stack.len() >= 24 { let _ = w.rewind_stack.try_remove(0) }
     w.rewind_stack.push(LayoutSnapshot {
-        label:label.clone(),
+        label:label.clone(),transfer,
         tabs:w.session.tabs.clone(),
         active:w.session.active,
         pairs:w.pairs.clone(),
@@ -84,27 +96,92 @@ pub fn Window.record_rewind(mut w: Window, label: str) {
     })
 }
 
-// Restore tab order, pins, home URLs, split pairs, divider shares and active
-// focus in one step. Existing live views stay open; closed tabs remain cold
-// until selected and never replay forms or revoked extension grants.
+// A move is the only undo allowed to take ownership from a second
+// workspace. Never copy its ID into two sessions, including when the user
+// has moved the same tab on to a third workspace since this snapshot.
+priv fn Window.return_transfer(mut w:Window, transfer:SpaceMove, owner:u64) -> bool {
+    if owner == 0 { return true }
+    let home = w.space_id
+    if !w.switch_space(owner) { return false }
+    let selected = w.session.active
+    let ok = w.transfer_to_space(transfer.tab,home,false)
+    if ok && selected == transfer.tab { let _ = w.session.select(transfer.previous) }
+    let _ = w.switch_space(home)
+    ok
+}
+
+// A destination may already have undo entries for the returned tab.
+// Keep independent history but never allow it to resurrect a second copy.
+priv fn Window.forget_returned_tab(mut w:Window, transfer:SpaceMove) {
+    if transfer.tab == 0 { return }
+    for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id != transfer.destination { continue }
+        let history = std.mem.replace(mut w.parked_spaces[i].rewind_stack,[])
+        for entry in move history {
+            let contains = for tab in entry.tabs {
+                if tab.id == transfer.tab { break true }
+            } else { false }
+            if !contains { w.parked_spaces[i].rewind_stack.push(move entry) }
+        }
+        break
+    }
+}
+
+// Restore layout, not stale navigation data. Tabs created later keep
+// their live views, drafts, pins and queued addresses. A pristine empty
+// placeholder created by closing or moving the last tab can go away.
 pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome> {
-    let snap = w.rewind_stack.pop() catch { std.NotFound { .. } => { return .None } }
-    let restored_ids = Set.new<u64>()
-    let max_id = 0u64
-    let reloaded = 0u64
-    for tab in snap.tabs {
-        let _ = restored_ids.insert(tab.id)
-        if tab.id > max_id { max_id = tab.id }
-        if !tab.url.is_empty() && restorable_address(tab.url) && !live_ids.contains(tab.id) {
-            reloaded += 1
+    if w.rewind_stack.is_empty() { return .None }
+    let top = w.rewind_stack[w.rewind_stack.len()-1]
+    let transfer = top.transfer
+    let restored = Map.new<u64,u64>()
+    for i in 0..top.tabs.len() { restored.insert(top.tabs[i].id,i) }
+    let owner = 0u64
+    let total = top.tabs.len()
+    for space in w.parked_spaces {
+        total += space.session.tabs.len()
+        for tab in space.session.tabs {
+            if restored.get_view(tab.id).is_none() { continue }
+            if tab.id != transfer.tab || space.id != transfer.destination || owner != 0 { return .None }
+            owner = space.id
+            if space.session.tabs.len() > 1 { total -= 1 }
         }
     }
     let retired:Vec<u64> = []
     for tab in w.session.tabs {
-        if !restored_ids.contains(tab.id) { retired.push(tab.id) }
+        if restored.get_view(tab.id).is_some() { continue }
+        if live_ids.contains(tab.id) || !tab.url.is_empty() || tab.pinned { total += 1 }
+        else { retired.push(tab.id) }
     }
-    if w.session.next <= max_id { w.session.next = max_id+1 }
-    w.session.tabs = move snap.tabs
+    if total > 20000 || !w.return_transfer(transfer,owner) { return .None }
+    w.forget_returned_tab(transfer)
+    let snap = w.rewind_stack.pop() catch { std.NotFound { .. } => { return .None } }
+    let reloaded = 0u64
+    let extra_pins:Vec<Tab> = []
+    let current = move w.session.tabs
+    for tab in move current {
+        let id = tab.id
+        if restored.get_cloned(id) is .Some(pos) {
+            snap.tabs[pos].url = move tab.url
+            snap.tabs[pos].title = move tab.title
+        } else if tab.pinned {
+            extra_pins.push(move tab)
+        } else if live_ids.contains(id) || !tab.url.is_empty() {
+            snap.tabs.push(move tab)
+        }
+    }
+    w.session.tabs = []
+    for tab in move snap.tabs {
+        if !tab.pinned && !extra_pins.is_empty() {
+            for pin in move extra_pins { w.session.tabs.push(move pin) }
+            extra_pins = []
+        }
+        if tab.id >= w.session.next { w.session.next = tab.id+1 }
+        if restored.get_view(tab.id).is_some() && !tab.url.is_empty() &&
+            restorable_address(tab.url) && !live_ids.contains(tab.id) { reloaded += 1 }
+        w.session.tabs.push(move tab)
+    }
+    for pin in move extra_pins { w.session.tabs.push(move pin) }
     w.session.active = snap.active
     w.pairs = move snap.pairs
     w.trips = move snap.trips

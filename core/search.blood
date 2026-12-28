@@ -25,6 +25,7 @@ pub struct Choice {
     detail: str = ""
     hint: str = ""
     pinned: bool = false
+    live: LiveTab = LiveTab {}
     boost: u64 = 0
     label: str = ""
     terms: str = ""
@@ -319,11 +320,15 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
     let clean = search_detail(tab.url)
     let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
     let waiting = s.waiting_tab(tab)
+    let live = s.live_tab(tab.id)
     if waiting { search.queued_rows.push(search.rows.len()) }
-    search.add(Choice { title: label, symbol: if waiting { "clock" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
+    let terms = if waiting { "$clean queued waiting background tabs" }
+        else if quick { "$clean last tab last used tab switch back" } else { clean.clone() }
+    if live.kept { terms.push(" kept live protected tabs") }
+    search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint,
-        id: tab.id, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: clean.clone(), pinned: tab.pinned, boost },
-        if waiting { "$clean queued waiting background tabs" } else if quick { "$clean last tab last used tab switch back" } else { clean })
+        id: tab.id, live, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: move clean, pinned: tab.pinned, boost },
+        terms)
 }
 
 priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
@@ -622,6 +627,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:if enabled { "Keep more tabs ready" } else { "Keep tabs live with fewer views" } },
             "memory saver performance ram reduce usage tab switching")
     }
+    let live = s.live_tab(s.session.active)
+    if live.ticket != 0 {
+        search.command(live.action(s.session.active),if live.kept { "stop keeping tab live unprotect release" } else { "protect tab keep awake prevent sleep" })
+    }
     if s.sleepable_tabs > 0 {
         let n = s.sleepable_tabs
         search.command(Choice { title:"Sleep Inactive Tabs",command:"sleepInactive",symbol:"moon.zzz",
@@ -681,8 +690,13 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                         "remove stop clear workspace link routing domain $host $owner")
                 }
             }
-            search.command(Choice { title:"Close Workspace",command:"closeSpace",symbol:"xmark.square",
-                detail:"Close tabs in $current_space" },"workspace space remove delete")
+            for sp in s.spaces {
+                if sp.active {
+                    search.command(Choice { title:"Close Workspace",command:"closeSpace",id:sp.id,symbol:"xmark.square",
+                        detail:"Close tabs in $current_space" },"workspace space remove delete")
+                    break
+                }
+            }
         }
         if s.can_show_folder {
             search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")

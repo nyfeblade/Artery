@@ -354,3 +354,31 @@ test "login demos opens the selected website without a submission or page input"
     }
     scene.close()
 }
+
+test "keep a background editor live and release it from filtered keyboard actions without switching" {
+    let s = draft_window(100)
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for kept in [false,true] {
+        let live = Map.new<u64,LiveTab>()
+        let token = if kept { 12u64 } else { 11u64 }
+        live.insert(97,LiveTab { ticket:token,kept })
+        s.live_tabs = .Some(move live)
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"draft 97 f" },draw_chrome,on_intent)
+        assert s.palette.row(0).id == 97
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:if kept { "allow tab cleanup" } else { "keep tab live" } },draw_chrome,on_intent)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.session.active == 100
+        assert s.outbox[1].name == (if kept { "releaseLive" } else { "keepLive" })
+        assert s.outbox[1].id == 97 && s.outbox[1].value == "$token"
+        s.outbox.clear()
+    }
+    scene.close()
+}

@@ -48,7 +48,7 @@ pub struct Chrome {
     web_slot: u32 = 1
     recent: Vec<u64> = []
     quick_switch: bool = false
-    live_tabs: Option<Set<u64>> = .None
+    live_tabs: Option<Map<u64,LiveTab>> = .None
     look: Look = Look {}
     tint: u64 = 0
     tab_images: Vec<TabImage> = []
@@ -270,6 +270,7 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
     let companion = s.split.other(s.session.active)
     let icon = s.tab_image(tab.id)
     let waiting = s.waiting_tab(tab)
+    let kept = s.live_tab(tab.id).kept
     let row = v.style(ui.Style {
         bg: if selected { .Some(t.paper()) } else { .None }
         hover_bg: .Some(t.fill(0.71))
@@ -290,6 +291,10 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         }
         let label = if !tab.title.is_empty() { tab.title.clone() } else if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)
+        if kept {
+            v.system_symbol("kept","bolt.fill",12.0,10.0,0,.Color(t.tone(0.75)))
+            v.decorative()
+        }
         let key = v.scope_id()
         if t.layout == 0 && (selected || v.hover_within(key)) {
             v.row("tools",ui.Box { w:.Hug,h:.Fill,align:.Center }) { mut v =>
@@ -304,7 +309,7 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         v.on_drag(|ev:ui.DragEvent| -> Option<Intent> { .Some(.PinDrag { id,event:ev }) })
     }
     let name = if !tab.title.is_empty() { tab.title.clone() } else if !tab.url.is_empty() { tab.url.clone() } else { "New tab" }
-    v.describe_click_label(if waiting { "$name, loads when selected" } else { name })
+    v.describe_click_label(if waiting { "$name, loads when selected" } else if kept { "$name, kept live" } else { name })
 }
 
 pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
