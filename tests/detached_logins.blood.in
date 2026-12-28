@@ -17,8 +17,9 @@ priv fn check_studio(app:Cocoa,loop_ref:Cocoa)
     let store = DemoStore {}
     let worker = store.open()
     defer { assert store.close() }
-    assert start_demo(0,worker).is_none() && start_demo(3,worker).is_none()
-    let .Some(early) = start_demo(2,worker) else { assert false;return }
+    assert start_demo(1,worker,.Some(.Remove)).is_none()
+    assert start_demo(0,worker,.None).is_none() && start_demo(3,worker,.None).is_none()
+    let .Some(early) = start_demo(2,worker,.None) else { assert false;return }
     early.advance(true)
     assert early.stage == .Failed && early.lookup.is_none()
     early.retire()
@@ -30,7 +31,7 @@ priv fn check_studio(app:Cocoa,loop_ref:Cocoa)
         "f.action='https://other.invalid/'", "e.autocomplete='new-password'",
         "f.elements[1].formTarget='_blank'", "f.style.opacity='0'", "e.disabled=true"
     ] {
-        let .Some(flow) = start_demo(2,worker) else { assert false;return }
+        let .Some(flow) = start_demo(2,worker,.None) else { assert false;return }
         defer flow.retire()
         await_stage(app,loop_ref,mut flow,.Reading)
         assert flow.lookup.is_some()
@@ -43,7 +44,7 @@ priv fn check_studio(app:Cocoa,loop_ref:Cocoa)
     }
     std.sys.Stdio.eprintln("PASS Studio refused 11 changed password forms after identification and preserved typed input")
     for mutation in ["f.dataset.account='other@example.invalid'","f.replaceWith(f.cloneNode(true))","f.action='/other'",""] {
-        let .Some(flow) = start_demo(2,worker) else { assert false;return }
+        let .Some(flow) = start_demo(2,worker,.None) else { assert false;return }
         defer flow.retire()
         await_stage(app,loop_ref,mut flow,.Approval)
         assert flow.lookup.is_none()
@@ -57,10 +58,10 @@ priv fn check_studio(app:Cocoa,loop_ref:Cocoa)
         let accepted = "return +(document.forms[0].dataset.accepted==='yes')"
         assert probe_reader_dom(app,loop_ref,flow.preview.web,app,accepted) == (if mutation.is_empty() { 1u64 } else { 0u64 })
     }
-    let .Some(aborted) = start_demo(2,worker) else { assert false;return }
+    let .Some(aborted) = start_demo(2,worker,.None) else { assert false;return }
     await_stage(app,loop_ref,mut aborted,.Identifying)
     aborted.retire()
-    let .Some(retry) = start_demo(1,worker) else { assert false;return }
+    let .Some(retry) = start_demo(1,worker,.None) else { assert false;return }
     await_stage(app,loop_ref,mut retry,.Complete)
     retry.retire()
     std.sys.Stdio.eprintln("PASS Studio requires explicit simulated approval, rechecks account, form and action, isolates late callbacks")
@@ -351,6 +352,7 @@ priv fn check_stored(app:Cocoa,loop_ref:Cocoa,mut store:DemoStore,expected:u64)
         if job.take(account) is .Some(value) {
             defer Apple.release(value)
             assert (expected & which) != 0 && job.take(account).is_none()
+            assert read_string(value,64) == demo_version(which,(store.revised & which) != 0)
         } else { assert (expected & which) == 0 }
     }
 }
@@ -366,11 +368,12 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
     needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let b = detached_model(std.hot.box_new(restore([])),false)
     let other = detached_model(std.hot.box_new(restore([])),false)
-    assert !b.demo_store.change(0,false) && !b.demo_store.change(3,false) && !b.demo_store.change(2,true)
+    assert !b.demo_store.change(0,.Remove) && !b.demo_store.change(3,.Remove) && !b.demo_store.change(2,.Save)
     b.covered = true
     b.begin_demo_card()
     choose_demo(mut b,3,.Manage)
-    choose_demo(mut b,1,.Remove)
+    choose_demo(mut b,1,.Details)
+    choose_demo(mut b,2,.Remove)
     card_choice(b.slot,b.accounts.ticket,1)
     b.prompt.ticket = 1
     b.advance_demo_card()
@@ -385,16 +388,18 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
         b.begin_demo_card()
         let before = b.demo_store.saved
         choose_demo(mut b,3,.Manage)
-        choose_demo(mut b,n,.Remove)
+        choose_demo(mut b,n,.Details)
+        choose_demo(mut b,2,.Remove)
         let stale = b.accounts.ticket
         choose_demo(mut b,0,.Manage)
-        choose_demo(mut b,n,.Remove)
+        choose_demo(mut b,n,.Details)
+        choose_demo(mut b,2,.Remove)
         card_choice(b.slot,stale,1)
         b.advance_demo_card()
         assert b.accounts.step == .Remove && !b.demo_store.busy()
         check_stored(app,loop_ref,mut b.demo_store,before)
         choose_demo(mut b,1,.Saving)
-        assert !b.demo_store.change(n,false)
+        assert !b.demo_store.change(n,.Remove)
         // Dismiss one pending change and re-open the picker.
         if n == 2 {
             b.clear_accounts()
@@ -405,7 +410,7 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
         await_card(app,loop_ref,mut b)
         assert b.accounts.step == .Manage
         check_stored(app,loop_ref,mut b.demo_store,before-n)
-        assert !b.demo_store.change(n,false)
+        assert !b.demo_store.change(n,.Remove)
         choose_demo(mut b,0,.Choose)
         let ticket = b.accounts.ticket
         card_choice(b.slot,ticket,n)
@@ -419,7 +424,8 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
     b.covered = true
     b.begin_demo_card()
     choose_demo(mut b,3,.Manage)
-    choose_demo(mut b,1,.Saving)
+    choose_demo(mut b,1,.Details)
+    choose_demo(mut b,2,.Saving)
     await_card(app,loop_ref,mut b)
     check_stored(app,loop_ref,mut b.demo_store,1)
     choose_demo(mut b,0,.Choose)
@@ -431,13 +437,177 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
     b.covered = true
     b.begin_demo_card()
     choose_demo(mut b,3,.Manage)
+    choose_demo(mut b,2,.Details)
     choose_demo(mut b,2,.Saving)
     await_card(app,loop_ref,mut b)
     check_stored(app,loop_ref,mut b.demo_store,3)
     assert b.accounts.demo.is_none() && b.notice.is_empty()
+    choose_demo(mut b,2,.Details)
     choose_demo(mut b,2,.Remove)
     choose_demo(mut b,1,.Saving)
     b.clear_accounts()
     close_model(move b)
     std.sys.Stdio.eprintln("PASS explicit restore did not sign in, Personal sign-in succeeded on the restored item, close drained pending deletion and destroyed both stores")
+}
+
+priv fn try_sample(mut b:NativeWindow,choice:u64) needs { Apple,objc.BlockRuntime } {
+    b.notice = ""
+    b.covered = true
+    b.begin_demo_card()
+    choose_demo(mut b,3,.Manage)
+    choose_demo(mut b,choice,.Details)
+    card_choice(b.slot,b.accounts.ticket,1)
+    b.advance_demo_card()
+    assert b.accounts.step == .Working && b.accounts.demo.is_some() && b.accounts.offer.is_none()
+}
+
+priv fn finish_sample(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,choice:u64,step:LoginStep)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let previous = b.accounts.ticket
+    await_card(app,loop_ref,mut b)
+    if choice == 2 {
+        assert b.accounts.step == .Approve && b.accounts.offer.is_none() && !b.demo_store.busy()
+        card_choice(b.slot,b.accounts.ticket,1)
+        b.advance_demo_card()
+        await_card(app,loop_ref,mut b)
+    }
+    assert b.accounts.step == step && b.accounts.offer.is_some() && b.accounts.demo.is_none()
+    assert b.accounts.selected == choice && b.notice.is_empty() && !b.demo_store.busy()
+    card_choice(b.slot,previous,1)
+    b.advance_demo_card()
+    assert b.accounts.step == step && !b.demo_store.busy()
+}
+
+priv fn confirm_sample(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,choice:u64,expected:u64)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let saving = b.accounts.step == .Save
+    choose_demo(mut b,1,.Saving)
+    assert b.demo_store.busy() && !b.demo_store.change(choice,.Remove)
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.offer.is_none() && b.accounts.ticket == 0 && !b.covered
+    assert b.notice == (if saving { "Demo login saved" } else { "Demo password updated" })
+    assert b.demo_store.revised == expected
+    check_stored(app,loop_ref,mut b.demo_store,3)
+    // Reopen the normal picker. Both real reads must match the exact
+    // current sample and the detached form must accept it again.
+    b.notice = ""
+    b.covered = true
+    b.begin_demo_card()
+    card_choice(b.slot,b.accounts.ticket,choice)
+    b.advance_demo_card()
+    await_card(app,loop_ref,mut b)
+    if choice == 2 {
+        assert b.accounts.step == .Approve
+        card_choice(b.slot,b.accounts.ticket,1)
+        b.advance_demo_card()
+        await_card(app,loop_ref,mut b)
+    }
+    assert b.notice == "Demo signed in" && b.accounts.ticket == 0 && !b.covered
+}
+
+priv fn check_login_offers(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    let other = detached_model(std.hot.box_new(restore([])),false)
+    other.person = 2
+    let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
+    defer Apple.release(center)
+    observe_profile(center,b)
+    for choice in [1u64,2u64] {
+        try_sample(mut b,choice)
+        let pending = move b.accounts.demo
+        b.accounts.demo = .None
+        let .Some(flow) = pending else { assert false;return }
+        await_stage(app,loop_ref,mut flow,.Reading)
+        replace_demo_lookup(mut flow,false)
+        b.accounts.demo = .Some(move flow)
+        await_card(app,loop_ref,mut b)
+        assert b.accounts.step == .Choose && b.accounts.offer.is_none() && b.accounts.demo.is_none()
+        assert !b.demo_store.busy() && b.demo_store.storage() == .Unused
+        b.clear_accounts()
+    }
+    try_sample(mut b,2)
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.step == .Approve
+    card_choice(b.slot,b.accounts.ticket,0)
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.offer.is_none() && b.demo_store.storage() == .Unused
+    for choice in [1u64,2u64] {
+        try_sample(mut b,choice)
+        finish_sample(app,loop_ref,mut b,choice,.Update)
+        card_choice(b.slot,b.accounts.ticket,1)
+        resign_profile(center,b.window)
+        b.advance_demo_card()
+        assert !b.demo_store.busy() && b.accounts.offer.is_none() && b.accounts.ticket == 0
+        assert b.demo_store.storage() == .Unused
+    }
+    std.sys.Stdio.eprintln("PASS rejected samples, declined Studio approval and focus loss before confirmation left the demo Keychain unopened")
+    for choice in [1u64,2u64] {
+        try_sample(mut b,choice)
+        finish_sample(app,loop_ref,mut b,choice,.Update)
+        let stale = b.accounts.ticket
+        choose_demo(mut b,0,.Manage)
+        assert b.accounts.offer.is_none() && b.demo_store.revised == 0
+        b.clear_accounts()
+        check_stored(app,loop_ref,mut b.demo_store,3)
+        for revision in [choice,0u64] {
+            try_sample(mut b,choice)
+            finish_sample(app,loop_ref,mut b,choice,.Update)
+            card_choice(b.slot,stale,1)
+            b.advance_demo_card()
+            assert b.accounts.step == .Update && !b.demo_store.busy()
+            confirm_sample(app,loop_ref,mut b,choice,revision)
+            assert other.demo_store.revised == 0
+            check_stored(app,loop_ref,mut other.demo_store,3)
+        }
+    }
+    std.sys.Stdio.eprintln("PASS both demo passwords updated in place and signed in again on both revisions, with stale confirmation ignored and a second profile unchanged")
+    for choice in [1u64,2u64] {
+        b.covered = true
+        b.begin_demo_card()
+        choose_demo(mut b,3,.Manage)
+        choose_demo(mut b,choice,.Details)
+        choose_demo(mut b,2,.Remove)
+        choose_demo(mut b,1,.Saving)
+        await_card(app,loop_ref,mut b)
+        b.clear_accounts()
+        assert !b.demo_store.change(choice,.Update)
+        try_sample(mut b,choice)
+        finish_sample(app,loop_ref,mut b,choice,.Save)
+        choose_demo(mut b,0,.Manage)
+        assert b.accounts.offer.is_none()
+        check_stored(app,loop_ref,mut b.demo_store,3-choice)
+        b.clear_accounts()
+        try_sample(mut b,choice)
+        finish_sample(app,loop_ref,mut b,choice,.Save)
+        confirm_sample(app,loop_ref,mut b,choice,0)
+    }
+    std.sys.Stdio.eprintln("PASS Not now kept each unsaved login absent, explicit Save restored only that sample and the next ordinary sign-in succeeded")
+    // Changing the selected account after success cannot redirect a write.
+    try_sample(mut b,1)
+    finish_sample(app,loop_ref,mut b,1,.Update)
+    b.accounts.selected = 2
+    card_choice(b.slot,b.accounts.ticket,1)
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.offer.is_none() && !b.demo_store.busy()
+    assert b.demo_store.revised == 0
+    check_stored(app,loop_ref,mut b.demo_store,3)
+
+    // Simulate an out-of-date view of the disposable store. The worker
+    // must read the old value before writing, and report failure.
+    b.demo_store.revised = 1
+    try_sample(mut b,1)
+    finish_sample(app,loop_ref,mut b,1,.Update)
+    choose_demo(mut b,1,.Saving)
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.step == .Manage && b.accounts.offer.is_none() && b.notice.is_empty()
+    let refused = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.logins.issue == .Edit }
+    assert refused && b.demo_store.revised == 1 && !b.demo_store.busy()
+    b.clear_accounts()
+    b.demo_store.revised = 0
+    check_stored(app,loop_ref,mut b.demo_store,3)
+    std.sys.Stdio.eprintln("PASS account mismatch canceled a confirmed edit, stale temporary Keychain update reported failure and preserved both values")
+    stop_login_focus(center,b.window)
+    close_model(move other)
+    close_model(move b)
 }

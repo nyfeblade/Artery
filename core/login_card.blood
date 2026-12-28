@@ -3,10 +3,10 @@ namespace artery
 // This panel is only for Artery's local fixtures. A decision stays on
 // the current card. It never becomes a URL, indexed row or host command.
 @derive(Copy, Eq)
-pub enum LoginStep { Choose, Working, Approve, Manage, Remove, Saving }
+pub enum LoginStep { Choose, Working, Approve, Manage, Details, Remove, Save, Update, Saving }
 
 @derive(Copy, Eq)
-pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve, Manage, Back, Confirm }
+pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve, Manage, Back, Confirm, TrySample, Remove, Restore }
 
 // Only these local messages may reach the card. Never display a script
 // reply, an account identifier, or a system error from the store.
@@ -66,12 +66,19 @@ pub fn Chrome.login_decision(s:Chrome,ticket:u64,step:LoginStep) -> LoginDecisio
 
 fn LoginCard.last(card:LoginCard) -> u64 {
     match card.step {
-        .Choose => 3, .Manage => 2, .Approve | .Remove => 1, .Working | .Saving => 0
+        .Choose => 3, .Manage | .Details => 2,
+        .Approve | .Remove | .Save | .Update => 1, .Working | .Saving => 0
     }
 }
 
 fn LoginCard.enabled(card:LoginCard,index:u64) -> bool {
     if index > card.last() { return false }
+    if index != 0 && (card.step is .Details || card.step is .Save || card.step is .Update || card.step is .Remove) {
+        if card.selected != 1 && card.selected != 2 { return false }
+        let saved = (card.saved & card.selected) != 0
+        if card.step is .Save { return !saved }
+        if !(card.step is .Details) { return saved }
+    }
     if index == 0 || index == 3 || !(card.step is .Choose) { return true }
     (card.saved & index) != 0
 }
@@ -96,9 +103,14 @@ fn Chrome.login_event(mut s:Chrome,ticket:u64,event:ControlEvent) {
     }
     if !card.enabled(index) { return }
     s.palette.logins.decision = if index == 0 {
-        if (step is .Manage) || (step is .Remove) { .Back } else { .Cancel }
+        if step is .Manage || step is .Details || step is .Remove || step is .Save || step is .Update { .Back }
+        else { .Cancel }
     } else if step is .Approve { .Approve }
-        else if step is .Remove { .Confirm }
+        else if step is .Details {
+            if index == 1 { .TrySample }
+            else if (card.saved & card.selected) != 0 { .Remove } else { .Restore }
+        }
+        else if step is .Remove || step is .Save || step is .Update { .Confirm }
         else if index == 3 { .Manage }
         else if index == 1 { .Personal } else { .Studio }
 }
@@ -142,7 +154,8 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
     let heading = match step {
         .Choose => if retry { "Choose again" } else if p.logins.saved == 0 { "No saved logins" } else { "Choose an account" },
         .Approve => "Verify demo sign-in", .Working => "Signing in…",
-        .Manage => "Manage logins", .Remove => "Remove $account?", .Saving => "Updating logins…"
+        .Manage => "Manage logins", .Details => account.clone(), .Remove => "Remove $account?",
+        .Save => "Save login?", .Update => "Update password?", .Saving => "Updating logins…"
     }
     v.stack("logins",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
@@ -187,9 +200,23 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
                     for n in [1u64,2u64] {
                         let saved = (p.logins.saved & n) != 0
                         let name = if n == 1 { "Personal" } else { "Studio" }
-                        login_option(mut v,t,p,n,if saved { "minus.circle" } else { "plus.circle" },
-                            if saved { "Remove $name" } else { "Restore $name" },
-                            if saved { "Saved in this window" } else { "Add the sample account back" })
+                        login_option(mut v,t,p,n,if n == 1 { "person" } else { "briefcase" },name,
+                            if saved { "Saved in this window" } else { "Not saved" })
+                    }
+                } else if step is .Details {
+                    if (p.logins.saved & p.logins.selected) != 0 {
+                        login_option(mut v,t,p,1,"key","Try a new password","Sign in first, then choose whether to update")
+                        login_option(mut v,t,p,2,"trash","Remove login…","Remove the saved password from this window")
+                    } else {
+                        login_option(mut v,t,p,1,"person","Try an unsaved login","Sign in first, then choose whether to save")
+                        login_option(mut v,t,p,2,"arrow.counterclockwise","Restore login","Save the original sample without signing in")
+                    }
+                } else if step is .Save || step is .Update {
+                    v.text("help","Signed in as $account.",note)
+                    if step is .Save {
+                        login_option(mut v,t,p,1,"key","Save login","Use this account again in this window")
+                    } else {
+                        login_option(mut v,t,p,1,"key","Update password","Replace the saved password for $account")
                     }
                 } else if step is .Remove {
                     v.text("help","You can restore this sample account later.",note)
@@ -197,7 +224,10 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
                 } else if step is .Approve {
                     login_option(mut v,t,p,1,"checkmark.circle","Approve Studio sign-in","Simulated second factor")
                 }
-                let label = match step { .Manage => "Done", .Saving => "Close", _ => "Cancel" }
+                let label = match step {
+                    .Manage => "Done", .Details => "Back", .Save | .Update => "Not now",
+                    .Saving => "Close", _ => "Cancel"
+                }
                 let focus = p.control == 0 && p.key_focus
                 let cancel = v.style(ui.Style { bg:.Some(t.tone(0.05)),hover_bg:.Some(t.tone(0.10)),radius:9.0,
                     border:if focus { .Some(blood_red(1.0)) } else { .None },border_w:if focus { 2.0 } else { 0.0 } })

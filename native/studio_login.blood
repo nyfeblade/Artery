@@ -120,15 +120,24 @@ pub struct DemoSignIn {
     preview:LoginPreview
     choice:u64
     stage:DemoStage = .Loading
+    offer:Option<DemoEdit> = .None
+    revised:bool = false
     issue:LoginIssue = .Changed
     lookup:Option<DemoLookup> = .None
     mailbox:Cocoa
 }
 
-fn start_demo(choice:u64,worker:DemoWorker) -> Option<DemoSignIn> needs { Apple } {
-    if preview_account(choice).is_none() { return .None }
-    let .Some(preview) = preview_form(choice == 2) else { return .None }
-    .Some(DemoSignIn { preview:move preview,choice,worker:worker,mailbox:Apple.make(Apple.array()) })
+fn start_demo(choice:u64,worker:DemoWorker,offer:Option<DemoEdit>) -> Option<DemoSignIn> needs { Apple } {
+    let current = (worker.revised & choice) != 0
+    let revised = match offer {
+        .None => current,
+        .Some(edit) => {
+            if edit == .Remove { return .None }
+            edit == .Update && !current
+        }
+    }
+    let .Some(preview) = preview_form(choice,revised) else { return .None }
+    .Some(DemoSignIn { preview:move preview,choice,worker,offer,revised,mailbox:Apple.make(Apple.array()) })
 }
 
 fn DemoSignIn.retire(move flow:DemoSignIn) needs { Apple } {
@@ -235,6 +244,11 @@ fn DemoSignIn.advance(mut flow:DemoSignIn,approve:bool) needs { Apple,objc.Block
         if flow.stage is .Verifying { flow.stage = .Complete; return }
     }
     let .Some(account) = preview_account(flow.choice) else { flow.stage = .Failed; return }
-    flow.lookup = .Some(lookup_on(account,.Some(flow.worker)))
+    if flow.offer.is_some() {
+        flow.lookup = unsaved_sample(flow.choice,flow.revised)
+        if flow.lookup.is_none() { flow.stage = .Failed; return }
+    } else {
+        flow.lookup = .Some(lookup_on(account,.Some(flow.worker)))
+    }
     flow.stage = .Reading
 }

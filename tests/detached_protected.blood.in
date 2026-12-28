@@ -1,7 +1,7 @@
 namespace artery
 
 // No SecItem calls in the test provider. Inspect real Foundation arguments
-// immediately before the three framework calls would run.
+// immediately before the four framework calls would run.
 priv fn fixture_attribute(query:Cocoa,key:Cocoa) -> Cocoa needs { Apple } {
     let .Some(value) = Apple.lookup(query,key) else { assert false; return key }
     value
@@ -50,6 +50,17 @@ layer SampleStorage(keys:LoginKeys,log:Cocoa): LoginItems needs { Apple } {
         let .Some(found) = Apple.attached(log,slot) else { return .None }
         .Some(Apple.retain(found))
     }
+    fn update(query:Cocoa,attributes:Cocoa) -> i32 {
+        let slot = sample_slot(keys,query,log)
+        assert Apple.count(query) == 7 && Apple.count(attributes) == 1
+        assert Apple.lookup(query,keys.return_data).is_none() && Apple.lookup(query,keys.data_key).is_none()
+        let data = fixture_attribute(attributes,keys.data_key)
+        assert Apple.kind(data,Apple.data_class())
+        if Apple.attached(log,slot).is_none() { return -25300 }
+        if associated_number(log,Apple.selector(c"testRejectWrite")) != 0 { return -25308 }
+        Apple.attach(log,slot,data,1)
+        0
+    }
     fn remove(query:Cocoa) -> i32 {
         let slot = sample_slot(keys,query,log)
         assert Apple.count(query) == 7
@@ -64,7 +75,7 @@ layer SampleStorage(keys:LoginKeys,log:Cocoa): LoginItems needs { Apple } {
 priv fn read_sample_ok(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {
     let .Some(value) = worker.protected_read(choice) else { return false }
     defer Apple.release(value)
-    read_string(value,64) == demo_sample(choice)
+    read_string(value,64) == demo_version(choice,(worker.revised & choice) != 0)
 }
 
 priv fn exercise_protected(worker:DemoWorker,log:Cocoa) needs { Apple,LoginItems } {
@@ -82,6 +93,17 @@ priv fn exercise_protected(worker:DemoWorker,log:Cocoa) needs { Apple,LoginItems
     set_associated_number(log,conflict,0)
     assert read_sample_ok(worker,1) && read_sample_ok(worker,2)
     assert !worker.protected_restore(1)
+    for choice in [1u64,2u64] {
+        let changed = DemoWorker { queue:worker.queue,keys:worker.keys,revised:choice }
+        let deny = Apple.selector(c"testRejectWrite")
+        set_associated_number(log,deny,1)
+        assert !worker.protected_update(choice) && read_sample_ok(worker,choice)
+        set_associated_number(log,deny,0)
+        assert worker.protected_update(choice) && !worker.protected_update(choice)
+        assert worker.protected_read(choice).is_none() && read_sample_ok(changed,choice)
+        assert read_sample_ok(changed,3-choice)
+        assert changed.protected_update(choice) && read_sample_ok(worker,choice)
+    }
     set_associated_number(log,locked,1)
     assert worker.protected_read(1).is_none() && !worker.protected_remove(1)
     assert Apple.attached(log,a).is_some() && Apple.attached(log,b).is_some()
@@ -89,6 +111,7 @@ priv fn exercise_protected(worker:DemoWorker,log:Cocoa) needs { Apple,LoginItems
     assert read_sample_ok(worker,1)
     assert worker.protected_remove(1) && !worker.protected_remove(1)
     let before = associated_number(log,calls)
+    assert !worker.protected_update(1)
     assert worker.protected_read(1).is_none() && associated_number(log,calls) == before
     assert read_sample_ok(worker,2)
     set_associated_number(log,conflict,1)
@@ -97,7 +120,7 @@ priv fn exercise_protected(worker:DemoWorker,log:Cocoa) needs { Apple,LoginItems
     assert worker.protected_restore(1) && read_sample_ok(worker,1)
     let .Some(other) = Apple.attached(log,b) else { assert false; return }
     Apple.attach(log,a,other,1)
-    assert worker.protected_read(1).is_none()
+    assert !worker.protected_update(1) && worker.protected_read(1).is_none()
     set_associated_number(log,locked,1)
     assert !worker.protected_cleanup()
     assert Apple.attached(log,a).is_some() && Apple.attached(log,b).is_none()
@@ -151,5 +174,6 @@ priv fn check_protected(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     let .Some(a) = Apple.attached(first,tag) else { assert false; return }
     let .Some(b) = Apple.attached(second,tag) else { assert false; return }
     assert !Apple.equal(a,b)
+    std.sys.Stdio.eprintln("PASS simulated SecItemUpdate changed only the requested sample, refusing failed, removed, substituted and stale items")
     std.sys.Stdio.eprintln("PASS Data Protection query checks with simulated SecItem calls, two window scopes, locked access, duplicates, substitution, removal, restore and partial cleanup failure")
 }

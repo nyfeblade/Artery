@@ -31,7 +31,10 @@ pub struct LoginPreview {
     priv origin:str
 }
 
-fn preview_form(studio:bool) -> Option<LoginPreview> needs { Apple } {
+// The offline fixture accepts exactly one of two fixed test values. Neither
+// the active page nor a Keychain read can supply HTML or JavaScript.
+fn preview_form(choice:u64,revised:bool) -> Option<LoginPreview> needs { Apple } {
+    if preview_account(choice).is_none() { return .None }
     let origin = "https://login.artery.invalid/sign-in"
     let text = apple_string(origin)
     defer Apple.release(text)
@@ -40,7 +43,8 @@ fn preview_form(studio:bool) -> Option<LoginPreview> needs { Apple } {
     defer Apple.release(config)
     configure_web_config(config,true)
     let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:420.0,h:300.0 },config)
-    let html = apple_string(if studio { studio_form() } else { offline_form() })
+    let page = if choice == 2 { studio_form() } else { offline_form() }
+    let html = apple_string(if revised { page.replace(demo_sample(choice),demo_version(choice,true)) } else { page.clone() })
     defer Apple.release(html)
     if Apple.load_form(web,html,url).is_none() { Apple.release(web); return .None }
     .Some(LoginPreview { web,origin })

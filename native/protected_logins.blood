@@ -97,11 +97,12 @@ fn login_identity() -> LoginBacking needs { Apple } {
         grant_string(task,"com.apple.developer.team-identifier"),grant_string(task,"com.apple.application-identifier"))
 }
 
-// A test layer replaces only the three system calls. Every option, scope,
+// A test layer replaces only the four system calls. Every option, scope,
 // state transition and validation stays in the same code as the signed host.
 service LoginItems {
     fn add(query:Cocoa) -> i32;
     fn get(query:Cocoa) -> Option<Cocoa>;
+    fn update(query:Cocoa,attributes:Cocoa) -> i32;
     fn remove(query:Cocoa) -> i32;
 }
 
@@ -112,6 +113,7 @@ layer MacLoginItems: LoginItems needs { Apple } {
         if Apple.read_sample(query,mut value) != 0 || value.raw == 0 { return .None }
         .Some(Cocoa { raw:value.raw })
     }
+    fn update(query:Cocoa,attributes:Cocoa) -> i32 { Apple.update_sample(query,attributes) }
     fn remove(query:Cocoa) -> i32 { Apple.delete_sample(query) }
 }
 
@@ -214,11 +216,28 @@ fn DemoWorker.protected_read(worker:DemoWorker,choice:u64) -> Option<Cocoa> need
     let .Some(data) = LoginItems.get(query) else { return .None }
     defer Apple.dispose(data)
     // A replaced item must never pass unrelated contents into the WebView.
-    let sample = apple_string(demo_sample(choice))
+    let sample = apple_string(demo_version(choice,(worker.revised & choice) != 0))
     defer Apple.release(sample)
     let .Some(expected) = Apple.encoded_string(sample,4) else { return .None }
     if !Apple.kind(data,Apple.data_class()) || !Apple.equal_data(data,expected) { return .None }
     Apple.from_data(Apple.alloc(Apple.string_class()),data,4)
+}
+
+// The read checks the current sample and never crosses a window scope.
+// Only the value changes. Never put result keys on an update query.
+fn DemoWorker.protected_update(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {
+    let .Some(old) = worker.protected_read(choice) else { return false }
+    defer Apple.release(old)
+    let .Some(keys) = worker.keys else { return false }
+    let .Some(query) = worker.sample_query(choice) else { return false }
+    defer Apple.release(query)
+    let text = apple_string(demo_version(choice,(worker.revised & choice) == 0))
+    defer Apple.release(text)
+    let .Some(data) = Apple.encoded_string(text,4) else { return false }
+    let attributes = Apple.make(Apple.argument_class())
+    defer Apple.release(attributes)
+    Apple.argument(attributes,data,keys.data_key)
+    LoginItems.update(query,attributes) == 0
 }
 
 fn DemoWorker.protected_remove(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {

@@ -192,6 +192,8 @@ Version 0.110.0 [keeps the first keystrokes after resuming a draft](blood-host.m
 
 Version 0.111.0 [expires pending login choices on window changes](blood-host.md#0111-verification). Two disposable WebKit stores exercise the same site under matching tab numbers. Still verify actual window activation, provider popovers and system authorization on a provisioned Mac with synthetic accounts.
 
+Version 0.112.0 adds [save and update choices for fictional logins](blood-host.md#0112-verification) after a successful local sign-in. The test accounts remain disposable and scoped to a window. Keep personal credentials out until the storage, recovery and form handling review is complete.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

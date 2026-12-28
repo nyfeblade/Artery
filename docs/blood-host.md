@@ -1,4 +1,4 @@
-# Artery Blood 0.111.0 for macOS
+# Artery Blood 0.112.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -335,20 +335,22 @@ Artery uses the site's published test pair. A click sends that public pair to th
 
 ## Artery Logins preview
 
-If you switch profiles or move to another window while choosing an account, waiting for a lookup or approving Studio, Artery cancels the request. Open **Try Artery Logins** again to start a fresh sign-in.
+If you switch profiles or move to another window while choosing an account, waiting for a lookup, approving Studio or considering a save or update, Artery cancels the request. Open **Try Artery Logins** again to start a fresh sign-in.
 
 Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood UI card shows the reserved address `login.artery.invalid` and two fictional accounts.
 
 - **Personal** signs in with one click. The local form checks the username and password together.
 - **Studio** enters the username first. Once the page accepts it, Artery retrieves the matching test password and submits it on the next form. Choose **Approve Studio sign-in** to complete the simulated second factor. No code, device or authenticator is involved.
 
-Choose [Manage logins](results/blood-host/0.83/manage.png) to change which accounts appear in this window.
+Choose **Manage logins** and pick [an account](results/blood-host/0.112/details.png) to try changes in this window.
 
-1. Choose **Remove Personal** or **Remove Studio**. On the [confirmation](results/blood-host/0.83/remove.png), choose **Remove login**. Cancel returns to the list without changing the account.
-2. Choose **Done** to return to the picker. Removed accounts stay hidden when you reopen it. If you remove both, **Manage logins** is still available.
-3. To bring one back, choose **Restore Personal** or **Restore Studio**. Restoring a sample never signs you in. Return to the picker and choose the account when you’re ready.
+- **Try a new password** signs in with a different fixed sample. After a successful sign-in, choose [Update password](results/blood-host/0.112/update.png) to replace the saved sample. **Not now** keeps the previous password. Reopen the picker and choose the account to use the saved version.
+- **Remove login…** asks for confirmation. After removal, the account stays off the picker. **Manage logins** remains available even if you remove both accounts.
+- For a removed account, choose **Try an unsaved login**. After the sign-in, choose [Save login](results/blood-host/0.112/save.png) to put the account back on the picker. **Not now** leaves it unsaved. Alternatively, **Restore login** brings back the original sample without signing in.
 
-Use Tab or the arrow keys to move and Return or Space to choose. Return defaults to Cancel on the picker and confirmation, and Done on the list. Escape or a click outside closes the card. Closing it after confirming a change lets that change finish. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
+Studio requires simulated approval before either offer. The demo accepts no typed passwords. The screenshots are offscreen renders of the Blood UI.
+
+Use Tab or the arrow keys to move and Return or Space to choose. Return defaults to **Not now** for saving and updating, **Cancel** for sign-in and removal, **Back** on account details and **Done** on the list. Escape or a click outside closes the card. Closing it after confirming a change lets that change finish. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
 
 If the demo Keychain is unavailable, the password is rejected, the form changes or the attempt times out, the picker explains what happened. Choose an account again to start from scratch. No retry runs automatically. Studio still requires a separate approval.
 
@@ -2073,3 +2075,17 @@ Artery Blood 0.111.0 (build 96) retires pending login choices when the window lo
 The [detached checks](results/blood-host/0.111/detached.log) used a private notification center and stand-ins for the two windows. They verified the AppKit notification name against the SDK symbol. WebKit ran without a visible window. The fixture dispatched the test provider command separately after checking the new choice. Real focus transitions, popover presentation, third-party vaults and passkeys remain unverified. No personal credentials were used.
 
 [Both Blood 0.0.26 runners](results/blood-host/0.111/core.log) passed 287 tests each. The 17 helper tests passed and the public C interface matched its fixture. Two existing copy-size advisories concern the test login worker. The [Apple Silicon host](results/blood-host/0.111/linkage.txt) uses system WebKit.
+
+## 0.112 verification
+
+Artery Blood 0.112.0 (build 97) adds [save and update choices](#artery-logins-preview) to the offline login demo. The two fictional accounts each have two fixed sample passwords. A separate local WebKit form accepts exactly one version at a time. After success Artery retires the form and asks whether to keep the change. The confirmation contains only the account choice, action and prior revision flags. A new sign-in reads the stored value again.
+
+| Windowless check | Result |
+| --- | --- |
+| [Blood UI](../core/login_card_tests.blood) | Return chose **Not now**. Tab and Space confirmed. Escape dismissed the prompt. Pointer clicks matched the two separate controls in light and high-contrast dark mode. |
+| [Offline sign-in](../tests/detached_logins.blood.in) | A rejected password, declined Studio approval or loss of focus before confirmation left the disposable Keychain unopened. An old confirmation could not approve a new request. |
+| [Disposable Keychain](../native/test_vault.blood) | Each sample updated in place twice and signed in again using the stored version. The other profile kept its original samples. Canceling a save after removal left the account absent. Saving it restored sign-in. |
+| Failed edit | Changing the selected account canceled the write. Simulating an outdated version in the window caused an error and left both stored values unchanged. |
+| [Simulated Data Protection calls](../tests/detached_protected.blood.in) | The test layer checked the update query and separate value dictionary. It rejected removed, substituted and stale items and a simulated write failure. |
+
+[Core results](results/blood-host/0.112/core.log) cover 290 tests per Blood 0.0.26 runner, 17 helper tests and the public C interface. Two copy-size advisories remain for the login worker and its keys. The [standalone host](results/blood-host/0.112/linkage.txt) uses system WebKit. The [detached checks](results/blood-host/0.112/detached.log) used synthetic data. They do not establish foreground interaction, provisioned Data Protection access, saving from live sites, persistent storage or passkey support.

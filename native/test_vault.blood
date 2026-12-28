@@ -27,6 +27,15 @@ fn demo_sample(choice:u64) -> str {
     else { "" }
 }
 
+// Two fixed values per fictional account let the offline site require
+// the exact replacement on the next login. No free-form input is accepted.
+fn demo_version(choice:u64,revised:bool) -> str {
+    if !revised { return demo_sample(choice) }
+    if choice == 1 { "synthetic-personal-2" }
+    else if choice == 2 { "synthetic-studio-2" }
+    else { "" }
+}
+
 priv fn insert_fixture(chain:Cocoa,service:str,account:str,sample:str) -> Option<Cocoa> needs { Apple } {
     if chain.raw == 0 || service.is_empty() || account.is_empty() || sample.is_empty() { return .None }
     let item = KeychainRef {}
@@ -117,13 +126,25 @@ fn practice_password(site:PracticeSite) -> Option<Cocoa> needs { Apple } {
 @derive(Copy)
 pub struct DemoWorker {
     queue:Cocoa
+    revised:u64 = 0
     keys:Option<LoginKeys> = .None
+}
+
+@derive(Copy,Eq)
+pub enum DemoEdit { Save, Update, Remove }
+
+@derive(Copy)
+pub struct PendingEdit {
+    reply:Cocoa
+    saved:u64
+    revised:u64
 }
 
 pub linear struct DemoStore {
     keys:Option<LoginKeys> = .None
     priv worker:Option<Cocoa> = .None
-    priv edit:Option<Cocoa> = .None
+    priv edit:Option<PendingEdit> = .None
+    revised:u64 = 0
     // Each bit represents one reserved item. Personal is 1, Studio is 2.
     saved:u64 = 3
 }
@@ -149,11 +170,11 @@ priv fn item_key(choice:u64) -> Cocoa needs { Apple } {
 }
 
 fn DemoStore.open(mut store:DemoStore) -> DemoWorker needs { Apple } {
-    if store.worker is .Some(queue) { return DemoWorker { queue,keys:store.keys } }
+    if store.worker is .Some(queue) { return DemoWorker { queue,keys:store.keys,revised:store.revised } }
     let queue = Apple.make(Apple.operation_queue())
     Apple.serial(queue,1)
     store.worker = .Some(queue)
-    DemoWorker { queue,keys:store.keys }
+    DemoWorker { queue,keys:store.keys,revised:store.revised }
 }
 
 // Preserve the +1 Core Foundation references from the temporary chain.
@@ -183,18 +204,23 @@ priv fn stored_fixture(worker:DemoWorker,account:DemoAccount) -> Option<Cocoa> n
     if backend != .Temporary || !ensure_fixtures(queue) { return .None }
     let raw = associated_number(queue,item_key(choice))
     if raw == 0 { return .None }
-    fixture_value(Cocoa { raw })
+    let .Some(value) = fixture_value(Cocoa { raw }) else { return .None }
+    let expected = apple_string(demo_version(choice,(worker.revised & choice) != 0))
+    defer Apple.release(expected)
+    if !Apple.equal(value,expected) { Apple.release(value); return .None }
+    .Some(value)
 }
 
-// An explicit operation can only remove one of the original fixture
-// items or recreate its fixed sample. Replays cannot toggle the state.
-priv fn edit_fixture(worker:DemoWorker,choice:u64,restore:bool) -> bool needs { Apple } {
+// Update the original reference in place. A refused update must never
+// fall back to deleting and recreating an item.
+priv fn edit_fixture(worker:DemoWorker,choice:u64,edit:DemoEdit) -> bool needs { Apple } {
     if choice != 1 && choice != 2 { return false }
     let backend = worker.backend()
     if backend == .Denied { storage_status(worker.queue,3) }
     if backend == .Protected {
         provide { MacLoginItems } {
-            if restore { return worker.protected_restore(choice) }
+            if edit == .Update { return worker.protected_update(choice) }
+            if edit == .Save { return worker.protected_restore(choice) }
             return worker.protected_remove(choice)
         }
     }
@@ -202,7 +228,14 @@ priv fn edit_fixture(worker:DemoWorker,choice:u64,restore:bool) -> bool needs { 
     if backend != .Temporary || !ensure_fixtures(queue) { return false }
     let key = item_key(choice)
     let raw = associated_number(queue,key)
-    if restore {
+    if edit == .Update {
+        let .Some(account) = preview_account(choice) else { return false }
+        let .Some(old) = stored_fixture(worker,account) else { return false }
+        defer Apple.release(old)
+        let sample = demo_version(choice,(worker.revised & choice) == 0)
+        return Apple.update_demo_item(Cocoa { raw },0,sample.len().to_u32(),std.bytes.of_str(sample)) == 0
+    }
+    if edit == .Save {
         if raw != 0 { return false }
         let chain = Cocoa { raw:associated_number(queue,Apple.selector(c"arteryDemoChain")) }
         let .Some(item) = fixture_item(chain,choice) else { return false }
@@ -219,16 +252,17 @@ priv fn edit_fixture(worker:DemoWorker,choice:u64,restore:bool) -> bool needs { 
 
 fn DemoStore.busy(store:DemoStore) -> bool { store.edit.is_some() }
 
-fn DemoStore.change(mut store:DemoStore,choice:u64,restore:bool) -> bool needs { Apple,objc.BlockRuntime } {
-    if store.busy() || (choice != 1 && choice != 2) || ((store.saved & choice) != 0) == restore { return false }
+fn DemoStore.change(mut store:DemoStore,choice:u64,edit:DemoEdit) -> bool needs { Apple,objc.BlockRuntime } {
+    if store.busy() || (choice != 1 && choice != 2) || ((store.saved & choice) != 0) == (edit == .Save) { return false }
     let worker = store.open()
     let reply = Apple.make(Apple.base())
-    store.edit = .Some(reply)
-    let next = store.saved ^ choice
+    let saved = if edit == .Update { store.saved } else { store.saved ^ choice }
+    let revised = if edit == .Update { store.revised ^ choice } else { store.revised & saved }
+    store.edit = .Some(PendingEdit { reply,saved,revised })
     let work = Apple.void_handler(|| -> () {
         let pool = Apple.pool()
         defer Apple.drain(pool)
-        let status = if edit_fixture(worker,choice,restore) { next+1 } else { 0u64 }
+        let status = if edit_fixture(worker,choice,edit) { 1u64 } else { 0u64 }
         Apple.attach(reply,Apple.selector(c"arteryDemoEdit"),Apple.number(Apple.number_class(),status),769)
     })
     Apple.enqueue(worker.queue,work)
@@ -239,13 +273,15 @@ fn DemoStore.change(mut store:DemoStore,choice:u64,restore:bool) -> bool needs {
 // The acknowledgement belongs to the window even when the card has been
 // dismissed. It can change the inventory but can never start a sign-in.
 fn DemoStore.finish_change(mut store:DemoStore) -> Option<bool> needs { Apple } {
-    let .Some(reply) = store.edit else { return .None }
+    let .Some(pending) = store.edit else { return .None }
+    let reply = pending.reply
     let .Some(status) = Apple.attached(reply,Apple.selector(c"arteryDemoEdit")) else { return .None }
     let value = Apple.value(status)
     Apple.release(reply)
     store.edit = .None
-    if value == 0 || value > 4 { return .Some(false) }
-    store.saved = value-1
+    if value != 1 { return .Some(false) }
+    store.saved = pending.saved
+    store.revised = pending.revised
     .Some(true)
 }
 
@@ -254,7 +290,7 @@ priv fn DemoWorker.cleanup(owner:DemoWorker) -> bool needs { Apple } {
 }
 
 fn DemoStore.close(move store:DemoStore) -> bool needs { Apple,objc.BlockRuntime } {
-    let DemoStore { worker,edit,saved:_,keys } = store
+    let DemoStore { worker,edit,saved:_,revised:_,keys } = store
     let .Some(queue) = worker else { return true }
     // Queue workers never wait for the main thread. Finish before releasing
     // the worker, including when the window was closed during a deletion.
@@ -270,7 +306,7 @@ fn DemoStore.close(move store:DemoStore) -> bool needs { Apple,objc.BlockRuntime
     objc.block_release(move cleanup)
     Apple.drain_operations(queue)
     defer Apple.release(queue)
-    if edit is .Some(reply) { Apple.release(reply) }
+    if edit is .Some(pending) { Apple.release(pending.reply) }
     if associated_number(queue,Apple.selector(c"arteryCleanupFailed")) != 0 { return false }
     let chain = associated_number(queue,Apple.selector(c"arteryDemoChain"))
     if chain == 0 { return true }
@@ -321,6 +357,17 @@ priv fn DemoAccount.scope(account:DemoAccount) -> str {
 pub struct DemoLookup {
     priv scope:str
     priv queue:Cocoa
+}
+
+// Simulate entering a fixed sample on the network-disabled fixture.
+// Its one-use mailbox is scoped like a read, with no access to storage.
+fn unsaved_sample(choice:u64,revised:bool) -> Option<DemoLookup> needs { Apple } {
+    let .Some(account) = preview_account(choice) else { return .None }
+    let queue = Apple.make(Apple.base())
+    let value = apple_string(demo_version(choice,revised))
+    defer Apple.release(value)
+    Apple.attach(queue,Apple.selector(c"arteryDemoResult"),value,769)
+    .Some(DemoLookup { queue,scope:account.scope() })
 }
 
 fn start_lookup(account:DemoAccount) -> DemoLookup needs { Apple,objc.BlockRuntime } {
