@@ -1,0 +1,106 @@
+namespace artery
+
+pub struct TabFolderTarget {
+    name:str
+    key:str
+    anchor:u64
+    count:u64
+}
+
+pub struct TabFiling {
+    id:u64 = 0
+    previous:str = ""
+    title:str = ""
+    folders:Vec<TabFolderTarget> = []
+}
+
+fn folder_picker_choice(id:u64) -> Choice {
+    Choice { title:"Move Tab to Folder…",command:"tabFolderPicker",symbol:"folder",id }
+}
+
+// Index destinations only when the picker opens. Typing never has to
+// scan live pages or move the underlying workspace selection.
+fn Chrome.tab_filing(s:Chrome,id:u64) -> Option<TabFiling> {
+    if !s.tab_folders || s.sign_in || s.little || s.recovery != 0 { return .None }
+    let .Some(pos) = s.session.index(id) else { return .None }
+    if s.session.tabs[pos].pinned { return .None }
+    let tab = s.session.tabs[pos]
+    let title = if !tab.title.is_empty() && tab.title != tab.url { tab.title.clone() }
+        else if !tab.url.is_empty() { search_detail(tab.url) } else { "New tab" }
+    let filing = TabFiling { id,previous:tab.tab_folder.clone(),title:move title }
+    let i = 0u64
+    while i < s.session.tabs.len() {
+        let tab = s.session.tabs[i]
+        if tab.tab_folder.is_empty() { i += 1; continue }
+        let end = s.session.folder_end(i)
+        filing.folders.push(TabFolderTarget { name:tab.tab_folder.clone(),key:std.text.ascii_lower_str(tab.tab_folder),
+            anchor:tab.id,count:end-i })
+        i = end
+    }
+    .Some(move filing)
+}
+
+priv fn Search.tab_destination(mut search:Search,move row:Choice,after:str,anchor:u64) {
+    let change = TabFolderEdit { before:search.filing_tab.previous.clone(),after:after.clone(),anchor }
+    search.order.push(search.rows.len()+search.saved.rows.len())
+    row.source = 10
+    row.id = search.filing_tab.id
+    row.url = std.json.encode(change)
+    search.rows.push(move row)
+}
+
+fn Search.tab_folder_rows(mut search:Search,input:str) {
+    if !search.can_file_tabs || search.filing_tab.id == 0 { return }
+    let key = std.text.ascii_lower_str(input)
+    let before = search.filing_tab.previous.clone()
+    if search.scope == 22 {
+        if before.is_empty() { return }
+        for row in [
+            Choice { title:"New Tab in $before",command:"newInFolder",symbol:"plus" },
+            Choice { title:"Rename Folder…",command:"renameTabFolder",symbol:"pencil" },
+            Choice { title:"Ungroup $before",command:"ungroupTabs",symbol:"square.stack",hint:"Keep tabs" }
+        ] {
+            if key.is_empty() || fuzzy(std.text.ascii_lower_str(row.title),key) > 0 {
+                search.tab_destination(row.clone(),"",0)
+            }
+        }
+        return
+    }
+    let exact = false
+    for i in 0..search.filing_tab.folders.len() {
+        let target = search.filing_tab.folders[i]
+        if target.key == key && (search.scope != 21 || target.name != before) { exact = true }
+        if search.scope == 21 || target.name == before || !target.key.contains(key) { continue }
+        let count = target.count
+        let prioritize = target.key == key
+        search.tab_destination(Choice { title:target.name.clone(),command:"fileTab",symbol:"folder",
+            hint:if count == 1 { "1 tab" } else { "$count tabs" } },target.name.clone(),target.anchor)
+        if prioritize { search.order.swap(0,search.order.len()-1) }
+    }
+    if search.scope == 21 {
+        if !before.is_empty() && input != before && !exact && valid_tab_folder(input) {
+            search.tab_destination(Choice { title:"Rename to “$input”",command:"renameFolder",symbol:"pencil",hint:"" },input,0)
+        }
+    } else if input.is_empty() && !before.is_empty() {
+        search.tab_destination(Choice { title:"New Tab in $before",command:"newInFolder",symbol:"plus",hint:"" },"",0)
+        search.tab_destination(Choice { title:"Rename Folder…",command:"renameTabFolder",symbol:"pencil",hint:"" },"",0)
+        search.tab_destination(Choice { title:"Remove Tab from Folder",command:"fileTab",symbol:"folder.badge.minus",hint:"" },"",0)
+        search.tab_destination(Choice { title:"Ungroup $before",command:"ungroupTabs",symbol:"square.stack",hint:"Keep tabs" },"",0)
+    } else if !exact && valid_tab_folder(input) {
+        search.tab_destination(Choice { title:"Create “$input”",command:"fileTab",symbol:"folder.badge.plus",hint:"New folder" },input,0)
+    }
+}
+
+pub fn show_tab_folder_picker(slot:u64,id:u64,options:bool) -> bool {
+    let d = std.hot.box_take<Desktop>(slot)
+    let .Some(filing) = d.state.tab_filing(id) else { std.hot.box_put(slot,move d); return false }
+    if options && filing.previous.is_empty() { std.hot.box_put(slot,move d); return false }
+    d.state.close_palette()
+    let search = Search { scope:if options { 22 } else { 20 },can_file_tabs:true,filing_tab:move filing }
+    search.filter("")
+    d.state.palette = Palette { panel:.Search,search:move search }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    true
+}

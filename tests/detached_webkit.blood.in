@@ -844,6 +844,8 @@ priv fn check_profiles(root:str)
     a.act(Request { name:"enableLittle" })
     b.act(Request { name:"enableLittle" })
     assert a.little_links && !b.little_links
+    b.act(Request { name:"fileTab",id:1,value:std.json.encode(TabFolderEdit { after:"Design" }) })
+    b.act(Request { name:"collapseFolder",id:1,value:std.json.encode(TabFolderEdit { before:"Design" }) })
     a.act(Request { name:"togglePinTrips" })
     assert std.hot.with_box<Window,bool>(a.handle) { w => w.pin_trip_source(1) }
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.person == 2 && d.state.profiles[1] == "Studio" }
@@ -906,6 +908,9 @@ priv fn check_profiles(root:str)
     assert x.pin_trip_source(1) && !y.pin_trip_source(1)
     std.sys.Stdio.eprintln("PASS auto Side Trips setting survived profile reopen and stayed with the original pin")
     assert !y.session.tabs[0].pinned && y.session.tabs[0].url == "https://two.test/"
+    assert y.session.tabs[0].tab_folder == "Design" && y.session.tabs[0].folded
+    assert x.session.tabs[0].tab_folder.is_empty() && !x.session.tabs[0].folded
+    std.sys.Stdio.eprintln("PASS tab folders and collapse state survived disk reopen in only the intended profile")
     assert x.library.saved.len() == 1 && x.library.history.is_empty()
     assert x.library.saved[0].folder == "Studio & Co.\nResearch"
     let html = render_bookmarks(x.library.saved)
@@ -1961,6 +1966,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app,loop_ref,local)
+            check_tab_folders(app,loop_ref,local)
             check_pin_trips(app,loop_ref,local,target)
             check_background_tabs(app,loop_ref,local)
             check_bookmark_queue(app,loop_ref,local)

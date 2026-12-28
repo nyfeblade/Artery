@@ -8,6 +8,8 @@ pub struct Tab {
     pinned: bool = false
     home_url: str = ""
     pin_trips: bool = false
+    tab_folder: str = ""
+    folded: bool = false
 }
 
 pub fn Tab.drifted(tab: Tab) -> bool {
@@ -127,6 +129,8 @@ pub fn Session.pin(mut s: Session, id: u64) {
     let .Some(tab) = s.tabs.try_remove(i) else { return }
     tab.pinned = !tab.pinned
     tab.pin_trips = false
+    tab.tab_folder = ""
+    tab.folded = false
     if tab.pinned {
         tab.home_url = if !tab.url.is_empty() && restorable_address(tab.url) { tab.url.clone() } else { "" }
     } else {
@@ -205,7 +209,7 @@ pub fn Session.valid(s: Session) -> bool {
             if c < 32 || c == 127 { return false }
         }
     }
-    true
+    s.valid_tab_folders()
 }
 
 // Reject user info and empty authorities before the host's URL parser.

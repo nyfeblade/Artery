@@ -4,6 +4,7 @@ namespace artery
 // operations only after poll_inputs_with releases the scene.
 pub enum Intent {
     Action { name: str, id: u64 = 0 }
+    Folder { name:str,id:u64,folder:str }
     PinDrag { id:u64, event:ui.DragEvent }
     Edit { change: ui.FieldChange }
     HomeEdit { change: ui.FieldChange }
@@ -51,6 +52,11 @@ pub struct Chrome {
     quick_switch: bool = false
     bookmark_folders: bool = false
     pin_trip_controls: bool = false
+    tab_folders: bool = false
+    tab_rows: Vec<FolderRow> = []
+    current_index: u64 = 0
+    over_folder: u64 = 0
+    sidebar_height: f32 = 760.0
     live_tabs: Option<Map<u64,LiveTab>> = .None
     look: Look = Look {}
     tint: u64 = 0
@@ -130,6 +136,7 @@ pub struct Chrome {
 pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) -> ui.Cmds<Intent> {
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
+        .Folder { name,id,folder } => s.outbox.push(Request { name,id,value:std.json.encode(TabFolderEdit { before:move folder }) })
         .PinDrag { id,event } => s.drag_to_pin(id,event)
         .RetainFind => cmds.focus(find_id(s.look.layout))
         .FocusFind => {
@@ -227,6 +234,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
             "bookmark" => if symbol == "bookmark.fill" { "Remove bookmark" } else { "Bookmark this page" },
+            "tabFolderPicker" => "Move tab to folder", "tabFolderOptions" => "Tab folder options",
             "pinHome" => "Return pin to home",
             "toggleMediaSuspend" => "Resume media in tab",
             "toggleReader" => "Exit Reader View",
@@ -296,7 +304,8 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
-    v.row_ix(id,ui.Box { w:width, h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(8.0,0.0), style: row }) { mut v =>
+    let indent = if side && s.tab_folders && !tab.tab_folder.is_empty() { 24.0f32 } else { 8.0 }
+    v.row_ix(id,ui.Box { w:width, h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets { left:indent,right:8.0 }, style: row }) { mut v =>
         if tab.id != companion && !icon.is_none() {
             v.image("icon",ui.Size { w:17.0,h:17.0 },icon)
         } else {
@@ -312,6 +321,7 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         let key = v.scope_id()
         if t.layout == 0 && v.hover_within(key) {
             v.row("tools",ui.Box { w:.Hug,h:.Fill,align:.Center }) { mut v =>
+                if s.tab_folders && !tab.pinned && !s.sign_in && s.recovery == 0 { icon_button(mut v,t,"tabFolderPicker","folder",true,id) }
                 if tab.drifted() { icon_button(mut v,t,"pinHome","house",true,id) }
                 icon_button(mut v,t,"pin",if tab.pinned { "pin.slash" } else { "pin" },true,id)
                 icon_button(mut v,t,"close","xmark",true,id)
@@ -428,7 +438,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
             v.describe_click_label("Search bookmarks")
         }
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
-            if s.session.tabs.len() > 1 || s.page || s.recovery != 0 {
+            if s.session.tabs.len() > 1 || s.page || s.recovery != 0 || !s.tab_rows.is_empty() {
                 if v.begin_memo("tabRows",s.revision) is .Some(cache) {
                     tab_strip(mut v,s)
                     v.end_memo(move cache)

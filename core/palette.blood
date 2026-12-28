@@ -69,7 +69,7 @@ pub fn Palette.more(mut p: Palette) {
     }
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
-    if item.source == 4 || p.search.scope == 12 || p.search.scope == 14 { return }
+    if item.source == 4 || item.source == 10 || p.search.scope == 12 || p.search.scope == 14 { return }
     if item.source == 9 {
         if !p.search.can_queue_folder(item) { return }
         p.actions.push(Choice { title:"Open Folder",symbol:"folder",command:"enterFolder",source:9,folder:item.folder.clone() })
@@ -108,6 +108,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
                 p.actions.push(Choice { title:"Set Pin Home Here", symbol:"house.badge.plus", command:"setPinHome", id:item.id })
             }
         }
+        if p.search.can_file_tabs && !item.pinned { p.actions.push(folder_picker_choice(item.id)) }
         if item.pin_trips is .Some(enabled) {
             p.actions.push(pin_trip_choice(item.id,item.home_url,enabled))
         }
@@ -172,6 +173,13 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
     let name = selected.command.clone()
+    if name == "tabFolderPicker" || name == "renameTabFolder" {
+        let .Some(filing) = s.tab_filing(selected.id) else { return }
+        s.palette.close_actions()
+        s.palette.search.filing_tab = move filing
+        s.palette.descend(if name == "renameTabFolder" { 21 } else { 20 },"")
+        return
+    }
     if name == "fileBookmark" { s.palette.file_bookmark(); return }
     if selected.source == 9 {
         if s.private_mode || !s.palette.search.folders { return }

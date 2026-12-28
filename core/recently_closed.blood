@@ -13,6 +13,8 @@ pub struct ClosedTab {
     pinned:bool
     home_url:str
     pin_trips:bool = false
+    tab_folder:str = ""
+    folded:bool = false
 }
 
 fn Window.remember_closed(mut w:Window,move tab:Tab) {
@@ -29,7 +31,8 @@ fn Window.remember_closed(mut w:Window,move tab:Tab) {
     let ticket = std.sync.next_unique_id()
     if ticket == 0 { ticket = std.sync.next_unique_id() }
     w.closed.push(ClosedTab { ticket,site,workspace:w.space_id,id:tab.id,url:move tab.url,
-        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url,pin_trips:tab.pin_trips })
+        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url,pin_trips:tab.pin_trips,
+        tab_folder:move tab.tab_folder,folded:tab.folded })
 }
 
 fn Window.drop_space_records(mut w:Window,space:u64) {
@@ -76,7 +79,7 @@ priv fn Session.restore_closed(mut session:Session,move tab:ClosedTab,background
                 session.tabs[pos].pin_trips = tab.pin_trips
             }
         }
-    }
+    } else if !tab.tab_folder.is_empty() { session.restore_folder(tab.tab_folder,tab.folded) }
     id
 }
 

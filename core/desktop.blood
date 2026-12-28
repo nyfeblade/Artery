@@ -131,10 +131,13 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
     let moved = false
     if refresh {
         let previous = d.state.session.index(active)
+        let previous_row = if previous is .Some(i) { d.state.sidebar_row(i) } else { 0u64 }
         d.state.session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
+        d.state.rebuild_tab_rows()
         d.source_revision = revision
         d.prune_drafts(handle)
         moved = previous != d.state.session.index(active)
+        if previous is .Some(i) && !moved { moved = previous_row != d.state.sidebar_row(i) }
     } else {
         d.state.session.active = active
     }
@@ -142,6 +145,7 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
         d.state.revision += 1
         d.state.page_title = ""
         if d.state.session.index(active) is .Some(i) {
+            d.state.current_index = i
             d.state.page_title = d.state.session.tabs[i].title.clone()
         }
     }
@@ -308,12 +312,12 @@ priv fn reveal_tab(mut d: Desktop, tiles: u64, resized: bool) {
     let id = tab_scroll_id()
     let .Some(index) = d.state.session.index(d.state.session.active) else { return }
     if index < tiles && !resized { return }
-    let count = d.state.session.tabs.len()-tiles
+    let count = if d.state.tab_rows.is_empty() { d.state.session.tabs.len()-tiles } else { d.state.tab_rows.len() }
     // Private windows omit the bookmark row and its 9 pt gap.
     let grid = pin_grid_height(tiles)
     let height = d.scene.vp().h-145.0-grid-(if d.state.private_mode { 0.0 } else { 37.0 })
     let limit = std.num.max(0.0,count.to_f32()*37.0-2.0-height)
-    let top = if index < tiles { 0.0 } else { (index-tiles).to_f32()*37.0 }
+    let top = d.state.sidebar_row(index).to_f32()*37.0
     let y = d.scene.scroll_of(id)
     let target = if top < y { top } else { std.num.max(y,top+35.0-height) }
     if y != target {

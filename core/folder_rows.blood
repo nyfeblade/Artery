@@ -1,0 +1,92 @@
+namespace artery
+
+// Build only on a model revision. Scrolling still lays out one viewport.
+// An empty projection means the ordinary, direct-indexed tab list.
+@derive(Copy)
+pub struct FolderRow {
+    index:u64
+    count:u64 = 0
+}
+
+pub fn Chrome.rebuild_tab_rows(mut s:Chrome) {
+    s.tab_rows.clear()
+    s.over_folder = 0
+    if !s.tab_folders { return }
+    let first = s.session.tile_count()
+    let i = first
+    while i < s.session.tabs.len() {
+        if s.session.tabs[i].tab_folder.is_empty() {
+            if !s.tab_rows.is_empty() { s.tab_rows.push(FolderRow { index:i }) }
+            i += 1
+        } else {
+            if s.tab_rows.is_empty() {
+                for j in first..i { s.tab_rows.push(FolderRow { index:j }) }
+            }
+            let end = s.session.folder_end(i)
+            s.tab_rows.push(FolderRow { index:i,count:end-i })
+            if !s.session.tabs[i].folded {
+                for j in i..end { s.tab_rows.push(FolderRow { index:j }) }
+            }
+            i = end
+        }
+    }
+}
+
+pub fn Chrome.sidebar_row(s:Chrome,index:u64) -> u64 {
+    if index < s.session.tile_count() { return 0 }
+    if s.tab_rows.is_empty() { return index-s.session.tile_count() }
+    // Last row whose start is <= index. Members supersede their heading
+    // when expanded. Hidden tabs all map to the same collapsed heading.
+    let lo = 0u64
+    let hi = s.tab_rows.len()
+    while lo+1 < hi {
+        let mid = (lo+hi)/2
+        if s.tab_rows[mid].index <= index { lo = mid } else { hi = mid }
+    }
+    lo
+}
+
+pub fn folder_heading(mut v:ui.View<Intent>,s:Chrome,row:FolderRow) {
+    let tab = s.session.tabs[row.index]
+    let t = s.look
+    let id = tab.id
+    let name = tab.tab_folder.clone()
+    let count = row.count
+    let active = tab.folded && s.current_index >= row.index && s.current_index < row.index+count
+    let target = s.over_folder == id
+    let style = v.style(ui.Style {
+        bg:if target { .Some(blood_red(0.11)) } else if active { .Some(t.tone(0.07)) } else { .None }
+        hover_bg:.Some(if target { blood_red(0.11) } else { t.tone(0.07) })
+        radius:9.0,clip_children:true
+    })
+    let label = v.style(ui.Style { color:.Some(t.tone(if active { 1.0 } else { 0.85 })),font:ui.Font.sized(13.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.64)),font:ui.Font.sized(11.5,1) })
+    v.row_ix(std.u64.MAX-id,ui.Box { w:.Fill,h:.Fixed(35.0),gap:7.0,align:.Center,pad:ui.Insets { left:8.0,right:9.0 },style }) { mut v =>
+        v.system_symbol("arrow",if tab.folded { "chevron.right" } else { "chevron.down" },10.0,9.0,2,.Color(t.tone(0.64)))
+        v.system_symbol("folder",if tab.folded { "folder.fill" } else { "folder" },16.0,13.0,1,
+            .Color(if active || target { blood_red(1.0) } else { t.tone(0.72) }))
+        v.text_box("title",name,.Fill,.Fixed(18.0),label)
+        let key = v.scope_id()
+        if v.hover_within(key) && s.drag_tab == 0 {
+            icon_button(mut v,t,"tabFolderOptions","ellipsis",true,id)
+        } else { v.text("count","$count",detail) }
+    }
+    let action = if tab.folded { "Expand" } else { "Collapse" }
+    v.on_click(.Folder { name:if tab.folded { "expandFolder" } else { "collapseFolder" },id,folder:name.clone() })
+    v.describe_click_label(if active { "$action $name, $count tabs, contains active tab" } else { "$action $name, $count tabs" })
+}
+
+fn Chrome.folder_drop(s:Chrome,id:u64,ev:ui.DragEvent) -> Option<u64> {
+    if s.tab_rows.is_empty() || ev.x < 12.0 || ev.x >= page_left(0).to_f32()-12.0 { return .None }
+    let top = 86.0+pin_grid_height(s.session.tile_count())+(if s.private_mode { 0.0 } else { 37.0 })
+    if ev.y < top || ev.y >= s.sidebar_height-59.0 { return .None }
+    let .Some(i) = s.session.index(id) else { return .None }
+    if s.session.tabs[i].pinned { return .None }
+    let y = ev.y-ev.rect.y+s.sidebar_row(i).to_f32()*37.0
+    if y < 0.0 { return .None }
+    let pos = (y/37.0).to_u64()
+    if pos >= s.tab_rows.len() || s.tab_rows[pos].count == 0 || y-pos.to_f32()*37.0 >= 35.0 { return .None }
+    let dest = s.session.tabs[s.tab_rows[pos].index]
+    if s.session.tabs[i].tab_folder == dest.tab_folder { return .None }
+    .Some(s.tab_rows[pos].index)
+}

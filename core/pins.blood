@@ -16,6 +16,9 @@ pub fn pin_grid_height(tiles:u64) -> f32 {
 // label during a drag keeps every tab at its original pointer position.
 pub fn Chrome.drag_to_pin(mut s:Chrome,id:u64,ev:ui.DragEvent) {
     let moved = s.drag_tab == id
+    let previous = s.over_folder
+    s.over_folder = 0
+    if previous != 0 { s.revision += 1 }
     s.drag_tab = 0
     s.over_pins = false
     if ev.kind is .Cancel || ev.kind is .Start || s.look.layout != 0 || s.palette.visible() { return }
@@ -25,6 +28,18 @@ pub fn Chrome.drag_to_pin(mut s:Chrome,id:u64,ev:ui.DragEvent) {
     }
     let inside = ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
         ev.y >= 32.0 && ev.y < 77.0+pin_grid_height(s.session.tile_count())
+    if !inside && s.folder_drop(id,ev) is .Some(pos) {
+        let dest = s.session.tabs[pos]
+        if ev.kind is .Move {
+            s.drag_tab = id
+            s.over_folder = dest.id
+            if previous == 0 { s.revision += 1 }
+        } else if previous == dest.id && s.session.index(id) is .Some(i) {
+            let change = TabFolderEdit { before:s.session.tabs[i].tab_folder.clone(),after:dest.tab_folder.clone(),anchor:dest.id }
+            s.outbox.push(Request { name:"fileTab",id,value:std.json.encode(change) })
+        }
+        return
+    }
     if ev.kind is .Move {
         s.drag_tab = id
         s.over_pins = inside

@@ -216,3 +216,37 @@ priv fn check_pin_trips(app:Cocoa,loop_ref:Cocoa,base:str,external:str)
     std.sys.Stdio.eprintln("PASS auto Side Trips with synthetic press metadata kept the pinned WebKit draft, scroll and selection and rejected stale, private and disabled actions")
     close_model(move b)
 }
+
+priv fn check_tab_folders(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/folder-editor","Editor")
+    let waiting = w.session.open(true)
+    assert w.session.update(waiting,"$base/queued/folder-hidden","Hidden")
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    let view = b.pages[0].view
+    await_title(app,loop_ref,view,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    b.act(Request { name:"fileTab",id:1,value:std.json.encode(TabFolderEdit { after:"Drafts" }) })
+    b.act(Request { name:"fileTab",id:waiting,value:std.json.encode(TabFolderEdit { after:"Drafts",anchor:1 }) })
+    b.act(Request { name:"collapseFolder",id:1,value:std.json.encode(TabFolderEdit { before:"Drafts" }) })
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.tabs[0].folded && model.session.tabs[1].folded && model.session.valid()
+    }
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
+    await_title(app,loop_ref,view,"narrow")
+    b.act(Request { name:"renameFolder",id:1,value:std.json.encode(TabFolderEdit { before:"Drafts",after:"Plans" }) })
+    b.act(Request { name:"ungroupTabs",id:1,value:std.json.encode(TabFolderEdit { before:"Drafts" }) })
+    b.act(Request { name:"expandFolder",id:1,value:std.json.encode(TabFolderEdit { before:"Plans" }) })
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.active == 1 && model.session.tabs[1].tab_folder == "Plans" && !model.session.tabs[1].folded
+    }
+    Apple.set_frame(view,frame)
+    await_title(app,loop_ref,view,"back")
+    assert b.pages.len() == 1 && b.active == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+    std.sys.Stdio.eprintln("PASS tab folders kept the WebKit draft, selection and scroll without loading the hidden queued tab")
+    close_model(move b)
+}

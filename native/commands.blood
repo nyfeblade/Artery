@@ -561,6 +561,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
+    if cmd == "tabFolderPicker" || cmd == "tabFolderOptions" {
+        if !b.covered && b.recovery == 0 && show_tab_folder_picker(b.slot,id,cmd == "tabFolderOptions") { b.overlay(true) }
+        return
+    }
     if cmd == "profiles" || cmd == "newProfile" || cmd == "renameProfile" {
         if b.temporary || !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.has_profiles() }) { return }
         b.files.visible = false
@@ -723,6 +727,16 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
+    } else if cmd == "fileTab" || cmd == "collapseFolder" || cmd == "expandFolder" ||
+        cmd == "newInFolder" || cmd == "renameFolder" || cmd == "ungroupTabs" {
+        if b.recovery != 0 || b.little_only { return }
+        let active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+            if w.edit_tab_folder(r) { w.session.active } else { 0u64 }
+        }
+        if active != 0 {
+            if b.active != active { b.active = active; b.resume_page() }
+            b.dirty = true
+        }
     } else if cmd == "togglePinTrips" || cmd == "enablePinTrips" || cmd == "disablePinTrips" {
         if b.temporary { return }
         let mode = std.hot.with_box_mut<Window,Option<bool>>(b.handle) { mut w => w.change_pin_trips(r) }

@@ -1,0 +1,199 @@
+namespace artery
+
+priv fn folder_change(mut w:Window,name:str,id:u64,before:str,after:str,anchor:u64) -> bool {
+    w.edit_tab_folder(Request { name:name.clone(),id,value:std.json.encode(TabFolderEdit { before:before.clone(),after:after.clone(),anchor }) })
+}
+
+test "tab folders preserve order and reject stale moves without mutating the session" {
+    let w = restore([])
+    for i in 2..7 { let _ = w.session.open(false) }
+    assert folder_change(mut w,"fileTab",3,"","Studio",0)
+    assert folder_change(mut w,"fileTab",1,"","Studio",3)
+    assert folder_change(mut w,"fileTab",6,"","Studio",3)
+    assert w.session.tabs[0].id == 2 && w.session.tabs[1].id == 3 && w.session.tabs[2].id == 1
+    assert w.session.tabs[3].id == 6 && w.session.active == 6 && w.session.valid()
+    assert folder_change(mut w,"collapseFolder",3,"Studio","",0)
+    let version = w.tabs_revision
+    assert !folder_change(mut w,"fileTab",2,"","studio",0)
+    assert !folder_change(mut w,"fileTab",6,"","Bad",0)
+    assert !folder_change(mut w,"fileTab",2,"","Studio",5)
+    assert !folder_change(mut w,"fileTab",2,"","bad\nname",0)
+    assert !folder_change(mut w,"collapseFolder",3,"Studio","",0)
+    assert version == w.tabs_revision
+    assert folder_change(mut w,"fileTab",1,"Studio","",0)
+    assert w.session.tabs[2].id == 6 && w.session.tabs[3].id == 1 && w.session.valid()
+    assert folder_change(mut w,"renameFolder",6,"Studio","Studio II",0)
+    assert !folder_change(mut w,"ungroupTabs",3,"Studio","",0)
+    assert folder_change(mut w,"newInFolder",6,"Studio II","",0)
+    assert w.session.active == 7 && w.session.tabs[3].id == 7 && !w.session.tabs[1].folded
+    assert folder_change(mut w,"ungroupTabs",7,"Studio II","",0)
+    assert w.session.tabs[1].tab_folder.is_empty() && w.session.valid()
+    assert w.rewind(Set.new<u64>()).is_some()
+    assert w.session.tabs[3].tab_folder == "Studio II" && w.session.valid()
+}
+
+test "tab folders survive old and new archives, reopening, sorting, pinning and workspace transfer" {
+    let legacy = "{\"tabs\":[{\"id\":1}],\"active\":1,\"next\":2}"
+    let .Some(session) = decode_session(std.bytes.of_str(legacy)) else { assert false; return }
+    assert session.tabs[0].tab_folder.is_empty() && !session.tabs[0].folded
+    let w = Window { session:move session }
+    assert w.session.update(1,"https://z.test/","Z")
+    for site in ["b","a","y"] {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://$site.test/",site)
+    }
+    assert folder_change(mut w,"fileTab",2,"","Ideas",0)
+    assert folder_change(mut w,"fileTab",3,"","Ideas",2)
+    assert folder_change(mut w,"collapseFolder",2,"Ideas","",0)
+    assert w.session.can_sort_by_domain() && w.sort_tabs_by_domain()
+    assert w.session.tabs[0].id == 1 && w.session.tabs[1].id == 3 && w.session.tabs[2].id == 2
+    assert !w.session.can_sort_by_domain() && !w.sort_tabs_by_domain() && !w.move_tab(3,true)
+    assert w.move_tab(1,false) && w.session.tabs[2].id == 1 && w.session.valid()
+    assert w.move_tab(1,true) && w.session.tabs[0].id == 1
+    let _ = w.close(3)
+    let id = w.reopen()
+    assert w.session.tabs[2].id == id && w.session.tabs[2].folded && w.session.valid()
+    let .Some(copy) = decode_session(std.bytes.of_str(std.json.encode(w.session))) else { assert false; return }
+    assert copy.tabs[2].tab_folder == "Ideas" && copy.tabs[2].folded
+    copy.tabs[1].folded = false
+    assert !copy.valid()
+    copy.tabs[1].folded = true
+    copy.tabs.swap(0,1)
+    assert !copy.valid()
+    let target = w.create_space("Other")
+    assert w.switch_space(1) && w.move_tab_to_space(id,target)
+    assert w.session.valid() && w.parked_spaces[0].session.valid()
+    assert w.parked_spaces[0].session.tabs[1].tab_folder.is_empty()
+    assert w.rewind(Set.new<u64>()).is_some() && w.session.tabs[2].tab_folder == "Ideas"
+    w.session.pin(2)
+    assert w.session.valid() && !w.session.tabs[0].folded && w.session.tabs[0].tab_folder.is_empty()
+    assert !folder_change(mut w,"fileTab",2,"","Ideas",id)
+}
+
+test "tab folders keep collapsed tabs searchable and accept a drop or an explicit heading click" {
+    let w = restore([])
+    let two = w.session.open(true)
+    let three = w.session.open(true)
+    assert folder_change(mut w,"fileTab",1,"","Atlas",0)
+    assert folder_change(mut w,"fileTab",two,"","Atlas",1)
+    assert folder_change(mut w,"collapseFolder",1,"Atlas","",0)
+    let s = Chrome { tab_folders:true,session:w.session.clone(),page:true }
+    s.rebuild_tab_rows()
+    assert s.tab_rows.len() == 2 && s.tab_rows[0].count == 2 && s.sidebar_row(1) == 0 && s.sidebar_row(2) == 1
+    let search = build_search(s,Library {},false,1)
+    search.filter("atlas")
+    assert search.order.len() == 2
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let root = tab_scroll_id()
+    assert scene.rect_of(root.index(two)).is_none()
+    let .Some(header) = scene.rect_of(root.index(std.u64.MAX-1)) else { assert false; return }
+    let .Some(row) = scene.rect_of(root.index(three)) else { assert false; return }
+    let x = row.x+42.0
+    let y = row.y+13.0
+    let end = header.y+15.0
+    scene.input_with(mut s,.Move { x,y:end },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Down { x,y:end },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y:end },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "expandFolder" && s.outbox[0].id == 1
+    s.outbox.clear()
+    for drop in [false,true] {
+        scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(root.index(three).child("tools").child("tabFolderPicker")).is_some()
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x,y:end },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.over_folder == 1 && s.drag_tab == three && s.outbox.is_empty()
+        if drop { scene.input_with(mut s,.Up { x,y:end },draw_chrome,on_intent) }
+        else { scene.input_with(mut s,.Cancel,draw_chrome,on_intent); assert s.outbox.is_empty() }
+    }
+    assert s.outbox.len() == 1 && s.outbox[0].name == "fileTab" && s.outbox[0].id == three
+    assert w.edit_tab_folder(s.outbox[0]) && w.session.active == 1 && !w.session.tabs[0].folded
+    s.session = w.session.clone()
+    s.rebuild_tab_rows()
+    assert s.tab_rows.len() == 4 && s.sidebar_row(0) == 1 && s.sidebar_row(2) == 3
+    scene.close()
+}
+
+test "tab folders palette creates, backs out, renames and keeps private actions local" {
+    let w = restore([])
+    let s = Chrome { session:w.session.clone(),tab_folders:true,private_mode:true }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for step in [0u64,1u64] {
+        s.session = w.session.clone()
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let query = if step == 0 { "move tab to folder" } else { "rename tab folder" }
+        scene.input_with(mut s,.Commit { text:query.clone() },draw_chrome,on_intent)
+        assert s.palette.count() > 0
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.search.scope == 20+step && s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+        assert s.palette.query.value == query && s.palette.search.scope == 0
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        let name = if step == 0 { "Studio" } else { "Read later" }
+        scene.input_with(mut s,.Commit { text:name.clone() },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 1 && s.palette.row(0).source == 10
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && w.edit_tab_folder(s.outbox[1])
+        assert w.session.tabs[0].tab_folder == name && w.library.saved.is_empty() && w.library.history.is_empty()
+        s.outbox.clear()
+    }
+    scene.close()
+}
+
+test "tab folders separate heading actions from tab moves and keep the exact match first" {
+    let w = restore([])
+    let two = w.session.open(false)
+    let three = w.session.open(false)
+    assert folder_change(mut w,"fileTab",1,"","Workshop",0)
+    assert folder_change(mut w,"fileTab",two,"","Work",0)
+    let s = Chrome { tab_folders:true,session:w.session.clone() }
+    let .Some(target) = s.tab_filing(three) else { assert false; return }
+    let search = Search { scope:20,can_file_tabs:true,filing_tab:move target }
+    search.filter("work")
+    assert search.order.len() == 2 && search.result(0).title == "Work"
+    assert w.edit_tab_folder(Request { name:"fileTab",id:three,value:search.result(0).url.clone() })
+    assert w.session.valid() && w.session.tabs[2].tab_folder == "Work"
+    s.session = w.session.clone()
+    let .Some(group) = s.tab_filing(two) else { assert false; return }
+    search.filing_tab = move group
+    search.scope = 22
+    search.filter("")
+    assert search.order.len() == 3 && search.result(0).command == "newInFolder" && search.result(2).command == "ungroupTabs"
+    search.filter("rename")
+    assert search.order.len() == 1 && search.result(0).command == "renameTabFolder"
+    search.scope = 21
+    search.filter("Workshop")
+    assert search.order.is_empty()
+    search.filter("WORK")
+    assert search.order.len() == 1 && w.edit_tab_folder(Request { name:"renameFolder",id:two,value:search.result(0).url.clone() })
+    assert w.session.tabs[2].tab_folder == "WORK"
+    s.sign_in = true
+    assert s.tab_filing(three).is_none()
+}
+
+test "tab folders project a bounded viewport across twenty thousand tabs and protect the budget" {
+    let w = Window {}
+    for i in 0..20000 {
+        let group = i/100
+        w.session.tabs.push(Tab { id:i+1,tab_folder:"Project $group",folded:group%2 == 0 })
+    }
+    w.session.next = 20001
+    w.session.active = 19901
+    assert w.session.valid() && !folder_change(mut w,"newInFolder",19901,"Project 199","",0)
+    let s = Chrome { session:move w.session,tab_folders:true }
+    s.rebuild_tab_rows()
+    assert s.tab_rows.len() == 10200 && s.sidebar_row(99) == 0 && s.sidebar_row(100) == 2
+    assert s.sidebar_row(19999) == 10199 && s.sidebar_row(19899) == 10098
+    let rows = tab_range(s.tab_rows.len(),10199,600.0)
+    assert rows.end == 10200 && rows.end-rows.start <= 24
+}

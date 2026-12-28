@@ -51,7 +51,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
-    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.90 Safari/605.1.15"))
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.91 Safari/605.1.15"))
         throw Error("browser identity");
     const writing = stage === "storage-write";
     const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
@@ -310,7 +310,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             agent = self.headers.get("User-Agent", "")
-            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.90 Safari/605.1.15"):
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.91 Safari/605.1.15"):
                 return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
@@ -329,7 +329,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == ads and name == "pin-external":
             data = b"<!doctype html><title>ready-pin-external</title>"
         elif stage == "queued" and host == origin:
-            data = EDITOR if name in ("source", "pin-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
+            data = EDITOR if name in ("source", "pin-editor", "folder-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
             if stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
@@ -538,6 +538,7 @@ def main():
     expected[("queued", "site", "little-discard")] = 1
     expected[("queued", "site", "little-attachment")] = 1
     expected[("queued", "site", "pin-editor")] = 1
+    expected[("queued", "site", "folder-editor")] = 1
     expected[("queued", "target", "pin-external")] = 1
     expected[("queued", "site", "selected")] = 1
     expected[("queued", "site", "restore")] = 1

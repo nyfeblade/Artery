@@ -47,6 +47,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 20 { "Find a folder or type a new name" }
+        else if p.search.scope == 22 { "Filter folder actions" }
+        else if p.search.scope == 21 { "Enter a new folder name" }
         else if p.search.scope == 19 { "Find a folder or type a new path" }
         else if p.search.scope == 2 && !p.search.folder.is_empty() { "Search this folder" }
         else if p.search.scope == 2 && p.search.folders { "Search bookmarks and folders" }
@@ -107,6 +110,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             if p.search.scope == 6 && !p.site_message.is_empty() && total > 0 {
                 v.text_box("outcome",p.site_message,.Fill,.Fixed(20.0),muted)
                 v.describe_live_polite()
+            } else if p.search.scope >= 20 && p.search.scope <= 22 {
+                let subject = if p.search.scope == 20 { p.search.filing_tab.title.clone() } else { p.search.filing_tab.previous.clone() }
+                v.text_box("subject",subject,.Fill,.Fixed(18.0),muted)
             } else if p.search.scope == 19 || !p.search.folder.is_empty() {
                 let where = if p.search.folder.is_empty() { "Bookmarks" } else { folder_label(p.search.folder) }
                 let title = p.search.filing.title
@@ -118,6 +124,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             let selected = p.row(at-1)
             let verb = if selected.command == "enterFolder" { "Open" }
                 else if selected.command == "queueFolder" { "Queue" }
+                else if selected.command == "tabFolderPicker" || selected.command == "renameTabFolder" { "Continue" }
+                else if selected.command == "fileTab" { "Move" }
+                else if selected.command == "renameFolder" { "Rename" }
                 else if selected.command == "fileBookmark" { "Choose folder" }
                 else if selected.command == "moveBookmark" { "Move" }
                 else if selected.command == "openProfile" { "Switch" }
@@ -152,7 +161,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
-            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 && (selected.source != 9 || (!nested && p.search.can_queue_folder(selected))) {
+            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 && selected.source != 10 && (selected.source != 9 || (!nested && p.search.can_queue_folder(selected))) {
                 v.text("more","Actions  ⌘K",muted)
                 v.on_click(pick(.More))
             }
@@ -196,6 +205,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.showing_closed { "No matching closed tabs" }
                         else if p.search.queued && p.search.queued_rows.is_empty() { "⌘-click a link to load it later" }
                         else if p.search.queued { "No matching queued tabs" }
+                        else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
+                        else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
                         else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
                         else if p.search.scope == 2 && p.query.value.is_empty() { "Press ⌘D on a page to bookmark it" }

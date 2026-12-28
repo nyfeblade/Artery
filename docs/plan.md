@@ -150,6 +150,8 @@ Version 0.89.0 adds [Auto Side Trips](blood-host.md#auto-side-trips-for-pins) as
 
 Version 0.90.0 adds [Little Artery](blood-host.md#little-artery) for external web links. The [windowless checks](blood-host.md#090-verification) cover profile ownership, toolbar actions, live page adoption and dismissal. Verify Launch Services, keyboard focus and window behavior separately with approval.
 
+Version 0.91.0 adds [tab folders](blood-host.md#tab-folders) to the Blood sidebar. The [checks](blood-host.md#091-verification) cover grouped tab order, private actions, workspace transfer, rewind, profile persistence and an editor that stays live through collapse. Test trackpad drags on a scrolled sidebar, keyboard focus and spoken labels on the next approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

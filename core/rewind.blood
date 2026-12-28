@@ -29,6 +29,7 @@ priv fn same_tabs(a: Vec<Tab>, b: Vec<Tab>) -> bool {
     if a.len() != b.len() { return false }
     for i in 0..a.len() {
         if a[i].id != b[i].id || a[i].pinned != b[i].pinned ||
+            a[i].tab_folder != b[i].tab_folder || a[i].folded != b[i].folded ||
             a[i].url != b[i].url || a[i].home_url != b[i].home_url || a[i].pin_trips != b[i].pin_trips { return false }
     }
     true
@@ -167,6 +168,9 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
         } else if tab.pinned {
             extra_pins.push(move tab)
         } else if live_ids.contains(id) || !tab.url.is_empty() {
+            // Later tabs survive independently of the restored layout.
+            tab.tab_folder = ""
+            tab.folded = false
             snap.tabs.push(move tab)
         }
     }
@@ -208,12 +212,10 @@ pub fn Session.has_unpinned_below(s: Session, anchor_id: u64) -> bool {
 
 pub fn Session.can_move_tab(s: Session, id: u64, earlier: bool) -> bool {
     let .Some(pos) = s.index(id) else { return false }
-    if earlier {
-        if pos == 0 { return false }
-        return s.tabs[pos-1].pinned == s.tabs[pos].pinned
-    }
-    if pos+1 >= s.tabs.len() { return false }
-    s.tabs[pos+1].pinned == s.tabs[pos].pinned
+    if (earlier && pos == 0) || (!earlier && pos+1 >= s.tabs.len()) { return false }
+    let side = if earlier { pos-1 } else { pos+1 }
+    s.tabs[side].pinned == s.tabs[pos].pinned &&
+        (s.tabs[pos].tab_folder.is_empty() || s.tabs[side].tab_folder == s.tabs[pos].tab_folder)
 }
 
 pub fn Window.move_tab(mut w: Window, id: u64, earlier: bool) -> bool {
@@ -221,7 +223,10 @@ pub fn Window.move_tab(mut w: Window, id: u64, earlier: bool) -> bool {
     let .Some(pos) = w.session.index(id) else { return false }
     w.record_rewind(if earlier { "move tab up" } else { "move tab down" })
     let target = if earlier { pos-1 } else { pos+1 }
-    w.session.tabs.swap(pos,target)
+    if w.session.tabs[pos].tab_folder.is_empty() && !w.session.tabs[target].tab_folder.is_empty() {
+        target = if earlier { w.session.folder_start(target) } else { w.session.folder_end(target)-1 }
+    }
+    w.session.slide(pos,target)
     w.tabs_revision += 1
     true
 }
@@ -241,7 +246,7 @@ pub fn Session.can_sort_by_domain(s: Session) -> bool {
     let previous = tab_domain_key(s.tabs[first])
     for i in (first+1)..s.tabs.len() {
         let key = tab_domain_key(s.tabs[i])
-        if previous > key { return true }
+        if s.tabs[i-1].tab_folder == s.tabs[i].tab_folder && previous > key { return true }
         previous = move key
     }
     false
@@ -256,8 +261,12 @@ pub fn Window.sort_tabs_by_domain(mut w: Window) -> bool {
     // original order so duplicate URLs and blank tabs never trade places.
     let keys:Vec<str> = []
     let ordered = true
+    // A fixed-width prefix keeps each run in place (at most 20,000 tabs).
+    let segment = 100000u64
     for i in first..w.session.tabs.len() {
-        let key = tab_domain_key(w.session.tabs[i])
+        if i > first && w.session.tabs[i-1].tab_folder != w.session.tabs[i].tab_folder { segment += 1 }
+        let domain = tab_domain_key(w.session.tabs[i])
+        let key = "$segment\t$domain"
         if i > first && keys[i-first-1] > key { ordered = false }
         keys.push(move key)
     }

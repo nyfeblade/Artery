@@ -1,4 +1,4 @@
-# Artery Blood 0.90.0 for macOS
+# Artery Blood 0.91.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,19 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Tab folders
+
+1. Hover over an unpinned tab and click the folder icon, or choose **Move Tab to Folder…** from **Browse** or **⌘K**. Type a name and select **Create**. Pick an existing folder to move the tab there instead.
+2. Drag another tab onto the heading. The folder opens to show the new member. The active tab stays selected. Click a heading to collapse or expand it. The number shows how many tabs it contains. A red folder marks a collapsed group containing the active tab.
+3. Hover over the heading and click **…** to start a new tab inside it, rename the folder or ungroup its tabs. To take one tab out, use the folder icon on that tab. **Rewind Window** can undo a move, rename or ungroup.
+4. Search for the folder name in **⌘K** to find its tabs. To file a background tab without switching to it, select the tab result and press **⌘K** again for actions. Press Escape to go back.
+
+[Sidebar preview](results/blood-host/0.91/sidebar.png) · [Folder picker](results/blood-host/0.91/actions.png)
+
+Tab folders organize the open tabs in one workspace. They have one level and disappear when empty. A tab leaves its folder when you pin it or send it to another workspace. Reopening a closed page uses the folder name at the time it closed. **Sort Tabs by Domain** sorts each folder and each stretch of ungrouped tabs separately. Keyboard tab switching and the top tab strip keep the full tab order.
+
+Collapsing only changes the sidebar. Queued pages still wait for selection and Memory Saver still applies. Regular sessions save the folder names and collapse state. Private windows keep these changes in memory. To keep a link after closing the tab, save a bookmark.
 
 ## Bookmark folders
 
@@ -502,6 +515,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.91 verification
+
+Artery Blood 0.91.0 (build 76) adds [tab folders](#tab-folders). The sidebar and picker previews are headless Blood UI renders with sample tabs. The site area is empty.
+
+- [Core and helper checks](results/blood-host/0.91/core.log) cover 244 tests on each runner, 17 Python helper tests, lint and the public C interface. Simulated input covers filing, cancelling a drag, clicking a heading, searching and renaming. A synthetic 20,000-tab session verifies row mapping and the viewport bound. This measures neither loaded pages nor frame rate.
+- [Windowless WebKit checks](results/blood-host/0.91/detached.log) kept the original editor view, draft, selection and scroll through grouping, collapse, rename and expansion. The local server received one editor request and zero requests for the queued neighbor. Two synthetic profiles reopened with separate state.
+- [Host linkage](results/blood-host/0.91/linkage.txt) records the local build. Physical drags, menu focus and VoiceOver in a visible window still need a separate approved run.
 
 ## 0.90 verification
 

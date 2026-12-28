@@ -1,0 +1,135 @@
+namespace artery
+
+// A folder is a contiguous run of ordinary tabs. Keep the real order for
+// keyboard navigation, splits and session restore. No second list of IDs.
+@derive(std.Json)
+pub struct TabFolderEdit {
+    before:str = ""
+    after:str = ""
+    anchor:u64 = 0
+}
+
+pub fn valid_tab_folder(name:str) -> bool {
+    if !valid_space_name(name) || name.trim() != name { return false }
+    for c in name.chars() {
+        if (c >= 128 && c <= 159) || (c >= 8232 && c <= 8238) || (c >= 8294 && c <= 8297) { return false }
+    }
+    true
+}
+
+fn Session.valid_tab_folders(s:Session) -> bool {
+    let seen = Set.new<str>()
+    for i in 0..s.tabs.len() {
+        let tab = s.tabs[i]
+        if tab.tab_folder.is_empty() {
+            if tab.folded { return false }
+        } else if tab.pinned { return false }
+        else if i > 0 && tab.tab_folder == s.tabs[i-1].tab_folder {
+            if tab.folded != s.tabs[i-1].folded { return false }
+        } else if !valid_tab_folder(tab.tab_folder) || !seen.insert(std.text.ascii_lower_str(tab.tab_folder)) { return false }
+    }
+    true
+}
+
+fn Session.slide(mut s:Session,from_pos:u64,to_pos:u64) {
+    let i = from_pos
+    while i < to_pos { s.tabs.swap(i,i+1); i += 1 }
+    while i > to_pos { s.tabs.swap(i,i-1); i -= 1 }
+}
+
+fn Session.folder_start(s:Session,pos:u64) -> u64 {
+    let i = pos
+    while i > 0 && s.tabs[i-1].tab_folder == s.tabs[pos].tab_folder { i -= 1 }
+    i
+}
+
+fn Session.folder_end(s:Session,pos:u64) -> u64 {
+    let i = pos+1
+    while i < s.tabs.len() && s.tabs[i].tab_folder == s.tabs[pos].tab_folder { i += 1 }
+    i
+}
+
+priv fn Session.find_tab_folder(s:Session,name:str) -> Option<u64> {
+    let key = std.text.ascii_lower_str(name)
+    let i = 0u64
+    while i < s.tabs.len() {
+        if s.tabs[i].tab_folder.is_empty() { i += 1; continue }
+        if std.text.ascii_lower_str(s.tabs[i].tab_folder) == key { return .Some(i) }
+        i = s.folder_end(i)
+    }
+    .None
+}
+
+priv fn Session.set_folder(mut s:Session,first:u64,end:u64,name:str,folded:bool) {
+    for i in first..end {
+        if s.tabs[i].tab_folder != name { s.tabs[i].tab_folder = name.clone() }
+        s.tabs[i].folded = folded
+    }
+}
+
+fn Session.restore_folder(mut s:Session,name:str,folded:bool) {
+    let last = s.tabs.len()-1
+    if s.find_tab_folder(name) is .Some(first) {
+        let end = s.folder_end(first)
+        let current = s.tabs[first].tab_folder.clone()
+        let closed = s.tabs[first].folded
+        s.slide(last,end)
+        s.set_folder(end,end+1,current,closed)
+    } else { s.set_folder(last,last+1,name,folded) }
+}
+
+priv fn Window.file_tab(mut w:Window,pos:u64,edit:TabFolderEdit) -> bool {
+    if edit.before == edit.after || (!edit.after.is_empty() && !valid_tab_folder(edit.after)) { return false }
+    let dest = if edit.before.is_empty() { pos } else { w.session.folder_end(pos)-1 }
+    if edit.anchor != 0 {
+        let .Some(first) = w.session.index(edit.anchor) else { return false }
+        if edit.after.is_empty() || w.session.tabs[first].tab_folder != edit.after { return false }
+        let end = w.session.folder_end(first)
+        dest = if pos < end { end-1 } else { end }
+        w.record_rewind("move tab to folder")
+        let start = w.session.folder_start(first)
+        w.session.set_folder(start,end,edit.after,false)
+    } else {
+        if !edit.after.is_empty() && w.session.find_tab_folder(edit.after).is_some() { return false }
+        w.record_rewind(if edit.after.is_empty() { "remove tab from folder" } else { "create tab folder" })
+    }
+    w.session.slide(pos,dest)
+    w.session.set_folder(dest,dest+1,edit.after,false)
+    true
+}
+
+pub fn Window.edit_tab_folder(mut w:Window,r:Request) -> bool {
+    if r.value.len() > 1024 { return false }
+    let change = std.json.decode_bytes<TabFolderEdit>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return false } }
+    let .Some(pos) = w.session.index(r.id) else { return false }
+    if w.session.tabs[pos].pinned || w.session.tabs[pos].tab_folder != change.before { return false }
+    if r.name == "fileTab" {
+        if !w.file_tab(pos,change) { return false }
+    } else {
+        if change.before.is_empty() || change.anchor != 0 || (r.name != "renameFolder" && !change.after.is_empty()) { return false }
+        let start = w.session.folder_start(pos)
+        let end = w.session.folder_end(pos)
+        let folded = w.session.tabs[pos].folded
+        if r.name == "collapseFolder" || r.name == "expandFolder" {
+            if folded == (r.name == "collapseFolder") { return false }
+            w.session.set_folder(start,end,change.before,!folded)
+        } else if r.name == "newInFolder" {
+            if w.total_tabs() >= 20000 || w.session.next >= std.u64.MAX/2 { return false }
+            w.record_rewind("new tab in folder")
+            let _ = w.session.open(false)
+            let last = w.session.tabs.len()-1
+            w.session.slide(last,end)
+            w.session.set_folder(start,end+1,change.before,false)
+        } else if r.name == "ungroupTabs" {
+            w.record_rewind("ungroup tabs")
+            w.session.set_folder(start,end,"",false)
+        } else if r.name == "renameFolder" {
+            if !valid_tab_folder(change.after) || change.after == change.before { return false }
+            if w.session.find_tab_folder(change.after) is .Some(i) { if i != start { return false } }
+            w.record_rewind("rename tab folder")
+            w.session.set_folder(start,end,change.after,folded)
+        } else { return false }
+    }
+    w.tabs_revision += 1
+    true
+}
