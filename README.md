@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.92.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.93.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -169,7 +169,7 @@ Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch 
 
 In **Sidebar**, the borderless address and navigation controls sit above the page. The bar uses the site’s theme color or its page background. Sites with a separate header or a gradient can still show a color change at the edge. Increase Contrast keeps the bar neutral. Click the address or press **⌘L** for the full URL.
 
-The first six pinned tabs stay above **New tab**. Additional pins appear first in the scrolling list. Choose **Pin Tab** or **Unpin Tab** from **•••**. Artery remembers [the pinned site’s icon](docs/blood-host.md#site-icons) across restarts and keeps it when you follow links. Open an older pin at its home page once to collect the icon. A small pin appears when the site has no usable icon. Sleeping tabs stay asleep.
+The first six pinned tabs stay above **New tab**. Additional pins appear first in the scrolling list. Choose **Pin Tab** or **Unpin Tab** from **•••**. Artery remembers [the pinned site’s icon](docs/blood-host.md#site-icons) across restarts and keeps it when you follow links. It prefers scalable favicons and renders them at 32 pixels for a 16-point Retina tile icon. Open an older pin at its home page once to collect the icon. A small pin appears when the site has no usable icon. Sleeping tabs stay asleep.
 
 Pages reach the window edges beside or below the controls. Open **•••** for the Blood UI menu. Use ↑ and ↓ to move, Return to choose and Escape or an outside click to close. The system menu bar remains native.
 

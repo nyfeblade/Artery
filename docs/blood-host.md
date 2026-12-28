@@ -1,4 +1,4 @@
-# Artery Blood 0.92.0 for macOS
+# Artery Blood 0.93.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -219,7 +219,9 @@ Hover over a tab to reveal its pin and close controls, or drag a tab up to **Pin
 
 Artery keeps the home page’s icon on a pin when you follow links. Choose **Set Pin Home Here** to change both the home and its artwork. For a pin from an older version, open its home page once. If the site has no usable icon, the tile shows a small pin. Ordinary tabs can show a globe. Always check the address because websites supply the artwork.
 
-Regular profiles save up to 48 [pin images](../core/pin_art.blood) per window across workspaces. The session stores 40 × 40 pixels with the pin ID and origin. Loading a saved image never wakes the tab. Private windows keep their icons in memory. Unpinning drops the saved image at the next checkpoint. Bookmarks do not include image data.
+Regular profiles save up to 48 [pin images](../core/pin_art.blood) per window across workspaces. The session stores 32 × 32 pixels with the pin ID and origin. Older 40 × 40 images still display. Opening the pin’s home page refreshes the image when Artery finds a usable source. Loading a saved image never wakes the tab. Private windows keep their icons in memory. Unpinning drops the saved image at the next checkpoint. Bookmarks do not include image data.
+
+Pins and tab rows use 16-point icons. On a 2× display, each pixel of a saved 32 × 32 image maps to one screen pixel. Artery tries a declared SVG favicon first, then looks for the closest adequate bitmap size. It checks the decoded dimensions and keeps looking when a site supplies a smaller image. A small bitmap can still look soft if the site offers nothing larger.
 
 The [icon reader](../native/site_icons.blood) runs in an isolated WebKit world. It ranks up to 32 declarations, tries up to four distinct favicons or Apple touch icons, and skips broken or transparent images. Pins can also try `/favicon.ico` and `/apple-touch-icon.png` on the home site. It accepts embedded and same-origin images, omits credentials and referrers, and blocks redirects. A site with only third-party icons or icons requiring a login may show the fallback. The site can observe icon requests and WebKit can cache responses.
 
@@ -517,6 +519,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.93 verification
+
+Artery Blood 0.93.0 (build 78) improves [favicon selection and rendering](#site-icons).
+
+- [Core and helper checks](results/blood-host/0.93/core.log) cover 248 tests per runner, 17 Python checks, lint and the public C interface. The six tile positions align to whole pixels in light and dark modes. The old cache size remains readable.
+- [Windowless checks](results/blood-host/0.93/detached.log) rendered a 16-unit SVG with 32 alternating black and white columns. All 1,024 pixels matched after decoding, restoring the cached icon and drawing the 2× sidebar. The local server checked which files WebKit requested when an ICO preceded an SVG, when multiple PNG sizes were available and when a 32-pixel declaration supplied only 16 pixels.
+- [Host linkage](results/blood-host/0.93/linkage.txt) records the local build. A physical display change and the native window at 1× remain unverified.
 
 ## 0.92 verification
 

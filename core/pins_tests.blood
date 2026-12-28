@@ -202,7 +202,7 @@ test "pinned icons stay with their original home and workspace and never replace
     let pin = w.session.tabs[0].clone()
     assert pin.pin_origin() == "https://first.test:8443"
     let rgba = ""
-    for _ in 0..2133 { rgba.push("////") }
+    for _ in 0..1365 { rgba.push("////") }
     rgba.push("/w==")
     assert !w.remember_image(pin,link,"bad")
     assert !w.remember_image(pin,"https://first.test:9443/a",rgba.clone())
@@ -227,7 +227,7 @@ test "pinned icons stay with their original home and workspace and never replace
 test "pinned icons ignore duplicate, malformed and foreign records and stay bounded" {
     let w = restore([])
     let rgba = ""
-    for _ in 0..2133 { rgba.push("////") }
+    for _ in 0..1365 { rgba.push("////") }
     rgba.push("/w==")
     for i in 1..51 {
         if i > 1 { let _ = w.session.open(true) }
@@ -243,4 +243,54 @@ test "pinned icons ignore duplicate, malformed and foreign records and stay boun
     w.pin_art.push(move extra)
     w.trim_images()
     assert w.pin_art.len() == 46 && w.pin_art[0].id == 5
+}
+
+test "pinned icons land on exact Retina pixels in all six tile positions" {
+    let s = Chrome { page:true }
+    for i in 1..7 {
+        let id = s.session.open(false)
+        s.session.pin(id)
+        s.tab_images.push(TabImage { id,ticket:0,image:ui.ImageId { raw:i.to_u32() } })
+    }
+    let scene = ui.Scene.open<Intent>(512,921.0,557.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let grid = ui.key("window").child("root").child("sidebar").child("pins")
+    for dark in [false,true] {
+        s.look.dark = dark
+        s.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        for i in 0..6 {
+            let key = grid.index(i/3).index(i+1)
+            let .Some(tile) = scene.rect_of(key) else { assert false; return }
+            let .Some(mark) = scene.rect_of(key.child("site").child("icon")) else { assert false; return }
+            assert mark.w*2.0 == 32.0 && mark.h == mark.w
+            assert mark.x == tile.x+25.0 && mark.y == tile.y+13.0
+            assert mark.x.to_u64().to_f32() == mark.x && mark.y.to_u64().to_f32() == mark.y
+        }
+    }
+    scene.close()
+}
+
+test "pinned icons keep the previous thumbnail until a fresh home image replaces it" {
+    let w = restore([])
+    let link = "https://example.test/"
+    assert w.session.update(1,link,"Example")
+    w.session.pin(1)
+    let pin = w.session.tabs[0].clone()
+    let old = ""
+    for _ in 0..2133 { old.push("////") }
+    old.push("/w==")
+    w.pin_art.push(PinArtwork { id:1,origin:pin.pin_origin(),pixels:old.clone() })
+    w.trim_images()
+    assert w.pin_image(pin) == .Some(0) && pin_image_side(6400) == 40
+    assert !w.remember_image(pin,link,move old)
+    let current = ""
+    for _ in 0..1365 { current.push("////") }
+    current.push("/w==")
+    assert w.remember_image(pin,link,move current)
+    w.trim_images()
+    assert w.pin_art.len() == 1 && w.pin_art[0].pixels.len() == 5464
+    assert pin_image_side(4096) == 32 && pin_image_side(4095) == 0 && pin_image_side(4097) == 0
 }

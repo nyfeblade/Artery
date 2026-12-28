@@ -54,7 +54,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
-    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.92 Safari/605.1.15"))
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.93 Safari/605.1.15"))
         throw Error("browser identity");
     const writing = stage === "storage-write";
     const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
@@ -288,19 +288,36 @@ class Fixture(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path.startswith("/icon-") or self.path == "/favicon.ico":
             path = self.path[1:]
-            bad = host != origin or self.headers.get("Referer") or (path.endswith((".png", ".svg", ".ico")) and self.headers.get("Cookie"))
+            bad = host != origin or self.headers.get("Referer") or (path.partition("?")[0].endswith((".png", ".svg", ".ico")) and self.headers.get("Cookie"))
             with self.server.lock:
                 self.server.hits["icons", "unexpected" if bad else "site", path] += 1
             mime = "text/html"
-            if path == "icon-bad.png":
+            if path == "icon-lines.svg?v=2":
+                mime = "image/svg+xml"
+                lines = "".join(f'<rect x="{i}" width="1" height="32" fill="black"/>' for i in range(0, 32, 2))
+                data = ('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 32 32">'
+                        f'<rect width="32" height="32" fill="white"/>{lines}</svg>').encode()
+            elif path == "icon-16.png":
+                mime, data = "image/png", Path("native/Art/Icon/Split 16.png").read_bytes()
+            elif path == "icon-32.png":
+                mime, data = "image/png", ICON_PNG
+            elif path == "icon-bad.png":
                 mime, data = "image/png", b"corrupt"
             elif path == "favicon.ico":
                 mime, data = "image/x-icon", ICON_ICO
             elif path == "icon-mark.svg":
                 mime = "image/svg+xml"
                 data = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect fill="#dc1f3a" width="32" height="32"/></svg>'
-            elif path in ("icon-ranked", "icon-root", "icon-inline"):
+            elif path in ("icon-ranked", "icon-root", "icon-inline", "icon-retina", "icon-raster", "icon-small"):
                 links = {
+                    "icon-retina": '<link rel="icon" sizes="any" href="/icon-unused.ico">'
+                                   '<link rel="icon" href="/icon-lines.svg?v=2" type="image/svg+xml">'
+                                   '<link rel="apple-touch-icon" sizes="180x180" href="/icon-unused.png">',
+                    "icon-raster": '<link rel="icon" sizes="16x16" href="/icon-unused.png">'
+                                   '<link rel="icon" sizes="64x64" href="/icon-unused-large.png">'
+                                   '<link rel="icon" sizes="32x32" href="/icon-32.png">',
+                    "icon-small": '<link rel="icon" sizes="32x32" href="/icon-16.png">'
+                                  '<link rel="apple-touch-icon" href="/icon-32.png">',
                     "icon-ranked": '<link rel="icon" sizes="32x32" href="/icon-bad.png">'
                                    '<link rel="icon" href="/icon-bad.png">'
                                    '<link rel="apple-touch-icon" href="/icon-mark.svg">',
@@ -345,7 +362,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             agent = self.headers.get("User-Agent", "")
-            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.92 Safari/605.1.15"):
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.93 Safari/605.1.15"):
                 return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
@@ -555,6 +572,9 @@ def main():
     expected[("canvas-notes", "site", "")] = 2
     for path in ("icon-ranked", "icon-root", "icon-inline", "icon-mark.svg", "favicon.ico"):
         expected["icons", "site", path] = 1
+    for path in ("icon-retina", "icon-raster", "icon-small", "icon-lines.svg?v=2", "icon-16.png"):
+        expected["icons", "site", path] = 1
+    expected["icons", "site", "icon-32.png"] = 2
     expected["icons", "site", "icon-bad.png"] = 3
     for stage in SHADOW:
         expected[(stage, "site", "")] = 3

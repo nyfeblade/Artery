@@ -83,8 +83,9 @@ pub fn Desktop.remove_tab_image(mut d:Desktop,i:u64) needs { ui.WindowHost } {
 }
 
 pub fn Desktop.add_tab_image(mut d:Desktop,id:u64,ticket:u64,rgba:[u8]) -> bool needs { ui.WindowHost } {
-    if id == 0 || rgba.len() != 40*40*4 || d.state.tab_images.len() >= 128 { return false }
-    let image = d.shell.upload_image(rgba,40,40)
+    let side = pin_image_side(rgba.len())
+    if id == 0 || side == 0 || d.state.tab_images.len() >= 128 { return false }
+    let image = d.shell.upload_image(rgba,side,side)
     if image.is_none() { return false }
     d.state.tab_images.push(TabImage { id,ticket,image })
     d.state.revision += 1
@@ -134,7 +135,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
         let key = v.scope_id()
         v.row("site",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
             if !icon.is_none() {
-                v.image("icon",ui.Size { w:19.0,h:19.0 },icon)
+                v.image("icon",ui.Size { w:site_icon_points(),h:site_icon_points() },icon)
             } else {
                 v.system_symbol("pin","pin.fill",18.0,14.0,1,.Color(t.tone(0.64)))
             }

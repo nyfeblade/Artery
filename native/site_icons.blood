@@ -7,7 +7,22 @@ fn icon_source() -> str {
     r#"
     if (!['http:', 'https:'].includes(location.protocol)) return null;
     const links = document.querySelectorAll('link[rel~="icon" i][href],link[rel~="apple-touch-icon" i][href],link[rel~="apple-touch-icon-precomposed" i][href]');
+    // Pins and tab rows occupy 16 points. Produce one pixel per device
+    // pixel at 2x. 'any' on a multi-frame ICO does not mean vector.
+    const side = 32;
     const choices = new Map();
+    function priority(link) {
+        const vector = link.type.toLowerCase() === 'image/svg+xml' ||
+            /^data:image\/svg\+xml\b/i.test(link.href) || /\.svg(?:[?#]|$)/i.test(link.href);
+        const touch = link.rel.toLowerCase().includes('apple-touch-icon');
+        if (vector) return touch ? 650 : 1000;
+        const sizes = link.sizes.value.slice(0,512).split(/\s+/).map(size => /^(\d+)x\1$/i.exec(size))
+            .filter(Boolean).map(match => Number(match[1])).filter(n => n > 0);
+        const fit = Math.min(...sizes.filter(n => n >= side));
+        if (Number.isFinite(fit)) return (touch ? 600 : 900) - Math.min(150,fit-side);
+        if (sizes.length) return 100 + Math.max(...sizes);
+        return touch ? 400 : 700;
+    }
     function offer(href, rank) {
         if (!href || href.length > 180000) return;
         let url;
@@ -19,9 +34,9 @@ fn icon_source() -> str {
     }
     for (let i = 0; i < Math.min(links.length, 32); ++i) {
         const link = links[i];
-        if (!link.getAttribute('href').trim() || (link.media && !matchMedia(link.media).matches)) continue;
-        offer(link.href, (link.rel.toLowerCase().includes('apple-touch-icon') ? 0 : 4)
-            + (/\b(32|40|48|64)x|any/i.test(link.sizes.value) ? 2 : 0) + (link.href.startsWith('data:') ? 1 : 0));
+        if (link.href.length > 180000 || !link.getAttribute('href').trim() ||
+            (link.media && !matchMedia(link.media).matches)) continue;
+        offer(link.href,priority(link));
     }
     const candidates = [...choices].sort((a,b) => b[1]-a[1]).slice(0,4);
     choices.clear();
@@ -45,26 +60,38 @@ fn icon_source() -> str {
         if (!bytes) return;
         const blob = new Blob(chunks,{type});
         const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 40;
+        canvas.width = canvas.height = side;
         const context = canvas.getContext('2d');
-        let image;
+        context.imageSmoothingQuality = 'high';
+        const vector = type === 'image/svg+xml';
+        let image, src, resolution;
         try {
-            image = await createImageBitmap(blob,{resizeWidth:40,resizeHeight:40});
-            context.drawImage(image,0,0,40,40);
-        } catch {
-            // Some WebKit decoders need an image element for SVG or ICO.
-            const src = URL.createObjectURL(blob);
-            try {
-                const element = new Image(40,40);
-                element.src = src;
-                await element.decode();
-                context.drawImage(element,0,0,40,40);
-            } finally { URL.revokeObjectURL(src); }
-        } finally { image?.close(); }
-        const rgba = context.getImageData(0,0,40,40).data;
-        if (rgba.some((v,i) => i%4 === 3 && v > 0)) return btoa(String.fromCharCode(...rgba));
+            // Drawing SVG from the element preserves paths until the final
+            // canvas size. An intermediate bitmap can freeze a 16px raster.
+            if (!vector) {
+                try { image = await createImageBitmap(blob); } catch {}
+            }
+            if (!image) {
+                src = URL.createObjectURL(blob);
+                image = new Image(side,side);
+                image.src = src;
+                await image.decode();
+            }
+            const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+            if (!w || !h || signal.aborted) return;
+            resolution = vector ? side : Math.min(w,h);
+            const scale = side / Math.max(w,h);
+            const width = Math.max(1,Math.round(w*scale)), height = Math.max(1,Math.round(h*scale));
+            context.drawImage(image,Math.floor((side-width)/2),Math.floor((side-height)/2),width,height);
+        } finally {
+            if (src) URL.revokeObjectURL(src);
+            else image?.close();
+        }
+        const rgba = context.getImageData(0,0,side,side).data;
+        if (rgba.some((v,i) => i%4 === 3 && v > 0)) return {resolution,rgba};
     }
 
+    let best;
     const end = performance.now()+4200;
     for (const href of choices.keys()) {
         const remaining = end-performance.now();
@@ -74,9 +101,11 @@ fn icon_source() -> str {
         try {
             const timeout = new Promise(resolve => { timer = setTimeout(resolve,Math.min(1400,remaining)); });
             const pixels = await Promise.race([read(href,controller.signal),timeout]);
-            if (pixels) return pixels;
+            if (pixels && (!best || pixels.resolution > best.resolution)) best = pixels;
+            if (best && best.resolution >= side) break;
         } catch {} finally { clearTimeout(timer); controller.abort(); }
     }
+    if (best) return btoa(String.fromCharCode(...best.rgba));
     return pinned ? null : '-';
     "#
 }
@@ -99,10 +128,10 @@ fn icon_result(target:Cocoa,value:u64,error:u64) -> u64 needs { Apple } {
     if !Apple.kind(text,Apple.string_class()) { return 1 }
     let length = Apple.length(text,4)
     if length == 1 && read_string(text,1) == "-" { return 2 }
-    if length != 8536 { return 1 }
+    if length != pin_text_size() { return 1 }
     let .Some(data) = Apple.decode_icon(Apple.alloc(Apple.data_class()),text,0) else { return 1 }
     defer Apple.release(data)
-    if Apple.byte_count(data) != 6400 { return 1 }
+    if Apple.byte_count(data) != pin_byte_count() { return 1 }
     Apple.attach(target,Apple.selector(c"arteryIconPixels"),data,1)
     Apple.attach(target,Apple.selector(c"arteryIconText"),text,1)
     3
@@ -197,16 +226,17 @@ fn Desktop.icon_tabs(d:Desktop,width:f32,height:f32) -> Vec<u64> {
 }
 
 priv fn Desktop.upload_icon(mut d:Desktop,id:u64,ticket:u64,data:Cocoa) needs { Apple,ui.WindowHost } {
-    if !d.state.tab_image(id).is_none() || Apple.byte_count(data) != 6400 { return }
-    let rgba = Vec.filled<u8>(6400,0)
-    Apple.copy_bytes(data,mut rgba.slice_mut(0,6400),6400)
+    let size = Apple.byte_count(data)
+    if !d.state.tab_image(id).is_none() || pin_image_side(size) == 0 { return }
+    let rgba = Vec.filled<u8>(size,0)
+    Apple.copy_bytes(data,mut rgba.slice_mut(0,size),size)
     let _ = d.add_tab_image(id,ticket,rgba)
 }
 
 // Zero is reserved for a restored pin texture. Its source is the pin
 // home in this window, independent of any parked or navigating renderer.
 priv fn Desktop.show_saved_icon(mut d:Desktop,art:PinArtwork) needs { Apple,ui.WindowHost } {
-    if !d.state.tab_image(art.id).is_none() || art.pixels.len() != 8536 { return }
+    if !d.state.tab_image(art.id).is_none() || !pin_text_size_valid(art.pixels.len()) { return }
     let text = apple_string(art.pixels)
     defer Apple.release(text)
     let .Some(data) = Apple.decode_icon(Apple.alloc(Apple.data_class()),text,0) else { return }
@@ -218,7 +248,7 @@ priv fn Surface.save_icon(mut page:Surface,mut w:Window,tab:Tab) -> bool needs {
     if !tab.pinned || (page.saved_icon_ticket == page.icon_ticket && w.pin_image(tab).is_some()) { return false }
     let .Some(text) = Apple.attached(page.observer,Apple.selector(c"arteryIconText")) else { return false }
     page.saved_icon_ticket = page.icon_ticket
-    w.remember_image(tab,page.address,read_string(text,8536))
+    w.remember_image(tab,page.address,read_string(text,pin_text_size()))
 }
 
 pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime } {

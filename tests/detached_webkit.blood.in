@@ -1966,7 +1966,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_media_and_inspector(app,loop_ref,local)
             check_engines_and_settings(app,loop_ref,local,profiles)
-            let pixels = check_pin_icons(app,loop_ref,local)
+            let pixels = check_pin_icons(app,loop_ref,local,profiles)
             check_profiles(profiles,pixels)
             check_history_controls(app,loop_ref,local,profiles)
             check_page_export(app,loop_ref,local,profiles)
@@ -2021,17 +2021,89 @@ priv fn prepare_icon_scene(mut b:NativeWindow) needs { Apple,ImeCheck,ui.WindowH
     b.slot = std.hot.box_new(Desktop { shell:move shell,scene:move scene,state:Chrome { session:move session } })
 }
 
-priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str) -> str
+// Round-trip a one-pixel SVG pattern through the actual pin cache, the
+// headless Blood renderer and the on-disk screenshot. Use no live profile.
+priv fn check_pin_pixels(data:Cocoa,root:str) needs { Apple,ImeCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let link = "https://lines.test/"
+    let w = restore([])
+    assert w.session.update(1,link,"Lines")
+    w.session.pin(1)
+    let tab = w.session.tabs[0].clone()
+    assert w.remember_image(tab,link,read_string(data,5464))
+    let b = detached_model(std.hot.box_new(move w),false)
+    prepare_icon_scene(mut b)
+    b.project_icons(true)
+    render_desktop(b.slot)
+    let path = "$root/../pin-retina.png"
+    let shot = std.hot.with_box<Desktop,bool>(b.slot) { d => d.shell.screenshot(path) }
+    close_keyboard(move b)
+    assert shot
+    let file = apple_string(path)
+    defer Apple.release(file)
+    let url = Apple.file_url(Apple.url_class(),file)
+    let .Some(source) = Apple.png_source(url,.None) else { assert false; return }
+    defer Apple.dispose(source)
+    let .Some(image) = Apple.png_image(source,0,.None) else { assert false; return }
+    defer Apple.dispose(image)
+    let width = Apple.image_w(image)
+    let height = Apple.image_h(image)
+    assert width == 2048 && height == 1280
+    let pixels = Vec.filled<u8>(width*height*4,0)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(context) = Apple.bitmap(mut pixels.slice_mut(0,width*height*4),width,height,8,width*4,space,1)
+        else { assert false; return }
+    Apple.draw_bitmap(context,Rect { x:0.0,y:0.0,w:width.to_f64(),h:height.to_f64() },image)
+    Apple.dispose(context)
+    // First tile is 66 × 42 points at (12,45). Its centered 16pt image
+    // starts at (37,58), or (74,116) in the 2x screenshot.
+    let matched = 0u64
+    for y in 116..148 {
+        for x in 74..106 {
+            let offset = (y*width+x)*4
+            let expected = if x%2 == 0 { 0u8 } else { 255u8 }
+            if pixels[offset] == expected && pixels[offset+1] == expected && pixels[offset+2] == expected {
+                matched += 1
+            }
+        }
+    }
+    std.sys.Stdio.eprintln("Retina sidebar matched $matched of 1024 stripe pixels")
+    assert matched == 1024
+    std.sys.Stdio.eprintln("PASS restored Retina pin preserved every black and white pixel in the headless 2x sidebar screenshot")
+}
+
+priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str,root:str) -> str
     needs { Apple,ImeCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = detached_model(std.hot.box_new(restore([])),false)
     let j = b.make_view(1,Rect { x:0.0,y:0.0,w:700.0,h:500.0 })
     let view = b.pages[j].view
     let observer = b.pages[j].observer
+    read_fixture(app,loop_ref,view,base,"icon-retina")
+    assert probe_pin_icon(app,loop_ref,view,observer,true) == 3
+    let .Some(lines) = Apple.attached(observer,Apple.selector(c"arteryIconPixels")) else { assert false; return "" }
+    let stripe = Vec.filled<u8>(4096,0)
+    Apple.copy_bytes(lines,mut stripe.slice_mut(0,4096),4096)
+    let sharp = 0u64
+    for p in 0..1024 {
+        if stripe[p*4+3] == 255 && stripe[p*4] == (if p%2 == 0 { 0 } else { 255 }) { sharp += 1 }
+    }
+    std.sys.Stdio.eprintln("SVG stripe test matched $sharp of 1024 pixels")
+    assert sharp == 1024
+    let .Some(encoded) = Apple.attached(observer,Apple.selector(c"arteryIconText")) else { assert false; return "" }
+    check_pin_pixels(encoded,root)
+    read_fixture(app,loop_ref,view,base,"icon-raster")
+    assert probe_pin_icon(app,loop_ref,view,observer,true) == 3
+    let .Some(raster) = Apple.attached(observer,Apple.selector(c"arteryIconText")) else { assert false; return "" }
+    let exact = read_string(raster,5464)
+    read_fixture(app,loop_ref,view,base,"icon-small")
+    assert probe_pin_icon(app,loop_ref,view,observer,true) == 3
+    let .Some(large) = Apple.attached(observer,Apple.selector(c"arteryIconText")) else { assert false; return "" }
+    assert exact.len() == 5464 && read_string(large,5464) == exact
+    std.sys.Stdio.eprintln("PASS Retina pin selection kept 32 distinct SVG columns, chose exact PNG size and replaced a mislabeled 16px icon")
     read_fixture(app,loop_ref,view,base,"icon-ranked")
     assert probe_pin_icon(app,loop_ref,view,observer,true) == 3
     let .Some(data) = Apple.attached(observer,Apple.selector(c"arteryIconPixels")) else { assert false; return "" }
-    let bytes = Vec.filled<u8>(6400,0)
-    Apple.copy_bytes(data,mut bytes.slice_mut(0,6400),6400)
+    let bytes = Vec.filled<u8>(4096,0)
+    Apple.copy_bytes(data,mut bytes.slice_mut(0,4096),4096)
     assert bytes[0] == 220 && bytes[1] == 31 && bytes[2] == 58 && bytes[3] == 255
     let link = "$base/icon-ranked"
     std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
@@ -2046,7 +2118,7 @@ priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str) -> str
     b.project_icons(true)
     assert b.pin_art_dirty && icon_loaded(b,1)
     let pixels = std.hot.with_box<Window,str>(b.handle) { w => w.pin_art[0].pixels.clone() }
-    assert pixels.len() == 8536
+    assert pixels.len() == 5464
     read_fixture(app,loop_ref,view,base,"icon-root")
     assert probe_pin_icon(app,loop_ref,view,observer,false) == 2
     assert Apple.attached(observer,Apple.selector(c"arteryIconPixels")).is_none()

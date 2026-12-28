@@ -154,6 +154,8 @@ Version 0.91.0 adds [tab folders](blood-host.md#tab-folders) to the Blood sideba
 
 Version 0.92.0 adds [persistent home icons](blood-host.md#site-icons) and live resize for the Blood browser. The [checks](blood-host.md#092-verification) use local sites, headless events and detached WebKit views. Confirm frame pacing and page alignment during physical drags on the next approved foreground run.
 
+Version 0.93.0 matches site icons to 16-point tab and pin slots. The [Retina checks](blood-host.md#093-verification) exercise SVG priority, real bitmap dimensions, legacy thumbnails and the rendered sidebar. Verify multiple display scales in an approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -1,5 +1,15 @@
 namespace artery
 
+// RGBA8, 16 points at 2x. Decode old 40px thumbnails until the home
+// page is next opened. All new documents must supply exactly 32px.
+pub fn site_icon_points() -> f32 { 16.0 }
+pub fn pin_byte_count() -> u64 { 32*32*4 }
+pub fn pin_text_size() -> u64 { ((pin_byte_count()+2)/3)*4 }
+pub fn pin_text_size_valid(length:u64) -> bool { length == pin_text_size() || length == 8536 }
+pub fn pin_image_side(length:u64) -> u64 {
+    if length == pin_byte_count() { 32 } else if length == 40*40*4 { 40 } else { 0 }
+}
+
 // Keep artwork out of Tab. Tab snapshots are copied for search, undo,
 // the desktop projection and session transfers. Artwork belongs to one
 // window and follows a pin across its workspaces.
@@ -37,7 +47,7 @@ pub fn Window.forget_image(mut w:Window,id:u64) {
 }
 
 pub fn Window.remember_image(mut w:Window,tab:Tab,address:str,move pixels:str) -> bool {
-    if !tab.pinned || tab.drifted() || tab.home_url != address || pixels.len() != 8536 { return false }
+    if !tab.pinned || tab.drifted() || tab.home_url != address || pixels.len() != pin_text_size() { return false }
     let origin = tab.pin_origin()
     if origin.is_empty() { return false }
     if w.pin_image(tab) is .Some(i) && w.pin_art[i].pixels == pixels { return false }
@@ -64,7 +74,7 @@ pub fn Window.trim_images(mut w:Window) {
     w.pin_art = []
     for art in move items {
         if keep.len() == 48 { break }
-        if art.id == 0 || art.pixels.len() != 8536 || art.origin.is_empty() || art.origin.len() > 328 { continue }
+        if art.id == 0 || !pin_text_size_valid(art.pixels.len()) || art.origin.is_empty() || art.origin.len() > 328 { continue }
         let found = w.session.owns_image(art) || for space in w.parked_spaces {
             if space.session.owns_image(art) { break true }
         } else { false }
