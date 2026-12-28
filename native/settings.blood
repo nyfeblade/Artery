@@ -161,3 +161,15 @@ pub fn NativeWindow.poll_settings(mut b:NativeWindow) needs { Apple,Archive,objc
         b.end_settings(if ok { "Settings imported" } else { "Couldn’t read settings file" })
     }
 }
+
+// Kept with the profile. A portable settings export must not disclose this URL.
+pub fn NativeWindow.set_home_page(mut b:NativeWindow,tab:u64,address:str) -> bool needs { Apple } {
+    if b.temporary || b.recovery != 0 || tab == 0 || tab != b.active || !valid_home_page(address) { return false }
+    let .Some(i) = b.index(tab) else { return false }
+    if !b.pages[i].committed || b.pages[i].failed || b.pages[i].provisional || address != b.pages[i].address { return false }
+    let .Some(url) = Apple.url(b.pages[i].view) else { return false }
+    if read_string(Apple.address(url),65536) != address { return false }
+    b.home_page = address.clone()
+    b.dirty = true
+    true
+}

@@ -10,13 +10,17 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.123.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.124.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+**⌘,** opens [Settings](docs/blood-host.md#settings-and-home). Pick a search engine, choose tab layouts and backgrounds, control trackers, manage site data or move bookmarks. The Shortcuts section lets you run common actions directly.
+
+Open the **share icon** beside the address to find [Page Tools](docs/blood-host.md#page-tools). Share a link, copy it as Markdown, copy or save a screenshot of the current pane, print, or keep an offline copy. Choose **Use as home page** to add a Home button for this profile. Press **⇧⌘H** to go there.
 
 Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
 
@@ -60,7 +64,7 @@ If several numbered jumps or **⇧⌘]** and **⇧⌘[** presses arrive together
 
 [Idle tests with 100 live tabs](docs/blood-host.md#034-verification) cover the browser process, WebKit helpers and switching back to each draft. Quiet windows can now wait up to one second for events. New input and page changes can wake the browser earlier.
 
-Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.md#new-tab-and-appearance) includes Horizon, Ribbon, Bloom, Axis and two launch film stills. The Blood build uses the Split wordmark. Both Mac targets use its red initial in the Dock.
+In Artery Blood, open **⌘, → General → Appearance & backgrounds**. The [New Tab background picker](docs/blood-host.md#new-tab-and-appearance) includes Horizon, Ribbon, Bloom, Axis and two launch film stills. The Blood build uses the Split wordmark. Both Mac targets use its red initial in the Dock.
 
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
 
@@ -143,7 +147,8 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Task | Shortcut |
 | --- | --- |
 | Open a URL or run a command | ⌘K, type, then Return |
-| Open Appearance | ⌘, |
+| Open Settings in Blood or Appearance in the desktop alpha | ⌘, |
+| Go to your home page in Blood | ⇧⌘H |
 | Enter or leave Compact mode | ⌃⌘S |
 | Search open tabs | ⇧⌘A |
 | Start or exit Split View | `⌘\` |
@@ -171,6 +176,9 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Copy clean URL (strip tracking parameters) | ⇧⌘C |
 | Copy Markdown link (`[Title](clean URL)`) | ⌥⌘C |
 | Suspend or resume media in tab | ⇧⌘M |
+| Print in Blood | ⌘P |
+| Save a Web Archive in Blood | ⌘S |
+| Save the visible part of the page as a PNG in Blood | ⇧⌘S |
 | Save page as PDF | ⇧⌘P |
 | New private window | ⇧⌘N |
 | Show the extension in its authorized tab | ⇧⌘E |
@@ -178,7 +186,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 
 ## Make the window yours
 
-Press **⌘,** for Appearance. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
+In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 
 In **Sidebar**, the borderless address and navigation controls sit above the page. The bar uses the site’s theme color or its page background. Sites with a separate header or a gradient can still show a color change at the edge. Increase Contrast keeps the bar neutral. Click the address or press **⌘L** for the full URL.
 

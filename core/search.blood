@@ -651,10 +651,19 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:"Strip tracking parameters",hint:"⇧⌘C" },"copy clean link url address strip tracking utm")
         search.command(Choice { title:"Copy Markdown Link",command:"copyMarkdownCurrent",symbol:"doc.text",
             detail:"[Title](clean URL)",hint:"⌥⌘C" },"copy markdown link md title url cite")
+        search.command(Choice { title:"Page Tools…",command:"pageTools",symbol:"square.and.arrow.up" },"actions share export page tools")
+        if can_share_link(s.url) {
+            search.command(Choice { title:"Share Link…",command:"share",symbol:"square.and.arrow.up" },"share page url send airdrop")
+        }
+        search.command(Choice { title:"Print…",command:"print",symbol:"printer",hint:"⌘P" },"print page paper printer")
+        search.command(Choice { title:"Capture Screenshot…",command:"exportPNG",symbol:"camera",hint:"⇧⌘S",
+            detail:"Visible part of the page · PNG" },"capture screenshot save image snapshot png")
+        search.command(Choice { title:"Copy Screenshot",command:"copyPNG",symbol:"doc.on.doc",
+            detail:"Copy the visible page as an image" },"copy screenshot clipboard image png")
         search.command(Choice { title:"Save Page as PDF…",command:"exportPDF",symbol:"doc.richtext",
             detail:"Export rendered page as PDF",hint:"⇧⌘P" },"print save pdf document")
         search.command(Choice { title:"Save Web Archive…",command:"exportWebArchive",symbol:"doc.zipper",
-            detail:"Save offline snapshot (.webarchive)" },"save webarchive offline snapshot archive")
+            detail:"Save offline snapshot (.webarchive)",hint:"⌘S" },"save webarchive offline snapshot archive")
         search.command(Choice { title:"Find on Page",command:"find",symbol:"text.magnifyingglass",hint:"⌘F" },"search text")
         search.command(Choice { title:if s.loading { "Stop Loading" } else { "Reload Page" },command:"reload",symbol:"arrow.clockwise",hint:"⌘R" },"refresh")
         search.command(Choice { title:"Reload Without Cache",command:"reloadOrigin",symbol:"arrow.clockwise.circle",detail:"Ignore cached resources",hint:"⇧⌘R" },"hard reload refresh bypass cache force")
@@ -776,7 +785,16 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         }
     }
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")
-    search.command(Choice { title:"Appearance…",command:"customize",symbol:"paintbrush",hint:"⌘," },"settings theme customize preferences layout")
+    if s.can_set_home_page() { search.command(s.home_page_choice(),"set home page homepage use current page") }
+    if s.has_home_page() {
+        search.command(Choice { title:"Open Home Page",command:"openHomePage",symbol:"house",hint:"⇧⌘H",
+            detail:visit_host(s.home_page) },"go home homepage")
+        search.command(Choice { title:"Remove Home Page",command:"clearHomePage",symbol:"house",detail:visit_host(s.home_page) },
+            "clear home page homepage")
+    }
+    search.command(Choice { title:"Settings…",command:"settings",symbol:"gearshape",hint:"⌘," },"settings preferences browser defaults")
+    search.command(Choice { title:"Keyboard Shortcuts",command:"shortcuts",symbol:"keyboard" },"keys hotkeys guide help")
+    search.command(Choice { title:"Appearance…",command:"customize",symbol:"paintbrush" },"theme customize layout backgrounds")
     if s.search_engine.is_some() {
         if !s.private_mode {
             search.command(Choice { title:"Export Settings…",command:"exportSettings",symbol:"square.and.arrow.up",

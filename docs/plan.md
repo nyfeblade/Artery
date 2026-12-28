@@ -214,6 +214,8 @@ Version 0.121.0 adds [Side Trips from ⌘K](blood-host.md#side-trips) and guards
 
 Version 0.122.0 [checks sign-in during Side Trips](blood-host.md#0122-verification). A pending demo lookup ends when you leave, and a fresh choice on return can start the offline demo again. Command search hides recognized callback addresses and titles on live tabs. Verify signed providers and real foreground switching separately.
 
+Version 0.124.0 brings [Settings and Home](blood-host.md#settings-and-home) together with [Page Tools](blood-host.md#page-tools). [Windowless checks](blood-host.md#0124-verification) cover navigation, keyboard and pointer input, retained preferences and PNG capture. The macOS print, sharing and save dialogs still need interactive testing.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -1,6 +1,6 @@
 namespace artery
 
-// Filename sanitization and byte-level header validation for native PDF and
+// Filename sanitization and byte-level header validation for native PNG, PDF and
 // Web Archive page exports. Keeps path traversal, control bytes and oversized
 // payloads out of user-selected export destinations.
 pub fn export_filename(title: str, host: str, extension: str) -> str {
@@ -42,4 +42,18 @@ pub fn valid_archive_bytes(data: [u8]) -> bool {
         data[4] == 115 && data[5] == 116 && data[6] == 48 && data[7] == 48
     let xml = data[0] == 60 && data[1] == 63 && data[2] == 120 && data[3] == 109 && data[4] == 108
     bplist || xml
+}
+
+pub fn valid_png_bytes(data: [u8]) -> bool {
+    if data.len() < 45 || data.len() > 67108864 { return false }
+    let n = data.len()
+    data[0] == 137 && data[1] == 80 && data[2] == 78 && data[3] == 71 &&
+        data[4] == 13 && data[5] == 10 && data[6] == 26 && data[7] == 10 &&
+        data[12] == 73 && data[13] == 72 && data[14] == 68 && data[15] == 82 &&
+        data[n-8] == 73 && data[n-7] == 69 && data[n-6] == 78 && data[n-5] == 68
+}
+
+pub fn can_share_link(address:str) -> bool {
+    (address.starts_with("https://") || address.starts_with("http://")) &&
+        !visit_host(address).is_empty() && !login_handoff(address)
 }

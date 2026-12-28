@@ -20,7 +20,7 @@ pub enum PickerEvent {
 }
 
 @derive(Copy)
-pub enum Panel { Closed, Search, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins }
+pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins }
 
 pub struct Palette {
     panel: Panel = .Closed
@@ -30,6 +30,7 @@ pub struct Palette {
     books: BookmarkPreview = BookmarkPreview {}
     site_message: str = ""
     bookmark_feedback:bool = false
+    section: u64 = 0
     control: u64 = 7
     key_focus: bool = false
     query: ui.TextField = ui.TextField {}
@@ -401,7 +402,11 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
 pub fn show_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
     d.state.library_tab = .None
-    if scope >= 16 && scope <= 18 {
+    if scope == 26 || scope == 27 || scope == 28 {
+        let section:u64 = if scope == 27 { 5 } else if scope == 28 { 4 } else { 0 }
+        d.state.close_palette()
+        d.state.palette = Palette { panel:.Preferences,section,control:0 }
+    } else if scope >= 16 && scope <= 18 {
         if !d.state.has_profiles() { std.hot.box_put(slot,move d); return }
         d.state.profile_picker(scope)
     } else if scope == 13 && !d.state.private_mode {

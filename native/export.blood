@@ -1,24 +1,31 @@
 namespace artery
 
-// Native WebKit PDF and Web Archive export bound to the exact tab and document
-// revision. Saves atomically with RENAME_EXCL and rejects oversized or invalid payloads.
 @derive(Copy)
+pub enum ExportFormat { PDF, WebArchive, PNG }
+
+// Native WebKit PNG, PDF and Web Archive export bound to the exact tab and document
+// revision. Saves atomically with RENAME_EXCL and rejects oversized or invalid payloads.
 pub struct PageExport {
     phase: u64 = 0
     ticket: u64 = 0
     tab: u64 = 0
     document: u64 = 0
-    webarchive: bool = false
+    format: ExportFormat = .PDF
+    clipboard: Option<u64> = .None
     picker: Option<Cocoa> = .None
 }
 
-pub fn write_export_bytes(data:Cocoa,webarchive:bool,path:str,staging:str) -> bool needs { Apple,Archive } {
+pub fn write_export_bytes(data:Cocoa,format:ExportFormat,path:str,staging:str) -> bool needs { Apple,Archive } {
     if path.is_empty() { return false }
     let n = Apple.byte_count(data)
     if n == 0 || n > 67108864 { return false }
     let bytes = Vec.filled<u8>(n,0)
     Apple.copy_bytes(data,mut bytes.slice_mut(0,n),n)
-    let ok = if webarchive { valid_archive_bytes(bytes) } else { valid_pdf_bytes(bytes) }
+    let ok = match format {
+        .WebArchive => valid_archive_bytes(bytes)
+        .PNG => valid_png_bytes(bytes)
+        .PDF => valid_pdf_bytes(bytes)
+    }
     if !ok { return false }
     let base = if staging.is_empty() { path.clone() } else { "$staging/Export" }
     let .Some(temp) = staged_file(base,bytes) else { return false }
@@ -37,7 +44,7 @@ pub fn NativeWindow.end_export(mut b:NativeWindow,feedback:str) needs { Apple } 
     b.dirty = true
 }
 
-pub fn NativeWindow.begin_export(mut b:NativeWindow,webarchive:bool) needs { Apple,objc.BlockRuntime } {
+pub fn NativeWindow.begin_export(mut b:NativeWindow,format:ExportFormat,copy_image:bool) needs { Apple,objc.BlockRuntime } {
     if b.files.closing || b.export.phase != 0 || Apple.sheet(b.window).is_some() { return }
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed {
@@ -48,14 +55,20 @@ pub fn NativeWindow.begin_export(mut b:NativeWindow,webarchive:bool) needs { App
     let doc = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
     let title = b.pages[i].caption()
     let host = visit_host(b.pages[i].address)
-    let ext = if webarchive { "webarchive" } else { "pdf" }
+    let ext = match format { .WebArchive => "webarchive", .PNG => "png", .PDF => "pdf" }
     let suggested = export_filename(title,host,ext)
     let number = Apple.window_number(b.window)
     let ticket = Apple.clock(8)
     if ticket == 0 { ticket = 1 }
-    b.export = PageExport { phase:1,ticket,tab,document:doc,webarchive }
+    b.export = PageExport { phase:1,ticket,tab,document:doc,format }
     set_associated_number(b.window,Apple.selector(c"arteryExportTicket"),ticket)
     set_associated_number(b.window,Apple.selector(c"arteryExportReply"),0)
+    if copy_image && format is .PNG {
+        b.export.clipboard = .Some(Apple.clipboard_revision(Apple.clipboard(Apple.clipboard_class())))
+        let view = b.pages[i].view
+        b.render_export(view)
+        return
+    }
     let picker = Apple.save_panel(Apple.save_class())
     let kind_name = apple_string(ext)
     defer Apple.release(kind_name)
@@ -66,8 +79,8 @@ pub fn NativeWindow.begin_export(mut b:NativeWindow,webarchive:bool) needs { App
     Apple.suggest(picker,name)
     Apple.release(name)
     Apple.allow_dirs(picker,true)
-    let message = apple_string(if webarchive { "Choose a new filename for this Web Archive." }
-        else { "Choose a new filename for this PDF." })
+    let message = apple_string(if format is .PNG { "Save the visible part of this page as a PNG." }
+        else { "Choose a new filename for this page." })
     Apple.panel_message(picker,message)
     Apple.release(message)
     b.export.picker = .Some(Apple.retain(picker))
@@ -92,6 +105,43 @@ priv fn NativeWindow.export_still_current(b:NativeWindow) -> Option<Cocoa> needs
     .Some(b.pages[i].view)
 }
 
+priv fn NativeWindow.render_export(mut b:NativeWindow,view:Cocoa) needs { Apple,objc.BlockRuntime } {
+    b.export.phase = 2
+    let number = Apple.window_number(b.window)
+    let ticket = b.export.ticket
+    set_associated_number(b.window,Apple.selector(c"arteryExportDone"),0)
+    let format = b.export.format
+    let done = Apple.object_error_handler({ value,error =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
+            if associated_number(w,Apple.selector(c"arteryExportTicket")) == ticket {
+                if value != 0 && error == 0 {
+                    if export_data(Cocoa { raw:value },format) is .Some(data) {
+                        Apple.attach(w,Apple.selector(c"arteryExportData"),data,1)
+                    }
+                }
+                set_associated_number(w,Apple.selector(c"arteryExportDone"),ticket)
+                wake_app()
+            }
+        }
+    })
+    match format {
+        .PNG => Apple.snapshot_view(view,.None,done)
+        .PDF => Apple.create_pdf(view,.None,done)
+        .WebArchive => Apple.create_webarchive(view,done)
+    }
+    objc.block_release(move done)
+}
+
+// Never replace a newer copy while WebKit is rendering the image.
+pub fn copy_page_png(board:Cocoa,revision:u64,data:Cocoa) -> bool needs { Apple } {
+    if Apple.byte_count(data) == 0 || Apple.byte_count(data) > 67108864 { return false }
+    let kind = apple_string("public.png")
+    defer Apple.release(kind)
+    if Apple.clipboard_revision(board) != revision { return false }
+    let _ = Apple.clear(board)
+    Apple.copy_data(board,data,kind)
+}
+
 pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.BlockRuntime } {
     if b.export.phase == 0 { return }
     if b.export.phase == 1 {
@@ -105,32 +155,23 @@ pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.B
         Apple.attach(b.window,Apple.selector(c"arteryExportFile"),file,1)
         Apple.release(picker)
         b.export.picker = .None
-        b.export.phase = 2
-        let number = Apple.window_number(b.window)
-        let ticket = b.export.ticket
-        set_associated_number(b.window,Apple.selector(c"arteryExportDone"),0)
-        let done = Apple.object_error_handler({ value,error =>
-            if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) {
-                if associated_number(w,Apple.selector(c"arteryExportTicket")) == ticket {
-                    if value != 0 && error == 0 && Apple.kind(Cocoa { raw:value },Apple.data_class()) {
-                        Apple.attach(w,Apple.selector(c"arteryExportData"),Cocoa { raw:value },1)
-                    }
-                    set_associated_number(w,Apple.selector(c"arteryExportDone"),ticket)
-                    wake_app()
-                }
-            }
-        })
-        if b.export.webarchive { Apple.create_webarchive(view,done) }
-        else { Apple.create_pdf(view,.None,done) }
-        objc.block_release(move done)
+        b.render_export(view)
         return
     }
     if b.export.phase == 2 {
         if associated_number(b.window,Apple.selector(c"arteryExportDone")) != b.export.ticket { return }
-        let webarchive = b.export.webarchive
+        let format = b.export.format
         if b.export_still_current().is_none() { b.end_export("Page changed · Export canceled"); return }
         let .Some(data) = Apple.attached(b.window,Apple.selector(c"arteryExportData")) else {
-            b.end_export("Couldn’t save page")
+            b.end_export(if b.export.clipboard.is_some() { "Couldn’t copy screenshot" } else { "Couldn’t save page" })
+            return
+        }
+        if b.export.clipboard is .Some(revision) {
+            if !Apple.key(b.window) { b.end_export(""); return }
+            let board = Apple.clipboard(Apple.clipboard_class())
+            if Apple.clipboard_revision(board) != revision { b.end_export("Clipboard changed · Copy canceled"); return }
+            let ok = copy_page_png(board,revision,data)
+            b.end_export(if ok { "Copied screenshot" } else { "Couldn’t copy screenshot" })
             return
         }
         let .Some(file) = Apple.attached(b.window,Apple.selector(c"arteryExportFile")) else {
@@ -148,7 +189,60 @@ pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.B
         }
         let staging = file_path(dir)
         defer { if !staging.is_empty() { let _ = Apple.remove_empty(std.bytes.of_str("$staging\0")) } }
-        let ok = !staging.is_empty() && write_export_bytes(data,webarchive,path,staging)
-        b.end_export(if ok { if webarchive { "Saved Web Archive" } else { "Saved PDF" } } else { "Couldn’t save page" })
+        let ok = !staging.is_empty() && write_export_bytes(data,format,path,staging)
+        let saved = match format { .WebArchive => "Saved Web Archive", .PNG => "Saved screenshot", .PDF => "Saved PDF" }
+        b.end_export(if ok { saved } else { "Couldn’t save page" })
     }
+}
+
+// WebKit returns an NSImage of this view only. NSBitmapImageFileTypePNG is 4.
+pub fn export_data(value:Cocoa,format:ExportFormat) -> Option<Cocoa> needs { Apple } {
+    if format is .PNG {
+        if !Apple.kind(value,Apple.image_class()) { return .None }
+        let .Some(raw) = Apple.tiff(value) else { return .None }
+        let .Some(rep) = Apple.bitmap_rep(Apple.bitmap_class(),raw) else { return .None }
+        return Apple.encode_bitmap(rep,4,Apple.empty_dict(Apple.dict_class()))
+    }
+    if Apple.kind(value,Apple.data_class()) { return .Some(value) }
+    .None
+}
+
+pub fn share_target(address:str,clean:bool) -> Option<Cocoa> needs { Apple } {
+    if !can_share_link(address) { return .None }
+    let link = if clean { clean_tracking_url(address).url } else { address.clone() }
+    let text = apple_string(link)
+    defer Apple.release(text)
+    let .Some(url) = Apple.parse(Apple.url_class(),text) else { return .None }
+    if Apple.user(url).is_some() || Apple.password(url).is_some() || Apple.host(url).is_none() { return .None }
+    .Some(url)
+}
+
+pub fn NativeWindow.page_sheet(mut b:NativeWindow,printing:bool) needs { Apple } {
+    if b.files.closing || b.export.phase != 0 || Apple.sheet(b.window).is_some() { return }
+    let .Some(i) = b.index(b.active) else { return }
+    if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed {
+        b.notify("Wait for the page to load")
+        return
+    }
+    let view = b.pages[i].view
+    if printing {
+        let .Some(op) = Apple.print_operation(view,Apple.print_info(Apple.print_info_class())) else {
+            b.notify("Couldn’t print this page")
+            return
+        }
+        Apple.print_sheet(op,b.window,.None,0,0)
+        return
+    }
+    let .Some(current) = Apple.url(view) else { return }
+    let address = read_string(Apple.address(current),65536)
+    if address != b.pages[i].address { b.notify("Page changed · Share canceled"); return }
+    let .Some(url) = share_target(address,b.clean_links) else { b.notify("Can’t share this address"); return }
+    let .Some(picker) = Apple.share_picker(Apple.alloc(Apple.share_class()),Apple.single(Apple.list_class(),url)) else {
+        b.notify("Sharing unavailable")
+        return
+    }
+    defer Apple.release(picker)
+    Apple.attach(b.window,Apple.selector(c"arterySharePicker"),picker,1)
+    let bounds = Apple.bounds(view)
+    Apple.present_popup(picker,Rect { x:bounds.w/2.0,y:bounds.h/2.0,w:1.0,h:1.0 },view,1)
 }

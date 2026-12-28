@@ -6,6 +6,7 @@ extern service LoadCheck {
     @objc("postNotificationName:object:") fn post_notice(center:Cocoa,name:Cocoa,window:Cocoa)
     @objc("urlForWebExtensionContext:") fn provider_url(target:Cocoa,context:Cocoa) -> Option<Cocoa>
     @c_symbol("artery_test_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>
+    @objc("dataForType:") fn pasted_data(board:Cocoa,kind:Cocoa) -> Option<Cocoa>
     @objc("pasteboardWithUniqueName") fn private_board(cls:ObjcClass) -> Cocoa
     @objc("releaseGlobally") fn release_board(board:Cocoa)
     @objc("stringForType:") fn board_value(board:Cocoa,kind:Cocoa) -> Option<Cocoa>
@@ -1064,11 +1065,17 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     read_fixture(app,loop_ref,b2.pages[0].view,local,"settings-zoom")
     let _ = b2.pages[0].refresh(b2.handle)
     b2.sync_page_zoom(0)
+    let chosen = b2.pages[0].address.clone()
+    assert !b2.set_home_page(2,chosen)
+    assert !b2.set_home_page(1,"https://different.test/")
+    assert b2.set_home_page(1,chosen)
+    assert b2.home_page == chosen && !encode_settings(b2.capture_settings()).contains(chosen)
     assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 100
 
     // Import portable settings: preferences and live page zoom update immediately,
     // while existing tabs stay untouched.
     assert b2.import_settings_file(export_path)
+    assert b2.home_page == chosen
     assert b2.look.mode == 2 && b2.look.layout == 1 && b2.look.backdrop == 3
     assert b2.memory_saver && b2.search_engine == 1
     assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 150
@@ -1104,6 +1111,8 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     let p2 = open_profile("$root/settings_profile",mut reopened)
     assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
     assert site_zoom_for(reopened.site_zooms,"localhost") == 150
+    assert p2.home_page == chosen
+    std.sys.Stdio.eprintln("PASS Home page survived profile restore, rejected stale targets and stayed out of portable settings")
     assert commit_file("$root/settings_profile/window.open",[]) && Archive.release(p2.fd) == 0
     std.sys.Stdio.eprintln("PASS Custom search keywords, portable settings export/import, live zoom apply and profile persistence verified")
 }
@@ -1357,8 +1366,9 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     }
     let .Some(pdf_data) = Apple.attached(b.pages[0].observer,pdf_key) else { assert false; return }
     let pdf_path = "$root/exports/page.pdf"
-    assert write_export_bytes(pdf_data,false,pdf_path,"")
-    assert !write_export_bytes(pdf_data,false,pdf_path,"")
+    assert !write_export_bytes(pdf_data,.PNG,pdf_path,"")
+    assert write_export_bytes(pdf_data,.PDF,pdf_path,"")
+    assert !write_export_bytes(pdf_data,.PDF,pdf_path,"")
     Apple.associate(b.pages[0].observer,pdf_key,.None,1)
     let .Some(pdf_snap) = snapshot(pdf_path,67108864) else { assert false; return }
     assert pdf_snap.exists && valid_pdf_bytes(pdf_snap.data)
@@ -1380,11 +1390,53 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     }
     let .Some(arc_data) = Apple.attached(b.pages[0].observer,arc_key) else { assert false; return }
     let arc_path = "$root/exports/page.webarchive"
-    assert write_export_bytes(arc_data,true,arc_path,"")
-    assert !write_export_bytes(arc_data,true,arc_path,"")
+    assert write_export_bytes(arc_data,.WebArchive,arc_path,"")
+    assert !write_export_bytes(arc_data,.WebArchive,arc_path,"")
     Apple.associate(b.pages[0].observer,arc_key,.None,1)
     let .Some(arc_snap) = snapshot(arc_path,67108864) else { assert false; return }
     assert arc_snap.exists && valid_archive_bytes(arc_snap.data)
+
+    // Capture only the fixture's view and decode the PNG again. Never present UI.
+    let png_key = Apple.selector(c"arteryTestPngData")
+    let png_reply = Apple.object_error_handler({ value,error =>
+        if value != 0 && error == 0 {
+            if export_data(Cocoa { raw:value },.PNG) is .Some(data) {
+                Apple.attach(pdf_obs,png_key,data,1)
+            }
+        }
+    })
+    Apple.snapshot_view(view,.None,png_reply)
+    objc.block_release(move png_reply)
+    let deadline = Apple.clock(8)+8000000000
+    while Apple.attached(pdf_obs,png_key).is_none() && Apple.clock(8) < deadline { tick(loop_ref,app) }
+    let .Some(png) = Apple.attached(pdf_obs,png_key) else { assert false; return }
+    let path = "$root/exports/page.png"
+    assert Apple.bitmap_rep(Apple.bitmap_class(),png).is_some()
+    assert write_export_bytes(png,.PNG,path,"")
+    assert !write_export_bytes(png,.PNG,path,"")
+    let .Some(saved) = snapshot(path,67108864) else { assert false; return }
+    assert saved.exists && valid_png_bytes(saved.data)
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let old = Apple.clipboard_revision(board)
+    assert copy_page_png(board,old,png)
+    let kind = apple_string("public.png")
+    defer Apple.release(kind)
+    let .Some(copied) = LoadCheck.pasted_data(board,kind) else { assert false; return }
+    assert Apple.bitmap_rep(Apple.bitmap_class(),copied).is_some()
+    let latest = Apple.clipboard_revision(board)
+    assert latest != old && !copy_page_png(board,old,png)
+    assert Apple.clipboard_revision(board) == latest
+    std.sys.Stdio.eprintln("PASS copied a decodable screenshot to an isolated pasteboard and rejected a delayed write over newer content")
+    Apple.associate(pdf_obs,png_key,.None,1)
+    assert Apple.print_operation(view,Apple.print_info(Apple.print_info_class())).is_some()
+    assert share_target("file:///tmp/page",false).is_none()
+    assert share_target("https://user@example.test/",false).is_none()
+    let .Some(link) = share_target("https://example.test/path?utm_source=test&keep=1",true) else { assert false; return }
+    assert read_string(Apple.address(link),256) == "https://example.test/path?keep=1"
+    let .Some(picker) = Apple.share_picker(Apple.alloc(Apple.share_class()),Apple.single(Apple.list_class(),link)) else { assert false; return }
+    Apple.release(picker)
+    std.sys.Stdio.eprintln("PASS WebKit PNG capture and exclusive save, print operation and share picker construction without presentation")
 
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Native PDF and Web Archive exports captured real rendered WebKit output with exclusive writes")

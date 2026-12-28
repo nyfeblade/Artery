@@ -35,6 +35,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Next Tab",command:"next",key:"]",mods:1179648 },
         Shortcut { title:"Previous Tab",command:"previous",key:"[",mods:1179648 },
         Shortcut { title:"Switch to Last Used Tab",command:"lastTab",key:"\t",mods:262144 },
+        Shortcut { title:"Open Home Page",command:"openHomePage",key:"H",mods:1179648 },
         Shortcut { title:"Back",command:"back",key:"[" },
         Shortcut { title:"Forward",command:"forward",key:"]" },
         Shortcut { title:"Reload or Stop",command:"reload",key:"r" },
@@ -42,7 +43,9 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Zoom Out",command:"zoomOut",key:"-" },
         Shortcut { title:"Actual Size",command:"zoomReset",key:"0" },
         Shortcut { title:"Copy Clean URL",command:"copyCleanCurrent",key:"C",mods:1179648 },
-        Shortcut { title:"Appearance…",command:"customize",key:"," },
+        Shortcut { title:"Settings…",command:"settings",key:"," },
+        Shortcut { title:"Appearance…",command:"customize" },
+        Shortcut { title:"Keyboard Shortcuts",command:"shortcuts" },
         Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
         Shortcut { title:"Open Site in Profile…",command:"profileSiteHere" },
         Shortcut { title:"Use Another Account in Private Window",command:"anotherAccountHere" },
@@ -83,8 +86,13 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Export Settings…",command:"exportSettings" },
         Shortcut { title:"Import Settings…",command:"importSettings" },
         Shortcut { title:"Search Open Tabs",command:"tabs",key:"A",mods:1179648 },
+        Shortcut { title:"Page Tools…",command:"pageTools" },
+        Shortcut { title:"Share Link…",command:"share" },
+        Shortcut { title:"Print…",command:"print",key:"p" },
+        Shortcut { title:"Copy Screenshot",command:"copyPNG" },
+        Shortcut { title:"Capture Screenshot…",command:"exportPNG",key:"S",mods:1179648 },
         Shortcut { title:"Save Page as PDF…",command:"exportPDF",key:"P",mods:1179648 },
-        Shortcut { title:"Save Web Archive…",command:"exportWebArchive" },
+        Shortcut { title:"Save Web Archive…",command:"exportWebArchive",key:"s" },
         Shortcut { title:"Clean Links",command:"toggleCleanLinks" },
         Shortcut { title:"Preview External Links in Little Artery",command:"toggleLittle" },
         Shortcut { title:"Reload Without Cache",command:"reloadOrigin",key:"R",mods:1179648 },
@@ -228,8 +236,12 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     position += 1
                     continue
                 }
-                let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "copyMarkdownCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "reloadOrigin" || is_find(cmd)
-                if cmd == "adBlock" {
+                let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "copyMarkdownCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "pageTools" || cmd == "print" || cmd == "exportPNG" || cmd == "copyPNG" || cmd == "share" || cmd == "reloadOrigin" || is_find(cmd)
+                if cmd == "openHomePage" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.temporary || b.recovery != 0 || b.home_page.is_empty()
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "adBlock" {
                     let item = Apple.menu_entry(b.menu,i)
                     let state = if b.ads.waiting() { -1i64 } else if b.ads.enabled { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }

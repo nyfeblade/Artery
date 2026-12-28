@@ -16,6 +16,7 @@ pub enum Intent {
     FindEdit { change: ui.FieldChange }
     Pick { event: PickerEvent }
     Design { event: ControlEvent }
+    Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
     Device { event: MediaEvent }
     FocusPanel
@@ -114,6 +115,7 @@ pub struct Chrome {
     little: bool = false
     clean_links: bool = false
     pause_history: bool = false
+    home_page: str = ""
     rewind_label: str = ""
     sleepable_tabs: u64 = 0
     profiles: Vec<str> = []
@@ -152,6 +154,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .FindEdit { change } => s.find_edit(change)
         .Pick { event } => picker(mut s,move event,mut cmds)
         .Design { event } => configure(mut s,move event,mut cmds)
+        .Preferences { event } => preference_action(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
         .Device { event } => media_action(mut s,move event,mut cmds)
         .Books { event } => bookmark_event(mut s,move event,mut cmds)
@@ -239,6 +242,8 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
+            "openHomePage" => "Open home page",
+            "pageTools" => "Page tools and sharing",
             "bookmark" => if symbol == "bookmark.fill" { "Remove bookmark" } else { "Bookmark this page" },
             "tabFolderPicker" => "Move tab to folder", "tabFolderOptions" => "Tab folder options",
             "resumeAddressDraft" => "Resume address draft",
@@ -348,6 +353,7 @@ pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
     icon_button(mut v,t,"back","chevron.left",s.back,0)
     icon_button(mut v,t,"forward","chevron.right",s.forward,0)
     icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },s.page,0)
+    if s.has_home_page() { icon_button(mut v,t,"openHomePage","house",true,0) }
 }
 
 pub fn Chrome.can_practice(s:Chrome) -> bool {
@@ -401,6 +407,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
             if s.page && !s.private_mode && s.recovery == 0 && !s.loading && restorable_address(s.url) && (s.bookmarked || !login_handoff(s.url)) {
                 icon_button(mut v,t,"bookmark",if s.bookmarked { "bookmark.fill" } else { "bookmark" },true,s.session.active)
             }
+            if s.page && !s.loading { icon_button(mut v,t,"pageTools","square.and.arrow.up",true,0) }
             if s.page && s.media_suspended { icon_button(mut v,t,"toggleMediaSuspend","speaker.slash",true,0) }
             if s.page && s.reader_active { icon_button(mut v,t,"toggleReader","book.fill",true,0) }
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }

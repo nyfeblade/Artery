@@ -1,4 +1,4 @@
-# Artery Blood 0.123.0 for macOS
+# Artery Blood 0.124.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,37 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Settings and Home
+
+Press **⌘,** or choose **••• → Settings**. Click a section or use Left and Right to change sections, Up and Down to move between actions, and Return or Space to activate one. Escape closes the panel. Switches take effect immediately.
+
+| Section | What you can do |
+| --- | --- |
+| General | Change appearance and search, switch profiles, set Home, and open Apple Passwords when available. |
+| Privacy | Control ad blocking, analytics blocking, link cleaning and history. Review camera and microphone access, manage site data and clear the cache. |
+| Tabs | Pick a layout, manage Memory Saver, sleep inactive tabs or pause background media when available. |
+| Library | Open history, move bookmarks or back up and restore portable settings. Private windows only show downloads here. |
+| Shortcuts | Run common actions and learn their keys. Page actions appear when a page is open. |
+
+To set Home, open a website and choose **Use as home page** in General, Page Tools or ⌘K. Click the house next to Reload or press **⇧⌘H** to visit that address. If it would replace a pin, Artery opens a separate tab. Remove it in General or through ⌘K. Each regular profile remembers its own URL. Private windows and portable settings files omit it. New Tab and launch behavior stay the same.
+
+## Page Tools
+
+Click the share icon beside the address, choose **••• → Page Tools**, or search for an action in **⌘K**. The tools act on the current pane in Split View.
+
+| Action | Shortcut | Result |
+| --- | --- | --- |
+| Share link | | Open the macOS picker with the page URL. Clean Links applies when enabled. |
+| Copy clean URL | ⇧⌘C | Remove known tracking parameters from the copied link. |
+| Copy Markdown link | ⌥⌘C | Copy the title and a clean link. |
+| Capture screenshot | ⇧⌘S | Save the visible portion of the active web view as a PNG. |
+| Copy screenshot | | Copy the same view to the clipboard. Copying cancels if the window loses focus before completion or a newer copy reaches the clipboard. |
+| Save page as PDF | ⇧⌘P | Export the rendered page. |
+| Save web archive | ⌘S | Save a WebKit archive for offline use. Interactive content can still require a connection. |
+| Print | ⌘P | Open the system print dialog for the active page. |
+
+Choose an unused filename for exports. Artery cancels a pending save if the active tab or document no longer matches. Share and Home exclude recognized sign-in callbacks and non-web addresses. Check the destination before sharing a link or saving a private page. Tracking cleanup can leave sensitive information in a path or query.
 
 ## Resume an address draft
 
@@ -523,7 +554,7 @@ The [WebKit adapter](../native/site_records.blood) requests record names and cat
 
 ## New Tab and Appearance
 
-Press **⌘,** or open **Appearance** from **⌘K**. Select a background to see it behind the panel on a blank tab. Use Tab or the arrow keys to move and Space or Return to choose. Done and Escape keep the selection. **Reset to Defaults** restores System, Sidebar and Ribbon together.
+Open **⌘, → General → Appearance & backgrounds** or choose **Appearance** in **⌘K**. Select a background to see it behind the panel on a blank tab. Use Tab or the arrow keys to move and Space or Return to choose. Done and Escape keep the selection. **Reset to Defaults** restores System, Sidebar and Ribbon together.
 
 - **Ribbon**, **Bloom** and **Axis** switch artwork with the window’s light or dark appearance. Ribbon uses the folded red artwork from the Split browser study.
 - **Title** and **Split** are two dark stills from the launch film. They keep light lettering and a dark search field in either window theme.
@@ -2335,3 +2366,14 @@ The [practice form](../native/practice.blood) checks for a pending popup before 
 - Both [Blood 0.0.26 runners](results/blood-host/0.123/core.log) passed 325 tests each. The 17 helper tests passed and the C interface matched.
 - [Offscreen results](results/blood-host/0.123/detached.log) include 542 checks, counting repeated document loads.
 - [Executable details](results/blood-host/0.123/linkage.txt) record the local Apple Silicon build.
+
+## 0.124 verification
+
+Artery Blood 0.124.0 (build 109) adds [Settings and Home](#settings-and-home), [Page Tools](#page-tools) and the [macOS sandbox printing entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.print).
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.124/core.log) passed 330 tests each. All 17 helper tests passed and the public C interface matched. The two existing large-struct lint notices remain.
+- The [Blood UI tests](../core/preferences_tests.blood) exercise pointer and keyboard input at 720 × 440, all three layouts, private-window choices and changes to the active controls.
+- The [545 offscreen checks](results/blood-host/0.124/detached.log) include repeated page loads. The [WebKit fixture](../tests/detached_webkit.blood.in) set Home on a local page, reopened the saved profile and checked the portable settings file. It rejected stale tabs and addresses.
+- WebKit rendered a screenshot from a synthetic page. The test decoded it, published it once, refused an overwrite and rejected a PDF as PNG. A separate pasteboard received the image and refused a delayed write after a newer copy.
+- The fixture created a print operation and sharing picker without presenting them. It used no system clipboard and sent nothing to another app or printer. Live keyboard routing, save dialogs and the macOS print and sharing interactions still need a foreground trial with permission.
+- [Executable details](results/blood-host/0.124/linkage.txt) record the local Apple Silicon build.

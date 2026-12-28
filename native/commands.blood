@@ -624,6 +624,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         show_palette(b.slot,b.handle,if cmd == "profiles" { 16 } else if cmd == "newProfile" { 17 } else { 18 })
         return
     }
+    if cmd == "settings" || cmd == "shortcuts" || cmd == "pageTools" {
+        if cmd == "pageTools" && b.web().is_none() { return }
+        b.files.visible = false
+        b.overlay(true)
+        show_palette(b.slot,b.handle,if cmd == "settings" { 26 } else if cmd == "pageTools" { 27 } else { 28 })
+        return
+    }
     if cmd == "chooseSplit" && b.web().is_none() { return }
     if cmd == "chooseSplit" || cmd == "chooseEngine" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
@@ -669,7 +676,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     }
     let design = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Design }
     let resize = cmd == "widenPane" || cmd == "narrowPane" || cmd == "equalPanes" || cmd == "swapPanes"
-    let keep = resize || (design && (cmd == "appearance" || cmd == "layout" || cmd == "backdrop" || cmd == "resetLook"))
+    let preference = inline_preference(cmd) && std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Preferences }
+    let keep = resize || preference || (design && (cmd == "appearance" || cmd == "layout" || cmd == "backdrop" || cmd == "resetLook"))
     if b.covered && !keep {
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
         // Keep the field focused while exchanging the web views. Closing
@@ -744,8 +752,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
     } else if cmd == "exportSettings" || cmd == "importSettings" {
         b.begin_settings(cmd == "exportSettings")
+    } else if cmd == "print" || cmd == "share" {
+        b.page_sheet(cmd == "print")
+    } else if cmd == "exportPNG" || cmd == "copyPNG" {
+        b.begin_export(.PNG,cmd == "copyPNG")
     } else if cmd == "exportPDF" || cmd == "exportWebArchive" {
-        b.begin_export(cmd == "exportWebArchive")
+        b.begin_export(if cmd == "exportPDF" { .PDF } else { .WebArchive },false)
     } else if cmd == "resetPreferences" {
         if b.apply_settings(default_settings()) {
             b.notify("Preferences reset to defaults")
@@ -905,6 +917,18 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "queueLink" {
         if r.id == b.active && b.queue_link(r.id,r.value) { b.notify("Opened in background") }
         else { b.notify("Couldn’t open background tab") }
+    } else if cmd == "setHomePage" || cmd == "clearHomePage" || cmd == "openHomePage" {
+        if b.temporary || b.recovery != 0 { return }
+        if cmd == "setHomePage" {
+            if b.set_home_page(r.id,r.value) { b.notify("Home page set") }
+            else { b.notify("Page changed · Choose it again") }
+        } else if cmd == "clearHomePage" {
+            b.home_page = ""
+            b.notify("Home page removed")
+        } else if valid_home_page(b.home_page) {
+            let link = b.home_page.clone()
+            if b.prepare_submission(link,false) is .Some(request) { b.navigate(request) }
+        }
     } else if cmd == "visit" || cmd == "go" {
         if b.prepare_submission(r.value,cmd == "visit") is .Some(request) { b.navigate(request) }
     } else if cmd == "duplicate" || cmd == "duplicateCurrent" {
