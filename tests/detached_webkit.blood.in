@@ -839,6 +839,8 @@ priv fn check_profiles(root:str)
     b.person = 2
     a.show_profiles(directory)
     b.show_profiles(directory)
+    a.act(Request { name:"togglePinTrips" })
+    assert std.hot.with_box<Window,bool>(a.handle) { w => w.pin_trip_source(1) }
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.person == 2 && d.state.profiles[1] == "Studio" }
     let request = std.hot.with_box_mut<Window,Request>(a.handle) { mut w =>
         let state = Chrome { bookmark_folders:true }
@@ -894,6 +896,8 @@ priv fn check_profiles(root:str)
     let p2 = open_profile(reopened.folder(2),mut y)
     assert p1.fd >= 0 && p2.fd >= 0 && p1.search_engine == 0 && p2.search_engine == 1
     assert x.session.tabs[0].pinned && x.session.tabs[0].url == "https://one.test/"
+    assert x.pin_trip_source(1) && !y.pin_trip_source(1)
+    std.sys.Stdio.eprintln("PASS auto Side Trips setting survived profile reopen and stayed with the original pin")
     assert !y.session.tabs[0].pinned && y.session.tabs[0].url == "https://two.test/"
     assert x.library.saved.len() == 1 && x.library.history.is_empty()
     assert x.library.saved[0].folder == "Studio & Co.\nResearch"
@@ -1950,6 +1954,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app,loop_ref,local)
+            check_pin_trips(app,loop_ref,local,target)
             check_background_tabs(app,loop_ref,local)
             check_bookmark_queue(app,loop_ref,local)
             check_links_batch(app,loop_ref,local,list,profiles)

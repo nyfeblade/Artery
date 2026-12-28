@@ -146,6 +146,8 @@ Version 0.87.0 adds [local profiles](blood-host.md#browser-profiles), a sidebar 
 
 Version 0.88.0 adds [bookmark folders](blood-host.md#bookmark-folders) and queues up to 100 bookmarks without switching away. The [windowless checks](blood-host.md#088-verification) cover navigation, profile persistence, HTML exchange and lazy requests. Verify focus, VoiceOver and the full native menu flow with disposable bookmarks during an approved foreground pass.
 
+Version 0.89.0 adds [Auto Side Trips](blood-host.md#auto-side-trips-for-pins) as a per-pin choice. The [windowless checks](blood-host.md#089-verification) cover profile persistence, stale clicks, link cleaning and preserving the original document. Native mouse delivery still needs a foreground check.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

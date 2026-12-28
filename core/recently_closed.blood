@@ -12,6 +12,7 @@ pub struct ClosedTab {
     site:str
     pinned:bool
     home_url:str
+    pin_trips:bool = false
 }
 
 fn Window.remember_closed(mut w:Window,move tab:Tab) {
@@ -28,7 +29,7 @@ fn Window.remember_closed(mut w:Window,move tab:Tab) {
     let ticket = std.sync.next_unique_id()
     if ticket == 0 { ticket = std.sync.next_unique_id() }
     w.closed.push(ClosedTab { ticket,site,workspace:w.space_id,id:tab.id,url:move tab.url,
-        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url })
+        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url,pin_trips:tab.pin_trips })
 }
 
 fn Window.drop_space_records(mut w:Window,space:u64) {
@@ -70,7 +71,10 @@ priv fn Session.restore_closed(mut session:Session,move tab:ClosedTab,background
     if tab.pinned {
         session.pin(id)
         if !tab.home_url.is_empty() && restorable_address(tab.home_url) {
-            if session.index(id) is .Some(pos) { session.tabs[pos].home_url = move tab.home_url }
+            if session.index(id) is .Some(pos) {
+                session.tabs[pos].home_url = move tab.home_url
+                session.tabs[pos].pin_trips = tab.pin_trips
+            }
         }
     }
     id

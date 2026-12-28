@@ -27,7 +27,18 @@ pub fn NativeWindow.project_trip(b:NativeWindow) needs { Apple } {
     let enabled = !b.covered && b.prompt.ticket == 0 && b.find_owner == 0
     let paired = b.split.left != 0
     let left = if paired { b.split.left } else { b.active }
-    project_source(b.window,Apple.selector(c"arteryTripView"),if enabled { b.link_source(left) } else { .None })
+    let home:Option<Cocoa> = if enabled { b.link_source(left) } else { .None }
+    project_source(b.window,Apple.selector(c"arteryTripView"),home)
+    // The navigation delegate cannot borrow the tab model inside AppKit's
+    // poll. Expose only the eligible pin ID, never its URL or another pin.
+    let automatic = if home.is_some() && !paired && !b.temporary && b.running && b.recovery == 0 {
+        std.hot.with_box<Window,u64>(b.handle) { w => if w.pin_trip_source(left) { left } else { 0u64 } }
+    } else { 0u64 }
+    let pin_key = Apple.selector(c"arteryTripPin")
+    if associated_number(b.window,pin_key) != automatic {
+        set_associated_number(b.window,pin_key,automatic)
+        Apple.associate(b.window,Apple.selector(c"arteryTripPress"),.None,1)
+    }
     project_source(b.window,Apple.selector(c"arteryLinkPeer"),if enabled { b.link_source(b.split.right) } else { .None })
     let split_key = Apple.selector(c"arteryLinkSplit")
     let split = if paired { 1u64 } else { 0u64 }
@@ -55,7 +66,8 @@ pub fn note_link_click(event:Cocoa) needs { Apple } {
     let key = Apple.selector(c"arteryTripPress")
     Apple.associate(window,key,.None,1)
     let flags = Apple.event_flags(event)
-    if !background_modifiers(flags) && !trip_modifiers(flags) { return }
+    if !background_modifiers(flags) && !trip_modifiers(flags) &&
+        (!plain_link(flags) || associated_number(window,Apple.selector(c"arteryTripPin")) == 0) { return }
     let in_split = associated_number(window,Apple.selector(c"arteryLinkSplit")) != 0
     let trip_home = associated_number(window,Apple.selector(c"arteryTripHome"))
     if trip_modifiers(flags) && in_split && trip_home == 0 { return }
@@ -67,61 +79,103 @@ pub fn note_link_click(event:Cocoa) needs { Apple } {
         let .Some(owner) = Apple.nav_delegate(view) else { return }
         let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
         if doc == 0 { return }
-        set_associated_number(window,Apple.selector(c"arteryTripDocument"),doc)
-        set_associated_number(window,Apple.selector(c"arteryLinkSource"),view.raw)
-        set_associated_number(window,Apple.selector(c"arteryLinkFlags"),flags)
-        set_associated_number(window,key,Apple.clock(8))
+        record_link_press(window,view,doc,flags)
         return
     }
+}
+
+fn record_link_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64) needs { Apple } {
+    set_associated_number(window,Apple.selector(c"arteryTripDocument"),doc)
+    set_associated_number(window,Apple.selector(c"arteryLinkSource"),view.raw)
+    set_associated_number(window,Apple.selector(c"arteryLinkFlags"),flags)
+    set_associated_number(window,Apple.selector(c"arteryTripPress"),Apple.clock(8))
+}
+
+// Consume a press once, including a mismatched or expired one. A plain
+// click is meaningful only while the same pin is still projected.
+fn consume_link_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64,button:i64) -> Option<u64> needs { Apple } {
+    if view.raw != associated_number(window,Apple.selector(c"arteryLinkSource")) { return .None }
+    let key = Apple.selector(c"arteryTripPress")
+    let stamp = associated_number(window,key)
+    if stamp == 0 { return .None }
+    Apple.associate(window,key,.None,1)
+    let down = associated_number(window,Apple.selector(c"arteryLinkFlags"))
+    let pressed_doc = associated_number(window,Apple.selector(c"arteryTripDocument"))
+    if plain_link(flags) {
+        let pin = associated_number(window,Apple.selector(c"arteryTripPin"))
+        if pin == 0 || !pin_link_gesture(down,flags,button,stamp,Apple.clock(8),pressed_doc,doc) { return .None }
+        return .Some(pin)
+    }
+    if link_gesture(down,flags,stamp,Apple.clock(8),pressed_doc,doc) { .Some(0) } else { .None }
 }
 
 // The bounded handoff carries a URL only. Never replay a form, a request
 // body, an extension grant, subframe navigation or a download in a new tab.
 pub fn offer_link(owner:Cocoa,view:Cocoa,action:Cocoa) -> bool needs { Apple } {
     let flags = Apple.event_flags(action)
-    if Apple.navigation_type(action) != 0 || (!trip_modifiers(flags) && !background_modifiers(flags)) ||
-        Apple.download_action(action) || Apple.hidden(view) { return false }
+    if Apple.navigation_type(action) != 0 || Apple.download_action(action) || Apple.hidden(view) { return false }
     let .Some(window) = Apple.event_window(view) else { return false }
-    if view.raw != associated_number(window,Apple.selector(c"arteryLinkSource")) || !foreground_window(window) { return false }
-    let key = Apple.selector(c"arteryTripPress")
-    let stamp = associated_number(window,key)
-    if stamp == 0 { return false }
-    Apple.associate(window,key,.None,1)
+    if plain_link(flags) && associated_number(window,Apple.selector(c"arteryTripPin")) == 0 { return false }
+    if !foreground_window(window) { return false }
     let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
-    let down = associated_number(window,Apple.selector(c"arteryLinkFlags"))
-    if !link_gesture(down,flags,stamp,Apple.clock(8),associated_number(window,Apple.selector(c"arteryTripDocument")),doc) { return false }
+    let .Some(pin) = consume_link_press(window,view,doc,flags,Apple.link_button(action)) else { return false }
     let frame = Apple.origin_frame(action)
     if !Apple.main_frame(frame) { return false }
     let .Some(sender) = Apple.frame_view(frame) else { return false }
     if sender.raw != view.raw { return false }
-    if Apple.target_frame(action) is .Some(target) && !Apple.main_frame(target) { return false }
+    if Apple.target_frame(action) is .Some(target) {
+        if !Apple.main_frame(target) { return false }
+        if pin != 0 {
+            let .Some(target_view) = Apple.frame_view(target) else { return false }
+            if target_view.raw != view.raw { return false }
+        }
+    }
     let request = Apple.action_request(action)
     let .Some(method) = Apple.method(request) else { return false }
     if read_string(method,16) != "GET" { return false }
     let .Some(url) = Apple.url(request) else { return false }
     if page_request(read_string(Apple.address(url),65536)).is_none() { return false }
     if background_modifiers(flags) { return hold_background_link(owner,doc,url) }
+    hold_trip_link(owner,view,doc,pin,url)
+}
+
+fn hold_trip_link(owner:Cocoa,view:Cocoa,doc:u64,pin:u64,url:Cocoa) -> bool needs { Apple } {
+    if pin != 0 {
+        let .Some(source) = Apple.url(view) else { return false }
+        if !external_pin_link(read_string(Apple.address(source),65536),read_string(Apple.address(url),65536)) { return false }
+    }
     let destination = Apple.selector(c"arteryTripURL")
     if Apple.attached(owner,destination).is_some() { return true }
     Apple.attach(owner,destination,url,1)
     set_associated_number(owner,Apple.selector(c"arteryTripRevision"),doc)
+    set_associated_number(owner,Apple.selector(c"arteryTripOriginPin"),pin)
     page_event(owner.raw,14)
     true
 }
 
 pub fn NativeWindow.receive_trip(mut b:NativeWindow,id:u64,owner:Cocoa) needs { Apple } {
+    if b.take_trip_request(id,owner,foreground_window(b.window)) is .Some(request) { b.navigate(request) }
+}
+
+fn NativeWindow.take_trip_request(mut b:NativeWindow,id:u64,owner:Cocoa,foreground:bool) -> Option<Cocoa> needs { Apple } {
     let key = Apple.selector(c"arteryTripURL")
-    let .Some(url) = Apple.attached(owner,key) else { return }
+    let .Some(url) = Apple.attached(owner,key) else { return .None }
     defer Apple.associate(owner,key,.None,1)
-    if b.covered || b.find_owner != 0 || b.prompt.ticket != 0 || !foreground_window(b.window) { return }
-    let .Some(i) = b.index(id) else { return }
+    let pin = associated_number(owner,Apple.selector(c"arteryTripOriginPin"))
+    if !b.running || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 || !foreground { return .None }
+    let .Some(i) = b.index(id) else { return .None }
     let page = b.pages[i]
-    if page.observer.raw != owner.raw || page.addon.is_some() || !page.committed || page.provisional ||
-        page.failed || Apple.hidden(page.view) { return }
+    if page.observer.raw != owner.raw || page.addon.is_some() || page.leaving || !page.committed || page.provisional ||
+        page.failed || Apple.hidden(page.view) { return .None }
     let document = associated_number(owner,Apple.selector(c"arteryFileDocument"))
-    if document == 0 || document != associated_number(owner,Apple.selector(c"arteryTripRevision")) { return }
-    let address = read_string(Apple.address(url),65536)
-    let .Some(request) = page_request(address) else { return }
+    if document == 0 || document != associated_number(owner,Apple.selector(c"arteryTripRevision")) { return .None }
+    let raw = read_string(Apple.address(url),65536)
+    let address = if pin != 0 && b.clean_links { clean_tracking_url(raw).url.clone() } else { move raw }
+    let .Some(request) = page_request(address) else { return .None }
+    if pin != 0 {
+        if b.temporary || b.recovery != 0 || b.split.left != 0 || pin != id || id != b.active ||
+            pin != associated_number(b.window,Apple.selector(c"arteryTripPin")) { return .None }
+    }
     if b.split.left != 0 {
         let total = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
             if w.queue_trip_link(id,address) != 0 { w.shelf_state().total } else { 0u64 }
@@ -130,14 +184,16 @@ pub fn NativeWindow.receive_trip(mut b:NativeWindow,id:u64,owner:Cocoa) needs { 
             b.dirty = true
             b.notify("Queued on reading shelf ($total)")
         }
-        return
+        return .None
     }
-    if b.active != id { return }
-    let next = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(id) }
-    if next == 0 { return }
+    if b.active != id { return .None }
+    let next = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        if pin != 0 { w.start_pin_trip(id,page.address,address) } else { w.start_trip(id) }
+    }
+    if next == 0 { return .None }
     b.active = next
     b.pair_dirty = true
-    b.navigate(request)
+    .Some(request)
 }
 
 pub fn NativeWindow.step_trip_shelf(mut b:NativeWindow,next:bool,frame:Rect) -> u64 needs { Apple } {

@@ -7,6 +7,7 @@ pub struct Tab {
     title: str = ""
     pinned: bool = false
     home_url: str = ""
+    pin_trips: bool = false
 }
 
 pub fn Tab.drifted(tab: Tab) -> bool {
@@ -125,6 +126,7 @@ pub fn Session.pin(mut s: Session, id: u64) {
     let .Some(i) = s.index(id) else { return }
     let .Some(tab) = s.tabs.try_remove(i) else { return }
     tab.pinned = !tab.pinned
+    tab.pin_trips = false
     if tab.pinned {
         tab.home_url = if !tab.url.is_empty() && restorable_address(tab.url) { tab.url.clone() } else { "" }
     } else {
@@ -165,7 +167,9 @@ pub fn Window.set_pin_home(mut w: Window, id: u64) -> bool {
     let .Some(i) = w.session.index(id) else { return false }
     let tab = w.session.tabs[i]
     if !tab.pinned || tab.url.is_empty() || !restorable_address(tab.url) || tab.home_url == tab.url { return false }
+    let changed_host = pin_host(tab.home_url) != pin_host(tab.url)
     w.session.tabs[i].home_url = tab.url.clone()
+    if changed_host { w.session.tabs[i].pin_trips = false }
     w.tabs_revision += 1
     true
 }
@@ -191,6 +195,7 @@ pub fn Session.valid(s: Session) -> bool {
     let unpinned = false
     for tab in s.tabs {
         if tab.id == 0 || tab.id >= s.next || !ids.insert(tab.id) { return false }
+        if tab.pin_trips && (!tab.pinned || pin_host(tab.home_url).is_empty()) { return false }
         if tab.pinned && unpinned { return false }
         if !tab.pinned { unpinned = true }
         if tab.url.len() > 65536 || tab.title.len() > 2048 || tab.home_url.len() > 65536 { return false }

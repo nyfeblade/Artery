@@ -28,6 +28,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
         Shortcut { title:"Return Pin to Home",command:"pinHome" },
         Shortcut { title:"Set Pin Home Here",command:"setPinHome" },
+        Shortcut { title:"Auto Side Trips for This Pin",command:"togglePinTrips" },
         Shortcut { title:"Duplicate Tab",command:"duplicateCurrent" },
         Shortcut { title:"Next Tab",command:"next",key:"]",mods:1179648 },
         Shortcut { title:"Previous Tab",command:"previous",key:"[",mods:1179648 },
@@ -315,6 +316,13 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 } else if cmd == "exportSettings" || cmd == "importSettings" {
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != b.temporary { Apple.hide(item,b.temporary) }
+                } else if cmd == "togglePinTrips" {
+                    let mode = std.hot.with_box<Window,Option<bool>>(b.handle) { w => w.session.pin_trip_setting(b.active) }
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.temporary || mode.is_none()
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if !hide && (mode ?? false) { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "pinHome" || cmd == "setPinHome" {
                     let drifted = std.hot.with_box<Window,bool>(b.handle) { w =>
                         if w.session.index(b.active) is .Some(pos) { w.session.tabs[pos].drifted() } else { false }

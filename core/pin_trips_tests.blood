@@ -1,0 +1,177 @@
+namespace artery
+
+test "pin trips distinguish a fresh left click from keyboard and modified gestures" {
+    assert pin_link_gesture(0,0,1,200,220,4,4)
+    assert pin_link_gesture(0x10001,0,1,200,220,4,4)
+    for button in [0i64,2i64,4i64,-1i64] { assert !pin_link_gesture(0,0,button,200,220,4,4) }
+    for flags in [0x20000u64,0x40000u64,0x80000u64,0x100000u64,0x120000u64] {
+        assert !pin_link_gesture(flags,0,1,1,2,4,4)
+        assert !pin_link_gesture(0,flags,1,1,2,4,4)
+        assert !pin_link_gesture(flags,flags,1,1,2,4,4)
+    }
+    assert !pin_link_gesture(0,0,1,0,2,4,4)
+    assert !pin_link_gesture(0,0,1,9,8,4,4)
+    assert !pin_link_gesture(0,0,1,1,1500000002,4,4)
+    assert !pin_link_gesture(0,0,1,1,2,4,5)
+    assert !pin_link_gesture(0,0,1,1,2,0,0)
+    assert link_gesture(0x20000,0x20000,1,2,4,4) && link_gesture(0x100000,0x100000,1,2,4,4)
+}
+
+test "pin trips use the actual link host, independent of scheme, port, query and fragment" {
+    let here = "https://www.news.test:8080/home#two"
+    for same in ["https://NEWS.test/", "http://news.test.:8081/thread", "https://www.news.test/?q=other.test"] {
+        assert !external_pin_link(here,same)
+    }
+    for other in ["https://blog.news.test/", "https://news.test.notnews.test/", "https://notnews.test/#news.test", "http://[::1]/"] {
+        assert external_pin_link(here,other)
+    }
+    for bad in ["https://", "file:///tmp", "about:blank", "https://news.test@other.test", "https://a..test/", "javascript:void(0)"] {
+        assert !external_pin_link(here,bad) && !external_pin_link(bad,here)
+    }
+    assert external_pin_link("https://one.example.co.uk/","https://two.example.co.uk/")
+    assert !external_pin_link("http://[::1]/","http://[::1]:8080/")
+}
+
+test "pin trips are per pin, cancel stale choices and reset when the pin changes hosts" {
+    let w = restore([])
+    assert w.session.update(1,"https://news.test/","News")
+    let on = Request { name:"enablePinTrips",id:1,value:"news.test" }
+    assert w.change_pin_trips(on).is_none()
+    w.session.pin(1)
+    assert w.session.pin_trip_setting(1) == .Some(false)
+    let other = w.session.open(true)
+    assert w.session.update(other,"https://news.test/","News again")
+    w.session.pin(other)
+    assert w.change_pin_trips(on) == .Some(true) && w.change_pin_trips(on).is_none()
+    assert w.session.pin_trip_setting(other) == .Some(false)
+    assert w.rewind(Set.new<u64>()).is_some() && !w.pin_trip_source(1)
+    assert w.change_pin_trips(on) == .Some(true)
+    assert w.session.update(1,"https://www.news.test/thread","Thread")
+    assert w.set_pin_home(1) && w.pin_trip_source(1)
+    assert w.session.update(1,"https://else.test/","Else")
+    assert !w.pin_trip_source(1) && w.set_pin_home(1)
+    assert w.session.pin_trip_setting(1) == .Some(false) && w.change_pin_trips(on).is_none()
+    assert w.change_pin_trips(Request { name:"togglePinTrips" }) == .Some(true)
+    w.session.pin(1)
+    assert w.session.pin_trip_setting(1).is_none() && w.session.valid()
+    w.session.pin(1)
+    assert w.session.pin_trip_setting(1) == .Some(false)
+}
+
+test "pin trips survive session restore, workspace moves and reopen without restoring forgotten hosts" {
+    let w = restore([])
+    assert w.session.update(1,"https://docs.test/","Docs")
+    w.session.pin(1)
+    assert w.change_pin_trips(Request { name:"togglePinTrips" }) == .Some(true)
+    let copy = restore(std.bytes.of_str(std.json.encode(w.session)))
+    assert copy.pin_trip_source(1)
+    let workspace = copy.create_space("Reading")
+    assert workspace == 2 && !copy.pin_trip_source(1)
+    assert copy.switch_space(1) && copy.move_tab_to_space(1,workspace)
+    assert copy.switch_space(workspace) && copy.session.select(1) == 1 && copy.pin_trip_source(1)
+    let _ = copy.close(1)
+    let again = copy.reopen()
+    assert again != 1 && copy.pin_trip_source(again)
+    assert copy.session.update(again,"https://else.test/","Else")
+    let _ = copy.close(again)
+    assert copy.clear_hosts(["docs.test"])
+    let last = copy.reopen()
+    assert last != 0 && !copy.pin_trip_source(last) && copy.session.valid()
+    let invalid = restore([])
+    invalid.session.tabs[0].pin_trips = true
+    assert !invalid.session.valid()
+    let legacy = restore(std.bytes.of_str("{\"version\":1,\"active\":1,\"next\":2,\"tabs\":[{\"id\":1,\"url\":\"https://docs.test/\",\"home_url\":\"https://docs.test/\",\"pinned\":true}]}"))
+    assert legacy.session.pin_trip_setting(1) == .Some(false)
+}
+
+test "pin trips preserve the home tab and never nest an existing pair" {
+    let w = restore([])
+    let source = "https://news.test/home"
+    let link = "https://else.test/read"
+    assert w.session.update(1,source,"News")
+    w.session.pin(1)
+    assert w.start_pin_trip(1,source,link) == 0
+    assert w.change_pin_trips(Request { name:"togglePinTrips" }) == .Some(true)
+    assert w.start_pin_trip(1,source,source) == 0
+    assert w.start_pin_trip(1,"https://stale.test/",link) == 0
+    assert w.start_pin_trip(2,source,link) == 0 && w.total_tabs() == 1
+    let away = w.start_pin_trip(1,source,link)
+    assert away == 2 && w.session.update(away,link,"Read")
+    assert w.trip() == SideTrip { home:1,away }
+    assert w.session.select(1) == 1
+    assert w.start_pin_trip(1,source,link) == 0 && w.total_tabs() == 2
+    assert w.finish_trip(away,false) && w.session.active == 1 && w.pin_trip_source(1)
+    assert w.session.tabs[0].url == source && w.session.tabs[0].pinned
+    assert !w.session.tabs[1].pin_trips && w.session.tabs[1].url == link
+    w.session.next = std.u64.MAX/2
+    assert w.start_pin_trip(1,source,link) == 0
+}
+
+test "pin trips are accessible from command search and tab actions only on eligible hosts" {
+    let w = restore([])
+    assert w.session.update(1,"https://mail.test/path?q=fiction","Mail")
+    let s = Chrome { session:w.session.clone(),page:true,pin_trip_controls:true }
+    let q = build_search(s,Library {},false,0)
+    q.filter("auto side trips")
+    for row in q.rows { assert row.command != "enablePinTrips" }
+    w.session.pin(1)
+    s.session = w.session.clone()
+    for enabled in [false,true] {
+        let cmd = if enabled { "disablePinTrips" } else { "enablePinTrips" }
+        let search = w.open_search(mut s,0)
+        for input in ["auto side trips","peek"] {
+            search.filter(input)
+            assert search.order.len() > 0 && search.result(0).command == cmd
+            assert search.result(0).url == "mail.test" && !search.result(0).detail.contains("fiction")
+        }
+        let p = Palette { panel:.Search,search:w.open_search(mut s,1) }
+        p.more()
+        p.query.set("peek")
+        p.filter_actions()
+        assert p.count() == 1 && p.row(0).command == cmd && p.row(0).id == 1
+        assert w.change_pin_trips(Request { name:cmd.clone(),id:1,value:"mail.test" }) == .Some(!enabled)
+        s.session = w.session.clone()
+    }
+    for i in 0..3 {
+        s.pin_trip_controls = i != 0
+        s.private_mode = i == 1
+        s.sign_in = i == 2
+        let hidden = build_search(s,Library {},false,0)
+        for row in hidden.rows { assert row.command != "enablePinTrips" && row.pin_trips.is_none() }
+    }
+}
+
+test "pin trips respond to Return and row clicks without switching the originating tab" {
+    let w = restore([])
+    assert w.session.update(1,"https://feed.test/#new","Daily")
+    w.session.pin(1)
+    let other = w.session.open(true)
+    let s = Chrome { page:true,pin_trip_controls:true }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for mode in [0u64,1u64] {
+        let direct = mode == 0
+        if !direct { assert w.session.select(other) == other }
+        s.session = w.session.clone()
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,if direct { 0 } else { 1 }) }
+        if !direct {
+            assert s.palette.row(0).id == 1
+            s.palette.more()
+        }
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"peek" },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 1
+        if direct { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+        else { ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent) }
+        assert !s.palette.visible() && s.outbox.len() == 2
+        let request = s.outbox[1]
+        assert request.value == "feed.test" && request.id == 1
+        assert w.change_pin_trips(request) == .Some(direct)
+        assert w.session.active == s.session.active
+        s.outbox.clear()
+    }
+    scene.close()
+}

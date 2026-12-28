@@ -124,3 +124,95 @@ priv fn check_bookmark_queue(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS bookmark folder queued two tabs once and skipped the pin, only selection created a WebKit view")
     close_model(move b)
 }
+
+// Supply synthetic press metadata at the AppKit boundary. The actual
+// projection, navigation handoff, session and both WebKit views are live.
+// No NSWindow, event monitor or synthesized system events.
+priv fn check_pin_trips(app:Cocoa,loop_ref:Cocoa,base:str,external:str)
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/pin-editor","Editor")
+    w.session.pin(1)
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    let view = b.pages[0].view
+    let observer = b.pages[0].observer
+    await_title(app,loop_ref,view,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    let doc = associated_number(observer,Apple.selector(c"arteryFileDocument"))
+    assert doc != 0 && b.pages[0].committed && b.pages[0].commits == 1
+    let key = Apple.selector(c"arteryTripPin")
+    let toggle = Request { name:"togglePinTrips" }
+    b.project_trip()
+    assert associated_number(b.window,key) == 0
+    b.temporary = true
+    b.act(toggle)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => !model.pin_trip_source(1) }
+    b.temporary = false
+    b.act(toggle)
+    assert associated_number(b.window,key) == 1
+    record_link_press(b.window,view,doc,0)
+    b.covered = true
+    b.project_trip()
+    assert associated_number(b.window,key) == 0
+    b.covered = false
+    b.project_trip()
+    assert consume_link_press(b.window,view,doc,0,1).is_none()
+    record_link_press(b.window,view,doc,0)
+    assert consume_link_press(b.window,view,doc+1,0,1).is_none()
+    assert consume_link_press(b.window,view,doc,0,1).is_none()
+    for flags in [0x20000u64,0x100000u64] {
+        record_link_press(b.window,view,doc,flags)
+        assert consume_link_press(b.window,view,doc,flags,1) == .Some(0)
+    }
+    assert !hold_trip_link(observer,view,doc,1,mock_url("$base/queued/same-host"))
+    let stale = mock_url("$external/queued/pin-stale")
+    assert hold_trip_link(observer,view,doc+1,1,stale)
+    assert b.take_trip_request(1,observer,true).is_none()
+    assert hold_trip_link(observer,view,doc,1,stale)
+    b.act(toggle)
+    assert b.take_trip_request(1,observer,true).is_none()
+    b.act(toggle)
+    assert hold_trip_link(observer,view,doc,1,stale)
+    assert b.take_trip_request(1,observer,false).is_none()
+    assert b.active == 1 && b.pages.len() == 1
+    record_link_press(b.window,view,doc,0)
+    let .Some(pin) = consume_link_press(b.window,view,doc,0,1) else { assert false;return }
+    assert pin == 1 && consume_link_press(b.window,view,doc,0,1).is_none()
+    b.clean_links = true
+    assert hold_trip_link(observer,view,doc,pin,mock_url("$external/queued/pin-external?utm_source=fixture#section"))
+    b.pages[0].read_events()
+    assert b.pages[0].trip_pending
+    b.pages[0].trip_pending = false
+    let .Some(request) = b.take_trip_request(1,observer,true) else { assert false;return }
+    assert b.take_trip_request(1,observer,true).is_none()
+    assert b.active == 2 && b.pair_dirty
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { model => model.visible_split() }
+    b.project_trip()
+    assert b.split.left == 1 && b.split.right == 2 && associated_number(b.window,key) == 0
+    assert associated_number(b.window,Apple.selector(c"arteryTripEscape")) == 2
+    let width = split_width(640,b.split.share)
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:width.to_f64(),h:480.0 })
+    await_title(app,loop_ref,view,"narrow")
+    let index = b.make_view(2,Rect { x:0.0,y:0.0,w:300.0,h:480.0 })
+    b.pages[index].request_page(request,b.ads)
+    await_title(app,loop_ref,b.pages[index].view,"pin-external")
+    b.pages[index].read_events()
+    let _ = b.pages[index].refresh(b.handle)
+    assert b.commit_trip(2,false) && b.active == 1 && b.pages.len() == 2
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { model => model.visible_split() }
+    b.project_trip()
+    assert associated_number(b.window,key) == 1 && associated_number(b.window,Apple.selector(c"arteryTripEscape")) == 0
+    Apple.set_frame(view,frame)
+    await_title(app,loop_ref,view,"back")
+    assert b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.active == 1 && model.session.tabs[0].url == "$base/queued/pin-editor" &&
+        model.session.tabs[1].url == "$external/queued/pin-external#section" && !model.session.tabs[1].pinned
+    }
+    std.sys.Stdio.eprintln("PASS auto Side Trips applied Clean Links and retained the anchor")
+    std.sys.Stdio.eprintln("PASS auto Side Trips with synthetic press metadata kept the pinned WebKit draft, scroll and selection and rejected stale, private and disabled actions")
+    close_model(move b)
+}

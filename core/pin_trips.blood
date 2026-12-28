@@ -1,0 +1,84 @@
+namespace artery
+
+// Host comparison is only a navigation preference. It conveys no site
+// permission. In particular, two tenants under a shared suffix are distinct.
+pub fn pin_host(url:str) -> str {
+    let raw = visit_host(url)
+    let host = if raw.ends_with(".") { raw[0..raw.len()-1].clone() } else { raw.clone() }
+    if !site_host(host) { return "" }
+    if host.starts_with("www.") && host[4..host.len()].contains(".") { return host[4..host.len()].clone() }
+    move host
+}
+
+pub fn pin_trip_choice(id:u64,home:str,enabled:bool) -> Choice {
+    let site = pin_host(home)
+    Choice { title:if enabled { "Turn Off Auto Side Trips" } else { "Turn On Auto Side Trips" },
+        symbol:"rectangle.split.2x1",command:if enabled { "disablePinTrips" } else { "enablePinTrips" },
+        detail:if enabled { "Follow links normally from $site" } else { "Open external links beside $site" },
+        id,url:site.clone() }
+}
+
+pub fn Session.pin_trip_setting(s:Session,id:u64) -> Option<bool> {
+    for tab in s.tabs {
+        if !tab.pinned { break }
+        if tab.id == id {
+            if pin_host(tab.home_url).is_empty() { return .None }
+            return .Some(tab.pin_trips)
+        }
+    }
+    .None
+}
+
+// Menu actions address the current pin. Palette actions name an explicit
+// tab, expected home host and desired state, even when the row has moved.
+pub fn Window.change_pin_trips(mut w:Window,r:Request) -> Option<bool> {
+    let menu = r.name == "togglePinTrips"
+    if menu && (r.id != 0 || !r.value.is_empty()) { return .None }
+    let id = if menu { w.session.active } else { r.id }
+    let .Some(i) = w.session.index(id) else { return .None }
+    let tab = w.session.tabs[i]
+    if !tab.pinned { return .None }
+    let host = pin_host(tab.home_url)
+    if host.is_empty() || (!menu && (r.value != host ||
+        r.name != (if tab.pin_trips { "disablePinTrips" } else { "enablePinTrips" }))) { return .None }
+    let enabled = !tab.pin_trips
+    w.record_rewind(if enabled { "turn on auto side trips" } else { "turn off auto side trips" })
+    w.session.tabs[i].pin_trips = enabled
+    w.tabs_revision += 1
+    .Some(enabled)
+}
+
+// During the event loop only the projected tab ID is available to WebKit.
+// Re-evaluate the pin and its current document before allocating a tab.
+pub fn Window.pin_trip_source(w:Window,id:u64) -> bool {
+    if id == 0 || id != w.session.active { return false }
+    for tab in w.session.tabs {
+        if !tab.pinned { break }
+        if tab.id != id { continue }
+        if !tab.pin_trips || w.visible_split().left != 0 ||
+            w.total_tabs() >= 20000 || w.session.next >= std.u64.MAX/2 { return false }
+        let home = pin_host(tab.home_url)
+        return !home.is_empty() && home == pin_host(tab.url)
+    }
+    false
+}
+
+pub fn external_pin_link(source:str,destination:str) -> bool {
+    let from_host = pin_host(source)
+    let to_host = pin_host(destination)
+    !from_host.is_empty() && !to_host.is_empty() && from_host != to_host
+}
+
+pub fn Window.start_pin_trip(mut w:Window,id:u64,source:str,destination:str) -> u64 {
+    if !w.pin_trip_source(id) || !external_pin_link(source,destination) { return 0 }
+    let .Some(i) = w.session.index(id) else { return 0 }
+    if pin_host(source) != pin_host(w.session.tabs[i].home_url) { return 0 }
+    w.start_trip(id)
+}
+
+pub fn plain_link(flags:u64) -> bool { (flags & 0xfffe0000) == 0 }
+
+pub fn pin_link_gesture(down:u64,action:u64,button:i64,pressed:u64,now:u64,document:u64,current:u64) -> bool {
+    // WebKit reports a left-button mask of 1 and no mouse button as 0.
+    button == 1 && plain_link(down) && plain_link(action) && trip_gesture(pressed,now,document,current)
+}

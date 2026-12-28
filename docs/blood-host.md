@@ -1,4 +1,4 @@
-# Artery Blood 0.88.0 for macOS
+# Artery Blood 0.89.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -66,6 +66,16 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
 
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
+
+### Auto Side Trips for pins
+
+Open a pinned site in a regular window. Press **⌘K**, type **peek**, then choose **Turn On Auto Side Trips**. The same switch lives in **Browse → Auto Side Trips for This Pin**. To change another pin without switching pages, highlight it in command search and press **⌘K** again.
+
+Click a link to a different host. The pin stays live on the left while the destination opens on the right. With a page focused, press **Escape** to return and keep the destination as a tab, or use the checkmark to keep the split. **Shift-click** and **⌘-click** retain their usual behavior. If Clean Links is on, Artery removes known tracking parameters from the new trip.
+
+Each pin starts with this off. The choice follows the pin through restart, workspace moves and reopening a closed pin. Unpinning or changing its home to a different host clears the choice. It only applies to a single pane showing the pin’s home host. Artery treats a leading **www.** on a domain as an alias and ignores port changes. Other subdomains count as external. Leave the setting off for sites where you prefer cross-site sign-in links to open in place.
+
+The same link restrictions as manual Side Trips apply. Private windows, forms, redirects and script-driven navigation do not trigger automatic trips.
 
 ### Bring Back
 
@@ -480,6 +490,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.89 verification
+
+Artery Blood 0.89.0 (build 74) adds [Auto Side Trips for pins](#auto-side-trips-for-pins). The [command](results/blood-host/0.89/auto.png) and [pin actions](results/blood-host/0.89/actions.png) are headless Blood UI renders with sample data.
+
+- [Core and helper checks](results/blood-host/0.89/core.log) passed all 232 tests in each runner and 17 helper tests. The public C interface matched its baseline. [Host linkage](results/blood-host/0.89/linkage.txt) records the local arm64 executable.
+- [Detached WebKit checks](results/blood-host/0.89/detached.log) exercised two loopback hosts. The pinned page kept its draft, selection and scroll position. The server received one request per page. Clean Links removed the tracking parameter and preserved the fragment. Reopening the profile restored only the original pin’s choice.
+- The test supplied synthetic mouse and navigation metadata to the link handlers. Physical clicks, WebKit’s event delivery and native menu presentation still need a foreground check.
 
 ## 0.88 verification
 

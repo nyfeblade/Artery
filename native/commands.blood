@@ -719,6 +719,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
+    } else if cmd == "togglePinTrips" || cmd == "enablePinTrips" || cmd == "disablePinTrips" {
+        if b.temporary { return }
+        let mode = std.hot.with_box_mut<Window,Option<bool>>(b.handle) { mut w => w.change_pin_trips(r) }
+        if mode is .Some(enabled) {
+            b.project_trip()
+            b.notify(if enabled { "Auto Side Trips on for this pin" } else { "Auto Side Trips off for this pin" })
+        }
     } else if cmd == "pinHome" {
         b.return_pin_home(id)
     } else if cmd == "setPinHome" {

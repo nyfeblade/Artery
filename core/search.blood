@@ -31,6 +31,7 @@ pub struct Choice {
     detail: str = ""
     hint: str = ""
     pinned: bool = false
+    pin_trips: Option<bool> = .None
     live: LiveTab = LiveTab {}
     boost: u64 = 0
     label: str = ""
@@ -355,10 +356,13 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
     if waiting { search.queued_rows.push(search.rows.len()) }
     let terms = if waiting { "$clean queued waiting background tabs" }
         else if quick { "$clean last tab last used tab switch back" } else { clean.clone() }
+    let pin_trips:Option<bool> = if tab.pinned && s.pin_trip_controls && !s.private_mode && !s.sign_in && !pin_host(tab.home_url).is_empty() {
+        .Some(tab.pin_trips)
+    } else { .None }
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint,
-        id: tab.id, live, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: move clean, pinned: tab.pinned, boost },
+        id: tab.id, live, pin_trips, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: move clean, pinned: tab.pinned, boost },
         terms)
 }
 
@@ -631,6 +635,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         pinned = active_tab.pinned
         drifted = active_tab.drifted()
         pin_home_url = active_tab.home_url.clone()
+        if pinned && s.pin_trip_controls && !s.private_mode && !s.sign_in && !pin_host(pin_home_url).is_empty() {
+            search.command(pin_trip_choice(active_tab.id,pin_home_url,active_tab.pin_trips),
+                "auto side trips pinned links peek preview external links open beside pin")
+        }
     }
     search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
     if drifted {
