@@ -37,6 +37,7 @@ pub struct Choice {
     detail: str = ""
     hint: str = ""
     pinned: bool = false
+    handoff: bool = false
     pin_trips: Option<bool> = .None
     live: LiveTab = LiveTab {}
     boost: u64 = 0
@@ -362,6 +363,18 @@ pub fn Chrome.last_used(s: Chrome) -> u64 {
     0
 }
 
+// A sign-in tab remains selectable by ID while the site completes its
+// redirect. Keep the original title and URL on the live document only.
+priv fn Search.add_handoff(mut search:Search,tab:Tab,hint:str,boost:u64,workspace:u64,name:str) -> bool {
+    if !login_handoff(tab.url) { return false }
+    let site = visit_host(tab.url)
+    let title = if site.is_empty() { "Sign-in" } else { "Sign-in · $site" }
+    search.add(Choice { source:1,id:tab.id,workspace,title:move title,hint:hint.clone(),boost,
+        handoff:true,pinned:tab.pinned,symbol:"person.crop.circle",detail:name.clone(),
+        command:if workspace == 0 { "select" } else { "selectSpaceTab" } },name)
+    true
+}
+
 priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
     let tab = s.session.tabs[i]
     let hint = if tab.id == s.session.active { "Current" }
@@ -370,14 +383,16 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
         else if i < 8 { let n = i+1; "⌘$n" }
         else if i+1 == s.session.tabs.len() { "⌘9" }
         else { "Tab" }
+    if search.add_handoff(tab,hint,boost,0,"") { return }
     let clean = search_detail(tab.url)
-    let label = if !tab.title.is_empty() { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
+    let label = if !tab.title.is_empty() && tab.title != tab.url { tab.title.clone() } else if clean.is_empty() { "New tab" } else { clean.clone() }
     let waiting = s.waiting_tab(tab)
     let live = s.live_tab(tab.id)
     if waiting { search.queued_rows.push(search.rows.len()) }
     let terms = if waiting { "$clean queued waiting background tabs" }
         else if quick { "$clean last tab last used tab switch back" } else { clean.clone() }
-    let pin_trips:Option<bool> = if tab.pinned && s.pin_trip_controls && !s.private_mode && !s.sign_in && !pin_host(tab.home_url).is_empty() {
+    let home = if login_handoff(tab.home_url) { "" } else { tab.home_url.clone() }
+    let pin_trips:Option<bool> = if tab.pinned && s.pin_trip_controls && !s.private_mode && !s.sign_in && !pin_host(home).is_empty() {
         .Some(tab.pin_trips)
     } else { .None }
     if s.tab_folders && !tab.tab_folder.is_empty() {
@@ -388,7 +403,7 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint, folder:tab.tab_folder.clone(),
-        id: tab.id, live, pin_trips, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: move clean, pinned: tab.pinned, boost },
+        id: tab.id, live, pin_trips, url: tab.url.clone(), home_url: move home, detail: move clean, pinned: tab.pinned, boost },
         terms)
 }
 
@@ -398,6 +413,7 @@ priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
     for space in parked {
         let name = space.name
         for tab in space.session.tabs {
+            if search.add_handoff(tab,"Tab",10,space.id,name) { continue }
             let clean = search_detail(tab.url)
             let title = if !tab.title.is_empty() && tab.title != tab.url { tab.title.clone() }
                 else if clean.is_empty() { "New tab" } else { clean.clone() }
@@ -505,8 +521,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.can_file_tabs = s.tab_folders && !s.little && !s.sign_in && s.recovery == 0
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     if search.queue_from != 0 && !s.sign_in { search.account_space = space }
+    let handoff = s.page && login_handoff(s.url)
     if search.queue_from != 0 && s.page && !s.little && !s.sign_in && !s.loading &&
-        s.split.left == 0 && s.session.tabs.len() < 20000 && restorable_address(s.url) && !login_handoff(s.url) {
+        s.split.left == 0 && s.session.tabs.len() < 20000 && restorable_address(s.url) && !handoff {
         search.trip_epoch = s.address_epoch
     }
     if search.account_space != 0 && s.can_visit_profile() {
@@ -625,7 +642,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 if s.app_extensions && s.recovery == 0 { search.login_row(400) }
                 search.command(Choice { title:"Open Site With Extension…",command:"addExtension",symbol:"puzzlepiece.extension",hint:"" },aliases)
             }
-            search.command(Choice { title:if stored { "Remove Bookmark" } else { "Bookmark This Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite save page")
+            if !handoff || stored {
+                search.command(Choice { title:if stored { "Remove Bookmark" } else { "Bookmark This Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite save page")
+            }
         }
         search.command(Choice { title:"Copy URL",command:"copyCurrent",symbol:"link",hint:"" },"copy link address")
         search.command(Choice { title:"Copy Clean URL",command:"copyCleanCurrent",symbol:"sparkles",
@@ -655,7 +674,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 symbol:if back { "arrow.uturn.left" } else { "arrow.uturn.right" },detail:detail.clone(),hint
             },if back { "back tab history jump previous $label $detail" } else { "forward tab history jump next $label $detail" })
         }
-        search.command(Choice { title:"Duplicate Tab",command:"duplicateCurrent",symbol:"plus.square.on.square",hint:"" },"clone copy tab")
+        if !handoff { search.command(Choice { title:"Duplicate Tab",command:"duplicateCurrent",symbol:"plus.square.on.square",hint:"" },"clone copy tab") }
         search.command(Choice { title:"Zoom In",command:"zoomIn",symbol:"plus.magnifyingglass",hint:"⌘=" },"bigger enlarge")
         search.command(Choice { title:"Zoom Out",command:"zoomOut",symbol:"minus.magnifyingglass",hint:"⌘−" },"smaller shrink")
         let zoom_detail = if s.zoom_level != 100 {
@@ -708,8 +727,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.index(s.session.active) is .Some(i) {
         let active_tab = s.session.tabs[i]
         pinned = active_tab.pinned
-        drifted = active_tab.drifted()
-        pin_home_url = active_tab.home_url.clone()
+        if !login_handoff(active_tab.home_url) {
+            drifted = active_tab.drifted()
+            pin_home_url = active_tab.home_url.clone()
+        }
         if search.can_file_tabs && !pinned {
             search.command(folder_picker_choice(active_tab.id),"group tabs create new tab folder organize move")
             if !active_tab.tab_folder.is_empty() {
@@ -739,7 +760,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if drifted {
         search.command(Choice { title:"Return Pin to Home",command:"pinHome",id:s.session.active,symbol:"house",
             detail:search_detail(pin_home_url) },"pinned home reset go back return pin")
-        if !s.url.is_empty() {
+        if !handoff && !s.url.is_empty() {
             search.command(Choice { title:"Set Pin Home Here",command:"setPinHome",id:s.session.active,symbol:"house.badge.plus",
                 detail:search_detail(s.url) },"update pin home url here")
         }

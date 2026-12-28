@@ -727,7 +727,7 @@ priv fn check_account_history(app:Cocoa,loop_ref:Cocoa,local:str)
         window.addEventListener('popstate', () => {
             document.title = location.href === home ? 'ready-account-return' : 'unexpected';
         }, {once:true});
-        history.pushState(null, '', '#other');
+        history.pushState(null, '', '/callback?code=opaque-marker&state=temporary');
         return +(location.href !== home);"#
     assert probe_reader_dom(app,loop_ref,web,owner,script) == 1
     let .Some(entry) = Apple.history_item(Apple.history_list(web),-1) else { assert false; return }
@@ -739,6 +739,144 @@ priv fn check_account_history(app:Cocoa,loop_ref:Cocoa,local:str)
     b.advance_demo_card()
     assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.demo_store.storage() == .Unused
     b.pages[0].read_events()
+    let list = Apple.history_list(web)
+    assert Apple.history_item(list,1).is_some() && b.read_tab_history().is_empty()
+    assert !b.jump_tab_history(document,1)
+    let back = "history.pushState(null,'','/callback?code=example');history.pushState(null,'','/finished');return 1"
+    assert probe_reader_dom(app,loop_ref,web,owner,back) == 1
+    let entries = b.read_tab_history()
+    assert entries.len() == 1 && entries[0].offset == -2 && !b.jump_tab_history(document,-1)
+    assert associated_number(owner,Apple.selector(c"arteryFileDocument")) == document
     close_model(move b)
+    std.sys.Stdio.eprintln("PASS sign-in callbacks absent from both history jump directions, stale jumps refused and the safe offset preserved")
     std.sys.Stdio.eprintln("PASS same-tab WebKit history returned to the original document without reviving the queued Studio choice")
+}
+
+// Two synthetic, detached documents in the background-only app. A
+// queued site request can race an earlier picker choice or form reply.
+// Use only the disposable login store and a real offline sample form.
+priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    let home = "https://notes.artery.invalid/write"
+    let source = "https://notes.artery.invalid/article"
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let html = apple_string(r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none';form-action 'none'">
+        <title>ready-trip-login</title><p>Unchanged</p>"#)
+    defer Apple.release(html)
+    let origin = b.make_view(1,frame)
+    assert Apple.load_form(b.pages[origin].view,html,mock_url(home)).is_some()
+    await_title(app,loop_ref,b.pages[origin].view,"trip-login")
+    b.pages[origin].read_events()
+    let _ = b.pages[origin].refresh(b.handle)
+    b.record_selection()
+    b.project_address()
+    project_external_tab(b,home)
+    let owner = b.pages[origin].observer
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    assert doc != 0 && b.pages[origin].address == home && b.pages[origin].committed
+    // A read-only success and the link can arrive in either order
+    // before receive_pages takes the pending URL. Neither may start a read.
+    for first_reply in [false,true] {
+        let check = test_practice_ticket(mut b,.Checking)
+        if first_reply { assert accept_account_reply(b.window,check,1) }
+        assert hold_trip_link(owner,b.pages[origin].view,doc,0,mock_url(source))
+        if !first_reply { assert accept_account_reply(b.window,check,1) }
+        assert b.trip_login_pending()
+        b.practice_checked()
+        assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && b.pages[origin].practice_used == 0
+        assert !accept_account_reply(b.window,check,1)
+        assert b.take_trip_request(1,owner,false).is_none() && !b.trip_login_pending()
+    }
+    // Choosing an account over a partially typed address must not let
+    // an earlier gesture dispatch or destroy the unfinished field.
+    let before = test_practice_ticket(mut b,.Checking)
+    begin_location(b.slot)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.field.set("unfinished location") }
+    assert accept_account_reply(b.window,before,1)
+    b.practice_checked()
+    assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && b.pages[origin].practice_used == 0
+    assert !accept_account_reply(b.window,before,1)
+    b.covered = true
+    b.begin_demo_card()
+    let first = b.accounts.ticket
+    card_choice(b.slot,first,2)
+    assert hold_trip_link(owner,b.pages[origin].view,doc,0,mock_url(source))
+    assert b.trip_login_pending()
+    b.advance_demo_card()
+    assert !b.covered && b.accounts.ticket == 0 && b.demo_store.storage() == .Unused
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.editing && d.state.field.value == "unfinished location" && d.state.palette.logins.ticket == 0
+    }
+    assert b.take_trip_request(1,owner,true).is_some() && b.active == 2
+    b.record_selection()
+    b.project_address()
+    assert b.pages[origin].address_draft is .Some(saved) && saved.field.value == "unfinished location"
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    let second = b.make_view(2,frame)
+    assert Apple.load_form(b.pages[second].view,html,mock_url(source)).is_some()
+    await_title(app,loop_ref,b.pages[second].view,"trip-login")
+    b.pages[second].read_events()
+    let _ = b.pages[second].refresh(b.handle)
+    b.project_address()
+    project_external_tab(b,source)
+    assert b.split.other(1) == 2 && !b.trip_login_pending()
+    // A dispatched attempt cannot be reset by returning from a trip.
+    // Use the sent state without submitting anything to either page.
+    let sent = test_practice_ticket(mut b,.Practice)
+    let spent = b.pages[second].practice_used
+    assert spent != 0 && b.prepare_quote(2)
+    assert b.pages[second].practice_used == spent && !accept_account_reply(b.window,sent,1)
+    b.clear_quote()
+    // Cancel a pending choice on the source when the original pane is
+    // selected. The tab numbers remain in the same split throughout.
+    b.covered = true
+    b.begin_demo_card()
+    card_choice(b.slot,b.accounts.ticket,2)
+    b.advance_demo_card()
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.step == .Approve
+    let approval = b.accounts.ticket
+    card_choice(b.slot,approval,1)
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+    b.record_selection()
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.notice.is_empty()
+    // Escape while the home page is already selected does not advance
+    // the tab counter. A real pending sample lookup still has to retire.
+    let old = test_practice_ticket(mut b,.Reading)
+    b.accounts.lookup = .Some(start_lookup(PracticeSite.Internet.demo_account()))
+    let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    assert b.commit_trip(2,false) && b.active == 1
+    b.record_selection()
+    assert selection == associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && !accept_account_reply(b.window,old,1)
+    assert b.pages[origin].practice_used == 0
+    b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
+    b.project_address()
+    project_external_tab(b,home)
+    b.covered = true
+    b.begin_demo_card()
+    let fresh = b.accounts.ticket
+    for stale in [first,approval,old] { card_choice(b.slot,stale,1) }
+    b.advance_demo_card()
+    assert b.accounts.ticket == fresh && b.accounts.step == .Choose && b.accounts.demo.is_none()
+    card_choice(b.slot,fresh,1)
+    b.advance_demo_card()
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.ticket == 0 && b.notice == "Demo signed in"
+    assert b.pages[origin].address_draft is .Some(kept) && kept.field.value == "unfinished location"
+    for page in b.pages {
+        assert page.commits == 1 && Apple.event_window(page.view).is_none()
+        assert probe_reader_dom(app,loop_ref,page.view,page.observer,"return +(document.body.innerText==='Unchanged' && !document.forms.length)") == 1
+    }
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.rewind_stack.len() == 1 && w.rewind_stack[0].tabs[0].url == home && w.rewind_stack[0].tabs[1].url == source &&
+            w.closed.is_empty() && w.session.tabs.len() == 2
+    }
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS pending Side Trip and simulated check in both arrival orders blocked lookup, a sent ticket stayed spent during Bring Back")
+    std.sys.Stdio.eprintln("PASS an address edit retired a simulated form reply and a pending Side Trip retired a queued account choice without opening storage")
+    std.sys.Stdio.eprintln("PASS switching panes canceled Studio approval and returning on the selected home pane retired a disposable lookup without changing tabs")
+    std.sys.Stdio.eprintln("PASS one fresh Personal choice completed in the offline fixture after return, with the address draft and both page documents intact")
 }

@@ -39,7 +39,7 @@ priv fn NativeWindow.quote_page(b:NativeWindow,id:u64) -> Option<QuotePage> need
     let .Some(i) = b.index(id) else { return .None }
     let p = b.pages[i]
     let revision = p.quote_revision(true)
-    if revision == 0 || !restorable_address(p.address) { return .None }
+    if revision == 0 || !restorable_address(p.address) || login_handoff(p.address) { return .None }
     // A single document can take a different route and come back between polls.
     let route = track_page_route(p.observer)
     .Some(QuotePage { id,view:p.view.raw,revision,route,address:p.address.clone() })
@@ -134,6 +134,7 @@ fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple }
     if trip.away != id || trip.home != b.split.other(id) { return false }
     let .Some(home) = b.quote_page(trip.home) else { return false }
     let .Some(away) = b.quote_page(id) else { return false }
+    b.retire_trip_login()
     let ticket = Apple.clock(8)
     let epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
     b.quote = QuoteRead { ticket,epoch,focus:window_focus_epoch(b.window),home:move home,away:move away }

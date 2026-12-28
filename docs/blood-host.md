@@ -1,4 +1,4 @@
-# Artery Blood 0.121.0 for macOS
+# Artery Blood 0.122.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -135,6 +135,8 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 ## Side Trips
 
 While writing on a loaded page, open **⌘K**. Enter an address or a search starting with `?`, or highlight a bookmark or history result. Press **⇧⌥Return** to open it beside your draft. You can also press **⌘K** again and choose **Open in Side Trip**. Press **Escape** to return, or [bring back a passage](#bring-back) with **⇧⌘B**. **⌥Return** still opens an ordinary split.
+
+Artery leaves recognized [sign-in redirects](#0122-verification) with WebKit. Shift-click and Auto Side Trips let these links follow the site's normal navigation. If either pane is completing sign-in, wait for the destination page before bringing back a passage. In ⌘K, use the site name to switch back to a sign-in tab.
 
 You can also **Shift-click** a web link on the page. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
 
@@ -376,6 +378,8 @@ If the result expires while ⌘K is open, check the site shown on the row. **Ref
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
 The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. Switching windows or changing the page address cancels a pending check or lookup. Resetting the form also cancels an active reservation, even when the site reuses the same fields. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
+
+Opening a Side Trip or starting Bring Back cancels an unfinished check or lookup. Returning can cancel it even when the original pane already has focus. An unfinished address stays with its tab. Check the site's current state and use a fresh click if the button reappears. Artery never retries a submission for you.
 
 Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
@@ -2301,3 +2305,17 @@ The [offscreen fixture](../tests/detached_keys.blood.in) used the Blood palette,
 - [Core checks](results/blood-host/0.121/core.log) passed 320 tests per runner, 17 helper tests and the public C interface comparison on Blood 0.0.26.
 - [454 offscreen checkpoints](results/blood-host/0.121/detached.log) include repeated page loads and the four shortcut runs.
 - [Executable details](results/blood-host/0.121/linkage.txt) record the local Apple Silicon build.
+
+## 0.122 verification
+
+Artery Blood 0.122.0 (build 107) cancels pending demo sign-in work on a Side Trip. The [form check](../native/practice.blood) looks for a queued link before starting a lookup and checks again before submitting. [Bring Back](../native/bring_back.blood) retires the pending attempt before reading a selection. A returned page needs a fresh choice. This also applies when the original pane was already selected.
+
+The [offline account test](../tests/detached_logins.blood.in) delivered a simulated form reply before and after queuing a Side Trip. Neither order started a lookup. A simulated sent attempt stayed spent. A switch to the original pane canceled a queued Studio approval. Returning with that pane still selected canceled a disposable lookup. One fresh Personal choice completed in the separate offline form. Both documents kept their contents and the unfinished address remained available.
+
+The [keyboard test](../tests/detached_keys.blood.in) changed each live page to a synthetic callback URL and back. In regular and private window models, neither pane allowed a quote during that step. The [local server](../tests/detached_webkit.py) received one request per draft and source in each of four runs. The [search tests](../core/signin_recovery_tests.blood) cover active and parked tabs, closed tabs and layout snapshots. The [history check](../tests/detached_logins.blood.in) kept the original offset of a safe destination when it skipped a sign-in step.
+
+The [URL filter](../core/signin_recovery.blood) recognizes common OAuth, OpenID Connect and SAML parameters. It can miss unfamiliar links, including secrets in paths. The live address remains available for inspection. These checks used synthetic input and a stand-in window. They did not exercise a public provider, personal vault, hardware input or a provisioned passkey.
+
+- [Core checks](results/blood-host/0.122/core.log) passed 322 tests in each runner and 17 helpers. The public C interface matched on Blood 0.0.26.
+- [All 464 offscreen checks](results/blood-host/0.122/detached.log) include repeated page loads and the interrupted sign-in cases.
+- [Executable details](results/blood-host/0.122/linkage.txt) record the local Apple Silicon build.

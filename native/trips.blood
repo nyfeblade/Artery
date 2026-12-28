@@ -140,10 +140,14 @@ pub fn offer_link(owner:Cocoa,view:Cocoa,action:Cocoa) -> bool needs { Apple } {
 }
 
 fn hold_trip_link(owner:Cocoa,view:Cocoa,doc:u64,pin:u64,url:Cocoa) -> bool needs { Apple } {
+    // Leave authentication redirects in WebKit's original navigation.
+    // Refuse before claiming the click so sign-in can continue normally.
+    let .Some(source) = Apple.url(view) else { return false }
+    let from = read_string(Apple.address(source),65536)
+    let to = read_string(Apple.address(url),65536)
     if pin != 0 {
-        let .Some(source) = Apple.url(view) else { return false }
-        if !external_pin_link(read_string(Apple.address(source),65536),read_string(Apple.address(url),65536)) { return false }
-    }
+        if !external_pin_link(from,to) { return false }
+    } else if login_handoff(from) || login_handoff(to) { return false }
     let destination = Apple.selector(c"arteryTripURL")
     if Apple.attached(owner,destination).is_some() { return true }
     Apple.attach(owner,destination,url,1)
@@ -170,6 +174,8 @@ fn NativeWindow.take_trip_request(mut b:NativeWindow,id:u64,owner:Cocoa,foregrou
     let document = associated_number(owner,Apple.selector(c"arteryFileDocument"))
     if document == 0 || document != associated_number(owner,Apple.selector(c"arteryTripRevision")) { return .None }
     let raw = read_string(Apple.address(url),65536)
+    let .Some(live) = Apple.url(page.view) else { return .None }
+    if login_handoff(raw) || login_handoff(page.address) || login_handoff(read_string(Apple.address(live),65536)) { return .None }
     let address = if pin != 0 && b.clean_links { clean_tracking_url(raw).url.clone() } else { move raw }
     let .Some(request) = page_request(address) else { return .None }
     if pin != 0 {
@@ -191,6 +197,7 @@ fn NativeWindow.take_trip_request(mut b:NativeWindow,id:u64,owner:Cocoa,foregrou
         if pin != 0 { w.start_pin_trip(id,page.address,address) } else { w.start_trip(id) }
     }
     if next == 0 { return .None }
+    b.retire_trip_login()
     b.active = next
     b.pair_dirty = true
     .Some(request)
@@ -208,6 +215,7 @@ fn NativeWindow.palette_trip(mut b:NativeWindow,epoch:u64,url:str) -> bool needs
     let .Some(request) = b.resolved_link(url) else { return false }
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(b.active) }
     if id == 0 { return false }
+    b.retire_trip_login()
     b.active = id
     b.pair_dirty = true
     b.navigate(request)
@@ -258,6 +266,7 @@ fn NativeWindow.commit_trip(mut b:NativeWindow,away:u64,keep:bool) -> bool needs
         if w.finish_trip(away,keep) { w.session.active } else { 0u64 }
     }
     if active == 0 { return false }
+    b.retire_trip_login()
     b.active = active
     b.pair_dirty = true
     b.dirty = true

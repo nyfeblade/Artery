@@ -212,6 +212,8 @@ Version 0.120.0 fixes [Rewind Window](blood-host.md#rewind-window) counting unto
 
 Version 0.121.0 adds [Side Trips from ⌘K](blood-host.md#side-trips) and guards typing during [Bring Back](blood-host.md#bring-back). [Offscreen checks](blood-host.md#0121-verification) use two live WebKit documents and a stand-in responder. Confirm physical keyboard delivery and draft focus in a foreground trial.
 
+Version 0.122.0 [checks sign-in during Side Trips](blood-host.md#0122-verification). A pending demo lookup ends when you leave, and a fresh choice on return can start the offline demo again. Command search hides recognized callback addresses and titles on live tabs. Verify signed providers and real foreground switching separately.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

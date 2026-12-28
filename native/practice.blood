@@ -229,7 +229,36 @@ priv fn NativeWindow.practice_target(b:NativeWindow) -> PracticeTarget needs { A
 
 fn NativeWindow.project_practice(mut b:NativeWindow) needs { Apple } {
     b.record_selection()
-    let target = b.practice_target()
+    // The first layout back on the original page may still be holding
+    // keystrokes for it. Offer a fresh button as soon as the split is gone.
+    let target = if b.quote.away.id != 0 { PracticeTarget {} } else { b.practice_target() }
+    b.publish_practice(target)
+}
+
+// The navigation delegate can enqueue a Side Trip during the same event
+// pump as a lookup reply. Account polling precedes receive_pages. Check
+// both the pending link and the keyboard return before using a result.
+fn NativeWindow.trip_login_pending(b:NativeWindow) -> bool needs { Apple } {
+    if b.quote.away.id != 0 || associated_number(b.window,Apple.selector(c"arteryTripReturn")) != 0 { return true }
+    if b.split.left != 0 && Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) is .Some(keys) &&
+        associated_number(keys,Apple.selector(c"arteryTripChoice")) != 0 { return true }
+    let home = if b.split.left == 0 { b.active } else { b.split.left }
+    if b.index(home) is .Some(i) && Apple.attached(b.pages[i].observer,Apple.selector(c"arteryTripURL")).is_some() { return true }
+    if b.split.right != 0 && b.index(b.split.right) is .Some(i) {
+        return Apple.attached(b.pages[i].observer,Apple.selector(c"arteryTripURL")).is_some()
+    }
+    false
+}
+
+// Leaving from the home pane can change the layout without changing the
+// selected tab. Even then, the old button must not authorize a later click.
+// clear_accounts frees an unsubmitted reservation but keeps a sent one spent.
+fn NativeWindow.retire_trip_login(mut b:NativeWindow) needs { Apple } {
+    if b.accounts.before_practice() || b.accounts.phase is .Practice { b.clear_accounts() }
+    if b.practice.ticket != 0 { b.publish_practice(PracticeTarget {}) }
+}
+
+priv fn NativeWindow.publish_practice(mut b:NativeWindow,target:PracticeTarget) needs { Apple } {
     if target.ticket == b.practice.ticket { return }
     b.practice = target
     let ticket = target.ticket
@@ -251,9 +280,13 @@ fn NativeWindow.refresh_practice_picker(b:NativeWindow,ticket:u64) needs { Apple
     }
 }
 
+priv fn NativeWindow.practice_interrupted(b:NativeWindow) -> bool needs { Apple } {
+    b.open_editor || b.trip_login_pending() || std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
+}
+
 fn NativeWindow.take_practice(mut b:NativeWindow,ticket:u64) -> Option<PracticeTarget> needs { Apple } {
     if ticket == 0 || ticket != b.practice.ticket || b.covered || b.prompt.ticket != 0 ||
-        b.practice_target().ticket != ticket { return .None }
+        b.practice_interrupted() || b.practice_target().ticket != ticket { return .None }
     let .Some(i) = b.index(b.active) else { return .None }
     let target = b.practice
     // Consume the gesture before starting WebKit, even if another click
@@ -292,7 +325,7 @@ fn AccountAccess.before_practice(a:AccountAccess) -> bool {
 // original deadline but retire its callback ticket before starting work.
 fn NativeWindow.practice_checked(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     if !(b.accounts.phase is .Checking) { return }
-    if b.accounts.target.focus != window_focus_epoch(b.window) { b.clear_accounts(); return }
+    if b.accounts.target.focus != window_focus_epoch(b.window) || b.practice_interrupted() { b.clear_accounts(); return }
     let result = associated_number(b.window,Apple.selector(c"arteryAccountReply"))
     if result == 0 { return }
     if result != 1 {
@@ -319,6 +352,7 @@ fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.Bloc
         associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != target.selection ||
         page.practice_used != target.document || !target.matches(page) { b.clear_accounts(); return }
     if b.accounts.phase is .Checking { b.practice_checked(); return }
+    if b.practice_interrupted() { b.clear_accounts(); return }
     let .Some(job) = move b.accounts.lookup else { b.accounts.lookup = .None; b.clear_accounts(); return }
     if !job.ready() { b.accounts.lookup = .Some(move job); return }
     b.accounts.lookup = .None

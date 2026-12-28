@@ -1355,6 +1355,43 @@ priv fn open_quote_trip(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,base:str,sou
     assert b.pages[1].address == source
 }
 
+// A provider can change the page URL in place. Both sides must be clear
+// before a selection can leave the source. Keep the callback in WebKit.
+priv fn check_trip_handoffs(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    for i in 0..2 {
+        let view = b.pages[i].view
+        let owner = b.pages[i].observer
+        let marker = "history.replaceState(null,'','/callback?code=opaque-marker&state=test');return 1"
+        let original = b.pages[i].address.clone()
+        let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+        assert probe_reader_dom(app,loop_ref,view,owner,marker) == 1
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+        assert login_handoff(b.pages[i].address) && !b.prepare_quote(2)
+        assert !hold_trip_link(owner,view,doc,0,mock_url("https://notes.test/chapter"))
+        assert !hold_trip_link(owner,view,doc,1,mock_url("https://notes.test/chapter"))
+        assert Apple.attached(owner,Apple.selector(c"arteryTripURL")).is_none()
+        if i == 1 && !b.temporary {
+            b.act(Request { name:"bookmark",id:2 })
+            b.act(Request { name:"duplicate",id:2 })
+            assert !b.library_dirty && b.active == 2 && b.pages.len() == 2
+            assert std.hot.with_box<Window,bool>(b.handle) { w => w.library.saved.is_empty() && w.session.tabs.len() == 2 }
+        }
+        let restore = "history.replaceState(null,'','$original');return 1"
+        assert probe_reader_dom(app,loop_ref,view,owner,restore) == 1
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+        assert b.pages[i].address == original && b.pages[i].commits == 1
+        for pin in [0u64,1u64] {
+            assert !hold_trip_link(owner,view,doc,pin,mock_url("https://auth.test/return#id_token=opaque-marker"))
+        }
+    }
+    assert b.quote.ticket == 0 && b.split.other(2) == 1 && !b.trip_login_pending()
+    let mode = if b.temporary { "private" } else { "regular" }
+    std.sys.Stdio.eprintln("PASS $mode Side Trip left sign-in redirects in WebKit, refused quotes on either callback and kept both documents")
+}
+
 priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Cocoa)
     needs { Apple,InputCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
@@ -1384,6 +1421,9 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
         defer Apple.release(divider)
         let source = "$base/passage/key-source?token=fixture#chapter"
         open_quote_trip(mut b,app,loop_ref,base,source,scenario == "private")
+        if scenario == "regular" || scenario == "private" {
+            check_trip_handoffs(mut b,app,loop_ref)
+        }
         let home = b.pages[0].view
         let away = b.pages[1].view
         b.project_trip()
@@ -1411,6 +1451,8 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
             d.state.editing = false
         }
         Apple.attach(b.window,first,away,1)
+        b.project_practice()
+        assert b.practice.ticket == 0 && b.demo_store.storage() == .Unused
         Apple.hide(item,true)
         assert window_input(press,menu).is_some()
         Apple.hide(item,false)
@@ -1432,7 +1474,12 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
                 continue
             }
             hold_key(cls,b.window,menu,"x",7,0)
-            assert b.prepare_quote_keys(events,true)
+            let check = if reason == "success" && !b.temporary { test_practice_ticket(mut b,.Checking) } else { 0u64 }
+            assert b.trip_login_pending() && b.prepare_quote_keys(events,true)
+            if check != 0 {
+                assert b.accounts.ticket == 0 && b.pages[1].practice_used == 0
+                assert !accept_account_reply(b.window,check,1) && b.accounts.lookup.is_none()
+            }
             let ticket = b.quote.ticket
             assert ticket != 0 && input_wait(b.window,500,Apple.clock(8)) == 500
             b.deliver_input(sink,events)
@@ -1471,6 +1518,8 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
                 assert collect_passage(b,app,loop_ref,source,0) == ticket
                 b.update_quote(true,Apple.clock(8))
                 assert b.quote.ticket == ticket && b.active == 1 && b.split.left == 0 && b.defer_keys
+                assert !b.trip_login_pending()
+                assert !accept_account_reply(b.window,check,1) && b.demo_store.storage() == .Unused
                 assert Apple.responder(b.window) is .Some(responder) && responder.raw == home.raw
                 await_title(app,loop_ref,home,"back")
                 let check = "const f=document.querySelector('textarea');return +(f.value==='café 的 notes' && f.selectionStart===2 && f.selectionEnd===6 && scrollY===400)"
@@ -1517,6 +1566,7 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
         check_background(app)
     }
     std.sys.Stdio.eprintln("PASS ⇧⌥Return and filtered Actions opened the selected URL as a Side Trip, refused stale and invalid targets, left the original editor live")
+    std.sys.Stdio.eprintln("PASS keyboard Bring Back retired a simulated form check before reading, refused its late reply on both sides of the return")
     std.sys.Stdio.eprintln("PASS ⇧⌘B held the first letters over a WebKit quote read, kept the draft and selection, released typing only to the focused test responder in both modes")
     std.sys.Stdio.eprintln("PASS changed source or draft before dispatch, held key, editor, overflow, empty selection, timeout and lost focus refused quote input")
     std.sys.Stdio.eprintln("PASS ⌘1, ⌘K and ⌘L superseded a pending quote without carrying earlier typing to the new destination")

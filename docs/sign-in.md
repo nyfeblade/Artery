@@ -14,6 +14,12 @@ Use [Use Another Account](blood-host.md#use-another-account) for a second test s
 
 Only the test target substitutes the visible-window check and allows a scripted popup. The test covers a regular window model and a private one. It does not establish that a real identity provider accepts the browser, receives its cookies, approves a passkey or returns focus to the right control on screen.
 
+## Sign-in during a Side Trip
+
+The [0.122 checks](blood-host.md#0122-verification) cover a pending link, a change of pane, an unfinished address and a return to an already selected page. Artery retires the old form check or pending lookup. A sent attempt stays spent. Check the page before choosing a demo again.
+
+For URLs recognized by the [session filter](../core/signin_recovery.blood), ⌘K shows the site name in place of the live tab’s title and address, including tabs in another workspace. The same filter excludes these steps from the palette’s Back and Forward results. WebKit keeps its navigation list and normal page controls. This filter does not inspect arbitrary page text, manually entered searches or files you imported.
+
 ## Session recovery
 
 The [restart fixture](../tests/detached_popup.blood.in) sends a synthetic code and state to a loopback page, checks its query and fragment inside WebKit, then writes a checkpoint and simulates an interrupted session. The [server](../tests/detached_webkit.py) checks the request count and compares both saved copies. A second profile tests migration from a legacy mirror.

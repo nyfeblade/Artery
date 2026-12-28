@@ -364,3 +364,17 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
     std.sys.Stdio.eprintln("PASS both practice profiles rejected old tickets, replay and identical replacements of form, username, password and button")
     std.sys.Stdio.eprintln("PASS both practice profiles refused lookalike URLs, missing TLS trust and 14 altered forms each")
 }
+
+// Simulate the outstanding native ticket only. The detached documents
+// cannot pass the actual practice URL or TLS checks. No lookup or fill.
+priv fn test_practice_ticket(mut b:NativeWindow,phase:AccessPhase) -> u64 needs { Apple } {
+    let .Some(i) = b.index(b.active) else { assert false; return 0 }
+    let owner = b.pages[i].observer
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    assert doc != 0 && b.accounts.ticket == 0 && b.pages[i].practice_document() == 0 && !b.temporary
+    let ticket = b.begin_account_action(phase)
+    b.accounts.target = PracticeTarget { ticket,tab:b.active,document:doc,view:b.pages[i].view.raw,
+        selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")),focus:window_focus_epoch(b.window) }
+    b.pages[i].practice_used = doc
+    ticket
+}

@@ -78,7 +78,7 @@ pub fn Window.start_trip(mut w: Window, home: u64) -> u64 {
     if home == 0 || w.session.active != home || w.session.tabs.len() >= 20000 ||
         w.visible_split().left != 0 { return 0 }
     let .Some(i) = w.session.index(home) else { return 0 }
-    if !restorable_address(w.session.tabs[i].url) { return 0 }
+    if !restorable_address(w.session.tabs[i].url) || login_handoff(w.session.tabs[i].url) { return 0 }
     let away = w.session.open(true)
     w.tabs_revision += 1
     w.pairs.push(TabSplit { left:home,right:away,share:560 })
@@ -99,7 +99,7 @@ priv fn Window.shelf_index(w: Window, home: u64) -> Option<u64> {
 // shelf as a dormant tab (zero network requests until stepped to).
 pub fn Window.queue_trip_link(mut w: Window, home: u64, url: str) -> u64 {
     let t = w.trip()
-    if home == 0 || t.home != home || t.away == 0 { return 0 }
+    if home == 0 || t.home != home || t.away == 0 || login_handoff(url) { return 0 }
     if w.shelf_index(home) is .Some(si) {
         if w.shelves[si].items.len() >= 32 { return 0 }
     }

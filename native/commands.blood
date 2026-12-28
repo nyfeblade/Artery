@@ -342,6 +342,15 @@ priv fn clean_history_title(raw:str,fallback:str) -> str {
     if trimmed.is_empty() { fallback } else { trimmed }
 }
 
+// WebKit owns the live navigation list. Exclude one-use sign-in steps
+// from the palette and recheck the destination of a delayed jump.
+priv fn history_destination(item:Cocoa) -> Option<str> needs { Apple } {
+    let .Some(url) = Apple.url(item) else { return .None }
+    let address = read_string(Apple.address(url),65536)
+    if !restorable_address(address) || login_handoff(address) { return .None }
+    .Some(move address)
+}
+
 pub fn NativeWindow.read_tab_history(b:NativeWindow) -> Vec<TabHistoryEntry> needs { Apple } {
     let rows:Vec<TabHistoryEntry> = []
     let .Some(i) = b.index(b.active) else { return move rows }
@@ -349,27 +358,17 @@ pub fn NativeWindow.read_tab_history(b:NativeWindow) -> Vec<TabHistoryEntry> nee
     let document = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
     if document == 0 { return move rows }
     let list = Apple.history_list(page.view)
-    for step in 1..13 {
-        let offset = -(step.to_i64())
-        let .Some(item) = Apple.history_item(list,offset) else { break }
-        let .Some(url_obj) = Apple.url(item) else { continue }
-        let address = read_string(Apple.address(url_obj),65536)
-        if !restorable_address(address) { continue }
-        let detail = search_detail(address)
-        let raw_title = if Apple.title(item) is .Some(t) { read_string(t,256) } else { "" }
-        let title = clean_history_title(raw_title,if detail.is_empty() { visit_host(address) } else { detail.clone() })
-        rows.push(TabHistoryEntry { offset,document,title,detail })
-    }
-    for step in 1..9 {
-        let offset = step.to_i64()
-        let .Some(item) = Apple.history_item(list,offset) else { break }
-        let .Some(url_obj) = Apple.url(item) else { continue }
-        let address = read_string(Apple.address(url_obj),65536)
-        if !restorable_address(address) { continue }
-        let detail = search_detail(address)
-        let raw_title = if Apple.title(item) is .Some(t) { read_string(t,256) } else { "" }
-        let title = clean_history_title(raw_title,if detail.is_empty() { visit_host(address) } else { detail.clone() })
-        rows.push(TabHistoryEntry { offset,document,title,detail })
+    for back in [true,false] {
+        let limit = if back { 13u64 } else { 9u64 }
+        for step in 1..limit {
+            let offset = if back { -(step.to_i64()) } else { step.to_i64() }
+            let .Some(item) = Apple.history_item(list,offset) else { break }
+            let .Some(address) = history_destination(item) else { continue }
+            let detail = search_detail(address)
+            let raw_title = if Apple.title(item) is .Some(t) { read_string(t,256) } else { "" }
+            let title = clean_history_title(raw_title,if detail.is_empty() { visit_host(address) } else { detail.clone() })
+            rows.push(TabHistoryEntry { offset,document,title,detail })
+        }
     }
     move rows
 }
@@ -386,6 +385,7 @@ pub fn NativeWindow.jump_tab_history(mut b:NativeWindow,doc:u64,offset:i64) -> b
     if current != doc { return false }
     let list = Apple.history_list(b.pages[i].view)
     let .Some(item) = Apple.history_item(list,offset) else { return false }
+    if history_destination(item).is_none() { return false }
     let _ = Apple.go_history_item(b.pages[i].view,item)
     b.dirty = true
     true
@@ -910,6 +910,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let link = std.hot.with_box<Window,str>(b.handle) { w =>
             if w.session.index(id) is .Some(i) { w.session.tabs[i].url.clone() } else { "" }
         }
+        if login_handoff(link) { b.notify("Finish signing in before duplicating"); return }
         tab_change(mut b,"new",0)
         if page_request(link) is .Some(request) { b.navigate(request) }
     } else if cmd == "backdrop" {

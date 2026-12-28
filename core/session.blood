@@ -162,7 +162,7 @@ pub fn Session.pin(mut s: Session, id: u64) {
 pub fn Window.return_pin_home(mut w: Window, id: u64, keep_detour: bool) -> Option<PinHomeResult> {
     let .Some(i) = w.session.index(id) else { return .None }
     let tab = w.session.tabs[i]
-    if !tab.drifted() || !restorable_address(tab.home_url) { return .None }
+    if !tab.drifted() || !restorable_address(tab.home_url) || login_handoff(tab.home_url) { return .None }
     let home = tab.home_url.clone()
     let drifted_url = tab.url.clone()
     let drifted_title = tab.title.clone()
@@ -183,7 +183,7 @@ pub fn Window.return_pin_home(mut w: Window, id: u64, keep_detour: bool) -> Opti
 pub fn Window.set_pin_home(mut w: Window, id: u64) -> bool {
     let .Some(i) = w.session.index(id) else { return false }
     let tab = w.session.tabs[i]
-    if !tab.pinned || tab.url.is_empty() || !restorable_address(tab.url) || tab.home_url == tab.url { return false }
+    if !tab.pinned || tab.url.is_empty() || !restorable_address(tab.url) || login_handoff(tab.url) || tab.home_url == tab.url { return false }
     let changed_host = pin_host(tab.home_url) != pin_host(tab.url)
     w.session.tabs[i].home_url = tab.url.clone()
     w.forget_image(id)

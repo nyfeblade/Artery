@@ -110,3 +110,70 @@ test "a completed sign-in restores normally and only transient panes lose their 
     assert w.session.tabs[1].url == final_page && w.session.tabs[1].title == "Editor"
     assert pairs.len() == 1 && pairs[0] == safe && w.session.restorable_pairs(pairs).len() == 1
 }
+
+test "a callback stays in the live tab but out of command search and tab actions" {
+    let w = restore([])
+    let callback = "https://login.test/callback?code=opaque-marker&state=temporary"
+    assert w.session.update(1,callback,"title-marker")
+    w.session.pin(1)
+    let space = w.create_space("Research")
+    assert space != 0
+    let tab = w.session.active
+    assert w.session.update(tab,callback,callback)
+    let s = Chrome { page:true,url:callback.clone(),session:w.session.clone(),address_epoch:9,
+        live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    let search = w.open_search(mut s,0)
+    let seen = 0u64
+    for row in search.rows {
+        for value in [row.title.clone(),row.detail.clone(),row.label.clone(),row.terms.clone(),row.url.clone(),row.home_url.clone()] {
+            assert !value.contains("opaque-marker") && !value.contains("title-marker")
+        }
+        if row.source == 1 {
+            assert row.url.is_empty() && row.home_url.is_empty() && row.title == "Sign-in · login.test"
+            assert (row.command == "select" && row.id == tab) || (row.command == "selectSpaceTab" && row.id == 1)
+            seen += 1
+        }
+    }
+    assert seen == 2 && search.trip_epoch == 0
+    search.filter("login.test")
+    let p = Palette { panel:.Search,search:move search }
+    let menus = 0u64
+    for i in 0..p.count() {
+        if p.row(i).source != 1 { continue }
+        menus += 1
+        p.select(i)
+        p.more()
+        assert !p.actions.is_empty()
+        for action in p.actions {
+            assert action.command != "copy" && action.command != "duplicate" && action.command != "openSideTrip"
+        }
+        p.more()
+    }
+    assert menus == 2
+    assert w.parked_spaces[0].session.tabs[0].url == callback && w.session.tabs[0].url == callback
+    assert w.session.update(tab,"https://login.test/welcome?view=notes","Notes")
+    s.session = w.session.clone()
+    s.url = w.session.tabs[0].url.clone()
+    let after = w.open_search(mut s,0)
+    assert after.trip_epoch == 9 && after.rows[0].title == "Notes" && after.rows[0].url == s.url
+}
+
+test "a sign-in handoff cannot start a Side Trip, queue a shelf item or become a citation" {
+    let w = restore([])
+    let home = "https://notes.test/write"
+    let callback = "https://auth.test/return#id_token=opaque-marker"
+    assert w.session.update(1,callback,"Sign in")
+    assert w.start_trip(1) == 0 && w.session.tabs.len() == 1
+    assert w.session.update(1,home,"Writing")
+    assert !external_pin_link(home,callback) && !external_pin_link(callback,home)
+    let away = w.start_trip(1)
+    assert away != 0 && w.queue_trip_link(1,callback) == 0 && w.session.tabs.len() == 2
+    assert trip_quote(1,1,"title-marker",callback).is_none()
+    let ordinary = "https://auth.test/guide?code=lesson#notes"
+    assert w.queue_trip_link(1,ordinary) != 0 && trip_quote(2,1,"Lesson",ordinary).is_some()
+    assert w.session.update(away,callback,"title-marker")
+    w.record_rewind("leave side trip")
+    assert w.rewind_stack[0].tabs[1].url.is_empty() && w.rewind_stack[0].tabs[1].title.is_empty()
+    let _ = w.close(away)
+    assert w.closed.is_empty()
+}
