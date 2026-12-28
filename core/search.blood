@@ -76,6 +76,7 @@ pub struct Search {
     showing_closed:bool = false
     previous: str = ""
     previous_scope: u64 = 0
+    previous_folder: str = ""
     order: Vec<u64> = []
     cursor: u64 = 0
     scope: u64 = 0
@@ -89,65 +90,14 @@ pub struct Search {
 }
 
 pub fn Search.add(mut search: Search, move row: Choice, aliases: str) {
-    row.label = std.text.ascii_lower_str(row.title)
-    row.terms = std.text.ascii_lower_str(aliases)
+    row.label = search_key(row.title)
+    row.terms = search_key(aliases)
     search.rows.push(move row)
 }
 
 pub fn Search.command(mut search: Search, move item: Choice, aliases: str) {
     item.boost = 14
     search.add(move item,aliases)
-}
-
-// Prefer exact hits and prefixes. Score compact subsequences and word starts
-// so "rct" reaches Reopen Closed Tab and "gh" reaches GitHub.
-pub fn fuzzy(text: str, q: str) -> u64 {
-    if q.is_empty() { return 1 }
-    if q.len() > text.len() { return 0 }
-    if q.len() > 64 {
-        if text == q { return 500 }
-        if text.starts_with(q) { return 400 }
-        return if text.contains(q) { 300 } else { 0 }
-    }
-    // Skip the subsequence scan when even the first byte cannot occur
-    // early enough. Short labels are the common case for browser commands.
-    let seen = false
-    let limit = text.len()-q.len()+1
-    let lead = q.byte(0)
-    for i in 0..limit {
-        if text.byte(i) != lead { continue }
-        seen = true
-        let k = 1u64
-        while k < q.len() && text.byte(i+k) == q.byte(k) { k += 1 }
-        if k == q.len() {
-            if i == 0 { return if q.len() == text.len() { 500 } else { 400 } }
-            return 300
-        }
-    }
-    if !seen { return 0 }
-    let j = 0u64
-    let bonus = 0u64
-    let previous = 0u64
-    let gap = 0u64
-    let boundary = true
-    for i in 0..text.len() {
-        let b = text.byte(i)
-        if b == q.byte(j) {
-            if boundary { bonus += 12 }
-            if j > 0 {
-                gap += i-previous-1
-                if i == previous+1 { bonus += 8 }
-            }
-            previous = i
-            j += 1
-            if j == q.len() {
-                if gap > 36 { return 0 }
-                return 100 + std.num.min(90,bonus) - gap
-            }
-        }
-        boundary = b == 32 || b == 46 || b == 45 || b == 47 || b == 95
-    }
-    0
 }
 
 // Avoid spelling a whole word out of scattered letters across unrelated
@@ -210,11 +160,11 @@ priv fn Search.engines(mut search: Search, value: str, current: u64) {
         // Keep every choice within the host's address limit. Dropping the
         // first row alone could silently redirect Return to another engine.
         if terms.len()+search_url("",2).len() > 32768 { return }
-    } else { filter = std.text.ascii_lower_str(value) }
+    } else { filter = search_key(value) }
     for i in 0..3 {
         let id = (current+i)%3
         let name = engine_name(id)
-        if !filter.is_empty() && fuzzy(std.text.ascii_lower_str(name),filter) == 0 { continue }
+        if !filter.is_empty() && fuzzy(search_key(name),filter) == 0 { continue }
         search.order.push(search.rows.len()+search.saved.rows.len())
         search.rows.push(Choice {
             source:7,title:name,
@@ -235,6 +185,23 @@ priv fn Search.engines(mut search: Search, value: str, current: u64) {
             })
         }
     }
+}
+
+// Cached bookmarks share a boost and are already newest first. On the
+// empty home query merge that sorted run without reading or sorting its
+// titles. Match the ordinary score and keep earlier rows ahead on ties.
+priv fn Search.merge_saved(mut search:Search,stride:u64) {
+    let start = search.saved_at
+    let first = (1000-1-search.saved.rows[0].boost)*stride+start
+    let live = move search.order
+    search.order = Vec.with_capacity<u64>(live.len()+search.saved.rows.len())
+    let pos = 0u64
+    while pos < live.len() && live[pos] < first {
+        search.order.push(live[pos])
+        pos += 1
+    }
+    for i in 0..search.saved.rows.len() { search.order.push(first+i) }
+    for i in pos..live.len() { search.order.push(live[i]) }
 }
 
 // Sorting integers preserves the source order on ties without moving or
@@ -278,20 +245,23 @@ pub fn Search.filter(mut search: Search, value: str) {
         search.group_rows(input)
         return
     }
-    let q = std.text.ascii_lower_str(input)
-    if search.closed_enabled && search.match_closed(q) { return }
-    if search.queue_from != 0 && (search.scope == 0 || search.scope == 1) && (q == "queued" || q.starts_with("queued ")) {
+    let literal = std.text.ascii_lower_str(input)
+    if search.closed_enabled && search.match_closed(literal) { return }
+    if search.queue_from != 0 && (search.scope == 0 || search.scope == 1) && (literal == "queued" || literal.starts_with("queued ")) {
         search.previous = ""
         search.queued = true
-        search.filter_queued(q)
+        search.filter_queued(literal)
         return
     }
-    if (search.scope == 0 || search.scope == 4) && (q == "logins" || q.starts_with("logins ")) {
+    if (search.scope == 0 || search.scope == 4) && (literal == "logins" || literal.starts_with("logins ")) {
         search.previous = ""
         search.logins = true
-        search.filter_logins(q)
+        search.filter_logins(literal)
         return
     }
+    // Keep exact actions on the literal spelling, even when two Unicode
+    // letters fold to the same search key.
+    let q = if std.text.is_ascii(literal) { literal.clone() } else { fold_non_ascii(literal.clone()) }
     let candidates = search.rows.len()+search.saved.rows.len()
     // Folder hits use the same zero-penalty prefix as direct addresses.
     // Append after the candidate boundary so they never enter missed[].
@@ -312,13 +282,21 @@ pub fn Search.filter(mut search: Search, value: str) {
     // use a different rule, and start over on edits or category changes.
     let prefix = folder_prefix(search.folder)
     let narrowing = search.previous_scope == search.scope && !search.previous.is_empty() &&
-        q.starts_with(search.previous)
+        search.previous_folder == search.folder && search.missed.len() == candidates && q.starts_with(search.previous)
+    search.previous_folder = search.folder.clone()
     search.previous_scope = search.scope
     search.previous = q.clone()
     let stride = search.rows.len()+search.saved.rows.len()+1
     if search.missed.len() != candidates { search.missed = Vec.filled<bool>(candidates,false) }
-    // Closed titles are opt-in. Skip this prefix entirely for ordinary searches.
-    for i in search.closed_count..candidates {
+    let merge = search.scope == 0 && q.is_empty() && !search.saved.rows.is_empty()
+    let skip = if merge || (search.scope != 0 && search.scope != 2 && search.scope != 12) {
+        search.saved.rows.len()
+    } else { 0u64 }
+    // Only data rows can be marked missed. Commands can become eligible
+    // later, for example after the last letter of an exact login request.
+    for pos in search.closed_count..candidates-skip {
+        let i = if pos < search.saved_at { pos } else { pos+skip }
+        if narrowing && search.missed[i] { continue }
         let row = search.item(i)
         // The unfiltered home list stays local. Tabs is the explicit overview.
         if row.workspace != 0 && (search.scope == 12 || (search.scope == 0 && q.is_empty())) { continue }
@@ -326,12 +304,11 @@ pub fn Search.filter(mut search: Search, value: str) {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
         if search.scope == 2 && !prefix.is_empty() && row.folder != search.folder && !row.folder.starts_with(prefix) { continue }
-        if narrowing && row.source != 4 && search.missed[i] { continue }
         // Submitting a form requires the exact command, never a fuzzy match.
-        if row.command == "practiceLogin" && q != "demo login" { continue }
-        if row.command == "openPractice" && q != "login demos" { continue }
+        if row.command == "practiceLogin" && literal != "demo login" { continue }
+        if row.command == "openPractice" && literal != "login demos" { continue }
         let filling = row.command == "autofillExtension"
-        if filling && !fill_query(q,search.scope) { continue }
+        if filling && !fill_query(literal,search.scope) { continue }
         let primary = if filling && !q.is_empty() { 640u64 } else { fuzzy(row.label,q) }
         // Only an exact alias (500 × 0.9) can outrank a title prefix
         // (400). Avoid scanning every URL when many titles share a prefix.
@@ -339,14 +316,15 @@ pub fn Search.filter(mut search: Search, value: str) {
             else if primary >= 400 && row.source != 4 { if row.terms == q { 450u64 } else { 0u64 } }
             else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
-        if row.source == 4 && q.len() >= 8 { relevance = std.num.max(relevance,password_match(row,q)) }
+        if row.source == 4 && q.len() >= 8 { relevance = std.num.max(relevance,password_match(row,literal)) }
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
-        if !narrowing || relevance == 0 { search.missed[i] = relevance == 0 }
+        if row.source != 4 && (!narrowing || relevance == 0) { search.missed[i] = relevance == 0 }
         if relevance == 0 { continue }
         let penalty = 1000 - std.num.min(1000,relevance+bonus)
         search.order.push(penalty*stride+i)
     }
     search.order.sort()
+    if merge { search.merge_saved(stride) }
 }
 
 pub fn Search.index(search: Search, pos: u64) -> u64 {
@@ -437,12 +415,15 @@ fn link_choice(item:Link,source:u64) -> Choice {
     let saved = source == 2
     let clean = search_detail(item.url)
     let title = if item.title.is_empty() { clean.clone() } else { item.title.clone() }
+    // Breadcrumb separators are always “›” and “·”. Check the original
+    // text once so those marks alone never require Unicode folding.
+    let ascii = std.text.is_ascii(clean) && std.text.is_ascii(item.folder)
     let detail = if item.folder.is_empty() { move clean } else {
         let path = folder_label(item.folder)
         "$path  ·  $clean"
     }
-    let label = std.text.ascii_lower_str(title)
-    let terms = std.text.ascii_lower_str(detail)
+    let label = search_key(title)
+    let terms = if ascii { std.text.ascii_lower_str(detail) } else { search_key(detail) }
     Choice {
         title:move title,label:move label,detail:move detail,terms:move terms,
         symbol:if saved { "bookmark" } else { "clock" },

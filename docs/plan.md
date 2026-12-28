@@ -196,6 +196,8 @@ Version 0.112.0 adds [save and update choices for fictional logins](blood-host.m
 
 Version 0.113.0 [expires sign-in actions across in-page navigation](blood-host.md#0113-verification) and offers a separate refresh in ⌘K for the two practice sites. Loopback history, in-memory forms and the synthetic extension exercise the new checks. Real provider compatibility and provisioned storage still need verification.
 
+Version 0.114.0 improves [multilingual command search](blood-host.md#search-in-different-languages) and reuses the existing bookmark order on the initial screen. [Offscreen measurements](blood-host.md#0114-verification) include 100 tab records and 10,000 bookmarks. Visible response, composition with a physical input method and equivalent accent encodings still need work.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

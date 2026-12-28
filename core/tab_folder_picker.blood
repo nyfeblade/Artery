@@ -34,7 +34,7 @@ fn Chrome.tab_filing(s:Chrome,id:u64) -> Option<TabFiling> {
         let tab = s.session.tabs[i]
         if tab.tab_folder.is_empty() { i += 1; continue }
         let end = s.session.folder_end(i)
-        filing.folders.push(TabFolderTarget { name:tab.tab_folder.clone(),key:std.text.ascii_lower_str(tab.tab_folder),
+        filing.folders.push(TabFolderTarget { name:tab.tab_folder.clone(),key:search_key(tab.tab_folder),
             anchor:tab.id,count:end-i })
         i = end
     }
@@ -61,7 +61,7 @@ priv fn Search.tab_destination(mut search:Search,move row:Choice,after:str,ancho
 
 fn Search.tab_folder_rows(mut search:Search,input:str) {
     if !search.can_file_tabs || search.filing_tab.id == 0 { return }
-    let key = std.text.ascii_lower_str(input)
+    let key = search_key(input)
     let before = search.filing_tab.previous.clone()
     if search.scope == 22 {
         if before.is_empty() { return }
@@ -70,19 +70,23 @@ fn Search.tab_folder_rows(mut search:Search,input:str) {
             Choice { title:"Rename Folder…",command:"renameTabFolder",symbol:"pencil" },
             Choice { title:"Ungroup $before",command:"ungroupTabs",symbol:"square.stack",hint:"Keep tabs" }
         ] {
-            if key.is_empty() || fuzzy(std.text.ascii_lower_str(row.title),key) > 0 {
+            if key.is_empty() || fuzzy(search_key(row.title),key) > 0 {
                 search.tab_destination(row.clone(),"",0)
             }
         }
         return
     }
     let exact = false
+    let spelled = false
     for i in 0..search.filing_tab.folders.len() {
         let target = search.filing_tab.folders[i]
         if target.key == key && (search.scope != 21 || target.name != before) { exact = true }
         if search.scope == 21 || target.name == before || !target.key.contains(key) { continue }
         let count = target.count
-        let prioritize = target.key == key
+        // Existing folders may differ by non-ASCII case. Keep both, with
+        // the exact spelling first, and dispatch the original tab anchor.
+        let prioritize = target.key == key && !spelled
+        if target.name == input { spelled = true }
         search.tab_destination(Choice { title:target.name.clone(),command:"fileTab",symbol:"folder",
             hint:if count == 1 { "1 tab" } else { "$count tabs" } },target.name.clone(),target.anchor)
         if prioritize { search.order.swap(0,search.order.len()-1) }

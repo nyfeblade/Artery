@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.113.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.114.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -215,6 +215,8 @@ This alpha limits requests to the main frame of a foreground HTTPS or local deve
 Press **⌘K**, type `example.com/docs` and press **Return** to open it in the current tab. The first result shows the destination with HTTPS added. Artery also accepts explicit HTTP and HTTPS links and local addresses such as `localhost:8080`. To keep the current page, press **⌘Return** on the URL. **⌥Return** opens an eligible result beside the page you’re reading.
 
 In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
+
+[Multilingual search](docs/blood-host.md#search-in-different-languages) lets you type `école` to find **École**, or `東駅` to find **東京駅**. The result keeps its original spelling and address.
 
 Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches in either app. In Artery Blood you can also start a query with `?` in **All** and select an engine.
 

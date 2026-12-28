@@ -89,12 +89,12 @@ pub fn Search.can_queue(search:Search,row:Choice) -> bool {
 // The queue is a filtered view of ordinary tab rows. Share their normal
 // switch, split, pin and close actions and keep URLs out of a second index.
 fn Search.filter_queued(mut search:Search,q:str) {
-    let term = q[6..q.len()].trim()
+    let term = search_key(q[6..q.len()].trim())
     let stride = search.rows.len()+search.saved.rows.len()+1
     for index in search.queued_rows {
         let row = search.rows[index]
         let score = if term.is_empty() { 1u64 } else {
-            std.num.max(fuzzy(row.label,term),fuzzy(std.text.ascii_lower_str(row.detail),term))
+            std.num.max(fuzzy(row.label,term),fuzzy(search_key(row.detail),term))
         }
         if score > 0 { search.order.push((500-score)*stride+index) }
     }

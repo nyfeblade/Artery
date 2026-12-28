@@ -1,0 +1,86 @@
+namespace artery
+
+// Fold only local search keys. Titles, URLs and command requests keep
+// their original spelling. Simple folding maps one scalar to one scalar.
+fn search_key(value:str) -> str {
+    let key = std.text.ascii_lower_str(value)
+    if std.text.is_ascii(key) { return move key }
+    fold_non_ascii(move key)
+}
+
+fn fold_non_ascii(move key:str) -> str {
+    // A typical breadcrumb or title contains punctuation but no non-ASCII
+    // uppercase letters. Copy runs only when folding changes a scalar.
+    let out = std.text.Builder.new()
+    let start = 0u64
+    for i in 0..key.len() {
+        if key.byte(i) < 192 { continue }
+        let part = std.text.decode_char(key,i)
+        let folded = std.text.fold_char(part.c)
+        if folded == part.c { continue }
+        out.push_str_range(key,start,i-start)
+        out.push_char(folded)
+        start = i+part.len
+    }
+    if start == 0 { return move key }
+    out.push_str_range(key,start,key.len()-start)
+    out.finish()
+}
+
+// Exact substrings can use UTF-8 bytes. For a subsequence, match each
+// complete scalar and charge one gap per skipped scalar, in every script.
+pub fn fuzzy(text:str,q:str) -> u64 {
+    if q.is_empty() { return 1 }
+    if q.len() > text.len() { return 0 }
+    if q.len() == 1 {
+        if text.byte(0) == q.byte(0) { return if text.len() == 1 { 500 } else { 400 } }
+        return if std.text.find_byte_in(text,1,text.len(),q.byte(0)) == text.len() { 0 } else { 300 }
+    }
+    if text.starts_with(q) { return if q.len() == text.len() { 500 } else { 400 } }
+    if q.len() == text.len() { return 0 }
+    let limit = text.len()-q.len()+1
+    let first = std.text.find_byte_in(text,0,limit,q.byte(0))
+    if first == limit { return 0 }
+    if std.text.find_byte_in(text,first+q.len()-1,text.len(),q.byte(q.len()-1)) == text.len() { return 0 }
+    if text.contains(q) { return 300 }
+    // Pasted text longer than 64 scalars only matches literally.
+    let max_query = 64u64
+    let max_gap = 36u64
+    if q.len() > max_query && (q.len() > 4*max_query || std.text.char_count(q) > max_query) { return 0 }
+    let start = first
+    let gap = 0u64
+    let bonus = 0u64
+    let offset = 0u64
+    while offset < q.len() {
+        let lead = q.byte(offset)
+        let end = text.len()-(q.len()-offset)+1
+        let i = std.text.find_byte_in(text,start,end,lead)
+        if i == end { return 0 }
+        let size = 1u64
+        if lead >= 128 {
+            // A leading byte can be shared by many unrelated characters.
+            let wanted = std.text.decode_char(q,offset)
+            size = wanted.len
+            while std.text.decode_char(text,i).c != wanted.c {
+                i = std.text.find_byte_in(text,i+1,end,lead)
+                if i == end { return 0 }
+            }
+        }
+        if offset > 0 {
+            if i == start { bonus += 8 }
+            else {
+                if i-start > 4*max_gap { return 0 }
+                gap += std.text.char_count(text[start..i])
+                if gap > max_gap { return 0 }
+            }
+        }
+        if i == 0 { bonus += 12 }
+        else {
+            let b = text.byte(i-1)
+            if b == 32 || b == 46 || b == 45 || b == 47 || b == 95 { bonus += 12 }
+        }
+        start = i+size
+        offset += size
+    }
+    100+std.num.min(90,bonus)-gap
+}

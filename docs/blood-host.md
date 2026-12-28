@@ -1,4 +1,4 @@
-# Artery Blood 0.113.0 for macOS
+# Artery Blood 0.114.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -151,6 +151,12 @@ The [card](../core/bring_back.blood) belongs to the original document in this wi
 ### New Tab drafts
 
 Start entering an address in a blank tab, switch to another tab, then come back. Each New Tab keeps its unfinished search and location text, selection and undo history in the current window. Navigating or closing that tab clears its draft. Drafts stay out of the saved session, closed-tab list and tab search. They do not survive a restart. Uncommitted input method composition is discarded on a switch.
+
+## Search in different languages
+
+Press **⌘K** and enter a title, or part of one. Try `école` for **École**, `жур` for **Журнал**, or `東駅` for **東京駅**. Search counts skipped characters the same way across scripts. An emoji can only match a symbol with the same code point. Artery keeps the original destination, title and folder name when you select a result.
+
+Search uses simple Unicode case folding. Accents still matter. For example, `e` and `é` remain distinct. A letter followed by a separate combining accent can also differ from the single precomposed letter. Exact login actions still require their original commands. [Read the test results](#0114-verification).
 
 ## Find a tab across workspaces
 
@@ -2104,3 +2110,36 @@ Artery Blood 0.113.0 (build 98) fixes two cases we reproduced before the change.
 | [Command menu](../core/palette_levels_tests.blood) | The [unavailable row](results/blood-host/0.113/unavailable.png) stayed in place. On the original eligible tab and site, [Refresh Demo Login](results/blood-host/0.113/refresh.png) preserved the query, selection and focus. Return on refresh requested no fill. A separate action still requires [site and form validation](../native/practice.blood). |
 
 [Both Blood 0.0.26 runners](results/blood-host/0.113/core.log) passed 292 tests each. All 17 helper tests passed and the public C interface matched its fixture. Two existing copy-size advisories concern LoginKeys and DemoWorker. The [Apple Silicon host](results/blood-host/0.113/linkage.txt) uses system WebKit. The screenshots are offscreen Blood UI renders with synthetic state. The [detached checks](results/blood-host/0.113/detached.log) used local fixtures and sample accounts. Foreground interaction, successful refresh on a live HTTPS site, real vaults, provisioned storage and passkeys remain unverified.
+
+## 0.114 verification
+
+Artery Blood 0.114.0 (build 99) changes [local text matching](../core/search_text.blood). In 0.113, `é` matched `für ©`, and `😎` matched `😀🌎`. The old matcher could assemble one character from bytes belonging to different characters. It also charged a larger gap for Japanese text. Both false positives and both gap failures were reproduced on [0.113](https://github.com/nyfeblade/Artery/commit/55ca888ec71e9dd18280c2681df09a1e678b3b6e).
+
+The [tests](../core/search_text_tests.blood) cover all four cases and compare 512 short queries across two alphabets. Subsequence scoring allows 36 skipped Unicode scalars. A query longer than 64 scalars must match literally after case folding. This counts code points, so a single visible symbol can still contain several units. Login commands and URLs are checked separately. When the search field is empty, [the palette](../core/search.blood) merges the cached bookmarks into the ranked live rows in their existing order. Tests compare the results and tie order against a full search across categories, folder changes, URLs and edits.
+
+### Search with 100 tabs and 10,000 bookmarks
+
+In repeat searches the median time from opening ⌘K through dispatch fell **30%**, from 1.673 to 1.165 ms. Combined p95 fell from 2.140 to 1.698 ms. Each of the 4,320 trials selected the expected bookmark in the expected folder. These are offscreen Blood UI times on one Apple M1 Pro running macOS 27.2.1. The timer excludes physical input, window presentation and loading websites.
+
+Run `scripts/bench-checkpoint.sh --multilingual`. Both release binaries used Blood 0.0.26 and [this fixture](../tests/checkpoint_input.blood.in). Each process built two synthetic libraries with 100 tab records, 24 pins, 512 visits and 10,000 bookmarks in 40 folders. English used an English library. The other four searches shared a mixed library. Each search opens the palette, commits a first character, refines the query, then commits a numeric suffix and presses Return. A layout pass follows each edit. The last phase ends on command dispatch.
+
+[Raw nanosecond samples](results/blood-host/0.114/multilingual.csv) cover 12 paired rounds with alternating order. `before` is 0.113 and `after` is 0.114. Samples 5 through 35 give 372 warm measurements per query per version. Phase cells show **median / p95** in milliseconds. Total adds the maximum. Percentiles use nearest ranks. The machine also ran other background work.
+
+| Query | Version | Open | First input | Refine | Finish | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| English | 0.113 | 0.460 / 0.647 | 0.357 / 0.425 | 0.243 / 0.290 | 0.803 / 0.959 | 1.884 / 2.204 / 4.907 |
+| English | 0.114 | 0.295 / 0.401 | 0.361 / 0.479 | 0.226 / 0.281 | 0.581 / 0.713 | 1.476 / 1.767 / 4.413 |
+| Japanese | 0.113 | 0.449 / 0.627 | 0.542 / 0.659 | 0.266 / 0.428 | 0.270 / 0.391 | 1.551 / 1.972 / 11.531 |
+| Japanese | 0.114 | 0.286 / 0.431 | 0.326 / 0.426 | 0.271 / 0.392 | 0.253 / 0.364 | 1.144 / 1.532 / 6.626 |
+| French | 0.113 | 0.450 / 0.649 | 0.706 / 0.833 | 0.332 / 0.541 | 0.288 / 0.379 | 1.804 / 2.288 / 6.361 |
+| French | 0.114 | 0.285 / 0.386 | 0.426 / 0.514 | 0.198 / 0.317 | 0.272 / 0.490 | 1.190 / 1.545 / 8.234 |
+| Emoji | 0.113 | 0.451 / 0.577 | 0.544 / 0.666 | 0.174 / 0.232 | 0.274 / 0.426 | 1.461 / 1.768 / 5.830 |
+| Emoji | 0.114 | 0.286 / 0.438 | 0.343 / 0.500 | 0.157 / 0.270 | 0.243 / 0.425 | 1.037 / 1.761 / 4.987 |
+| Russian | 0.113 | 0.452 / 0.690 | 0.565 / 0.669 | 0.175 / 0.247 | 0.277 / 0.454 | 1.487 / 1.908 / 8.506 |
+| Russian | 0.114 | 0.286 / 0.427 | 0.328 / 0.451 | 0.159 / 0.293 | 0.275 / 0.428 | 1.057 / 1.672 / 4.714 |
+| Combined | 0.113 | 0.452 / 0.638 | 0.552 / 0.748 | 0.245 / 0.396 | 0.287 / 0.842 | 1.673 / 2.140 / 11.531 |
+| Combined | 0.114 | 0.288 / 0.410 | 0.355 / 0.483 | 0.207 / 0.324 | 0.271 / 0.635 | 1.165 / 1.698 / 8.234 |
+
+First opens include building the index. Across 12 launches the median English open went from 2.984 to 2.850 ms. The mixed library took longer, rising from 2.501 to 2.875 ms. Its first query was Japanese. The slowest initial English open rose to 5.662 ms. Repeat searches improved overall, with individual outliers including an 8.234 ms French search.
+
+[Both test runners](results/blood-host/0.114/core.log) passed 300 tests each. The 17 helpers, public C interface comparison and [detached WebKit checks](results/blood-host/0.114/detached.log) passed. Two existing copy-size advisories remain for the login worker and its keys. The [standalone host](results/blood-host/0.114/linkage.txt) uses system WebKit. No visible window, live input method or personal data was used.

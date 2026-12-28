@@ -313,7 +313,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let results = std.sync.Channel.new<SaveJob>(1)
             scope {
                 let writer = fork { write_loop(requests,results) }
-                if mode == "--typing" {
+                if mode == "--multilingual" {
+                    std.sys.Stdio.eprintln("language sample open_ns first_ns refine_ns finish_ns total_ns")
+                    bench_languages(false)
+                    bench_languages(true)
+                } else if mode == "--typing" {
                     std.sys.Stdio.eprintln("tabs bookmarks sample open_ns query_ns resume_text_ns total_ns")
                     for tabs in [1u64,10u64,100u64] {
                         bench_resume(tabs,0)
@@ -449,6 +453,67 @@ priv fn bench_resume(tabs:u64,bookmarks:u64) needs { Apple,ui.WindowHost,objc.Bl
         assert d.state.outbox.is_empty() && d.state.session.active == tabs && !d.state.palette.visible()
         std.hot.box_put(b.slot,move d)
         if n >= 5 { std.sys.Stdio.eprintln("$tabs $bookmarks $n ${opened-start} ${filtered-opened} ${done-filtered} ${done-start}") }
+    }
+    finish_input(move b)
+}
+
+// Route three commits and Return through the Blood scene. The same folder,
+// address and command must win with either an empty or a warm saved index.
+priv fn bench_languages(mixed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    for id in 1..101 {
+        if id > 1 { assert w.session.open(false) == id }
+        assert w.session.update(id,"https://doc$id.test/notes/$id","Document $id")
+        if id <= 24 { w.session.pin(id) }
+    }
+    for i in 0..512 { w.library.history.push(Link { url:"https://history.test/$i",title:"Article $i" }) }
+    for i in 0..10000 {
+        let title = if !mixed { "Project reference $i" } else { match i%5 {
+            0 => "東京駅 旅行 $i",
+            1 => "Référence locale $i",
+            2 => "🎵 Music $i",
+            3 => "Entwurf für © $i",
+            _ => "Тетрадь $i"
+        } }
+        let group = i%40
+        w.library.saved.push(Link { url:"https://saved.test/research/entry-$i",title:move title,folder:"Work\nFolder $group" })
+    }
+    assert w.library.valid() && w.session.valid()
+    let b = input_model(move w)
+    project_bench_tab(b)
+    for n in 0..36 {
+        for kind in 0..(if mixed { 4u64 } else { 1u64 }) {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            let (language,first,more,id) = if !mixed { ("english","p","roject",7531u64) } else { match kind {
+                0 => ("japanese","東","駅",7530u64),
+                1 => ("french","é","férence",7531u64),
+                2 => ("emoji","🎵"," mu",7532u64),
+                _ => ("russian","Т","етр",7534u64)
+            } }
+            let start = Apple.clock(8)
+            show_palette(b.slot,b.handle,0)
+            let d = std.hot.box_take<Desktop>(b.slot)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            let opened = Apple.clock(8)
+            d.scene.input_with(mut d.state,.Commit { text:first.clone() },draw_chrome,on_intent)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            let key = Apple.clock(8)
+            d.scene.input_with(mut d.state,.Commit { text:more.clone() },draw_chrome,on_intent)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            let refined = Apple.clock(8)
+            d.scene.input_with(mut d.state,.Commit { text:" $id" },draw_chrome,on_intent)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            let group = id%40
+            assert d.state.palette.count() > 0 && d.state.palette.row(0).folder == "Work\nFolder $group"
+            d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+            let done = Apple.clock(8)
+            assert !d.state.palette.visible() && d.state.outbox.len() == 2 && d.state.outbox[1].name == "visit"
+            assert d.state.outbox[1].value == "https://saved.test/research/entry-$id"
+            d.state.outbox.clear()
+            std.hot.box_put(b.slot,move d)
+            std.sys.Stdio.eprintln("$language $n ${opened-start} ${key-opened} ${refined-key} ${done-refined} ${done-start}")
+        }
     }
     finish_input(move b)
 }

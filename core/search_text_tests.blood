@@ -1,0 +1,162 @@
+namespace artery
+
+test "fuzzy never splices unrelated UTF-8 characters into a result" {
+    assert fuzzy("für ©","é") == 0
+    assert fuzzy("😀🌎","😎") == 0
+    assert fuzzy("😀🌎a","😎a") == 0
+    assert fuzzy("àé ©","é©") == fuzzy("ax y","xy")
+    assert fuzzy("🌎😎🌏🛠","😎🛠") == fuzzy("abcd","bd")
+    assert fuzzy("a東京b","ab") == fuzzy("aXYb","ab")
+    assert fuzzy("a東京駅東京駅東京駅東京駅東b","ab") > 0
+    assert fuzzy("東京駅","東京") == 400
+    assert fuzzy("横浜 東京駅","東京") == 300
+    assert fuzzy("東京駅","東駅") == fuzzy("abc","ac")
+    assert fuzzy("😀🌎","😀🌎") == 500
+}
+
+test "long fuzzy queries and skipped runs have the same limits in every script" {
+    for letter in ["a","é","東","🚀"] {
+        let block = ""
+        for _ in 0..36 { block.push(letter) }
+        assert fuzzy("x${block}z","xz") > 0
+        assert fuzzy("x${block}${letter}z","xz") == 0
+        for _ in 36..63 { block.push(letter) }
+        assert fuzzy("${block}-z","${block}z") > 0
+        assert fuzzy("${block}-zy","${block}zy") == 0
+        assert fuzzy("prefix ${block}zy","${block}zy") == 300
+    }
+}
+
+test "Unicode search keeps the original title, destination and hidden URL parts" {
+    let s = Chrome { page:true }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://tab.test/東京","Σίσυφος")
+    let lib = Library {}
+    let url = "https://saved.test/Étude?限定#機密"
+    assert lib.bookmark(Link { title:"ÉDITIONS – Журнал",url:url.clone(),folder:"Archive\nÅland" })
+    assert lib.record(Link { title:"MÜNCHEN",url:"https://travel.test/" })
+    let search = build_search(s,lib,false,0)
+    for q in ["É","édit","ÉDITIONS","ЖУРНАЛ","жур","åland","étude"] {
+        search.filter(q)
+        let result = search.result(0)
+        assert result.title == "ÉDITIONS – Журнал" && result.url == url && result.command == "visit"
+        assert result.folder == "Archive\nÅland"
+    }
+    search.filter("ΣΊΣΥΦΟΣ")
+    assert search.result(0).id == id && search.result(0).source == 1
+    search.filter("münchen")
+    assert search.result(0).source == 3
+    for q in ["限定","機密"] {
+        search.filter(q)
+        assert search.order.is_empty()
+    }
+    search.filter("https://example.test/Été?Q=X#Test")
+    assert search.result(0).command == "go" && search.result(0).url == "https://example.test/Été?Q=X#Test"
+}
+
+test "a folded local match never rewrites exact login or closed commands" {
+    let search = Search { closed_enabled:true }
+    search.command(Choice { title:"Login Demos",symbol:"key",command:"openPractice" },"")
+    search.filter("login demoſ")
+    assert search.order.is_empty()
+    search.filter("login demos")
+    assert search.order.len() == 1 && search.result(0).command == "openPractice"
+    search.filter("cloſed")
+    assert !search.showing_closed
+    search.filter("loginſ")
+    assert !search.logins
+    search.filter("logins")
+    assert search.logins
+}
+
+test "queued, closed, group and profile searches match non-ASCII case" {
+    let w = restore([])
+    let id = w.queue_link(1,"https://example.test/notes")
+    assert w.session.update(id,"https://example.test/notes","École")
+    let s = Chrome { session:w.session.clone(),page:true,tab_folders:true,live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    let search = build_search(s,Library {},false,0)
+    search.filter("queued école")
+    assert search.order.len() == 1 && search.result(0).id == id
+    search.scope = 23
+    search.filter("éCOLE")
+    assert search.order.len() == 1 && search.result(0).id == id
+    let _ = w.close(id)
+    s.session = w.session.clone()
+    let again = w.open_search(mut s,0)
+    again.filter("closed école")
+    assert again.order.len() == 1 && again.result(0).title == "École"
+    let names = Search { scope:16,person:1,profile_names:["Personal","Équipe"] }
+    names.filter("équi")
+    assert names.order.len() == 1 && names.result(0).id == 2 && names.result(0).title == "Équipe"
+}
+
+test "merging cached bookmarks preserves every result and tie through multilingual edits" {
+    let w = restore([])
+    for i in 0..300 {
+        let title = match i%4 { 0 => "😀🌎",1 => "東京駅",2 => "für ©",_ => "École 東京" }
+        let folder = if i%3 == 0 { "Équipe" } else { "同僚" }
+        w.library.saved.push(Link { title:"$title $i",folder:folder.clone(),url:"https://saved.test/$i" })
+    }
+    assert w.library.record(Link { title:"École",url:"https://history.test/" })
+    let s = Chrome { page:true,bookmark_folders:true }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://tab.test/","École")
+    let cached = w.open_search(mut s,0)
+    assert cached.saved.rows.len() == 300
+    let full = build_search(s,w.library,false,0)
+    for scope in [0u64,1u64,2u64,3u64,4u64,12u64,0u64] {
+        cached.scope = scope
+        full.scope = scope
+        for term in ["","é","Éc","école","東","東駅","😎","😀","😀🌎","saved.test","é","équi",""] {
+            cached.filter(term)
+            full.previous = ""
+            full.filter(term)
+            assert cached.order == full.order
+        }
+    }
+    cached.scope = 2
+    cached.folder = "同僚"
+    cached.filter("é")
+    cached.folder = "Équipe"
+    cached.filter("école")
+    full.scope = 2
+    full.folder = "Équipe"
+    full.filter("école")
+    assert cached.order == full.order && !cached.order.is_empty()
+}
+
+test "folded tab folder hits keep their separate anchors and prefer the typed spelling" {
+    let w = restore([])
+    let two = w.session.open(false)
+    let three = w.session.open(false)
+    w.session.tabs[0].tab_folder = "Équipe"
+    w.session.tabs[1].tab_folder = "équipe"
+    assert w.session.valid()
+    let s = Chrome { tab_folders:true,session:w.session.clone() }
+    let .Some(target) = s.tab_filing(three) else { assert false; return }
+    let search = Search { scope:20,can_file_tabs:true,filing_tab:move target }
+    for name in ["Équipe","équipe","Équipe"] {
+        search.filter(name)
+        assert search.order.len() == 2 && search.result(0).title == name
+        let change = std.json.decode_bytes<TabFolderEdit>(std.bytes.of_str(search.result(0).url)) catch {
+            std.json.Bad { .. } => { assert false; return }
+        }
+        assert change.after == name && change.anchor == (if name == "Équipe" { 1 } else { two })
+    }
+}
+
+// A one-to-one change of alphabet must preserve every score, including
+// when the UTF-8 lead bytes are identical and later bytes differ.
+test "search scores are invariant under a change of alphabet" {
+    let latin = ["a","b","c","d","e","f","g","h"]
+    let mixed = ["à","é","©","東","駅","😀","😎","🌎"]
+    for i in 0..8 {
+        for j in 0..8 {
+            for k in 0..8 {
+                let a = "${latin[i]}${latin[j]}${latin[k]}"
+                let b = "${mixed[i]}${mixed[j]}${mixed[k]}"
+                assert fuzzy("abc_def abcgh.fg/edc-hba",a) == fuzzy("àé©_東駅😀 àé©😎🌎.😀😎/駅東©-🌎éà",b)
+            }
+        }
+    }
+}
