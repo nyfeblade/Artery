@@ -749,6 +749,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
     std.sys.Stdio.eprintln("PASS pending focus kept its batch, unsafe or repeated shortcuts did not redirect any held text")
     check_trip_escape_handoff(app,cls,menu)
     check_quote_keys(app,loop_ref,base,cls,menu)
+    check_trip_popups(app,loop_ref,base,cls)
 }
 
 priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
@@ -1387,7 +1388,7 @@ priv fn check_trip_handoffs(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa)
             assert !hold_trip_link(owner,view,doc,pin,mock_url("https://auth.test/return#id_token=opaque-marker"))
         }
     }
-    assert b.quote.ticket == 0 && b.split.other(2) == 1 && !b.trip_login_pending()
+    assert b.quote.ticket == 0 && b.split.other(2) == 1 && !b.login_transition_pending()
     let mode = if b.temporary { "private" } else { "regular" }
     std.sys.Stdio.eprintln("PASS $mode Side Trip left sign-in redirects in WebKit, refused quotes on either callback and kept both documents")
 }
@@ -1475,7 +1476,7 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
             }
             hold_key(cls,b.window,menu,"x",7,0)
             let check = if reason == "success" && !b.temporary { test_practice_ticket(mut b,.Checking) } else { 0u64 }
-            assert b.trip_login_pending() && b.prepare_quote_keys(events,true)
+            assert b.login_transition_pending() && b.prepare_quote_keys(events,true)
             if check != 0 {
                 assert b.accounts.ticket == 0 && b.pages[1].practice_used == 0
                 assert !accept_account_reply(b.window,check,1) && b.accounts.lookup.is_none()
@@ -1518,7 +1519,7 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
                 assert collect_passage(b,app,loop_ref,source,0) == ticket
                 b.update_quote(true,Apple.clock(8))
                 assert b.quote.ticket == ticket && b.active == 1 && b.split.left == 0 && b.defer_keys
-                assert !b.trip_login_pending()
+                assert !b.login_transition_pending()
                 assert !accept_account_reply(b.window,check,1) && b.demo_store.storage() == .Unused
                 assert Apple.responder(b.window) is .Some(responder) && responder.raw == home.raw
                 await_title(app,loop_ref,home,"back")

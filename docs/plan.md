@@ -240,3 +240,5 @@ The first two stages have working evidence. The local alpha uses WebKit and ad-h
 Keep credential integration and first-use latency high priority. [Competitive tests](competition.md) include Hemoglobin. A standalone Blood engine remains an optional research project after the alpha.
 
 Start measurement and regression tests with the first window. Continue them throughout. Stages overlap when platform approvals or third-party tests are pending. A fast demo alone cannot clear the product bar.
+
+Version 0.123.0 [keeps delayed sign-in popups from interrupting a draft](blood-host.md#0123-verification). A closed or moved source can return the user to the original split partner. Check physical input, focus after a real provider returns and VoiceOver announcements on an approved foreground run.

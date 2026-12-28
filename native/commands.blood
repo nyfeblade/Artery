@@ -18,10 +18,9 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
     else {
         if close {
             w.record_rewind("close tab")
-            let opener = if b.index(id) is .Some(i) { b.pages[i].opener } else { 0u64 }
-            let return_to_parent = id == previous && w.visible_split().left == 0 && opener != 0
-            let _ = w.close(id)
-            if return_to_parent { let _ = w.session.select(opener) }
+            if b.index(id) is .Some(i) && b.pages[i].opener != 0 {
+                w.finish_popup(id,b.pages[i].opener,b.pages[i].opener_peer,true)
+            } else { let _ = w.close(id) }
         }
         else if command == "reopen" { let _ = w.reopen() }
         else if command == "new" { let _ = w.session.open(false) }
@@ -78,9 +77,11 @@ pub fn NativeWindow.transfer_pin_home(mut b:NativeWindow,id:u64,frame:Rect) -> O
             // Follow it into the detour instead of targeting the fresh pin.
             for j in 0..b.pages.len() {
                 if b.pages[j].opener == id { b.pages[j].opener = outcome.detour_id }
+                if b.pages[j].opener_peer == id { b.pages[j].opener_peer = outcome.detour_id }
             }
             b.pages[i].id = outcome.detour_id
             b.pages[i].opener = 0
+            b.pages[i].opener_peer = 0
             b.pages[i].stored = false
             b.live_changed = true
         } else if b.pages.try_remove(i) is .Some(old) {

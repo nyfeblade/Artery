@@ -20,18 +20,34 @@ fn Window.open_popup(mut w:Window,opener:u64,foreground:bool) -> u64 {
     0
 }
 
-// A script closing its own popup is a completed transaction. Leave
-// Cmd-Shift-T for tabs the user actually closed. Honor a split before
-// falling back to the opener, and never switch workspaces to find it.
-priv fn Window.finish_popup(mut w:Window,id:u64,opener:u64) {
+// A workspace switch can also park the split between the delegate
+// callback and adoption. Tab IDs are unique across this window.
+fn Window.popup_peer(w:Window,opener:u64) -> u64 {
+    if w.pair_index(opener) is .Some(i) { return w.pairs[i].other(opener) }
+    for space in w.parked_spaces {
+        for pair in space.pairs {
+            let peer = pair.other(opener)
+            if peer != 0 { return peer }
+        }
+    }
+    0
+}
+
+// Manual and scripted closes share the same focus order. Preserve the
+// child's own split first. If the opener was closed or moved, prefer its
+// former partner over the adjacent tab (possibly an unread shelf item).
+// Both lookups stay in this session. Only manual closes are undoable.
+fn Window.finish_popup(mut w:Window,id:u64,opener:u64,peer:u64,manual:bool) {
     let go_back = w.session.active == id && w.visible_split().left == 0
-    let _ = w.remove_tab(id,false)
-    if go_back { let _ = w.session.select(opener) }
+    let _ = w.remove_tab(id,manual)
+    if !go_back { return }
+    if w.session.index(opener).is_some() { w.session.active = opener }
+    else if peer != 0 { let _ = w.session.select(peer) }
 }
 
 // Remove just the popup from older layout snapshots. In particular, a
 // move between workspaces must not let Rewind resurrect a callback URL.
-priv fn prune_popup(mut history:Vec<LayoutSnapshot>,id:u64,opener:u64) {
+priv fn prune_popup(mut history:Vec<LayoutSnapshot>,id:u64,opener:u64,peer:u64) {
     let i = history.len()
     while i > 0 {
         i -= 1
@@ -51,7 +67,7 @@ priv fn prune_popup(mut history:Vec<LayoutSnapshot>,id:u64,opener:u64) {
             trips:std.mem.replace(mut history[i].trips,[]),
             shelves:std.mem.replace(mut history[i].shelves,[])
         }
-        layout.finish_popup(id,opener)
+        layout.finish_popup(id,opener,peer,false)
         history[i].active = layout.session.active
         history[i].tabs = move layout.session.tabs
         history[i].pairs = move layout.pairs
@@ -60,10 +76,10 @@ priv fn prune_popup(mut history:Vec<LayoutSnapshot>,id:u64,opener:u64) {
     }
 }
 
-fn Window.dismiss_popup(mut w:Window,id:u64,opener:u64) -> bool {
+fn Window.dismiss_popup(mut w:Window,id:u64,opener:u64,peer:u64) -> bool {
     if id == 0 || opener == 0 || id == opener { return false }
     if w.session.index(id).is_some() {
-        w.finish_popup(id,opener)
+        w.finish_popup(id,opener,peer,false)
     } else {
         let pos = for i in 0..w.parked_spaces.len() {
             if w.parked_spaces[i].session.index(id).is_some() { break i }
@@ -77,7 +93,7 @@ fn Window.dismiss_popup(mut w:Window,id:u64,opener:u64) -> bool {
             trips:std.mem.replace(mut w.parked_spaces[pos].trips,[]),
             shelves:std.mem.replace(mut w.parked_spaces[pos].shelves,[])
         }
-        parked.finish_popup(id,opener)
+        parked.finish_popup(id,opener,peer,false)
         w.parked_spaces[pos].session = move parked.session
         w.parked_spaces[pos].pairs = move parked.pairs
         w.parked_spaces[pos].trips = move parked.trips
@@ -85,9 +101,9 @@ fn Window.dismiss_popup(mut w:Window,id:u64,opener:u64) -> bool {
         w.sync_next_id()
     }
     w.forget_image(id)
-    prune_popup(mut w.rewind_stack,id,opener)
+    prune_popup(mut w.rewind_stack,id,opener,peer)
     for i in 0..w.parked_spaces.len() {
-        prune_popup(mut w.parked_spaces[i].rewind_stack,id,opener)
+        prune_popup(mut w.parked_spaces[i].rewind_stack,id,opener,peer)
     }
     w.tabs_revision += 1
     true

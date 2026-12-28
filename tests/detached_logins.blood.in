@@ -782,11 +782,11 @@ priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
         if first_reply { assert accept_account_reply(b.window,check,1) }
         assert hold_trip_link(owner,b.pages[origin].view,doc,0,mock_url(source))
         if !first_reply { assert accept_account_reply(b.window,check,1) }
-        assert b.trip_login_pending()
+        assert b.login_transition_pending()
         b.practice_checked()
         assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && b.pages[origin].practice_used == 0
         assert !accept_account_reply(b.window,check,1)
-        assert b.take_trip_request(1,owner,false).is_none() && !b.trip_login_pending()
+        assert b.take_trip_request(1,owner,false).is_none() && !b.login_transition_pending()
     }
     // Choosing an account over a partially typed address must not let
     // an earlier gesture dispatch or destroy the unfinished field.
@@ -802,7 +802,7 @@ priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
     let first = b.accounts.ticket
     card_choice(b.slot,first,2)
     assert hold_trip_link(owner,b.pages[origin].view,doc,0,mock_url(source))
-    assert b.trip_login_pending()
+    assert b.login_transition_pending()
     b.advance_demo_card()
     assert !b.covered && b.accounts.ticket == 0 && b.demo_store.storage() == .Unused
     assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
@@ -820,7 +820,7 @@ priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
     let _ = b.pages[second].refresh(b.handle)
     b.project_address()
     project_external_tab(b,source)
-    assert b.split.other(1) == 2 && !b.trip_login_pending()
+    assert b.split.other(1) == 2 && !b.login_transition_pending()
     // A dispatched attempt cannot be reset by returning from a trip.
     // Use the sent state without submitting anything to either page.
     let sent = test_practice_ticket(mut b,.Practice)
@@ -828,6 +828,27 @@ priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
     assert spent != 0 && b.prepare_quote(2)
     assert b.pages[second].practice_used == spent && !accept_account_reply(b.window,sent,1)
     b.clear_quote()
+    // A callback delivered before the child view is adopted must not
+    // consume a queued approval. Model that narrow interval by holding
+    // a disposable object under the delegate's pending child key.
+    b.covered = true
+    b.begin_demo_card()
+    card_choice(b.slot,b.accounts.ticket,2)
+    b.advance_demo_card()
+    await_card(app,loop_ref,mut b)
+    assert b.accounts.step == .Approve
+    let interrupted = b.accounts.ticket
+    card_choice(b.slot,interrupted,1)
+    let child = Apple.make(Apple.base())
+    let child_key = Apple.selector(c"arteryChild")
+    Apple.attach(owner,child_key,child,1)
+    Apple.release(child)
+    assert b.login_transition_pending()
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.notice.is_empty()
+    Apple.associate(owner,child_key,.None,1)
+    assert !b.login_transition_pending() && !b.covered
+    std.sys.Stdio.eprintln("PASS pending popup on the other pane canceled a queued Studio approval in the isolated login fixture")
     // Cancel a pending choice on the source when the original pane is
     // selected. The tab numbers remain in the same split throughout.
     b.covered = true
@@ -858,7 +879,7 @@ priv fn check_trip_accounts(app:Cocoa,loop_ref:Cocoa)
     b.covered = true
     b.begin_demo_card()
     let fresh = b.accounts.ticket
-    for stale in [first,approval,old] { card_choice(b.slot,stale,1) }
+    for stale in [first,interrupted,approval,old] { card_choice(b.slot,stale,1) }
     b.advance_demo_card()
     assert b.accounts.ticket == fresh && b.accounts.step == .Choose && b.accounts.demo.is_none()
     card_choice(b.slot,fresh,1)

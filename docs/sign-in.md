@@ -12,6 +12,8 @@ Use [Use Another Account](blood-host.md#use-another-account) for a second test s
 
 [Artery’s popup handling](blood-host.md#sign-in-popups) applies to site sign-in flows that use a second WebKit view. The [detached fixture](../tests/detached_popup.blood.in) uses two loopback origins and disposable stores. The sample opener checks the sender and origin of a fixed completion message. The child closes through WebKit. The server counts requests to detect reloads. There are no credentials, accounts or authorization codes in this test.
 
+The [Side Trip cases](blood-host.md#0123-verification) run with a draft on the left and a source on the right. They exercise WebKit’s popup, reply and close callbacks, a browser close command, a workspace move and Rewind. An account check in either pane sees a pending child before starting a lookup. A separate sandboxed test uses a placeholder for a pending child and a queued approval for a dummy account.
+
 Only the test target substitutes the visible-window check and allows a scripted popup. The test covers a regular window model and a private one. It does not establish that a real identity provider accepts the browser, receives its cookies, approves a passkey or returns focus to the right control on screen.
 
 ## Sign-in during a Side Trip

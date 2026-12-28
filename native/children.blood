@@ -40,7 +40,12 @@ fn create_popup(owner:Cocoa,source:Cocoa,configuration:u64,action:u64) -> u64 ne
 
 @c_fn("artery_child_closed")
 pub fn closed_callback(receiver:u64,_sel:u64,_web:u64) {
-    provide { Apple } { page_event(receiver,8) }
+    provide { Apple } {
+        // A provider may finish before the next event pump adopts it.
+        // Keep the normal close event for an already adopted tab.
+        set_associated_number(Cocoa { raw:receiver },Apple.selector(c"arteryChildClosed"),1)
+        page_event(receiver,8)
+    }
 }
 
 pub fn configure_page(view:Cocoa,observer:Cocoa) needs { Apple } {
@@ -50,19 +55,36 @@ pub fn configure_page(view:Cocoa,observer:Cocoa) needs { Apple } {
     Apple.magnify(view,true)
 }
 
+// A delayed response must not redirect input from a new pane or a
+// browser field. pane_input has already selected any newly clicked pane.
+priv fn NativeWindow.focus_popup(b:NativeWindow,opener:u64) -> bool needs { Apple } {
+    if opener != b.active || b.covered || b.prompt.ticket != 0 || b.find_owner != 0 ||
+        b.open_editor || b.files.closing || !b.running || b.quote.away.id != 0 ||
+        b.has_commands() || Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_some() ||
+        !Apple.key(b.window) || Apple.sheet(b.window).is_some() { return false }
+    if Apple.responder(b.window) is .Some(focus) && focus.raw == b.editor.raw { return false }
+    !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing || d.state.palette.visible() }
+}
+
 priv fn NativeWindow.adopt(mut b:NativeWindow,opener:u64,owner:Cocoa) needs { Apple,objc.BlockRuntime } {
     let key = Apple.selector(c"arteryChild")
     let .Some(child) = Apple.attached(owner,key) else { return }
     defer Apple.associate(owner,key,.None,1)
     let observer_key = Apple.selector(c"arteryChildObserver")
     let .Some(target) = Apple.attached(child,observer_key) else { return }
-    let foreground = !b.covered && (opener == b.active || opener == b.split.other(b.active))
+    let foreground = b.focus_popup(opener)
+    if opener == b.active || opener == b.split.other(b.active) {
+        b.retire_page_login()
+        if b.accounts.offline() { b.clear_accounts() }
+    }
+    if associated_number(target,Apple.selector(c"arteryChildClosed")) != 0 { return }
     let w = std.hot.box_take<Window>(b.handle)
+    let opener_peer = w.popup_peer(opener)
     let id = w.open_popup(opener,foreground)
     let selected = id == w.session.active
     std.hot.box_put(b.handle,move w)
     if id == 0 { Apple.stop(child); return }
-    let page = Surface { id,view:Apple.retain(child),observer:Apple.retain(target),opener }
+    let page = Surface { id,view:Apple.retain(child),observer:Apple.retain(target),opener,opener_peer }
     Apple.associate(child,observer_key,.None,1)
     page.watch(true)
     b.pages.push(move page)
@@ -78,9 +100,9 @@ priv fn NativeWindow.adopt(mut b:NativeWindow,opener:u64,owner:Cocoa) needs { Ap
 
 // Only WebKit's close event on a child view reaches this path. Ordinary
 // close commands still use tab_change and keep the user's undo entry.
-priv fn NativeWindow.popup_finished(mut b:NativeWindow,id:u64,opener:u64) needs { Apple } {
+priv fn NativeWindow.popup_finished(mut b:NativeWindow,id:u64,opener:u64,opener_peer:u64) needs { Apple } {
     let w = std.hot.box_take<Window>(b.handle)
-    let removed = w.dismiss_popup(id,opener)
+    let removed = w.dismiss_popup(id,opener,opener_peer)
     let active = w.session.active
     std.hot.box_put(b.handle,move w)
     if !removed { return }
@@ -132,7 +154,7 @@ pub fn NativeWindow.receive_pages(mut b:NativeWindow) needs { Apple,objc.BlockRu
             b.leave_extension(i,id,observer)
         } else if b.pages[i].close_child && b.pages[i].opener != 0 {
             if b.find_owner == id { b.end_find(false) }
-            b.popup_finished(id,b.pages[i].opener)
+            b.popup_finished(id,b.pages[i].opener,b.pages[i].opener_peer)
         } else if b.pages[i].open_child {
             b.pages[i].open_child = false
             b.adopt(id,observer)

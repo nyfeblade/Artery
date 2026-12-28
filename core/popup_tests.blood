@@ -10,7 +10,7 @@ test "popup adoption follows the opener through workspace switches and keeps IDs
     assert w.parked_spaces[0].session.index(child).is_some() && w.parked_spaces[0].session.active == 1
     assert w.session.open(true) > child
     assert w.open_popup(0,true) == 0 && w.open_popup(7000,true) == 0
-    assert w.dismiss_popup(child,1) && !w.dismiss_popup(child,1)
+    assert w.dismiss_popup(child,1,0) && !w.dismiss_popup(child,1,0)
     assert w.space_id == notes && w.session.active == selected && w.session.valid()
     assert w.parked_spaces[0].session.valid() && w.parked_spaces[0].session.tabs.len() == 1
     assert w.closed.is_empty()
@@ -27,18 +27,18 @@ test "popup self-close preserves manual undo and returns to a live opener or spl
     assert w.session.update(child,"https://auth.test/return?sample=1","Complete")
     w.record_rewind("pin tab")
     w.session.pin(extra)
-    assert w.dismiss_popup(child,1)
+    assert w.dismiss_popup(child,1,0)
     assert w.session.active == 1 && w.closed.len() == 1 && w.closed[0].id == doc
     assert w.rewind(Set.new<u64>()).is_some()
     assert w.session.index(child).is_none() && w.session.active == 1 && w.session.valid()
     assert !w.session.tabs[0].pinned && w.session.tabs[0].id == 1
     let pair = w.open_popup(1,true)
     assert w.pair_with(extra)
-    assert w.dismiss_popup(pair,1)
+    assert w.dismiss_popup(pair,1,0)
     assert w.session.active == extra && w.pairs.is_empty()
     let background = w.open_popup(extra,false)
     assert w.session.select(1) == 1
-    assert w.dismiss_popup(background,extra) && w.session.active == 1
+    assert w.dismiss_popup(background,extra,0) && w.session.active == 1
     assert w.reopen() != 0 && !w.can_reopen()
 }
 
@@ -50,14 +50,14 @@ test "popup closure cleans parked reading shelves and does not revive obsolete m
     assert away != 0 && w.queue_trip_link(child,"https://example.test/info") != 0
     w.record_rewind("resize panes")
     let second = w.create_space("Second")
-    assert w.dismiss_popup(child,1)
+    assert w.dismiss_popup(child,1,0)
     assert w.parked_spaces[0].pairs.is_empty() && w.parked_spaces[0].trips.is_empty() &&
         w.parked_spaces[0].shelves.is_empty() && w.parked_spaces[0].session.active == away
     assert w.switch_space(1) && w.rewind(Set.new<u64>()).is_some()
     assert w.session.index(child).is_none() && w.pairs.is_empty() && w.shelves.is_empty() && w.trips.is_empty()
     let moved = w.open_popup(1,true)
     assert w.move_tab_to_space(moved,second)
-    assert w.dismiss_popup(moved,1) && w.rewind_stack.is_empty()
+    assert w.dismiss_popup(moved,1,0) && w.rewind_stack.is_empty()
     assert w.switch_space(second) && w.session.valid() && w.session.index(moved).is_none()
 }
 
@@ -67,11 +67,67 @@ test "the last popup in a parked workspace leaves a fresh empty tab" {
     let _ = w.close(1)
     let other = w.create_space("Work")
     let busy = w.session.open(false)
-    assert w.dismiss_popup(child,1)
+    assert w.dismiss_popup(child,1,0)
     assert w.session.active == busy && w.space_id == other
     let placeholder = w.parked_spaces[0].session.active
     assert placeholder > busy && w.parked_spaces[0].session.tabs.len() == 1
     assert w.session.open(false) > placeholder && w.switch_space(1)
     assert w.session.active == placeholder && w.session.tabs[0].url.is_empty() && w.session.valid()
-    assert !w.dismiss_popup(placeholder,0) && !w.dismiss_popup(placeholder,placeholder)
+    assert !w.dismiss_popup(placeholder,0,0) && !w.dismiss_popup(placeholder,placeholder,0)
+}
+
+test "a popup prefers the original draft over an unread tab when its source moves away" {
+    for manual in [true,false] {
+        let w = restore([])
+        let work = w.create_space("Work")
+        assert w.switch_space(1) && w.session.update(1,"https://notes.test/draft","Draft")
+        let source = w.start_trip(1)
+        assert source != 0 && w.session.update(source,"https://reader.test/page","Source")
+        let unread = w.queue_trip_link(1,"https://reader.test/unread")
+        let child = w.open_popup(source,true)
+        assert unread != 0 && w.session.update(child,"https://accounts.test/return?code=sample&state=test","Finish")
+        assert w.move_tab_to_space(source,work)
+        assert w.session.active == child && w.visible_split().left == 0
+        if manual { w.finish_popup(child,source,1,true) }
+        else { assert w.dismiss_popup(child,source,1) }
+        assert w.session.active == 1 && w.space_id == 1 && w.session.valid() && w.closed.is_empty()
+        assert w.session.index(unread).is_some() && w.session.index(child).is_none()
+        assert w.parked_spaces[0].session.active == source
+        if !manual {
+            assert w.rewind(Set.new<u64>()).is_some()
+            assert w.session.index(child).is_none() && w.session.active == source
+            assert w.trip().home == 1 && w.shelf_state().total == 2
+        }
+    }
+}
+
+test "a parked popup returns to its own workspace and leaves the current draft alone" {
+    let w = restore([])
+    assert w.session.update(1,"https://notes.test/","Notes")
+    let source = w.start_trip(1)
+    let unread = w.queue_trip_link(1,"https://reader.test/next")
+    let work = w.create_space("Work")
+    let selected = w.session.active
+    let peer = w.popup_peer(source)
+    assert peer == 1 && w.popup_peer(1) == source && w.popup_peer(selected) == 0
+    let child = w.open_popup(source,true)
+    assert w.session.active == selected && w.switch_space(1) && w.session.select(child) == child
+    assert w.close(source) == child && w.switch_space(work)
+    assert w.dismiss_popup(child,source,peer)
+    assert w.space_id == work && w.session.active == selected
+    assert w.switch_space(1) && w.session.active == 1 && w.session.index(unread).is_some()
+    assert w.session.index(child).is_none() && w.session.valid()
+}
+
+test "popup fallback cannot override a live opener, a new split or a different active tab" {
+    let w = restore([])
+    let source = w.session.open(false)
+    let third = w.session.open(true)
+    let a = w.open_popup(source,true)
+    assert w.dismiss_popup(a,source,1) && w.session.active == source
+    let b = w.open_popup(source,true)
+    assert w.pair_with(third) && w.dismiss_popup(b,source,1) && w.session.active == third
+    let c = w.open_popup(source,false)
+    assert w.close(source) == third
+    assert w.dismiss_popup(c,source,1) && w.session.active == third && w.session.valid()
 }

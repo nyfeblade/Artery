@@ -440,7 +440,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = SIGNIN
         elif stage == "passage" and host == origin and name in KEY_PAGES:
             data = KEY_PAGES[name]
-        elif stage == "passage" and host == origin and name == "key-editor":
+        elif stage == "passage" and host == origin and name in ("key-editor", "popup-editor"):
             data = EDITOR
         elif stage == "passage" and host == origin and name in CITATIONS:
             data = CITATIONS[name]
@@ -453,7 +453,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage in ZOOMS and not name:
             if stage == "popup-start" and host == origin:
                 data = b"""<!doctype html><title>ready-popup-start</title>
-                    <button id="connect">Connect</button>
+                    <button id="connect">Connect</button><article>One source.</article>
                     <script>
                     const other = 'http://127.0.0.1:' + location.port;
                     let child, received = 0;
@@ -705,8 +705,10 @@ def main():
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4
     expected[("storage-asset", "site", "data")] = 2
-    expected[("popup-start", "site", "")] = 2
-    expected[("popup-approve", "target", "")] = 2
+    # Two background flows, seven trips per mode, one regular workspace move.
+    expected[("passage", "site", "popup-editor")] = 15
+    expected[("popup-start", "site", "")] = 17
+    expected[("popup-approve", "target", "")] = 17
     expected[("sleep-first", "site", "")] = 2
     expected[("sleep-article", "site", "")] = 2
     expected[("sleep-last", "site", "")] = 2
@@ -798,6 +800,7 @@ def main():
     print("PASS sleeping article fetched twice total across both history traversals and wake, two visits to each neighbor")
     print("PASS one account-history request across the in-page visit and return")
     print("PASS each popup and opener loaded once per flow without retries or form submissions")
+    print("PASS 15 Side Trips with cross-origin popups loaded 15 editors and left all queued shelf links asleep")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS one editor load and one request per visited source across three Side Trips in each window mode")
     print("PASS regular and private shelf Rewind fetched only the discarded page again, two queued links stayed unloaded")

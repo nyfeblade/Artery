@@ -309,3 +309,190 @@ priv fn check_autosave_turns(root:str)
     assert Archive.release(px.fd) == 0 && Archive.release(py.fd) == 0
     std.sys.Stdio.eprintln("PASS busy profiles shared one writer in order and captured the newest edits on their own turns")
 }
+
+// The ordinary WebKit delegate still requires an attached view. This test
+// uses the detached subclass with the same create, adopt and close paths.
+priv fn check_trip_popups(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    for temporary in [false,true] {
+        for scenario in ["switched","editing","active","early","closed","manual","typing"] {
+            trip_popup(app,loop_ref,base,cls,temporary,scenario)
+        }
+    }
+    trip_popup(app,loop_ref,base,cls,false,"moved")
+    std.sys.Stdio.eprintln("PASS moving the source to another workspace returned to the draft and Rewind restored the original pair without reopening the popup")
+    std.sys.Stdio.eprintln("PASS queued typing remained with the source and a simulated form reply lost its ticket before lookup on either pane")
+    std.sys.Stdio.eprintln("PASS cross-origin popup returned to its Side Trip with the reading queue, source quote and editor intact in both window modes")
+    std.sys.Stdio.eprintln("PASS changing panes, editing an address or an already closed popup left focus and selection unchanged")
+    std.sys.Stdio.eprintln("PASS scripted and manual popup closes returned to the draft after the opener closed, with the callback excluded from undo history")
+}
+
+priv fn trip_popup(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,temporary:bool,scenario:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,1)
+    let original = b.root
+    defer Apple.release(original)
+    b.root = Apple.make(Apple.view_class())
+    Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    b.temporary = temporary
+    b.target = Apple.class_named(c"ArteryPopupFixture")
+    Apple.auto_open(Apple.preferences(b.config),true)
+    b.divider = make_divider()
+    let divider = b.divider.view
+    defer Apple.release(divider)
+    let editor = "$base/passage/popup-editor"
+    let source = "$base/popup-start"
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w => assert w.session.update(1,editor,"Draft") }
+    b.resume_page()
+    let home = b.pages[0].view
+    await_title(app,loop_ref,home,"draft")
+    b.receive_pages()
+    let _ = b.pages[0].refresh(b.handle)
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        let id = w.start_trip(1)
+        assert id == 2 && w.session.update(id,source,"Source")
+        assert w.queue_trip_link(1,"$base/queued/popup-unvisited") == 3
+        id
+    }
+    b.resume_page()
+    let view = b.pages[1].view
+    let owner = b.pages[1].observer
+    await_title(app,loop_ref,view,"popup-start")
+    await_title(app,loop_ref,home,"narrow")
+    b.receive_pages()
+    let _ = b.pages[1].refresh(b.handle)
+    b.project_address()
+    project_external_tab(b,source)
+    let check = if !temporary && scenario == "active" { test_practice_ticket(mut b,.Checking) } else { 0u64 }
+    assert probe_reader_dom(app,loop_ref,view,owner,"document.getElementById('connect').click(); return 1;") == 1
+    let key = Apple.selector(c"arteryChild")
+    let deadline = Apple.clock(8)+5000000000
+    while Apple.attached(owner,key).is_none() && Apple.clock(8) < deadline { tick(loop_ref,app) }
+    let .Some(child) = Apple.attached(owner,key) else { assert false;return }
+    let .Some(target) = Apple.attached(child,Apple.selector(c"arteryChildObserver")) else { assert false;return }
+    assert Apple.event_window(child).is_none() && Apple.store(Apple.configuration(child)).raw == Apple.store(b.config).raw
+    await_title(app,loop_ref,child,"popup-approve")
+    let finish = "document.getElementById('finish').click(); return 1;"
+    if scenario == "switched" {
+        b.pane_action("otherPane",0,"")
+        if !temporary { check = test_practice_ticket(mut b,.Checking) }
+    }
+    let pending = Apple.selector(c"arteryPendingKeys")
+    if scenario == "typing" {
+        let keys = Apple.make(Apple.array())
+        let key_down = fixture_key(cls,b.window,10,"x",7,0,false)
+        Apple.push(keys,key_down)
+        Apple.release(key_down)
+        Apple.attach(b.window,pending,keys,1)
+        Apple.release(keys)
+    }
+    if scenario == "editing" {
+        begin_location(b.slot)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.field.set("address in progress") }
+        let _ = Apple.focus(b.window,b.editor)
+    }
+    if scenario == "early" {
+        assert probe_reader_dom(app,loop_ref,child,target,finish) == 1
+        await_title(app,loop_ref,view,"popup-complete")
+        let wait = Apple.clock(8)+3000000000
+        while associated_number(target,Apple.selector(c"arteryChildClosed")) == 0 && Apple.clock(8) < wait { tick(loop_ref,app) }
+        assert associated_number(target,Apple.selector(c"arteryChildClosed")) != 0
+    }
+    if check != 0 {
+        assert accept_account_reply(b.window,check,1)
+        assert b.login_transition_pending()
+        b.practice_checked()
+        assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && b.pages[0].practice_used == 0 && b.pages[1].practice_used == 0
+        assert !accept_account_reply(b.window,check,1)
+    }
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    let selection = associated_number(b.window,epoch)
+    let removed = scenario == "closed" || scenario == "manual"
+    let foreground = scenario == "active" || removed || scenario == "moved"
+    let expected = if foreground { 4u64 } else if scenario == "switched" { 1u64 } else { 2u64 }
+    let count = Apple.selector(c"arteryTestFocusCount")
+    let requests = associated_number(b.window,count)
+    b.receive_pages()
+    let actual = b.active
+    if expected != actual { std.sys.Stdio.eprintln("FAIL $scenario popup selected tab $actual, expected $expected") }
+    assert actual == expected
+    if scenario != "early" {
+        assert b.pages.len() == 3 && b.pages[2].opener == 2 && b.pages[2].view.raw == child.raw
+        let _ = b.pages[2].refresh(b.handle)
+        if scenario == "moved" {
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+                assert w.create_space("Review") == 2 && w.switch_space(1)
+                assert w.move_tab_to_space(2,2) && w.session.active == 4
+            }
+        }
+        if removed {
+            tab_change(mut b,"close",2)
+            assert b.index(2).is_none() && b.active == 4
+            if scenario == "manual" {
+                let callback = "history.replaceState(null,'','/callback?code=sample&state=demo');return 1;"
+                assert probe_reader_dom(app,loop_ref,child,target,callback) == 1
+                b.receive_pages()
+                let _ = b.pages[1].refresh(b.handle)
+                assert login_handoff(b.pages[1].address)
+                tab_change(mut b,"closeCurrent",4)
+                assert std.hot.with_box<Window,bool>(b.handle) { w =>
+                    w.closed.len() == 1 && w.closed[0].id == 2 && w.rewind_stack.len() == 2 &&
+                        w.rewind_stack[1].tabs[2].url.is_empty() && w.rewind_stack[1].tabs[2].title.is_empty()
+                }
+            } else {
+                assert probe_reader_dom(app,loop_ref,child,target,"window.close(); return 1;") == 1
+            }
+        } else {
+            assert probe_reader_dom(app,loop_ref,child,target,finish) == 1
+            await_title(app,loop_ref,view,"popup-complete")
+        }
+        let wait = Apple.clock(8)+5000000000
+        while b.index(4).is_some() && Apple.clock(8) < wait { tick(loop_ref,app); b.receive_pages() }
+    }
+    assert b.index(4).is_none() && b.pages[0].view.raw == home.raw && b.pages[0].commits == 1
+    if !foreground {
+        assert associated_number(b.window,epoch) == selection && associated_number(b.window,count) == requests
+        assert b.active == expected
+    }
+    if scenario == "editing" {
+        assert Apple.responder(b.window) is .Some(current) && current.raw == b.editor.raw
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing && d.state.field.value == "address in progress" }
+    }
+    if scenario == "typing" {
+        let .Some(keys) = Apple.attached(b.window,pending) else { assert false;return }
+        assert Apple.count(keys) == 1 && Apple.input_code(Apple.at_index(keys,0)) == 7
+        assert Apple.responder(b.window) is .Some(focus) && focus.raw == view.raw
+        Apple.associate(b.window,pending,.None,1)
+    }
+    if scenario == "moved" {
+        assert b.active == 1 && b.split.left == 0
+        assert std.hot.with_box<Window,bool>(b.handle) { w =>
+            w.space_id == 1 && w.session.index(2).is_none() && w.parked_spaces[0].session.active == 2
+        }
+        assert b.rewind_window(b.frame()).is_some() && b.active == 2
+        b.present()
+    }
+    if removed {
+        assert b.active == 1 && b.split.left == 0
+    } else {
+        assert b.split.other(1) == 2 && b.pages[1].view.raw == view.raw && b.pages[1].commits == 1
+        assert std.hot.with_box<Window,bool>(b.handle) { w =>
+            w.closed.is_empty() && w.session.active == b.active && w.session.valid() &&
+            w.trip().away == 2 && w.shelf_state() == ShelfState { pos:1,total:2 }
+        }
+        let select = "const a = document.querySelector('article'); getSelection().selectAllChildren(a); return Number(document.body.dataset.results);"
+        assert probe_reader_dom(app,loop_ref,view,owner,select) == 1
+        if scenario == "active" {
+            assert b.active == 2 && Apple.responder(b.window) is .Some(current) && current.raw == view.raw
+            let ticket = test_passage(mut b,app,loop_ref,source,0)
+            b.update_quote(true,Apple.clock(8))
+            assert b.active == 1 && b.split.left == 0 && ticket != 0
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.quote.ticket == ticket && d.state.quote.text == "One source." && d.state.quote.source == source
+            }
+        }
+    }
+    let intact = "const t=document.querySelector('textarea');return +(t.value==='café 的 notes' && t.selectionStart===2 && t.selectionEnd===6 && scrollY===400)"
+    assert probe_reader_dom(app,loop_ref,home,b.pages[0].observer,intact) == 1
+    close_keyboard(move b)
+}

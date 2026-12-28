@@ -235,25 +235,28 @@ fn NativeWindow.project_practice(mut b:NativeWindow) needs { Apple } {
     b.publish_practice(target)
 }
 
-// The navigation delegate can enqueue a Side Trip during the same event
-// pump as a lookup reply. Account polling precedes receive_pages. Check
-// both the pending link and the keyboard return before using a result.
-fn NativeWindow.trip_login_pending(b:NativeWindow) -> bool needs { Apple } {
+// Account polling runs before receive_pages. Check both visible delegates
+// before accepting a result, even if the popup will stay in the background.
+priv fn NativeWindow.pending_page_change(b:NativeWindow,id:u64) -> bool needs { Apple } {
+    let .Some(i) = b.index(id) else { return false }
+    let page = b.pages[i]
+    Apple.attached(page.observer,Apple.selector(c"arteryTripURL")).is_some() ||
+        Apple.attached(page.observer,Apple.selector(c"arteryChild")).is_some() ||
+        (page.opener != 0 && associated_number(page.observer,Apple.selector(c"arteryChildClosed")) != 0)
+}
+
+fn NativeWindow.login_transition_pending(b:NativeWindow) -> bool needs { Apple } {
     if b.quote.away.id != 0 || associated_number(b.window,Apple.selector(c"arteryTripReturn")) != 0 { return true }
     if b.split.left != 0 && Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) is .Some(keys) &&
         associated_number(keys,Apple.selector(c"arteryTripChoice")) != 0 { return true }
-    let home = if b.split.left == 0 { b.active } else { b.split.left }
-    if b.index(home) is .Some(i) && Apple.attached(b.pages[i].observer,Apple.selector(c"arteryTripURL")).is_some() { return true }
-    if b.split.right != 0 && b.index(b.split.right) is .Some(i) {
-        return Apple.attached(b.pages[i].observer,Apple.selector(c"arteryTripURL")).is_some()
-    }
-    false
+    let peer = b.split.other(b.active)
+    b.pending_page_change(b.active) || (peer != 0 && b.pending_page_change(peer))
 }
 
 // Leaving from the home pane can change the layout without changing the
 // selected tab. Even then, the old button must not authorize a later click.
 // clear_accounts frees an unsubmitted reservation but keeps a sent one spent.
-fn NativeWindow.retire_trip_login(mut b:NativeWindow) needs { Apple } {
+fn NativeWindow.retire_page_login(mut b:NativeWindow) needs { Apple } {
     if b.accounts.before_practice() || b.accounts.phase is .Practice { b.clear_accounts() }
     if b.practice.ticket != 0 { b.publish_practice(PracticeTarget {}) }
 }
@@ -281,7 +284,7 @@ fn NativeWindow.refresh_practice_picker(b:NativeWindow,ticket:u64) needs { Apple
 }
 
 priv fn NativeWindow.practice_interrupted(b:NativeWindow) -> bool needs { Apple } {
-    b.open_editor || b.trip_login_pending() || std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
+    b.open_editor || b.login_transition_pending() || std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
 }
 
 fn NativeWindow.take_practice(mut b:NativeWindow,ticket:u64) -> Option<PracticeTarget> needs { Apple } {

@@ -1,4 +1,4 @@
-# Artery Blood 0.122.0 for macOS
+# Artery Blood 0.123.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -545,11 +545,13 @@ A user-opened popup becomes a separate tab. WebKit handles the relationship betw
 
 ### Sign-in popups
 
-You can keep working in another workspace while a sign-in tab finishes. Artery opens the popup in the workspace of the page that requested it. If the popup closes itself while you are elsewhere, Artery leaves your selection alone. If you are still in the popup, Artery returns to its split partner or to the page that opened it when available.
+If a page opens a sign-in tab while you’re still on that page, Artery switches to it. If you’ve returned to your draft, started editing the address or opened ⌘K, the popup waits in a background tab in the source page’s workspace. Select the new tab to continue. If it finishes before Artery can display it, the page can still receive its result.
+
+When the popup closes, your current selection stays put if you’ve moved on. If you’re still in the popup, Artery returns first to its own split partner, then to the page that opened it. If that page closed or moved to another workspace during a Side Trip, Artery looks for the other pane of the original split in the same workspace. This keeps an unread link from opening in place of a draft.
 
 **Sleep Inactive Tabs** and group cleanup keep both tabs live until the popup closes. The protection also covers links that open an independent tab. Choosing **Return Pin to Home** moves the original page and its popup relationship to the regular tab. Closing a tab or workspace yourself can interrupt the sign-in.
 
-When a popup closes itself, Artery keeps it out of Recently Closed and removes it from Rewind layouts. **⌘W** still lets you reopen ordinary pages. [Temporary sign-in links](#sign-in-and-restart) have separate recovery rules. See the [test scope](sign-in.md#popup-compatibility).
+When a popup closes itself, Artery keeps it out of Recently Closed and removes it from Rewind layouts. **⌘W** still lets you reopen ordinary pages. [Temporary sign-in links](#sign-in-and-restart) have separate recovery rules. See the [test scope](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#popup-compatibility).
 
 ### Retry a page
 
@@ -584,7 +586,7 @@ If you quit during a sign-in, start it again from the site. Artery keeps the liv
 
 An ordinary sign-in popup with its opener in the same workspace drops out of the saved session. If you were viewing that popup, Artery selects the opener on restart. A pin returns to its saved home when available. Other affected tabs keep their place as empty tabs. When reading an older session, Artery applies the same URL checks before loading a page and schedules a rewrite of both writable copies.
 
-The [Blood checks](../core/signin_recovery.blood) recognize common sign-in parameters, including paired code and state fields and tokens in fragments. A filter like `?code=US` on a catalog page survives. Sites can use other formats, and some ordinary links can resemble callbacks. Keep sensitive accounts in your daily browser. [Scope and limits](sign-in.md#session-recovery)
+The [Blood checks](../core/signin_recovery.blood) recognize common sign-in parameters, including paired code and state fields and tokens in fragments. A filter like `?code=US` on a catalog page survives. Sites can use other formats, and some ordinary links can resemble callbacks. Keep sensitive accounts in your daily browser. [Scope and limits](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#session-recovery)
 
 ## What survives a restart
 
@@ -664,7 +666,7 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 
 ## Download size
 
-The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
+The [packager](https://github.com/nyfeblade/Artery/blob/main/scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
 
@@ -2319,3 +2321,17 @@ The [URL filter](../core/signin_recovery.blood) recognizes common OAuth, OpenID 
 - [Core checks](results/blood-host/0.122/core.log) passed 322 tests in each runner and 17 helpers. The public C interface matched on Blood 0.0.26.
 - [All 464 offscreen checks](results/blood-host/0.122/detached.log) include repeated page loads and the interrupted sign-in cases.
 - [Executable details](results/blood-host/0.122/linkage.txt) record the local Apple Silicon build.
+
+## 0.123 verification
+
+Artery Blood 0.123.0 (build 108) keeps a delayed [site popup](../native/children.blood) in the background when you’ve changed panes, started an address edit or have typing waiting for the original page. A WebKit child that already finished can return a result without briefly becoming the selected tab.
+
+The [close rules](../core/popup.blood) apply to both a script closing its own tab and a manual close. If the source moved or closed, the original split partner takes priority over an adjacent unread tab in the same workspace. [Core tests](../core/popup_tests.blood) cover parked workspaces, a new split and Rewind.
+
+The [WebKit fixture](../tests/detached_popup.blood.in) ran seven cases in both regular and private window models, plus a regular workspace move. It used two loopback origins and temporary stores. The [server](../tests/detached_webkit.py) counted 15 draft loads, 15 source loads and 15 popup loads for those trips. No queued shelf link loaded. The editor kept its text, selection and scroll position. After an uninterrupted sign-in, Bring Back returned the selected passage and a link to the source in both window modes.
+
+The [practice form](../native/practice.blood) checks for a pending popup before starting a lookup and again before dispatch. The test delivered simulated form replies on both sides of the split. A [separate login fixture](../tests/detached_logins.blood.in) used a placeholder for a pending child and canceled a queued Studio approval. Tests used synthetic events and a stand-in window. Physical focus, assistive technology, public providers and provisioned passkeys remain unverified.
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.123/core.log) passed 325 tests each. The 17 helper tests passed and the C interface matched.
+- [Offscreen results](results/blood-host/0.123/detached.log) include 542 checks, counting repeated document loads.
+- [Executable details](results/blood-host/0.123/linkage.txt) record the local Apple Silicon build.
