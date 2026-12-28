@@ -87,7 +87,7 @@ priv fn await_card(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) needs { Apple,Lo
 fn observe_profile(center:Cocoa,b:NativeWindow) needs { Apple } {
     let name = apple_string("NSWindowDidResignKeyNotification")
     defer Apple.release(name)
-    watch_login_focus(center,b.window,b.target,name)
+    watch_window_focus(center,b.window,b.target,name)
 }
 
 fn resign_profile(center:Cocoa,window:Cocoa) needs { Apple,LoadCheck } {
@@ -154,7 +154,7 @@ priv fn check_profile_accounts(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) need
     b.poll_accounts()
     assert b.accounts.ticket == 0 && b.accounts.lookup.is_none()
     let fresh = b.begin_account_action(.Checking)
-    b.accounts.target.focus = login_focus(b.window)
+    b.accounts.target.focus = window_focus_epoch(b.window)
     assert !accept_account_reply(b.window,late,1) && accept_account_reply(b.window,fresh,1)
     resign_profile(center,b.window)
     b.practice_checked()
@@ -162,12 +162,12 @@ priv fn check_profile_accounts(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) need
     other.clear_accounts()
     let .Some(counter) = Apple.attached(b.window,Apple.selector(c"arteryLoginFocus")) else { assert false; return }
     let kept = Apple.retain(counter)
-    let before = login_focus(b.window)
-    stop_login_focus(center,b.window)
+    let before = window_focus_epoch(b.window)
+    stop_window_focus(center,b.window)
     resign_profile(center,b.window)
     assert before != 0 && associated_number(kept,Apple.selector(c"arteryLoginGeneration")) == before
     Apple.release(kept)
-    stop_login_focus(center,other.window)
+    stop_window_focus(center,other.window)
     close_model(move other)
     std.sys.Stdio.eprintln("PASS switching profiles retired queued account choices with identical tab numbers")
     std.sys.Stdio.eprintln("PASS focus changes canceled a lookup, queued approval and early or late replies, preserved a fresh demo and detached the observer")
@@ -607,7 +607,7 @@ priv fn check_login_offers(app:Cocoa,loop_ref:Cocoa)
     b.demo_store.revised = 0
     check_stored(app,loop_ref,mut b.demo_store,3)
     std.sys.Stdio.eprintln("PASS account mismatch canceled a confirmed edit, stale temporary Keychain update reported failure and preserved both values")
-    stop_login_focus(center,b.window)
+    stop_window_focus(center,b.window)
     close_model(move other)
     close_model(move b)
 }
@@ -636,7 +636,7 @@ priv fn check_demo_routes(app:Cocoa,loop_ref:Cocoa)
     assert doc != 0 && b.pages[0].committed && b.pages[0].addon.is_none()
     // No extension or login action yet. A URL change needs no counter.
     let change = "const before=location.href;history.replaceState(null,'','#studio');const changed=before!==location.href;history.replaceState(null,'',before);return +(changed && before===location.href)"
-    assert probe_reader_dom(app,loop_ref,web,owner,change) == 1 && login_route(owner) == 0
+    assert probe_reader_dom(app,loop_ref,web,owner,change) == 1 && page_route(owner) == 0
     b.pages[0].read_events()
     b.covered = true
     b.begin_demo_card()
@@ -648,7 +648,7 @@ priv fn check_demo_routes(app:Cocoa,loop_ref:Cocoa)
     assert probe_reader_dom(app,loop_ref,web,owner,change) == 1
     let .Some(url) = Apple.url(web) else { assert false; return }
     assert read_string(Apple.address(url),256) == address && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
-    assert login_route(owner) >= route+2 && !button.same_page(b.pages[0],doc)
+    assert page_route(owner) >= route+2 && !button.same_page(b.pages[0],doc)
     // Deliver the queued decision before processing the batched page events.
     b.advance_demo_card()
     assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && !b.covered
@@ -684,7 +684,7 @@ priv fn check_demo_routes(app:Cocoa,loop_ref:Cocoa)
         let previous = b.accounts.route
         card_choice(b.slot,b.accounts.ticket,1)
         assert probe_reader_dom(app,loop_ref,web,owner,change) == 1
-        assert login_route(owner) > previous && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
+        assert page_route(owner) > previous && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
         b.advance_demo_card()
         assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.accounts.offer.is_none()
         assert b.notice.is_empty() && !b.demo_store.busy() && b.demo_store.revised == 0
@@ -696,7 +696,7 @@ priv fn check_demo_routes(app:Cocoa,loop_ref:Cocoa)
     finish_sample(app,loop_ref,mut b,1,.Save)
     let current = b.accounts.route
     assert probe_reader_dom(app,loop_ref,web,owner,"document.title='Account';document.querySelector('p').textContent='Updated';return 1") == 1
-    assert login_route(owner) == current && b.demo_context()
+    assert page_route(owner) == current && b.demo_context()
     confirm_sample(app,loop_ref,mut b,1,0)
     assert probe_reader_dom(app,loop_ref,web,owner,"return +(document.querySelector('p').textContent==='Updated' && !document.forms.length)") == 1
     close_model(move b)
@@ -735,7 +735,7 @@ priv fn check_account_history(app:Cocoa,loop_ref:Cocoa,local:str)
     await_title(app,loop_ref,web,"account-return")
     let .Some(url) = Apple.url(web) else { assert false; return }
     assert read_string(Apple.address(url),256) == "$local/account-history"
-    assert login_route(owner) >= route+2 && associated_number(owner,Apple.selector(c"arteryFileDocument")) == document
+    assert page_route(owner) >= route+2 && associated_number(owner,Apple.selector(c"arteryFileDocument")) == document
     b.advance_demo_card()
     assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.demo_store.storage() == .Unused
     b.pages[0].read_events()

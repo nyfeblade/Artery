@@ -206,6 +206,8 @@ Version 0.117.0 adds [passkey build status](blood-host.md#browser-passkey-access
 
 Version 0.118.0 matches [equivalent spellings](blood-host.md#search-in-different-languages) in local searches while preserving stored text and exact destinations. The [verification](blood-host.md#0118-verification) covers Unicode 18, a separate accent from the Mac text client and 100-tab search timings.
 
+Version 0.119.0 cancels [Bring Back](blood-host.md#bring-back) if either page changes its URL during the read, even briefly. [Three trips from one editor](blood-host.md#0119-verification) preserved the draft, selection and scroll position in both window modes offscreen. Discard Shelf Item now checks for unsaved edits and playing media before closing a page.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

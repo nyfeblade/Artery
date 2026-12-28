@@ -1,6 +1,6 @@
 namespace artery
 
-// Sleep and bulk closing share one in-flight check per window. The
+// Sleep, bulk closing and shelf discard share one check per window. The
 // isolated WebKit world returns a risk mask or a clean page's scroll position.
 // An uncertain result must never authorize discarding a live document.
 priv const TAB_CHECK_NS: u64 = 500000000
@@ -20,6 +20,7 @@ pub struct SleepSweep {
     selection:u64 = 0
     probes:Vec<SleepProbe> = []
     closing:Option<TabClosePlan> = .None
+    shelf:ShelfDiscard = ShelfDiscard {}
 }
 
 priv fn sleep_probe_source() -> str {
@@ -124,7 +125,7 @@ pub fn probe_sleep_view(view:Cocoa,address:str,reply:objc.ObjcBlock<fn(u64,u64) 
 
 // A sign-in popup can need a live opener even across workspaces. Build
 // this set again when probe replies arrive in case a child opened mid-check.
-priv fn NativeWindow.guarded_tabs(b:NativeWindow) -> Set<u64> {
+fn NativeWindow.guarded_tabs(b:NativeWindow) -> Set<u64> {
     let guarded = std.hot.with_box<Window,Set<u64>>(b.handle) { w => w.pinned_tab_ids() }
     for page in b.pages {
         if page.opener != 0 { let _ = guarded.insert(page.opener) }
@@ -132,7 +133,7 @@ priv fn NativeWindow.guarded_tabs(b:NativeWindow) -> Set<u64> {
     move guarded
 }
 
-priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,guarded:Set<u64>) -> SleepCandidate needs { Apple } {
+fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,guarded:Set<u64>) -> SleepCandidate needs { Apple } {
     let page = b.pages[page_index]
     let id = page.id
     let split = id == b.split.left || id == b.split.right
@@ -205,6 +206,7 @@ pub fn NativeWindow.sleepable_count(b:NativeWindow) -> u64 needs { Apple } {
 }
 
 pub fn NativeWindow.clear_sleep(mut b:NativeWindow) needs { Apple } {
+    if b.sleep.shelf.trip.away != 0 { cancel_shelf_input(b.window) }
     for probe in b.sleep.probes { clear_sleep_probe(probe.observer) }
     b.sleep = SleepSweep {}
     Apple.associate(b.window,Apple.selector(c"arterySleepJobs"),.None,1)
@@ -260,6 +262,20 @@ priv fn NativeWindow.finish_tab_close(mut b:NativeWindow,plan:TabClosePlan,clean
     b.notify(if kept == 0 { message } else { "$message · Kept $kept" })
 }
 
+fn Surface.tab_probe(page:Surface) -> SleepProbe needs { Apple } {
+    let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    SleepProbe { id:page.id,view:page.view.raw,revision,live_ticket:page.live.ticket,
+        address:page.address.clone(),observer:page.observer }
+}
+
+fn SleepProbe.matches_view(probe:SleepProbe,page:Surface) -> bool needs { Apple } {
+    if page.id != probe.id || page.view.raw != probe.view || page.observer.raw != probe.observer.raw ||
+        page.live.ticket != probe.live_ticket || page.address != probe.address ||
+        associated_number(page.observer,Apple.selector(c"arteryFileDocument")) != probe.revision { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),65536) == probe.address
+}
+
 priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:Option<TabClosePlan>) -> u64 needs { Apple } {
     if b.sleep.ticket != 0 { return 0 }
     let guarded = b.guarded_tabs()
@@ -271,20 +287,18 @@ priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:O
             if expected != page.address { continue }
         }
         if !can_sleep_tab(b.sleep_candidate(i,guarded),false) { continue }
-        let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
-        probes.push(SleepProbe {
-            id:page.id,
-            view:page.view.raw,
-            revision,live_ticket:page.live.ticket,
-            address:page.address.clone(),
-            observer:page.observer
-        })
+        probes.push(page.tab_probe())
     }
     if probes.is_empty() {
         if closing is .Some(plan) { b.finish_tab_close(plan,[]) }
         else { b.notify(sleep_notice(SleepOutcome {})) }
         return 0
     }
+    b.begin_tab_checks(now,move probes,move closing,ShelfDiscard {})
+}
+
+fn NativeWindow.begin_tab_checks(mut b:NativeWindow,now:u64,move probes:Vec<SleepProbe>,
+    move closing:Option<TabClosePlan>,shelf:ShelfDiscard) -> u64 needs { Apple } {
     let ticket = if now == 0 { 1u64 } else { now }
     let jobs = Apple.make(Apple.array())
     for probe in probes {
@@ -296,7 +310,7 @@ priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:O
     Apple.attach(b.window,Apple.selector(c"arterySleepJobs"),jobs,1)
     Apple.release(jobs)
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
-    b.sleep = SleepSweep { ticket,deadline:ticket+TAB_CHECK_NS,selection,probes:move probes,closing:move closing }
+    b.sleep = SleepSweep { ticket,deadline:ticket+TAB_CHECK_NS,selection,probes:move probes,closing:move closing,shelf }
     b.dirty = true
     ticket
 }
@@ -311,7 +325,7 @@ pub fn NativeWindow.close_group(mut b:NativeWindow,kind:TabCloseKind,anchor:u64)
     if ticket != 0 { b.send_tab_checks(ticket) }
 }
 
-priv fn NativeWindow.send_tab_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+fn NativeWindow.send_tab_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
     for i in 0..b.sleep.probes.len() {
         let probe = b.sleep.probes[i]
@@ -327,7 +341,7 @@ priv fn NativeWindow.send_tab_checks(b:NativeWindow,ticket:u64) needs { Apple,ob
 // or active media stays live.
 pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcome> needs { Apple } {
     let ticket = b.sleep.ticket
-    if ticket == 0 { return .None }
+    if ticket == 0 || b.sleep.shelf.trip.away != 0 { return .None }
     if !b.running || b.files.closing || associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.sleep.selection {
         b.clear_sleep()
         return .None
@@ -350,13 +364,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         clear_sleep_probe(probe.observer)
         let .Some(i) = positions.get_cloned(probe.id) else { continue }
         let page = b.pages[i]
-        let rev = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
-        let current = if Apple.url(page.view) is .Some(url) { read_string(Apple.address(url),65536) } else { "" }
-        let still_eligible = page.view.raw == probe.view && page.observer.raw == probe.observer.raw &&
-            current == probe.address &&
-            rev == probe.revision && page.live.ticket == probe.live_ticket &&
-            page.address == probe.address &&
-            can_sleep_tab(b.sleep_candidate(i,guarded),false)
+        let still_eligible = probe.matches_view(page) && can_sleep_tab(b.sleep_candidate(i,guarded),false)
         if !still_eligible { out.other += 1; continue }
         let mask = if code == 0 { 4u64 } else { code-1 }
         if sleep_safe(mask) {

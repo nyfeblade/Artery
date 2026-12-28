@@ -543,6 +543,20 @@ priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Explicit Tab Sleep slept clean tab, protected dirty form and playing media and woke slept tab on demand")
 }
 
+priv fn shelf_reply(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,id:u64) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let ticket = b.prepare_shelf_discard(id,Apple.clock(8))
+    assert ticket != 0 && b.sleep.probes.len() == 1 && b.sleep.probes[0].id == id
+    assert b.prepare_shelf_discard(id,Apple.clock(8)) == 0
+    let observer = b.sleep.probes[0].observer
+    send_detached_checks(b,ticket)
+    while associated_number(observer,Apple.selector(c"arterySleepDone")) != ticket {
+        assert Apple.clock(8) < b.sleep.deadline
+        tick(loop_ref,app)
+    }
+    ticket
+}
+
 // Read in Place must queue multiple links beside the live home page without
 // fetching them until stepped to, reuse already-visited shelf views without
 // reloading, allow discarding a shelf item without waking unvisited links,
@@ -580,6 +594,9 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
     let .Some(f_idx) = b.index(first) else { assert false; return }
     let first_view = b.pages[f_idx].view.raw
     await_title(app,loop_ref,b.pages[f_idx].view,"shelf-1")
+    b.pages[f_idx].read_events()
+    let _ = b.pages[f_idx].refresh(b.handle)
+    b.record_selection()
 
     let second = std.hot.with_box_mut<Window,u64>(b.handle) { mut win => win.queue_trip_link(1,"$base/shelf-2") }
     let third = std.hot.with_box_mut<Window,u64>(b.handle) { mut win => win.queue_trip_link(1,"$base/shelf-3") }
@@ -591,12 +608,56 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
 
     // Step to shelf-2 and shelf-3: each loads once on demand.
     let pane_rect = Rect { x:0.0,y:0.0,w:(640-width-split_gap()).to_f64(),h:480.0 }
+    let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
+    defer Apple.release(center)
+    observe_profile(center,b)
+    assert b.prepare_shelf_discard(second,Apple.clock(8)) == 0
+    b.pages[f_idx].live.kept = true
+    assert b.prepare_shelf_discard(first,Apple.clock(8)) == 0
+    b.pages[f_idx].live.kept = false
+    let zero = Apple.number(Apple.number_class(),0)
+    let timeout = b.prepare_shelf_discard(first,Apple.clock(8))
+    assert timeout != 0 && b.poll_shelf_discard(b.sleep.deadline,true,pane_rect) == 0
+    assert !accept_tab_reply(b.window,timeout,0,first,zero.raw,0)
+    for reason in ["focus","route","kept","capture","error","input"] {
+        let ticket = b.prepare_shelf_discard(first,Apple.clock(8))
+        assert ticket != 0
+        assert accept_tab_reply(b.window,ticket,0,first,zero.raw,if reason == "error" { 1u64 } else { 0u64 })
+        if reason == "focus" { resign_profile(center,b.window) }
+        if reason == "input" { cancel_shelf_input(b.window) }
+        if reason == "route" { test_route_cycle(app,loop_ref,b.pages[f_idx]) }
+        if reason == "kept" { b.pages[f_idx].live.kept = true }
+        if reason == "capture" { b.pages[f_idx].capture.stopping = true }
+        assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0 && b.sleep.ticket == 0
+        assert b.pages[f_idx].view.raw == first_view && b.active == first
+        b.pages[f_idx].live.kept = false
+        b.pages[f_idx].capture.stopping = false
+    }
+    let stale = shelf_reply(app,loop_ref,mut b,first)
     assert b.step_trip_shelf(true,pane_rect) == second
+    b.record_selection()
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0 && b.sleep.ticket == 0
+    assert !accept_tab_reply(b.window,stale,0,first,zero.raw,0)
+    assert b.index(first).is_some() && b.active == second
     let .Some(s2) = b.index(second) else { assert false; return }
     await_title(app,loop_ref,b.pages[s2].view,"shelf-2")
+    b.pages[s2].read_events()
+    let _ = b.pages[s2].refresh(b.handle)
+    let edit = "const f=document.createElement('textarea');document.body.append(f);f.value='unsent notes';return 1"
+    assert probe_reader_dom(app,loop_ref,b.pages[s2].view,b.pages[s2].observer,edit) == 1
+    let _ = shelf_reply(app,loop_ref,mut b,second)
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0 && b.active == second
+    assert b.notice == "Kept shelf item with edits" && b.index(second).is_some()
     assert b.step_trip_shelf(true,pane_rect) == third
     let .Some(s3) = b.index(third) else { assert false; return }
     await_title(app,loop_ref,b.pages[s3].view,"shelf-3")
+    b.record_selection()
+    b.pages[s3].read_events()
+    let _ = b.pages[s3].refresh(b.handle)
+    let _ = shelf_reply(app,loop_ref,mut b,third)
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0 && b.active == third
+    assert b.notice == "Kept playing media" && b.index(third).is_some()
+    assert probe_reader_dom(app,loop_ref,b.pages[s3].view,b.pages[s3].observer,"return +(!document.querySelector('audio').paused)") == 1
 
     // Step back twice to shelf-1: reuses exact live WebKit view with 0 reloads.
     assert b.step_trip_shelf(false,pane_rect) == second
@@ -605,7 +666,14 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
     assert b.pages[f_again].view.raw == first_view
 
     // Discard shelf-1 -> advances cleanly to already-live shelf-2 without waking shelf-4 or shelf-5.
-    assert b.discard_trip_item(pane_rect) == first
+    b.record_selection()
+    let _ = shelf_reply(app,loop_ref,mut b,first)
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == first
+    assert b.poll_shelf_discard(Apple.clock(8),true,pane_rect) == 0
+    let .Some(edit_idx) = b.index(second) else { assert false; return }
+    let intact = "return +(document.querySelector('textarea').value==='unsent notes')"
+    assert probe_reader_dom(app,loop_ref,b.pages[edit_idx].view,b.pages[edit_idx].observer,intact) == 1
+    stop_window_focus(center,b.window)
     assert b.active == second && b.index(first).is_none() && b.index(fourth).is_none() && b.index(fifth).is_none()
 
     // Return to home page: draft, selection and 400px scroll survive intact.
@@ -613,6 +681,8 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
     Apple.set_frame(b.pages[0].view,frame)
     await_title(app,loop_ref,b.pages[0].view,"back")
     close_model(move b)
+    std.sys.Stdio.eprintln("PASS shelf discard preserved unsent edits and playing media, closed only the checked clean item and reused the live draft")
+    std.sys.Stdio.eprintln("PASS shelf discard rejected timeout, error, route, focus, capture, keep-live, wrong item and stale replies")
     std.sys.Stdio.eprintln("PASS Read in Place queued 5 shelf links lazily, stepped with live reuse, discarded cleanly and kept home draft intact")
 }
 

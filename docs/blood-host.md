@@ -1,4 +1,4 @@
-# Artery Blood 0.118.0 for macOS
+# Artery Blood 0.119.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -136,6 +136,8 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 
 With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
 
+**Discard Shelf Item** checks the selected shelf page before closing it. Artery keeps it open if it detects unsaved form edits or playing media, if you type or click during the check, or if it can’t confirm that the page is safe to close. Save your work or pause playback before trying again. Press **Escape** to return to the original and keep the other pages open. For work held only in a site’s own memory, use **Keep Tab Live**. The check can miss changes in a custom editor.
+
 This preview looks for a recent Shift-click on a main-frame HTTP or HTTPS link in the active window. Artery leaves forms, explicit downloads, embedded frames, tabs with an active site extension and existing splits on their usual paths. A site can handle a click itself. The trip uses a new GET request for the destination. The original stays live and can reflow as its width changes. The return action belongs to the current pair and expires when you separate or close it. Regular windows can restore the pair as an ordinary split.
 
 ### Auto Side Trips for pins
@@ -155,6 +157,8 @@ The same link restrictions as manual Side Trips apply. Private windows, forms, r
 You return to your original tab. A small card previews the passage and source. Choose **Copy** for the full passage in quotation marks and a plain link on the next line. Click **×** to discard it. Both commands are also in ⌘K. The browser never pastes into your draft. The source stays open as a normal tab.
 
 The [selection reader](../native/bring_back.blood) runs only on request in an isolated WebKit world. Select ordinary text in the main document, outside editable fields. Empty or unsupported selections leave the split open. This preview accepts up to 4,096 UTF-8 bytes of text and collapses whitespace. The source comes from WebKit. Artery omits the query and fragment to limit sharing of incidental data, so the link can lose a search, section or app route. Paths can still include sensitive data. Check what you paste before sharing.
+
+You can follow several links in the new pane before selecting text. The link on the card comes from the page you selected it on. If either page changes its URL or the window loses focus while Artery reads the selection, the split stays open. Select the passage again and press **⇧⌘B** to retry.
 
 The [card](../core/bring_back.blood) belongs to the original document in this window. Leaving that tab, navigating, copying or dismissing clears it. The passage stays out of the saved session, library and command index. As usual, a regular window can save the visited page’s title and address. Copying in a private window still puts the text on your Mac clipboard.
 
@@ -239,7 +243,7 @@ The regular window remembers your engine. A new private window copies the curren
 
 For a canvas, code editor or long-running task, press **⌘K**, type **Keep Tab Live** and press Return. You can also check **Browse → Keep Tab Live**. To protect another loaded tab without switching, find the tab in **⌘K**, press **⌘K** again and choose the same action. A small bolt appears on its tab, pin or search result. Search for `kept live` to find protected tabs in the current workspace.
 
-**Sleep Inactive Tabs**, **Close Other Tabs**, **Close Tabs Below** and **Close Duplicate Tabs** skip the protected page. **Close Workspace** asks you to move or release protected tabs first. Use **Allow Tab Cleanup** in ⌘K or uncheck the Browse item to remove protection. Both actions leave the page open. Queued pages must load before you can protect them.
+**Sleep Inactive Tabs**, **Close Other Tabs**, **Close Tabs Below**, **Close Duplicate Tabs** and **Discard Shelf Item** skip the protected page. **Close Workspace** asks you to move or release protected tabs first. Use **Allow Tab Cleanup** in ⌘K or uncheck the Browse item to remove protection. Both actions leave the page open. Queued pages must load before you can protect them.
 
 The setting belongs to a live view in one window. It follows a tab between workspaces. A separate tab on the same site stays independent. A direct close, navigation, refresh, WebKit process failure or quit can still lose your work. Keep saving important edits. The setting and New Tab drafts stay in memory and never enter the session archive.
 
@@ -2247,3 +2251,17 @@ Run `scripts/bench-checkpoint.sh --multilingual` to repeat the [ordinary search 
 | 0.118 (after) | 1.216 ms | 1.642 ms | 6.551 ms | 4.267 ms | 3.924 ms |
 
 Run `scripts/bench-checkpoint.sh --canonical` for the [combining mark workload](results/blood-host/0.118/canonical.csv). Every title in this library uses separate marks or jamo. All 1,728 selections were correct in 12 runs. First searches include building the index. Their median was 7.335 ms and the slowest took 17.263 ms. The 1,488 warm searches had a median of 1.152 ms, nearest-rank p95 of 2.005 ms and maximum of 13.311 ms. This workload is specific to 0.118.
+
+## 0.119 verification
+
+Artery Blood 0.119.0 (build 104) fixes a stale selection in [Bring Back](#bring-back). A page could change its URL and return to the original address before Artery processed the selection. In the offscreen reproduction, the document and final URL both matched. The previous build accepted the quote. The new [reader](../native/bring_back.blood) checks the [URL change counter](../native/events.blood) on both pages and the [window focus counter](../native/login_focus.blood) during the read. After returning, a change to the draft’s URL also expires the card.
+
+The [WebKit fixture](../tests/detached_quotes.blood.in) took three consecutive Side Trips from a single editor in each of the regular and private models. The second trip followed two links before selecting a passage. [Request counts](../tests/detached_webkit.py) showed one editor load per run and one load for each visited page. After each return the test checked the exact passage, final source path, original editor view and document, text, selection and scroll position. Only an explicit Copy wrote the quote to a test pasteboard.
+
+The fixture also changed each page’s URL twice with `history.replaceState`, simulated a focus change and tested closing the window model. It rejected a canceled read’s late text during a retry and a previous card’s Copy action. These checks used synthetic content offscreen. They do not measure physical shortcut handling, native focus restoration or pasting into a live editor.
+
+[Discard Shelf Item](../native/shelf.blood) uses the [existing WebKit check](../native/sleep.blood) on one page. Artery waits up to 500 ms for a clean reply. The [five-link test](../tests/detached_webkit.blood.in) kept a draft in a modified text area and an audio track playing. The clean item closed once and the two unvisited links stayed unloaded. Artery canceled the discard on a timeout, an error, a change of focus or URL, new input, a capture state change or a switch to another shelf item. The [keyboard test](../tests/detached_keys.blood.in) passed the letter through while canceling a pending discard.
+
+- [Both core runners](results/blood-host/0.119/core.log) passed 316 tests each on Blood 0.0.26. All 17 helper tests passed and the public C interface matched.
+- [420 detached checkpoints](results/blood-host/0.119/detached.log) passed, including repeated page loads and the login and extension cases that share these counters.
+- [Executable details](results/blood-host/0.119/linkage.txt) cover the locally signed Apple Silicon build.

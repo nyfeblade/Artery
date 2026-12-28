@@ -527,9 +527,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         return
     }
     if cmd == "tripDiscard" {
-        if !b.covered && b.discard_trip_item(b.frame()) != 0 {
-            b.present()
-            b.notify("Discarded shelf item")
+        if !b.covered && foreground_window(b.window) {
+            let id = if r.id != 0 { r.id } else { associated_number(b.window,Apple.selector(c"arteryTripEscape")) }
+            let ticket = b.prepare_shelf_discard(id,Apple.clock(8))
+            if ticket != 0 { b.send_tab_checks(ticket) }
         }
         return
     }
@@ -983,6 +984,8 @@ priv fn switches_tab(cmd:str) -> bool {
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
 priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    // A queued command may change the page before the next layout pass.
+    if b.sleep.shelf.trip.away != 0 { b.clear_sleep() }
     if item.name == "allowDevices" || item.name == "denyDevices" {
         b.decide_capture(item.id,item.name == "allowDevices")
         return

@@ -160,6 +160,13 @@ def media_fixture(stage):
         f"setTimeout(()=>{{document.title=(!a.paused&&!a.ended)?'ready-{stage}':'paused-'+a.paused+'-'+a.readyState}},50)</script>"
     ).encode()
 QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
+CITATIONS = {
+    "entry": b'<!doctype html><title>ready-entry</title><a href="guide">Guide</a>',
+    "guide": b'<!doctype html><title>ready-guide</title><a href="source-2?token=fixture#chapter">Chapter</a>',
+    **{f"source-{i}?token=fixture": f"""<!doctype html><article>Passage <em>{i}.</em></article>
+        <script>getSelection().selectAllChildren(document.querySelector('article'))
+        document.title = 'ready-source-{i}'</script>""".encode() for i in range(1, 4)},
+}
 ARTICLE = """<!doctype html><meta charset=utf-8>
 <article id=story>The <em>café</em> is open.   第二章</article>
 <div contenteditable id=edit>unsent notes</div>
@@ -428,8 +435,10 @@ class Fixture(BaseHTTPRequestHandler):
                 mime = "application/javascript"
         elif stage.startswith("signin") and not name and (host == origin) == (stage == "signin?departed"):
             data = SIGNIN
-        elif stage == "passage" and host == origin and name in QUOTES:
-            data = EDITOR if name == "draft" else ARTICLE
+        elif stage == "passage" and host == origin and name in CITATIONS:
+            data = CITATIONS[name]
+        elif stage == "passage" and host == origin and name in (*QUOTES, "editor"):
+            data = EDITOR if name in ("draft", "editor") else ARTICLE
         elif stage == "queued" and host == ads and name == "pin-external":
             data = b"<!doctype html><title>ready-pin-external</title>"
         elif stage == "queued" and host == origin:
@@ -538,7 +547,7 @@ class Fixture(BaseHTTPRequestHandler):
                 data = SLEEP_CLEAN
             elif stage == "sleep-dirty":
                 data = SLEEP_DIRTY
-            elif stage in ("sleep-media", "media-ctrl", "media-bg", "org-media"):
+            elif stage in ("sleep-media", "media-ctrl", "media-bg", "org-media", "shelf-3"):
                 data = media_fixture(stage)
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
@@ -722,7 +731,8 @@ def main():
     expected[("reader-article", "site", "")] = 1
     expected[("account-history", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
-    expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
+    expected.update(("passage", "site", name) for name in QUOTES for _ in range(5))
+    expected.update(("passage", "site", name) for name in ("editor", *CITATIONS) for _ in range(2))
     expected[("queued", "site", "little")] = 1
     expected[("queued", "site", "little-discard")] = 1
     expected[("queued", "site", "little-attachment")] = 1
@@ -778,6 +788,7 @@ def main():
     print("PASS one account-history request across the in-page visit and return")
     print("PASS each popup and opener loaded once per flow without retries or form submissions")
     print("PASS original requested once across the Side Trip and two resizes")
+    print("PASS one editor load and one request per visited source across three Side Trips in each window mode")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS bookmark and history switches reused one editor request and only selected the cold tab once")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")

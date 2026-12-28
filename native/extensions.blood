@@ -268,7 +268,7 @@ fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
 // a batch. Never publish an intermediate route or an OAuth handoff.
 fn Surface.update_extension_route(mut page:Surface) needs { Apple } {
     let .Some(addon) = page.addon else { return }
-    let route = login_route(page.observer)
+    let route = page_route(page.observer)
     if route == page.extension_route || !page.committed || page.failed || page.provisional ||
         page.leaving || Apple.loading(page.view) { return }
     let .Some(url) = Apple.url(page.view) else { return }
@@ -284,7 +284,7 @@ fn Surface.update_extension_route(mut page:Surface) needs { Apple } {
 // invalidate the choice, even after returning to the original address.
 pub fn NativeWindow.offer_extensions(mut b:NativeWindow) needs { Apple } {
     if b.temporary || !b.extension_supported { return }
-    b.search_focus = login_focus(b.window)
+    b.search_focus = window_focus_epoch(b.window)
     let current = ""
     if b.index(b.active) is .Some(i) {
         if Apple.url(b.pages[i].view) is .Some(url) { current = grant_origin(url) }
@@ -306,7 +306,7 @@ pub fn NativeWindow.offer_extensions(mut b:NativeWindow) needs { Apple } {
 // background rows once, leaving the query, draft and selection intact.
 fn NativeWindow.refresh_login_focus(mut b:NativeWindow) needs { Apple } {
     if !b.covered || !b.extension_supported || b.temporary { return }
-    let focus = login_focus(b.window)
+    let focus = window_focus_epoch(b.window)
     if b.search_focus == focus { return }
     b.search_focus = focus
     for i in 0..b.pages.len() {

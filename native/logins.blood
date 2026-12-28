@@ -39,7 +39,7 @@ fn account_reply(number:u64,ticket:u64,result:u64) needs { Apple } {
 
 fn accept_account_reply(window:Cocoa,ticket:u64,result:u64) -> bool needs { Apple } {
     if ticket == 0 || result == 0 || associated_number(window,Apple.selector(c"arteryAccountTicket")) != ticket ||
-        associated_number(window,Apple.selector(c"arteryAccountFocus")) != login_focus(window) ||
+        associated_number(window,Apple.selector(c"arteryAccountFocus")) != window_focus_epoch(window) ||
         associated_number(window,Apple.selector(c"arteryAccountReply")) != 0 { return false }
     set_associated_number(window,Apple.selector(c"arteryAccountReply"),result)
     true
@@ -70,7 +70,7 @@ fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
 
 fn NativeWindow.begin_account_action(mut b:NativeWindow,phase:AccessPhase) -> u64 needs { Apple } {
     let ticket = std.num.max(b.accounts.ticket+1,Apple.clock(8))
-    b.accounts = AccountAccess { phase,tab:b.active,ticket,focus:login_focus(b.window) }
+    b.accounts = AccountAccess { phase,tab:b.active,ticket,focus:window_focus_epoch(b.window) }
     set_associated_number(b.window,Apple.selector(c"arteryAccountFocus"),b.accounts.focus)
     set_associated_number(b.window,Apple.selector(c"arteryAccountTicket"),ticket)
     set_associated_number(b.window,Apple.selector(c"arteryAccountReply"),0)
@@ -91,11 +91,11 @@ fn AccountAccess.offline(a:AccountAccess) -> bool {
 
 fn NativeWindow.begin_demo_card(mut b:NativeWindow) needs { Apple } {
     b.record_selection()
-    b.accounts = AccountAccess { phase:.Choosing,tab:b.active,focus:login_focus(b.window),
+    b.accounts = AccountAccess { phase:.Choosing,tab:b.active,focus:window_focus_epoch(b.window),
         selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
     if b.index(b.active) is .Some(i) {
         b.accounts.view = b.pages[i].view.raw
-        b.accounts.route = track_login_route(b.pages[i].observer)
+        b.accounts.route = track_page_route(b.pages[i].observer)
         b.accounts.document = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
     }
     b.show_demo_card(if b.demo_store.busy() { .Saving } else { .Choose },.None)
@@ -134,14 +134,14 @@ priv fn NativeWindow.dismiss_demo_card(mut b:NativeWindow) needs { Apple } {
 // Recheck the owner before every transition, including the second factor.
 // The browser tab never receives a form, a demo name or a Keychain value.
 fn NativeWindow.demo_context(b:NativeWindow) -> bool needs { Apple } {
-    if !b.accounts.offline() || b.accounts.focus != login_focus(b.window) || b.accounts.ticket == 0 || !b.covered || b.prompt.ticket != 0 ||
+    if !b.accounts.offline() || b.accounts.focus != window_focus_epoch(b.window) || b.accounts.ticket == 0 || !b.covered || b.prompt.ticket != 0 ||
         b.temporary || b.recovery != 0 || !b.running || b.files.closing || b.has_commands() ||
         b.active != b.accounts.tab || associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.accounts.selection {
         return false
     }
     let .Some(i) = b.index(b.active) else { return b.accounts.view == 0 }
     let p = b.pages[i]
-    p.view.raw == b.accounts.view && !p.leaving && !p.provisional && login_route(p.observer) == b.accounts.route &&
+    p.view.raw == b.accounts.view && !p.leaving && !p.provisional && page_route(p.observer) == b.accounts.route &&
         associated_number(p.observer,Apple.selector(c"arteryFileDocument")) == b.accounts.document
 }
 
@@ -265,7 +265,7 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
     // Apple's authorization UI can take focus itself. It never supplies
     // a login or approves a form submission.
     if !b.running || b.files.closing || b.active != b.accounts.tab || b.temporary || b.recovery != 0 ||
-        (!(b.accounts.phase is .Authorizing) && b.accounts.focus != login_focus(b.window)) {
+        (!(b.accounts.phase is .Authorizing) && b.accounts.focus != window_focus_epoch(b.window)) {
         b.clear_accounts()
         return
     }

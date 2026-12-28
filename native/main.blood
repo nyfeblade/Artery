@@ -356,12 +356,12 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
     -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let handle = std.hot.box_new(move w)
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
+    watch_window_focus(Apple.default_center(Apple.notification_center()),browser.window,target,Apple.resign_key_name().read())
     browser.extension_supported = supported && !temporary
     if !temporary {
         // Bind before resuming any tab, compiling rules or mounting a page.
         assert (person == 1) == store.is_none()
         if store is .Some(data) { Apple.use_store(browser.config,data) }
-        watch_login_focus(Apple.default_center(Apple.notification_center()),browser.window,target,Apple.resign_key_name().read())
         browser.person = person
         browser.session_folder = profile.folder.clone()
         browser.show_profiles(directory)

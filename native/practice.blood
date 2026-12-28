@@ -51,7 +51,7 @@ fn Surface.practice_document(page:Surface) -> u64 needs { Apple } {
 
 fn PracticeTarget.same_page(target:PracticeTarget,page:Surface,document:u64) -> bool needs { Apple } {
     target.ticket != 0 && target.tab == page.id && target.view == page.view.raw && document != 0 &&
-        target.document == document && target.route != 0 && target.route == login_route(page.observer)
+        target.document == document && target.route != 0 && target.route == page_route(page.observer)
 }
 
 fn PracticeTarget.matches(target:PracticeTarget,page:Surface) -> bool needs { Apple } {
@@ -219,9 +219,9 @@ priv fn NativeWindow.practice_target(b:NativeWindow) -> PracticeTarget needs { A
     let document = page.practice_document()
     if document == 0 || document == page.practice_used { return PracticeTarget {} }
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
-    let focus = login_focus(b.window)
+    let focus = window_focus_epoch(b.window)
     let old = b.practice
-    let route = track_login_route(page.observer)
+    let route = track_page_route(page.observer)
     if old.focus == focus && old.selection == selection && old.same_page(page,document) &&
         old.site.origin() == site.origin() { return old }
     PracticeTarget { ticket:std.num.max(1u64,Apple.clock(8)),selection,focus,tab:page.id,view:page.view.raw,document,route,site }
@@ -292,7 +292,7 @@ fn AccountAccess.before_practice(a:AccountAccess) -> bool {
 // original deadline but retire its callback ticket before starting work.
 fn NativeWindow.practice_checked(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     if !(b.accounts.phase is .Checking) { return }
-    if b.accounts.target.focus != login_focus(b.window) { b.clear_accounts(); return }
+    if b.accounts.target.focus != window_focus_epoch(b.window) { b.clear_accounts(); return }
     let result = associated_number(b.window,Apple.selector(c"arteryAccountReply"))
     if result == 0 { return }
     if result != 1 {
@@ -315,7 +315,7 @@ fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.Bloc
     let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
     let page = b.pages[i]
     let .Some(owner) = Apple.event_window(page.view) else { b.clear_accounts(); return }
-    if target.focus != login_focus(b.window) || b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
+    if target.focus != window_focus_epoch(b.window) || b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
         associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != target.selection ||
         page.practice_used != target.document || !target.matches(page) { b.clear_accounts(); return }
     if b.accounts.phase is .Checking { b.practice_checked(); return }

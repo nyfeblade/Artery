@@ -210,17 +210,9 @@ pub fn NativeWindow.step_trip_shelf(mut b:NativeWindow,next:bool,frame:Rect) -> 
     target
 }
 
-pub fn NativeWindow.discard_trip_item(mut b:NativeWindow,frame:Rect) -> u64 needs { Apple } {
-    let current = std.hot.with_box<Window,u64>(b.handle) { w => w.trip().away }
-    if current == 0 { return 0 }
-    if b.index(current) is .Some(i) {
-        if b.pages[i].addon.is_some() || b.pages[i].capture.devices != 0 || b.pages[i].capture.granted != 0 {
-            b.notify("Kept active shelf tab open")
-            return 0
-        }
-    }
+fn NativeWindow.commit_shelf_discard(mut b:NativeWindow,id:u64,frame:Rect) -> u64 needs { Apple } {
     let w = std.hot.box_take<Window>(b.handle)
-    let gone = w.discard_trip_item()
+    let gone = w.discard_trip_item(id)
     let active = w.session.active
     let split = w.visible_split()
     std.hot.box_put(b.handle,move w)

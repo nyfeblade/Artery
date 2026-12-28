@@ -21,7 +21,9 @@ test "Read in Place queues lazy shelf items, steps both ways and cleans up on di
     assert w.step_trip_shelf(true) == first && w.shelf_state() == ShelfState { pos:1,total:3 }
     assert w.step_trip_shelf(false) == third && w.shelf_state() == ShelfState { pos:3,total:3 }
     // Discarding current item advances to the next item and records a Rewind snapshot.
-    assert w.discard_trip_item() == third
+    assert w.discard_trip_item(first) == 0 && w.discard_trip_item(0) == 0
+    assert w.session.active == third && w.shelf_state() == ShelfState { pos:3,total:3 }
+    assert w.discard_trip_item(third) == third
     assert w.session.index(third).is_none() && w.session.active == first
     assert w.shelf_state() == ShelfState { pos:1,total:2 }
     assert w.rewind_label() == "discard shelf item"
@@ -81,6 +83,28 @@ test "reading shelf controls fit cleanly in the right pane and appear in command
     search.filter("previous shelf")
     assert search.result(0).command == "tripPrev"
     search.filter("discard shelf")
-    assert search.result(0).command == "tripDiscard"
+    assert search.result(0).command == "tripDiscard" && search.result(0).id == 2
     scene.close()
+}
+
+test "reading shelf discard exempts only the requested pane from visibility guards" {
+    let page = SleepCandidate { id:8,active:true,split:true,committed:true,restorable:true }
+    assert can_discard_shelf(page,8) && !can_sleep_tab(page,false)
+    assert !can_discard_shelf(page,7) && !can_discard_shelf(page,0)
+    page.active = false
+    assert can_discard_shelf(page,8) && !can_sleep_tab(page,false)
+    page.split = false
+    assert !can_discard_shelf(page,8) && can_sleep_tab(page,false)
+    page.split = true
+    page.kept = true
+    assert !can_discard_shelf(page,8)
+    page.kept = false
+    page.picker = true
+    assert !can_discard_shelf(page,8)
+    page.picker = false
+    page.capture = true
+    assert !can_discard_shelf(page,8)
+    page.capture = false
+    page.provisional = true
+    assert !can_discard_shelf(page,8)
 }

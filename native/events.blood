@@ -146,13 +146,13 @@ pub fn wake_app() needs { Apple } {
 pub const TITLE_EVENT:u64 = 13
 
 // Observe URL changes through the existing page observer. Allocate a
-// counter only for an extension grant or a login action. Store no URL.
-fn login_route(observer:Cocoa) -> u64 needs { Apple } {
+// counter only for an extension grant, login or quote. Store no URL.
+fn page_route(observer:Cocoa) -> u64 needs { Apple } {
     associated_number(observer,Apple.selector(c"arteryLoginRoute"))
 }
 
-fn track_login_route(observer:Cocoa) -> u64 needs { Apple } {
-    let current = login_route(observer)
+fn track_page_route(observer:Cocoa) -> u64 needs { Apple } {
+    let current = page_route(observer)
     if current != 0 { return current }
     set_associated_number(observer,Apple.selector(c"arteryLoginRoute"),1)
     1
@@ -165,7 +165,7 @@ pub fn changed_callback(receiver:u64,_sel:u64,_key:u64,_view:u64,_change:u64,con
         // the next host poll. Count those changes before batching events.
         if context == Apple.selector(c"URL").raw {
             let observer = Cocoa { raw:receiver }
-            let route = login_route(observer)
+            let route = page_route(observer)
             if route != 0 { set_associated_number(observer,Apple.selector(c"arteryLoginRoute"),route+1) }
         }
         page_event(receiver,if context == Apple.selector(c"title").raw { TITLE_EVENT } else { 5 })

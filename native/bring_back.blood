@@ -6,12 +6,14 @@ struct QuotePage {
     id:u64 = 0
     view:u64 = 0
     revision:u64 = 0
+    route:u64 = 0
     address:str = ""
 }
 
 struct QuoteRead {
     ticket:u64 = 0
     epoch:u64 = 0
+    focus:u64 = 0
     home:QuotePage = QuotePage {}
     away:QuotePage = QuotePage {}
 }
@@ -37,13 +39,16 @@ priv fn NativeWindow.quote_page(b:NativeWindow,id:u64) -> Option<QuotePage> need
     let p = b.pages[i]
     let revision = p.quote_revision(true)
     if revision == 0 || !restorable_address(p.address) { return .None }
-    .Some(QuotePage { id,view:p.view.raw,revision,address:p.address.clone() })
+    // A single document can take a different route and come back between polls.
+    let route = track_page_route(p.observer)
+    .Some(QuotePage { id,view:p.view.raw,revision,route,address:p.address.clone() })
 }
 
 priv fn QuotePage.matches(p:QuotePage,b:NativeWindow,check_url:bool) -> bool needs { Apple } {
     let .Some(i) = b.index(p.id) else { return false }
     let now = b.pages[i]
-    now.view.raw == p.view && now.address == p.address && now.quote_revision(check_url) == p.revision
+    now.view.raw == p.view && p.route != 0 && page_route(now.observer) == p.route &&
+        now.address == p.address && now.quote_revision(check_url) == p.revision
 }
 
 priv fn clear_quote_reply(window:Cocoa) needs { Apple } {
@@ -115,7 +120,7 @@ priv fn quote_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
 }
 
 fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple } {
-    if b.quote.ticket != 0 || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 ||
+    if !b.running || b.files.closing || b.quote.ticket != 0 || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 ||
         b.active != id || id == 0 || b.split.other(id) == 0 { return false }
     let trip = std.hot.with_box<Window,SideTrip>(b.handle) { w => w.trip() }
     if trip.away != id || trip.home != b.split.other(id) { return false }
@@ -123,7 +128,7 @@ fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple }
     let .Some(away) = b.quote_page(id) else { return false }
     let ticket = Apple.clock(8)
     let epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
-    b.quote = QuoteRead { ticket,epoch,home:move home,away:move away }
+    b.quote = QuoteRead { ticket,epoch,focus:window_focus_epoch(b.window),home:move home,away:move away }
     set_associated_number(b.window,Apple.selector(c"arteryQuoteTicket"),ticket)
     true
 }
@@ -140,11 +145,13 @@ fn NativeWindow.bring_back(mut b:NativeWindow,id:u64) needs { Apple,objc.BlockRu
 
 priv fn NativeWindow.quote_current(b:NativeWindow,check_url:bool) -> bool needs { Apple } {
     let q = b.quote
-    if q.ticket == 0 || q.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    if !b.running || b.files.closing || q.ticket == 0 ||
+        q.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
     if q.away.id == 0 {
         return b.active == q.home.id && b.split.left == 0 && q.home.matches(b,check_url)
     }
-    b.active == q.away.id && !b.covered && b.prompt.ticket == 0 && b.find_owner == 0 &&
+    q.focus == window_focus_epoch(b.window) && b.active == q.away.id &&
+        !b.covered && b.prompt.ticket == 0 && b.find_owner == 0 &&
         b.split.other(q.away.id) == q.home.id && q.home.matches(b,true) && q.away.matches(b,true) &&
         std.hot.with_box<Window,bool>(b.handle) { w =>
             let t = w.trip()

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.118.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.119.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -35,6 +35,8 @@ Press **⌘K** and type `closed` to [find a recently closed tab](docs/blood-host
 **⌘-click** a regular link to [open it in the background](docs/blood-host.md#background-tabs) and keep reading. In ⌘K, press **⇧⌘Return** on an address, bookmark, history result or web search. The tab waits to load until you select it. Find waiting tabs with `queued` in ⌘K.
 
 When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-sign-in) together, Artery selects the last one and queues the others. The regular session keeps their addresses even if ad-blocker setup fails. Look for them with **⌘K** and `queued`.
+
+To cite a source, **Shift-click** a link, follow the links you need in the new pane and select a passage. Press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back) beside your draft. **Copy** takes the quote and final link without the query or fragment. You decide where to paste.
 
 Try [Side Trips](docs/blood-host.md#side-trips) and [Read in Place](docs/blood-host.md#061-verification) in the Blood preview. **Shift-click** a link to open it beside the page, then **Shift-click** more links from the original page to queue them lazily on the attached reading shelf without opening background clutter. Step through them with **⌥⌘]** and **⌥⌘[** (or the right-pane chevrons), discard finished items without waking unvisited links, or press **Escape** to return to the original and keep the other pages as tabs, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**. New Tab drafts now follow their tabs when you switch. Accidentally exit a split, unpin a tab, move tabs or close a group? Press **⌥⌘Z** or search `rewind` in **⌘K** to [Rewind the Window](docs/blood-host.md#059-verification) in one step, keeping open documents live and clearly reporting how many closed tabs will reload on demand.
 

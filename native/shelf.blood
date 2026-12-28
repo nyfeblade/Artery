@@ -1,0 +1,83 @@
+namespace artery
+
+// Bind a single discard to the Side Trip the user chose. Reuse the same
+// isolated edit/media check as bulk close, even though this pane is visible.
+@derive(Copy)
+struct ShelfDiscard {
+    trip:SideTrip = SideTrip {}
+    focus:u64 = 0
+    route:u64 = 0
+}
+
+// A key or pointer press can reach the page after WebKit checked it
+// and before the host polls. Let the event pass and invalidate the check.
+fn cancel_shelf_input(window:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arteryShelfDiscard")
+    if Apple.attached(window,key).is_some() { Apple.associate(window,key,.None,1) }
+}
+
+priv fn NativeWindow.discard_target(b:NativeWindow,trip:SideTrip) -> Option<u64> needs { Apple } {
+    if trip.home == 0 || trip.away == 0 || b.split.other(trip.away) != trip.home ||
+        !b.running || b.files.closing || b.covered || b.prompt.ticket != 0 ||
+        b.find_owner != 0 || b.quote.ticket != 0 || b.has_commands() { return .None }
+    let current = std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.active == b.active && w.trip() == trip && w.shelf_state().total > 1
+    }
+    if !current { return .None }
+    let .Some(i) = b.index(trip.away) else { return .None }
+    let page = b.pages[i]
+    if Apple.hidden(page.view) || page.media_suspended ||
+        !can_discard_shelf(b.sleep_candidate(i,b.guarded_tabs()),trip.away) { return .None }
+    .Some(i)
+}
+
+fn NativeWindow.prepare_shelf_discard(mut b:NativeWindow,id:u64,now:u64) -> u64 needs { Apple } {
+    if id == 0 || b.sleep.ticket != 0 { return 0 }
+    let trip = SideTrip { home:b.split.other(id),away:id }
+    let .Some(i) = b.discard_target(trip) else {
+        b.notify("Kept shelf item open")
+        return 0
+    }
+    let page = b.pages[i]
+    let probe = page.tab_probe()
+    if probe.revision == 0 || !probe.matches_view(page) { b.notify("Kept shelf item open"); return 0 }
+    let shelf = ShelfDiscard { trip,focus:window_focus_epoch(b.window),route:track_page_route(page.observer) }
+    let ticket = b.begin_tab_checks(now,[move probe],.None,shelf)
+    set_associated_number(b.window,Apple.selector(c"arteryShelfDiscard"),ticket)
+    ticket
+}
+
+fn NativeWindow.poll_shelf_discard(mut b:NativeWindow,now:u64,foreground:bool,frame:Rect) -> u64 needs { Apple } {
+    let shelf = b.sleep.shelf
+    let ticket = b.sleep.ticket
+    if ticket == 0 || shelf.trip.away == 0 { return 0 }
+    if !foreground || !b.running || b.files.closing || b.covered ||
+        ticket != associated_number(b.window,Apple.selector(c"arteryShelfDiscard")) ||
+        b.sleep.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) ||
+        shelf.focus != window_focus_epoch(b.window) {
+        b.clear_sleep()
+        return 0
+    }
+    let observer = b.sleep.probes[0].observer
+    if now >= b.sleep.deadline {
+        b.clear_sleep()
+        b.notify("Check timed out · kept shelf item")
+        return 0
+    }
+    if associated_number(observer,Apple.selector(c"arterySleepDone")) != ticket { return 0 }
+    let code = associated_number(observer,Apple.selector(c"arterySleepResult"))
+    let current = if b.discard_target(shelf.trip) is .Some(i) {
+        page_route(observer) == shelf.route && b.sleep.probes[0].matches_view(b.pages[i])
+    } else { false }
+    b.clear_sleep()
+    if !current { return 0 }
+    // Results store mask + 1. A missing result must also keep the page.
+    let mask = if code == 0 { 4u64 } else { code-1 }
+    if !sleep_safe(mask) {
+        if (mask & 1) != 0 { b.notify("Kept shelf item with edits") }
+        else if (mask & 2) != 0 { b.notify("Kept playing media") }
+        else { b.notify("Couldn’t check this page · kept shelf item") }
+        return 0
+    }
+    b.commit_shelf_discard(shelf.trip.away,frame)
+}

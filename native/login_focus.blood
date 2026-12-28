@@ -1,9 +1,9 @@
 namespace artery
 
-// A profile switch can finish entirely within one AppKit event pump.
-// Each regular window owns a small counter shared by its extension grants.
+// A focus switch can finish entirely within one AppKit event pump.
+// Quotes in either window mode and regular login grants use the same counter.
 // The observer holds no window, page, scene or account reference.
-fn watch_login_focus(center:Cocoa,window:Cocoa,cls:ObjcClass,name:Cocoa) needs { Apple } {
+fn watch_window_focus(center:Cocoa,window:Cocoa,cls:ObjcClass,name:Cocoa) needs { Apple } {
     let key = Apple.selector(c"arteryLoginFocus")
     assert Apple.attached(window,key).is_none()
     let target = Apple.make(cls)
@@ -12,7 +12,7 @@ fn watch_login_focus(center:Cocoa,window:Cocoa,cls:ObjcClass,name:Cocoa) needs {
     Apple.listen_for(center,target,Apple.selector(c"arteryLoginResigned:"),name,window)
 }
 
-fn stop_login_focus(center:Cocoa,window:Cocoa) needs { Apple } {
+fn stop_window_focus(center:Cocoa,window:Cocoa) needs { Apple } {
     let key = Apple.selector(c"arteryLoginFocus")
     let .Some(target) = Apple.attached(window,key) else { return }
     Apple.stop_listening(center,target)
@@ -28,7 +28,7 @@ pub fn login_resigned(receiver:u64,_sel:u64,_notice:u64) {
     }
 }
 
-fn login_focus(owner:Cocoa) -> u64 needs { Apple } {
+fn window_focus_epoch(owner:Cocoa) -> u64 needs { Apple } {
     let .Some(counter) = Apple.attached(owner,Apple.selector(c"arteryLoginFocus")) else { return 0 }
     associated_number(counter,Apple.selector(c"arteryLoginGeneration"))
 }
