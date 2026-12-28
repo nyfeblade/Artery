@@ -229,6 +229,37 @@ priv fn check_ime(app:Cocoa) needs { Apple,LoadCheck,ImeCheck,InputCheck,ui.Wind
         assert std.hot.with_box<Desktop,bool>(slot) { d => d.state.palette.query.value == query }
     }
     let _ = rev_before
+    // The accent arrives in a separate Mac text commit. The earlier
+    // query "cafe" missed this row, so the normalized key must rescan it.
+    ime_key(slot,.Escape,ui.Mods {})
+    std.hot.with_box_mut<Desktop,()>(slot) { mut d => d.state.outbox.clear() }
+    b.covered = false
+    std.hot.with_box_mut<Window,()>(handle) { mut w =>
+        assert w.session.update(1,"https://notes.test/live/1","Café Tokyo")
+        w.tabs_revision += 1
+    }
+    project_external_tab(b,"https://notes.test/live/2")
+    b.act(Request { name:"commands" })
+    render_desktop(slot)
+    for text in ["cafe","́"," tokyo"] {
+        ime_commit(view,text)
+        ime_pump(slot)
+        assert std.hot.with_box<Desktop,bool>(slot) { d =>
+            let p = d.state.palette
+            if text == "cafe" {
+                for i in 0..p.count() { if p.row(i).command == "select" && p.row(i).id == 1 { return false } }
+                return p.query.value == text
+            }
+            p.count() > 0 && p.row(0).id == 1 && p.row(0).title == "Café Tokyo" &&
+                p.query.value == (if text == "́" { "café" } else { "café tokyo" })
+        }
+    }
+    ime_key(slot,.Enter,ui.Mods {})
+    assert std.hot.with_box<Desktop,bool>(slot) { d =>
+        let out = d.state.outbox
+        out.len() == 2 && out[0].name == "restoreFocus" && out[1].name == "select" && out[1].id == 1
+    }
+    std.sys.Stdio.eprintln("PASS offscreen Mac accent in a separate commit recovered a missed tab, preserved typed text and selected the original tab")
     check_background(app)
     ImeCheck.attach(view,0)
     close_keyboard(move b)

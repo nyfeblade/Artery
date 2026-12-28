@@ -1,4 +1,4 @@
-# Artery Blood 0.117.0 for macOS
+# Artery Blood 0.118.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -166,7 +166,9 @@ Start entering an address in a blank tab, switch to another tab, then come back.
 
 Press **⌘K** and enter a title, or part of one. Try `école` for **École**, `жур` for **Журнал**, or `東駅` for **東京駅**. Search counts skipped characters the same way across scripts. An emoji can only match a symbol with the same code point. Artery keeps the original destination, title and folder name when you select a result.
 
-Search uses simple Unicode case folding. Accents still matter. For example, `e` and `é` remain distinct. A letter followed by a separate combining accent can also differ from the single precomposed letter. Exact login actions still require their original commands. [Read the test results](#0114-verification).
+Accents still matter. Typing `cafe` and then adding an acute accent to the last letter finds **Café** just like typing the single letter `é`. The same applies to Japanese voiced kana and Korean syllables entered in parts. If the last character changes as you type, Artery checks previously missed results again.
+
+Only local matching uses [canonical Unicode composition and simple case folding](#0118-verification). Artery keeps the text in the field, the saved names and the exact destination. Two links with equivalent-looking addresses still open their own URLs. Exact login actions still require their original commands.
 
 ## Find a tab across workspaces
 
@@ -2210,3 +2212,38 @@ Artery Blood 0.117.0 (build 102) adds [Browser Passkey Access](#browser-passkey-
 - [379 detached checks](results/blood-host/0.117/detached.log) include a [test manager](../tests/detached_passkeys.blood.in) that invokes the production completion block on a worker queue. Of 16 combinations of simulated replies and current states, only the case where both were approved produced an allowed message. A denial took precedence over stale approval. A reply at the deadline timed out.
 - Switching tabs, closing, entering recovery or private mode, and retrying discarded stale results. A late reply after window teardown had no window to update.
 - [Executable details](results/blood-host/0.117/linkage.txt) cover the local Apple Silicon build. The ad hoc signature lacks the managed browser entitlement. No system permission was requested, no personal account was used and no registration or authentication was attempted with a passkey.
+
+## 0.118 verification
+
+Artery Blood 0.118.0 (build 103) adds [canonical matching](#search-in-different-languages) to ⌘K. [Search keys](../core/search_text.blood) use NFC, Unicode simple case folding and NFC again when needed. The [Blood implementation](../core/unicode_nfc.blood) handles Hangul arithmetically, orders combining marks within each run and respects blocked compositions. Plain ASCII bypasses normalization. The app includes the [tables](../core/unicode_data.blood) and [Unicode notice](../licenses/Unicode.txt).
+
+- [Both core runners](results/blood-host/0.118/core.log) passed 315 tests each on Blood 0.0.26. The public C interface matched. All 17 Python helper tests passed. Lint retained two copy-size advisories for the login worker and its keys.
+- [Search tests](../core/search_text_tests.blood) cover editing through a cached miss, separate folder anchors and URLs, combining marks of equal class, a long out-of-order sequence, hidden URL components and compatibility characters.
+- [380 detached checks](results/blood-host/0.118/detached.log) include the [Mac text client](../tests/detached_ime.blood.in) committing `cafe`, then an acute accent, then more text. It found **Café Tokyo**, kept the original input and dispatched the right tab ID on Return. No visible window, physical input or personal profile was used.
+- [Executable details](results/blood-host/0.118/linkage.txt) cover the locally signed Apple Silicon build.
+
+### Recheck the Unicode data
+
+The [standalone conformance test](../tests/normalization.blood.in) passed [20,171 five-column vectors and 1,094,910 additional scalar identity checks](results/blood-host/0.118/unicode.log). It verifies NFC and compares Artery keys within each canonical equivalence group. See [Unicode Standard Annex 15](https://www.unicode.org/reports/tr15/).
+
+For an independent check, put `UnicodeData.txt`, `DerivedNormalizationProps.txt` and `NormalizationTest.txt` from the [Unicode 18.0.0 UCD](https://www.unicode.org/Public/18.0.0/ucd/) in one directory. From the project root run
+
+```sh
+source scripts/toolchain.sh
+python3 scripts/unicode_tables.py /path/to/ucd --verify
+```
+
+The [generator](../scripts/unicode_tables.py) checks the pinned SHA-256 digests before using the files. Omit `--verify` only to regenerate the table. Normal builds use the checked-in data.
+
+### Search timings with combining marks
+
+The [release fixture](../tests/checkpoint_input.blood.in) uses a headless Blood scene with 100 tabs, 512 visits and 10,000 bookmarks. It opens ⌘K, commits text in three steps, checks the folder, presses Return and checks the exact URL in the outgoing request. Times exclude physical input, display, network and page rendering. These results measure local search only.
+
+Run `scripts/bench-checkpoint.sh --multilingual` to repeat the [ordinary search comparison](results/blood-host/0.118/multilingual.csv). All 4,320 selections were correct across 12 paired rounds with alternating order. Each process used English and mixed-language libraries. Samples 5–35 give 1,860 warm searches per version. Median time rose 0.022 ms in this run.
+
+| Version | Warm median | Warm p95 | Warm maximum | First English median | First mixed median |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.117 (before) | 1.194 ms | 1.623 ms | 30.132 ms | 4.237 ms | 3.927 ms |
+| 0.118 (after) | 1.216 ms | 1.642 ms | 6.551 ms | 4.267 ms | 3.924 ms |
+
+Run `scripts/bench-checkpoint.sh --canonical` for the [combining mark workload](results/blood-host/0.118/canonical.csv). Every title in this library uses separate marks or jamo. All 1,728 selections were correct in 12 runs. First searches include building the index. Their median was 7.335 ms and the slowest took 17.263 ms. The 1,488 warm searches had a median of 1.152 ms, nearest-rank p95 of 2.005 ms and maximum of 13.311 ms. This workload is specific to 0.118.

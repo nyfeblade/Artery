@@ -36,7 +36,7 @@ cp native/Artery.icns "$app/Contents/Resources/"
 scripts/pack-art.sh "$app/Contents/Resources/Art"
 python3 scripts/pack-resources.py "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
-cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
+cp licenses/Blood.txt licenses/Unicode.txt "$app/Contents/Resources/Licenses/"
 if [[ "${1:-}" == "--test-provider" ]]; then
     python3 tests/blood_providers.py --stage "$stage/src/app"
 elif [[ "${1:-}" == "--test-frames" ]]; then

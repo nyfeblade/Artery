@@ -5,10 +5,28 @@ namespace artery
 fn search_key(value:str) -> str {
     let key = std.text.ascii_lower_str(value)
     if std.text.is_ascii(key) { return move key }
-    fold_non_ascii(move key)
+    fold_non_ascii(move key,value)
 }
 
-fn fold_non_ascii(move key:str) -> str {
+// Normalize before folding so canonically equal inputs start with the
+// same scalars (even when an ASCII capital participates in a pair).
+// Folding can itself expose another composition, as in J + caron.
+fn canonical_search_key(original:str) -> str {
+    let composed = nfc_text(original)
+    let output = std.text.Builder.with_capacity(composed.len())
+    // Most accents and jamo are already composed. Do not decompose
+    // the whole string again unless the folded text could need it.
+    let pending = false
+    for c in composed.chars() {
+        let folded = std.text.fold_char(c)
+        output.push_char(folded)
+        if nfc_candidate(folded.to_u64()) { pending = true }
+    }
+    let key = output.finish()
+    if pending { nfc_text(key) } else { move key }
+}
+
+fn fold_non_ascii(move key:str,original:str) -> str {
     // A typical breadcrumb or title contains punctuation but no non-ASCII
     // uppercase letters. Copy runs only when folding changes a scalar.
     let out = std.text.Builder.new()
@@ -16,6 +34,7 @@ fn fold_non_ascii(move key:str) -> str {
     for i in 0..key.len() {
         if key.byte(i) < 192 { continue }
         let part = std.text.decode_char(key,i)
+        if nfc_candidate(part.c.to_u64()) { return canonical_search_key(original) }
         let folded = std.text.fold_char(part.c)
         if folded == part.c { continue }
         out.push_str_range(key,start,i-start)

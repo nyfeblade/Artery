@@ -204,6 +204,8 @@ Version 0.116.0 adds [Switch to Open Tab](blood-host.md#switch-to-an-open-page) 
 
 Version 0.117.0 adds [passkey build status](blood-host.md#browser-passkey-access) to ⌘K and rechecks authorization before showing approval. [Simulated replies](blood-host.md#0117-verification) cover revocation, cancellation and delayed callbacks. Apple provisioning and a controlled website test remain open.
 
+Version 0.118.0 matches [equivalent spellings](blood-host.md#search-in-different-languages) in local searches while preserving stored text and exact destinations. The [verification](blood-host.md#0118-verification) covers Unicode 18, a separate accent from the Mac text client and 100-tab search timings.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

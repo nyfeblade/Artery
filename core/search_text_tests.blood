@@ -160,3 +160,117 @@ test "search scores are invariant under a change of alphabet" {
         }
     }
 }
+
+// The second spelling of each pair uses separate combining marks or jamo.
+// Matching never turns a compatibility variant or an unaccented letter into
+// a canonical equivalent.
+test "canonical search matches accented letters, kana, hangul and reordered marks" {
+    assert search_key("École") == search_key("École")
+    assert search_key("Ångström") == search_key("ÅNGSTRÖM")
+    assert search_key("İ") == search_key("İ")
+    assert search_key("ǰ") == search_key("J̌")
+    assert search_key("ガイド") == search_key("ガイド")
+    assert search_key("각") == search_key("각")
+    assert search_key("á̧") == search_key("á̧")
+    assert search_key("á̀") != search_key("à́")
+    assert search_key("e") != search_key("é")
+    assert search_key("①") != search_key("1")
+    assert search_key("ﬀ") != search_key("ff")
+    assert search_key("☀️") != search_key("☀")
+}
+
+test "canonical query edits recheck cached misses without changing tab or bookmark identity" {
+    let w = restore([])
+    for i in 0..280 {
+        w.library.saved.push(Link { title:"Entry $i",url:"https://index.test/$i" })
+    }
+    let destination = "https://x.test/Café?token=秘密#á"
+    assert w.library.bookmark(Link { title:"Café",url:destination.clone(),folder:"Dossiers\nÅland" })
+    assert w.library.record(Link { title:"ガイド",url:"https://guide.test/" })
+    let s = Chrome { page:true }
+    let tab = s.session.open(false)
+    assert s.session.update(tab,"https://tab.test/","각")
+    let cached = w.open_search(mut s,0)
+    assert cached.saved.rows.len() == 281
+    let fresh = build_search(s,w.library,false,0)
+    for q in ["cafe","café","Café","cafe","café","ᄀ","가","각","각","カ","ガ","ガイド","Åland","Åland"] {
+        cached.filter(q)
+        fresh.previous = ""
+        fresh.filter(q)
+        assert cached.order == fresh.order
+    }
+    cached.filter("Café")
+    assert cached.result(0).title == "Café" && cached.result(0).folder == "Dossiers\nÅland"
+    assert cached.result(0).command == "visit" && cached.result(0).url == destination
+    cached.filter("秘密")
+    assert cached.order.is_empty()
+    cached.filter("각")
+    assert cached.result(0).command == "select" && cached.result(0).id == tab && cached.result(0).title == "각"
+    cached.filter("ガイド")
+    assert cached.result(0).source == 3 && cached.result(0).title == "ガイド"
+}
+
+test "canonical matches keep original URLs and typed navigation requests" {
+    let s = Chrome { page:true }
+    let lib = Library {}
+    for path in ["Café","Café"] {
+        assert lib.bookmark(Link { title:"Research $path",url:"https://x.test/$path?X=Y#Part" })
+    }
+    let search = build_search(s,lib,false,0)
+    search.filter("research café")
+    assert search.order.len() == 2
+    assert search.result(0).url != search.result(1).url
+    for path in ["Café","Café"] {
+        let typed = "https://x.test/$path?X=Y#Part"
+        search.filter(typed)
+        assert search.result(0).command == "go" && search.result(0).url == typed
+    }
+}
+
+test "canonical tab folder hits prefer exact spelling and keep separate anchors" {
+    let w = restore([])
+    let second = w.session.open(false)
+    let third = w.session.open(false)
+    w.session.tabs[0].tab_folder = "Équipe"
+    w.session.tabs[1].tab_folder = "Équipe"
+    assert w.session.valid()
+    let s = Chrome { tab_folders:true,session:w.session.clone() }
+    let .Some(target) = s.tab_filing(third) else { assert false; return }
+    let search = Search { scope:20,can_file_tabs:true,filing_tab:move target }
+    for name in ["Équipe","Équipe"] {
+        search.filter(name)
+        assert search.order.len() == 2 && search.result(0).title == name
+        let change = std.json.decode_bytes<TabFolderEdit>(std.bytes.of_str(search.result(0).url)) catch {
+            std.json.Bad { .. } => { assert false; return }
+        }
+        assert change.after == name && change.anchor == (if name == "Équipe" { 1 } else { second })
+    }
+}
+
+test "canonical bookmark folders stay separate and preserve the selected parent" {
+    let w = restore([])
+    for name in ["Åland","Åland"] {
+        assert w.library.bookmark(Link { title:name.clone(),url:"https://x.test/$name",folder:name.clone() })
+    }
+    let s = Chrome { bookmark_folders:true }
+    let search = w.open_search(mut s,2)
+    search.filter("åland")
+    assert search.result(0).command == "enterFolder" && search.result(1).command == "enterFolder"
+    assert search.result(0).folder != search.result(1).folder
+    for name in ["Åland","Åland"] {
+        search.folder = name.clone()
+        search.filter("åland")
+        assert search.order.len() == 1 && search.result(0).folder == name
+        assert search.result(0).url == "https://x.test/$name"
+    }
+}
+
+test "canonical ordering is stable for long combining runs and stops at a new starter" {
+    let input = "x"
+    let expected = "x"
+    for _ in 0..1024 { input.push("̧́̀"); expected.push("̧") }
+    for _ in 0..1024 { expected.push("́̀") }
+    input.push("Å")
+    expected.push("Å")
+    assert nfc_text(input) == expected
+}

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.117.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.118.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -220,7 +220,7 @@ Already have a saved page or history result open? In Artery Blood, press **⌘K*
 
 In Artery Blood, select a saved page in **⌥⌘B** or **⌘K**, press **⌘K** and choose [Rename Bookmark…](docs/blood-host.md#rename-a-bookmark). Type a name and press Return. Your search stays open.
 
-[Multilingual search](docs/blood-host.md#search-in-different-languages) lets you type `école` to find **École**, or `東駅` to find **東京駅**. The result keeps its original spelling and address.
+[Multilingual search](docs/blood-host.md#search-in-different-languages) finds **École** whether you type `é` as one letter or add the accent separately. You can also type `東駅` to find **東京駅**. Results keep their original spelling and address.
 
 Typing in the palette stays local. Ordinary text searches your tabs, library and commands. Use **⌘L** for web searches in either app. In Artery Blood you can also start a query with `?` in **All** and select an engine.
 
@@ -303,4 +303,4 @@ The Mac app has a single regular window plus private windows. There is no passwo
 
 ## License
 
-Artery uses the [MIT License](LICENSE). The pinned [Blood and Blood UI sources](https://github.com/anomalyco/blood/tree/41b020de0f8213cccfbd1d538d937ca0eb4b9c1a) carry [Anomaly’s MIT notice](licenses/Blood.txt). Both notices are included in the app bundle under `Contents/Resources/Licenses`.
+Artery uses the [MIT License](LICENSE). The pinned [Blood and Blood UI sources](https://github.com/anomalyco/blood/tree/41b020de0f8213cccfbd1d538d937ca0eb4b9c1a) carry [Anomaly’s MIT notice](licenses/Blood.txt). The [Unicode data](core/unicode_data.blood) carries the [Unicode License v3](licenses/Unicode.txt). All three notices are included in the app bundle under `Contents/Resources/Licenses`.

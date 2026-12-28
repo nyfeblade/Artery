@@ -316,10 +316,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 if mode == "--library-switch" {
                     std.sys.Stdio.eprintln("match sample open_ns query_ns actions_ns choose_ns total_ns")
                     bench_library_switch()
-                } else if mode == "--multilingual" {
+                } else if mode == "--multilingual" || mode == "--canonical" {
                     std.sys.Stdio.eprintln("language sample open_ns first_ns refine_ns finish_ns total_ns")
-                    bench_languages(false)
-                    bench_languages(true)
+                    if mode == "--multilingual" { bench_languages(false,false) }
+                    bench_languages(true,mode == "--canonical")
                 } else if mode == "--typing" {
                     std.sys.Stdio.eprintln("tabs bookmarks sample open_ns query_ns resume_text_ns total_ns")
                     for tabs in [1u64,10u64,100u64] {
@@ -462,7 +462,7 @@ priv fn bench_resume(tabs:u64,bookmarks:u64) needs { Apple,ui.WindowHost,objc.Bl
 
 // Route three commits and Return through the Blood scene. The same folder,
 // address and command must win with either an empty or a warm saved index.
-priv fn bench_languages(mixed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+priv fn bench_languages(mixed:bool,canonical:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let w = restore([])
     for id in 1..101 {
         if id > 1 { assert w.session.open(false) == id }
@@ -471,7 +471,13 @@ priv fn bench_languages(mixed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntim
     }
     for i in 0..512 { w.library.history.push(Link { url:"https://history.test/$i",title:"Article $i" }) }
     for i in 0..10000 {
-        let title = if !mixed { "Project reference $i" } else { match i%5 {
+        let title = if canonical { match i%5 {
+            0 => "Référence $i",
+            1 => "ガイド $i",
+            2 => "각 $i",
+            3 => "Café $i",
+            _ => "Åland $i"
+        } } else if !mixed { "Project reference $i" } else { match i%5 {
             0 => "東京駅 旅行 $i",
             1 => "Référence locale $i",
             2 => "🎵 Music $i",
@@ -488,7 +494,12 @@ priv fn bench_languages(mixed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntim
         for kind in 0..(if mixed { 4u64 } else { 1u64 }) {
             let pool = Apple.pool()
             defer Apple.drain(pool)
-            let (language,first,more,id) = if !mixed { ("english","p","roject",7531u64) } else { match kind {
+            let (language,first,more,id) = if canonical { match kind {
+                0 => ("french","Ré","férence",7530u64),
+                1 => ("kana","ガ","イド",7531u64),
+                2 => ("hangul","ᄀ","ᅡᆨ",7532u64),
+                _ => ("accent","cafe","́",7533u64)
+            } } else if !mixed { ("english","p","roject",7531u64) } else { match kind {
                 0 => ("japanese","東","駅",7530u64),
                 1 => ("french","é","férence",7531u64),
                 2 => ("emoji","🎵"," mu",7532u64),

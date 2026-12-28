@@ -9,7 +9,7 @@ mkdir -p "$app/Contents/"{MacOS,Resources,Frameworks}
 cp mac/Info.plist "$app/Contents/"
 mkdir -p "$app/Contents/Resources/Licenses"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
-cp licenses/Blood.txt "$app/Contents/Resources/Licenses/Blood.txt"
+cp licenses/Blood.txt licenses/Unicode.txt "$app/Contents/Resources/Licenses/"
 cp native/Artery.icns "$app/Contents/Resources/"
 flags=(-Onone)
 mode=--dev

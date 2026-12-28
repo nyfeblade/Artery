@@ -1,0 +1,43 @@
+namespace artery
+
+// Read the verified UCD test vectors through stdin. Check every NFC
+// column and compare the actual Artery keys for each equivalent group.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError,std.Malformed } {
+    assert std.text.unicode_version() == "18.0.0"
+    let data = std.sys.Stdio.read_all_bytes(8000000)?
+    let source = data.to_str()?
+    let lines = source.split("\n")
+    let listed = lines[0]
+    let count = 0u64
+    for i in 1..lines.len() {
+        let row = lines[i].split("\t")
+        assert row.len() == 5
+        for j in 0..5 {
+            let expected = if j < 3 { 1u64 } else { 3u64 }
+            let actual = nfc_text(row[j])
+            if row[expected] != actual { std.sys.Stdio.eprintln("Failed NFC vector $i column $j"); assert false }
+            if search_key(row[j]) != search_key(row[expected]) {
+                std.sys.Stdio.eprintln("Failed equivalent search keys in vector $i column $j")
+                assert false
+            }
+        }
+        count += 1
+    }
+    // UAX #15 also requires the identity mapping for every assigned
+    // character outside part 1. Check all scalar values outside that list.
+    let cursor = 0u64
+    let checked = 0u64
+    for cp in 0..0x110000 {
+        if cp >= 0xd800 && cp <= 0xdfff { continue }
+        if cursor < listed.len() {
+            let next = std.text.decode_char(listed,cursor)
+            if next.c.to_u64() == cp { cursor += next.len; continue }
+        }
+        let single = std.text.from_scalar(cp.to_u32())
+        if nfc_text(single) != single { std.sys.Stdio.eprintln("Failed scalar $cp"); assert false }
+        checked += 1
+    }
+    assert cursor == listed.len()
+    std.sys.Stdio.eprintln("PASS Unicode 18 NFC and equivalent search keys across $count vectors, five columns each")
+    std.sys.Stdio.eprintln("PASS $checked scalar identities outside part 1")
+}

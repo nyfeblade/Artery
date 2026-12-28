@@ -1,0 +1,95 @@
+namespace artery
+
+// Canonical composition (NFC) for local search keys. See UAX #15.
+// Trigger only for NFC_QC=No/Maybe or nonzero combining class. Most
+// titles, including precomposed accents, need no normalization buffer.
+fn nfc_candidate(cp:u64) -> bool {
+    if cp < 0x300 || cp >> 8 >= NFC_PAGES.len() { return false }
+    let page = NFC_PAGES[cp >> 8].to_u64()
+    page != 0 && (NFC_BITS[page*4+((cp >> 6) & 3)] & (1u64 << (cp & 63))) != 0
+}
+
+// Sorted records contain a key above a fixed-width payload. Zero is
+// never a mapped scalar and is also the default combining class.
+priv fn nfc_lookup(table:[u64],key:u64,bits:u64) -> u64 {
+    let lo = 0u64
+    let hi = table.len()
+    while lo < hi {
+        let mid = (lo+hi)/2
+        let value = table[mid]
+        let found = value >> bits
+        if found == key { return value & ((1u64 << bits)-1) }
+        if found < key { lo = mid+1 } else { hi = mid }
+    }
+    0
+}
+
+priv fn nfc_append(mut units:Vec<u64>,cp:u64) {
+    let rank = if cp < 0x300 { 0u64 } else { nfc_lookup(NFC_RANK,cp,8) }
+    // Sort by combining class with the original index as tie-breaker.
+    // A single integer holds an 8-bit rank, 35-bit index and 21-bit scalar.
+    let index = units.len()
+    units.push((rank << 56) | (index << 21) | cp)
+}
+
+priv fn nfc_expand(mut units:Vec<u64>,cp:u64) {
+    // The 11,172 Hangul syllables use the algorithmic L, V, T mapping.
+    if cp >= 0xac00 && cp < 0xac00+11172 {
+        let offset = cp-0xac00
+        nfc_append(mut units,0x1100+offset/588)
+        nfc_append(mut units,0x1161+(offset/28)%21)
+        if offset%28 != 0 { nfc_append(mut units,0x11a7+offset%28) }
+        return
+    }
+    let pair = if cp < 0xc0 { 0u64 } else { nfc_lookup(NFC_EXPAND,cp,42) }
+    if pair == 0 { nfc_append(mut units,cp); return }
+    // Only table entries recurse. The input cannot control recursion depth.
+    nfc_expand(mut units,pair >> 21)
+    if pair & 0x1fffff != 0 { nfc_expand(mut units,pair & 0x1fffff) }
+}
+
+priv fn nfc_pair(a:u64,b:u64) -> u64 {
+    if a >= 0x1100 && a < 0x1100+19 && b >= 0x1161 && b < 0x1161+21 {
+        return 0xac00+((a-0x1100)*21+b-0x1161)*28
+    }
+    if a >= 0xac00 && a < 0xac00+11172 && (a-0xac00)%28 == 0 && b > 0x11a7 && b < 0x11a7+28 {
+        return a+b-0x11a7
+    }
+    if b < 0x300 { return 0 }
+    nfc_lookup(NFC_COMBINE,(a << 21) | b,21)
+}
+
+fn nfc_text(text:str) -> str {
+    let units = Vec.with_capacity<u64>(text.len())
+    for c in text.chars() { nfc_expand(mut units,c.to_u64()) }
+    // Never reorder across a starter. Sorting whole runs avoids quadratic
+    // insertion work for long strings of out-of-order combining marks.
+    let start = 0u64
+    for i in 0..units.len()+1 {
+        if i == units.len() || (units[i] >> 56) == 0 {
+            if i > start+1 { std.slice.sort_u64(mut units[start..i]) }
+            start = i+1
+        }
+    }
+
+    // Recompose in place. Only an intervening, unconsumed scalar can
+    // block a composition, including a mark with the very same class.
+    let starter = units.len()
+    let previous = 0u64
+    let written = 0u64
+    for i in 0..units.len() {
+        let cp = units[i] & 0x1fffff
+        let rank = units[i] >> 56
+        if starter < written && (previous == 0 || previous < rank) {
+            let combined = nfc_pair(units[starter],cp)
+            if combined != 0 { units[starter] = combined; continue }
+        }
+        if rank == 0 { starter = written }
+        units[written] = cp
+        written += 1
+        previous = rank
+    }
+    let out = std.text.Builder.with_capacity(text.len())
+    for i in 0..written { let _ = out.push_scalar(units[i].to_u32()) }
+    out.finish()
+}
