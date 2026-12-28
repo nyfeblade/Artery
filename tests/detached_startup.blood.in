@@ -197,3 +197,160 @@ priv fn check_startup(app:Cocoa,loop_ref:Cocoa,base:str,store:Cocoa,list:Cocoa,r
     close_model(move b)
     std.sys.Stdio.eprintln("PASS cached toggle, per-site exceptions and private inheritance with independent ephemeral stores")
 }
+
+// A synthetic clock makes the number of writes reproducible. Use the
+// synchronous writer path so a slow drive cannot change the schedule.
+priv fn save_inode(path:str) -> u64 needs { Archive } {
+    let fd = Archive.acquire(std.bytes.of_str("$path\0"),0x01000104) ?? -1
+    assert fd >= 0
+    let data = FileInfo {}
+    assert Archive.info(fd,mut data) == 0 && Archive.release(fd) == 0
+    data.inode
+}
+
+priv fn check_save_pressure(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/pressure"
+    let file = "$path/window-v1.json"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0
+    for n in 1..101 {
+        let id = if n == 1 { 1u64 } else { w.session.open(true) }
+        assert w.session.update(id,"https://tab$n.test/document?section=notes","Document $n")
+    }
+    w.tabs_revision += 1
+    let b = detached_model(std.hot.box_new(move w),false)
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    let start = Apple.clock(8)
+    let _ = p.checkpoint(mut b,start,false,input,output)
+    let _ = p.checkpoint(mut b,start+400000000,false,input,output)
+    assert !p.tabs.dirty && p.tabs.primary.exists && p.tabs.mirror.exists
+    let main = save_inode(file)
+    let mirror = save_inode("$file.recovery")
+    let count = 0u64
+    let payload = 0u64
+    let begin = start+1000000000
+    for tick in 0..600 {
+        std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+            let id = 2+tick%99
+            assert model.update_tab_anywhere(id,"https://tab$id.test/document?section=notes","Unread $tick")
+        }
+        let _ = p.checkpoint(mut b,begin+tick*100000000,tick == 599,input,output)
+        let current = save_inode(file)
+        let backup = save_inode("$file.recovery")
+        assert (current == main) == (backup == mirror) && p.warning.is_empty()
+        if current != main {
+            assert p.tabs.primary.data == p.tabs.mirror.data
+            payload += p.tabs.primary.data.len()+p.tabs.mirror.data.len()
+            count += 1
+            main = current
+            mirror = backup
+        }
+    }
+    assert count == 2 && p.fd < 0
+    std.sys.Stdio.eprintln("PASS 100 tabs, 600 background title changes in 60 simulated seconds including quit, $count paired saves, $payload JSON bytes")
+    std.sync.Channel.close(output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move b)
+    let reopened = restore([])
+    let again = open_profile(path,mut reopened)
+    assert again.fd >= 0 && again.recovery == 0 && reopened.session.tabs.len() == 100
+    for n in 501..600 {
+        let index = 1+n%99
+        assert reopened.session.tabs[index].title == "Unread $n"
+    }
+    // A navigation and a title change in the same event pass still
+    // trigger the ordinary deadline. Exercise the queued writer here.
+    let next = detached_model(std.hot.box_new(move reopened),false)
+    std.hot.with_box_mut<Window,()>(next.handle) { mut model =>
+        assert model.update_tab_anywhere(2,"https://next.test/","Next")
+        assert model.update_tab_anywhere(2,"https://next.test/","Next (1)")
+    }
+    let requests = std.sync.Channel.new<SaveJob>(1)
+    let results = std.sync.Channel.new<SaveJob>(1)
+    let now = begin+61000000000
+    let _ = again.checkpoint(mut next,now,false,requests,results)
+    assert again.timer.due == now+400000000
+    let _ = again.checkpoint(mut next,now+400000000,false,requests,results)
+    assert again.pending && requests.len() == 1
+    std.sync.Channel.close(requests)
+    write_loop(requests,results)
+    let _ = again.checkpoint(mut next,now+400000001,true,requests,results)
+    assert again.fd < 0 && again.warning.is_empty() && !again.needs_save()
+    std.sync.Channel.close(results)
+    std.sync.Channel.release(move requests)
+    std.sync.Channel.release(move results)
+    close_model(move next)
+    std.sys.Stdio.eprintln("PASS all 100 tabs reopened with current titles and a background navigation kept its ordinary deadline")
+}
+
+// Model a stop after replacing the primary but before replacing the mirror.
+// The recovery UI suppresses splits. Its temporary state must not leak
+// onto disk while the writer restores redundancy.
+priv fn check_copy_recovery(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/interrupted"
+    let file = "$path/window-v1.json"
+    let library = "$path/library-v1.json"
+    let fd = lock_directory(path)
+    assert fd >= 0
+    let saved = SavedWindow { session:Session {},mode:0,layout:0 }
+    let first = saved.session.open(false)
+    assert saved.session.update(first,"https://notes.test/","First")
+    assert commit_file("$file.recovery",std.bytes.of_str(std.json.encode(saved)))
+    let second = saved.session.open(true)
+    assert saved.session.update(second,"https://archive.test/","Second")
+    saved.pairs.push(TabSplit { left:first,right:second })
+    let latest = std.json.encode(saved)
+    assert commit_file(file,std.bytes.of_str(latest)) && commit_file("$path/window.open",[1])
+    let lib = Library {}
+    assert lib.bookmark(Link { url:"https://saved.test/",title:"Bookmark" })
+    let good = std.json.encode(lib)
+    assert commit_file(library,[123]) && commit_file("$library.recovery",std.bytes.of_str(good))
+    assert Archive.release(fd) == 0
+    let main = save_inode(file)
+    let alternate = save_inode("$library.recovery")
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && p.recovery == 1 && p.tabs.repair && p.links.repair
+    assert w.session.tabs.len() == 2 && w.pairs.is_empty() && w.library.saved.len() == 1
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.recovery = p.recovery
+    b.look = p.look
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let start = Apple.clock(8)
+    let _ = p.checkpoint(mut b,start,false,input,output)
+    assert p.pending && input.len() == 1
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    let _ = p.checkpoint(mut b,start+1,false,input,output)
+    assert !p.pending && !p.needs_save() && p.warning.is_empty()
+    assert p.tabs.primary.data == std.bytes.of_str(latest) && p.tabs.primary.data == p.tabs.mirror.data
+    assert p.links.primary.data == std.bytes.of_str(good) && p.links.primary.data == p.links.mirror.data
+    assert main == save_inode(file) && alternate == save_inode("$library.recovery")
+    let copy = save_inode("$file.recovery")
+    assert p.tabs.replace(latest) && p.tabs.primary_written
+    assert main == save_inode(file) && copy == save_inode("$file.recovery")
+    let _ = p.checkpoint(mut b,start+2,true,input,output)
+    close_model(move b)
+    std.sync.Channel.close(output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    let reopened = restore([])
+    let again = open_profile(path,mut reopened)
+    assert again.fd >= 0 && again.recovery == 1 && !again.needs_save()
+    assert reopened.session.tabs.len() == 2 && reopened.library.saved.len() == 1
+    // An external edit after the initial read must stop even an otherwise
+    // identical save, without changing the primary or the external bytes.
+    assert commit_file("$file.recovery",[123])
+    assert !again.tabs.replace(latest) && !again.tabs.primary_written
+    let .Some(external) = snapshot("$file.recovery",1) else { assert false; return }
+    assert main == save_inode(file) && external.data == [123]
+    assert Archive.release(again.fd) == 0
+    std.sys.Stdio.eprintln("PASS interrupted saves repaired only the stale or damaged copy, kept the split and pause, and respected external edits")
+}

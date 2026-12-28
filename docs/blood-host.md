@@ -1,4 +1,4 @@
-# Artery Blood 0.98.0 for macOS
+# Artery Blood 0.99.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -490,12 +490,14 @@ The Blood host has its own sandbox, `dev.artery.bloodhost`. It does not read the
 
 - `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, default search engine, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address subject to the [sign-in checks](#sign-in-and-restart). Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
-- Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
+- Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. When the files match, Artery validates the contents once. If the copies differ and at least one is valid, the next save repairs the missing, damaged or stale copy. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
 - The original profile retains its existing files. The [profile directory](../native/browser_profiles.blood) keeps a mirrored `Profiles/index-v1.json` with display names and stable UUIDs. Other profiles use `Profiles/<uuid>` and a [persistent WebKit store for that identifier](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/init%28foridentifier%3A%29). Renaming keeps the same files and store.
 - Each regular window holds an exclusive lock on its own folder. A second regular instance cannot overwrite the session. The app refuses symlinks, extra hard links, oversized files and special files. Unexpected changes during a session can stop saves. An inaccessible profile can leave changes unsaved.
 
-[Profile handling](../native/profile.blood) batches edits until 400 ms of quiet or two seconds after the first change. This sets when a save becomes due. A busy event loop, another profile or a slow disk can delay completion. [Waiting profiles](../core/autosave.blood) take turns in arrival order and capture their latest edits when they get a turn. A single Blood worker on multicore systems validates and encodes a snapshot, compares previous contents, and [stages each replacement](../native/files.blood) with owner-only permissions. Quit waits for an outstanding write before saving newer edits. The primary and its mirror are replaced separately. A crash can lose the latest edits or leave an older mirror. The tests simulate process death. Power loss and disk failure remain untested.
+[Profile handling](../native/profile.blood) batches ordinary edits until 400 ms of quiet or two seconds after the first change. This includes address changes in any tab and title changes in either visible pane. When only hidden tabs change their titles, Artery shows the new titles immediately and saves them with the next ordinary edit, on quit or after 30 seconds, whichever comes first. After a crash, a background title can be out of date until its page reloads.
+
+These deadlines set when a save becomes due. A busy event loop, another profile or a slow disk can delay completion. [Waiting profiles](../core/autosave.blood) take turns in arrival order and capture their latest edits when they get a turn. A single Blood worker on multicore systems validates and encodes a snapshot, compares previous contents, and [stages each replacement](../native/files.blood) with owner-only permissions. Quit waits for an outstanding write before saving newer edits. Artery checks both files for outside changes and skips identical replacements. The primary and its mirror are replaced separately. A crash can lose the latest edits or leave an older mirror. Repair alone copies validated bytes, so temporarily hiding a split after a crash leaves the saved layout intact. The tests simulate process death. Power loss and disk failure remain untested.
 
 ## How it works
 
@@ -563,6 +565,23 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.99 verification
+
+Artery Blood 0.99.0 (build 84) reduces [autosave work](#what-survives-a-restart) for pages that change their titles in the background.
+
+The [windowless test](../tests/detached_startup.blood.in) opens a synthetic 100-tab session, then rotates 600 title updates across the 99 hidden tabs at 100 ms intervals on a simulated clock. The initial save is excluded. Quit is included. The test counts replacements by file identity and sums the encoded lengths of both files on each change.
+
+| Build | Paired saves | JSON bytes written |
+| --- | ---: | ---: |
+| [0.98.0](https://github.com/nyfeblade/Artery/commit/e4d08c1486c81de995d61452466487c8502a0f52) | 29 | 940,924 |
+| [0.99.0](results/blood-host/0.99/detached.log) | 2 | 64,936 |
+
+The comparison uses the synchronous writer to make the schedule repeatable. On 0.98 the fixture also increments the tab revision after each accepted edit, as that build’s page handler does. On 0.99 the model handles that increment. Both runs restored the latest titles. The counts measure JSON payloads for this workload. They exclude filesystem overhead and say nothing about interactive latency or memory with 100 running websites.
+
+- [Core checks](results/blood-host/0.99/core.log) cover the two deadlines, visible splits, hidden workspaces and the first address of a pin.
+- [Detached checks](results/blood-host/0.99/detached.log) exercise the queued writer with a navigation and a title change in a single turn. A separate profile starts with an interrupted session, a stale mirror and a damaged bookmark file. The writer restores both pairs while preserving the damaged bytes, paused session and saved split. An outside edit stops the next save.
+- [Host linkage](results/blood-host/0.99/linkage.txt) records the local executable. The tests simulate an interruption between file replacements. They leave power loss, hardware failure and foreground interaction untested.
 
 ## 0.98 verification
 

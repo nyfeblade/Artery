@@ -601,6 +601,17 @@ def profiles(root, port):
 
 
 def check_profile(root):
+    pressure = root / "pressure/window-v1.json"
+    assert pressure.read_bytes() == pressure.with_suffix(".json.recovery").read_bytes()
+    tabs = json.loads(pressure.read_bytes())["session"]["tabs"]
+    assert len(tabs) == 100 and tabs[1]["url"] == "https://next.test/" and tabs[1]["title"] == "Next (1)"
+    repaired = root / "interrupted"
+    damaged = list(repaired.glob("library-v1.json.unreadable.*"))
+    assert len(damaged) == 1 and damaged[0].read_bytes() == b"{"
+    assert (repaired / "library-v1.json").read_bytes() == (repaired / "library-v1.json.recovery").read_bytes()
+    assert json.loads((repaired / "window-v1.json").read_bytes())["pairs"] == [
+        {"left": 1, "right": 2, "share": 500}]
+    print("PASS damaged library preserved byte for byte before recovery and split left intact")
     primary = root / "login_completion/window-v1.json"
     data = primary.read_bytes()
     assert data == primary.with_suffix(".json.recovery").read_bytes()

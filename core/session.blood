@@ -33,6 +33,8 @@ pub struct Session {
 pub struct Window {
     // Changes to row data are independent of selection. Kept out of archives.
     tabs_revision: u64 = 1
+    // Subset of tabs_revision caused solely by titles of hidden pages.
+    background_titles: u64 = 0
     pin_art: Vec<PinArtwork> = []
     library: Library = Library {}
     draft: BookmarkPlan = BookmarkPlan {}
@@ -114,15 +116,23 @@ pub fn Window.submission_tab(mut w:Window,source:u64,url:str,new_tab:bool) -> u6
     w.session.open(false)
 }
 
-pub fn Session.update(mut s: Session, id: u64, url: str, title: str) -> bool {
-    let .Some(i) = s.index(id) else { return false }
+@derive(Copy)
+enum PageEdit { Unchanged, Title, Location }
+
+fn Session.edit_page(mut s: Session, id: u64, url: str, title: str) -> PageEdit {
+    let .Some(i) = s.index(id) else { return .Unchanged }
+    if url.len() > 65536 || title.len() > 2048 { return .Unchanged }
     let adopt_home = s.tabs[i].pinned && s.tabs[i].home_url.is_empty() && !url.is_empty() && restorable_address(url)
-    if !adopt_home && s.tabs[i].url == url && s.tabs[i].title == title { return false }
-    if url.len() > 65536 || title.len() > 2048 { return false }
-    s.tabs[i].url = url.clone()
+    let location = adopt_home || s.tabs[i].url != url
+    if !location && s.tabs[i].title == title { return .Unchanged }
+    if location { s.tabs[i].url = url.clone() }
     s.tabs[i].title = title.clone()
     if adopt_home { s.tabs[i].home_url = url.clone() }
-    true
+    if location { .Location } else { .Title }
+}
+
+pub fn Session.update(mut s: Session, id: u64, url: str, title: str) -> bool {
+    !(s.edit_page(id,url,title) is .Unchanged)
 }
 
 pub fn Session.pin(mut s: Session, id: u64) {

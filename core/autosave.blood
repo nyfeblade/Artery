@@ -1,8 +1,8 @@
 namespace artery
 
-// Use the same monotonic clock as event_wait. A burst follows the last
-// edit for 400 ms, but pages updating continuously cannot move the
-// original two-second limit or revive an expired timer.
+// Use the same monotonic clock as event_wait. Ordinary edits wait for
+// 400 ms of quiet, capped at two seconds from the first ordinary edit.
+// Hidden titles alone get a longer deadline. No edit revives an expired one.
 @derive(Copy)
 pub struct SaveTimer {
     due:u64 = 0
@@ -11,8 +11,17 @@ pub struct SaveTimer {
 
 pub fn SaveTimer.edited(mut timer:SaveTimer,now:u64) {
     if timer.due != 0 && now >= timer.due { return }
-    if timer.limit == 0 { timer.limit = now+2000000000 }
+    if timer.limit == 0 {
+        timer.limit = now+2000000000
+        if timer.due != 0 { timer.limit = std.num.min(timer.limit,timer.due) }
+    }
     timer.due = std.num.min(now+400000000,timer.limit)
+}
+
+// A hidden page clock or unread counter can wait for the next ordinary
+// save. Start one fixed deadline and never move a pending save later.
+pub fn SaveTimer.background_title(mut timer:SaveTimer,now:u64) {
+    if timer.due == 0 { timer.due = now+30000000000 }
 }
 
 pub fn SaveTimer.ready(timer:SaveTimer,now:u64) -> bool {
@@ -96,4 +105,45 @@ test "queued profiles take turns without holding snapshots or reviving closed wi
     assert q.turn(1) && !q.turn(5)
     q.release(1)
     assert q.active == 0 && q.waiting.is_empty() && q.turn(5)
+}
+
+test "background titles share a deadline and cannot postpone an ordinary edit" {
+    let timer = SaveTimer {}
+    for tick in 0..30 {
+        timer.background_title(tick*1000000000)
+        assert !timer.ready(tick*1000000000) && timer.due == 30000000000
+    }
+    timer.edited(29900000000)
+    assert timer.ready(30000000000) && timer.due == 30000000000
+    let normal = SaveTimer {}
+    normal.background_title(1)
+    normal.edited(5000000000)
+    normal.background_title(5200000000)
+    assert normal.due == 5400000000 && normal.limit == 7000000000
+    normal.background_title(5400000000)
+    assert normal.ready(5400000000)
+    let urgent = SaveTimer { due:1 }
+    urgent.background_title(10)
+    assert urgent.due == 1
+}
+
+test "only hidden title changes qualify for slower saves across splits and spaces" {
+    let w = restore([])
+    let extra = w.session.open(true)
+    let url = "https://mail.test/"
+    assert w.update_tab_anywhere(1,url,"Inbox") && w.update_tab_anywhere(extra,url,"Other")
+    let before = w.tabs_revision
+    assert w.update_tab_anywhere(1,url,"Inbox (1)") && w.background_titles == 0
+    assert w.update_tab_anywhere(extra,url,"Other (1)") && w.background_titles == 1
+    assert !w.update_tab_anywhere(extra,url,"Other (1)") && !w.update_tab_anywhere(999,url,"Missing")
+    assert w.tabs_revision == before+2 && w.background_titles == 1
+    assert w.pair_with(extra) && w.update_tab_anywhere(extra,url,"Other (2)")
+    assert w.background_titles == 1 && w.create_space("Work") != 0
+    assert w.update_tab_anywhere(extra,url,"Other (3)") && w.background_titles == 2
+    assert w.update_tab_anywhere(extra,"https://mail.test/archive","Archived") && w.background_titles == 2
+    assert w.switch_space(1) && w.session.tabs[1].title == "Archived"
+    let pin = w.session.open(true)
+    w.session.pin(pin)
+    assert w.update_tab_anywhere(pin,url,"Home") && w.background_titles == 2
+    assert w.session.tabs[0].home_url == url
 }

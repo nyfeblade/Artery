@@ -87,6 +87,8 @@ pub struct Copies {
     bad_mirror:bool = false
     blocked:bool = false
     dirty:bool = false
+    repair:bool = false
+    // The requested value is durable, including an already identical copy.
     primary_written:bool = false
 }
 
@@ -99,24 +101,50 @@ fn read_copies(path:str) -> Copies needs { Archive } {
     move pair
 }
 
-fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
+// Equal copies share a single validation result. A mismatched pair may
+// only be repaired from a validated source. A real edit takes precedence.
+priv fn Copies.checked(mut pair:Copies,same:bool,main:bool,alt:bool) {
+    pair.bad_primary = pair.primary.exists && !main
+    pair.bad_mirror = pair.mirror.exists && (if same { !main } else { !alt })
+    pair.repair = !pair.blocked && !same && (main || alt)
+}
+
+priv fn Copies.store(mut pair:Copies,move bytes:Vec<u8>) -> bool needs { Archive } {
     pair.primary_written = false
-    if pair.blocked || text.is_empty() || text.len() > 16777216 { return false }
+    if pair.blocked || bytes.is_empty() || bytes.len() > 16777216 { return false }
     let path = pair.path
     let backup = "$path.recovery"
     if !pair.primary.unchanged(path) || !pair.mirror.unchanged(backup) { return false }
     if pair.bad_primary && !pair.primary.preserve(path) { return false }
     if pair.bad_mirror && !pair.mirror.preserve(backup) { return false }
-    let bytes = std.bytes.of_str(text)
-    if !commit_file(path,bytes) { return false }
+    if pair.primary.data != bytes {
+        if !commit_file(path,bytes) { return false }
+        pair.primary = Snapshot { exists:true,data:bytes.clone() }
+        pair.bad_primary = false
+    }
     pair.primary_written = true
-    pair.primary = Snapshot { exists:true,data:bytes.clone() }
-    pair.bad_primary = false
-    if !commit_file(backup,bytes) { return false }
-    pair.mirror = Snapshot { exists:true,data:move bytes }
-    pair.bad_mirror = false
+    if pair.mirror.data != bytes {
+        if !commit_file(backup,bytes) { return false }
+        pair.mirror = Snapshot { exists:true,data:move bytes }
+        pair.bad_mirror = false
+    }
     pair.dirty = false
+    pair.repair = false
     true
+}
+
+fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
+    if pair.blocked || text.len() > 16777216 { pair.primary_written = false; return false }
+    pair.store(std.bytes.of_str(text))
+}
+
+// Run on the writer. Copy the validated bytes exactly, even if recovery
+// has temporarily hidden a split in the live window.
+priv fn Copies.reconcile(mut pair:Copies) needs { Archive } {
+    if !pair.repair || pair.dirty || pair.blocked { return }
+    let bytes = if pair.primary.exists && !pair.bad_primary { pair.primary.data.clone() }
+        else { pair.mirror.data.clone() }
+    let _ = pair.store(move bytes)
 }
 
 pub struct Profile {
@@ -134,6 +162,7 @@ pub struct Profile {
     pause_history:bool = false
     search_engine:u64 = 0
     revision:u64 = 1
+    background_titles:u64 = 0
     active:u64 = 1
     space_id:u64 = 1
     space_count:u64 = 1
@@ -160,10 +189,11 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     if !p.marker.exists { p.tabs.blocked = true; p.links.blocked = true }
     let migrate = false
     let main = window_from(p.tabs.primary.data,mut migrate)
-    let alt = window_from(p.tabs.mirror.data,mut migrate)
-    if migrate && !p.tabs.blocked { p.tabs.dirty = true; p.timer.due = 1 }
-    p.tabs.bad_primary = p.tabs.primary.exists && main.is_none()
-    p.tabs.bad_mirror = p.tabs.mirror.exists && alt.is_none()
+    let same = p.tabs.primary.data == p.tabs.mirror.data
+    let alt:Option<SavedWindow> = if same { .None } else { window_from(p.tabs.mirror.data,mut migrate) }
+    p.tabs.checked(same,main.is_some(),alt.is_some())
+    // A legacy sign-in must pass through the sanitized session writer.
+    if migrate && !p.tabs.blocked { p.tabs.dirty = true; p.tabs.repair = false }
     if main.is_none() && alt.is_some() { p.recovery = 2 }
     let chosen = if main.is_some() { move main } else { move alt }
     if chosen is .Some(saved) {
@@ -189,9 +219,10 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.warning = "Couldn’t recover tabs · Files kept"
     }
     let library = library_from(p.links.primary.data)
-    let other = library_from(p.links.mirror.data)
-    p.links.bad_primary = p.links.primary.exists && library.is_none()
-    p.links.bad_mirror = p.links.mirror.exists && other.is_none()
+    let equal = p.links.primary.data == p.links.mirror.data
+    let other:Option<Library> = if equal { .None } else { library_from(p.links.mirror.data) }
+    p.links.checked(equal,library.is_some(),other.is_some())
+    if p.needs_save() { p.timer.due = 1 }
     if library is .Some(lib) { w.library = move lib }
     else if other is .Some(lib) { w.library = move lib }
     else if p.links.bad_primary || p.links.bad_mirror {
@@ -234,7 +265,7 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
                 } else { let _ = job.tabs.replace(text) }
             }
         }
-        .None => {}
+        .None => { job.tabs.reconcile() }
     }
     job.window = .None
     if job.library is .Some(lib) {
@@ -250,7 +281,7 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
                 if job.published && !complete { job.links.dirty = true }
             }
         }
-    }
+    } else { job.links.reconcile() }
     if !job.published { job.library = .None }
 }
 
@@ -279,7 +310,7 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
             b.end_books(if job.too_large { "Bookmark library too large" } else { "Couldn’t save bookmarks" })
         }
     }
-    let failed = job.tabs.dirty || job.links.dirty
+    let failed = job.tabs.dirty || job.links.dirty || job.tabs.repair || job.links.repair
     job.tabs.dirty = job.tabs.dirty || p.tabs.dirty
     job.links.dirty = job.links.dirty || p.links.dirty
     p.tabs = move job.tabs
@@ -287,7 +318,9 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
     p.pending = false
     if failed {
         p.warning = "Changes not saved · Check session files"
-        if p.timer.due == 0 && !p.tabs.blocked && !p.links.blocked { p.timer.due = now+5000000000 }
+        if !p.tabs.blocked && !p.links.blocked && (p.timer.due == 0 || p.timer.due > now+5000000000) {
+            p.timer.due = now+5000000000
+        }
     } else if !p.tabs.blocked && !p.links.blocked { p.warning = "" }
 }
 
@@ -380,10 +413,19 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let space_id = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
     let space_count = std.hot.with_box<Window,u64>(handle) { w => w.parked_spaces.len()+1 }
-    if extra_changed || revision != p.revision || active != p.active || space_id != p.space_id ||
+    let other = extra_changed || active != p.active || space_id != p.space_id ||
             space_count != p.space_count || p.memory_saver != b.memory_saver ||
             p.little_links != b.little_links || p.ad_block != b.ads.wanted() || p.clean_links != b.clean_links || p.pause_history != b.pause_history || p.search_engine != b.search_engine ||
-            p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {
+            p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop
+    if other || revision != p.revision {
+        // Count all edits between observations. A title arriving after a
+        // navigation in the same pass must not hide the navigation.
+        let titles = std.hot.with_box<Window,u64>(handle) { w => w.background_titles }
+        if !other && revision > p.revision && titles > p.background_titles &&
+                revision-p.revision == titles-p.background_titles {
+            p.timer.background_title(now)
+        } else { p.timer.edited(now) }
+        p.background_titles = titles
         p.memory_saver = b.memory_saver
         p.ad_block = b.ads.wanted()
         p.little_links = b.little_links
@@ -396,17 +438,20 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
         p.space_count = space_count
         p.look = look
         p.tabs.dirty = true
-        p.timer.edited(now)
     }
     if library_changed {
         p.links.dirty = true
         p.timer.edited(now)
     }
-    if !p.tabs.dirty && !p.links.dirty { p.timer = SaveTimer {} }
+    if !p.needs_save() { p.timer = SaveTimer {} }
+}
+
+fn Profile.needs_save(p:Profile) -> bool {
+    p.tabs.dirty || p.links.dirty || p.tabs.repair || p.links.repair
 }
 
 fn Profile.save_due(p:Profile,now:u64) -> bool {
-    p.timer.ready(now) && (p.tabs.dirty || p.links.dirty)
+    p.timer.ready(now) && p.needs_save()
 }
 
 // Shutdown always drains before the final save. Otherwise, return the
@@ -434,7 +479,7 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
         if approved.is_some() { b.books.phase = .Writing }
         else { b.end_books(if p.links.blocked { "Saved pages are read-only" } else { "Bookmarks changed · Review again" }) }
     }
-    if approved.is_some() || ((quit || p.timer.ready(now)) && (p.tabs.dirty || p.links.dirty)) {
+    if approved.is_some() || ((quit || p.timer.ready(now)) && p.needs_save()) {
         let job = p.capture(handle,move approved)
         if job.window.is_some() {
             for page in b.pages {
@@ -451,7 +496,7 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
         }
     }
     if quit {
-        let safe = !p.tabs.dirty && !p.links.dirty && !p.tabs.blocked && !p.links.blocked
+        let safe = !p.needs_save() && !p.tabs.blocked && !p.links.blocked
         let folder = p.folder
         let path = "$folder/window.open"
         if safe && p.recovery == 0 && p.marker.exists && p.marker.unchanged(path) {

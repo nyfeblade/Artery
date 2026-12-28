@@ -120,11 +120,19 @@ pub fn Window.pinned_tab_ids(w: Window) -> Set<u64> {
 }
 
 pub fn Window.update_tab_anywhere(mut w: Window, id: u64, url: str, title: str) -> bool {
-    if w.session.update(id,url,title) { return true }
-    for i in 0..w.parked_spaces.len() {
-        if w.parked_spaces[i].session.update(id,url,title) { return true }
+    let edit = w.session.edit_page(id,url,title)
+    if edit is .Unchanged {
+        for i in 0..w.parked_spaces.len() {
+            edit = w.parked_spaces[i].session.edit_page(id,url,title)
+            if !(edit is .Unchanged) { break }
+        }
     }
-    false
+    if edit is .Unchanged { return false }
+    w.tabs_revision += 1
+    if edit is .Title && id != w.session.active && w.visible_split().other(w.session.active) != id {
+        w.background_titles += 1
+    }
+    true
 }
 
 pub fn Window.create_space(mut w: Window, requested: str) -> u64 {

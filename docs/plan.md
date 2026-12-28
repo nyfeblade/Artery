@@ -166,6 +166,8 @@ Version 0.97.0 protects [session recovery](blood-host.md#sign-in-and-restart) du
 
 Version 0.98.0 makes [8 MB a review threshold](blood-host.md#download-size). Keep every feature and offline asset. Review the size breakdown after each signed build and prefer lossless packaging savings. [Autosave checks](blood-host.md#098-verification) cover a completed sign-in during an older save, sustained title changes and waiting profiles. Measure disk activity and responsiveness under sustained load with 100 tabs before claiming a speed improvement.
 
+Version 0.99.0 [measures session writes](blood-host.md#099-verification) with 100 tabs, coalesces background title changes and repairs interrupted profile saves. Next, measure input latency with a busy writer and realistic bookmark and pin collections. Keep synthetic timing results separate from visible response measurements.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
