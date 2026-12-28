@@ -104,3 +104,85 @@ fn practice_password(site:PracticeSite) -> Option<Cocoa> needs { Apple } {
     }
     value
 }
+
+// A lookup is bound to one of four fixtures at the moment of the gesture.
+// The worker never sees a window, a WebKit object or a page-supplied value.
+@derive(Copy)
+pub enum DemoAccount { Personal, Studio, Internet, Expand }
+
+fn PracticeSite.demo_account(site:PracticeSite) -> DemoAccount {
+    if site is .Internet { .Internet } else { .Expand }
+}
+
+fn preview_account(choice:u64) -> Option<DemoAccount> {
+    if choice == 1 { .Some(.Personal) }
+    else if choice == 2 { .Some(.Studio) }
+    else { .None }
+}
+
+priv fn DemoAccount.read(account:DemoAccount) -> Option<Cocoa> needs { Apple } {
+    if Apple.main_thread() != 0 { return .None }
+    if account is .Internet { return practice_password(.Internet) }
+    if account is .Expand { return practice_password(.Expand) }
+    let .Some(vault) = demo_vault() else { return .None }
+    let value = vault.password(if account is .Personal { 1 } else { 2 })
+    if !vault.destroy() {
+        if value is .Some(text) { Apple.release(text) }
+        return .None
+    }
+    value
+}
+
+priv fn DemoAccount.scope(account:DemoAccount) -> str {
+    match account {
+        .Personal => "offline/personal",
+        .Studio => "offline/studio",
+        .Internet => PracticeSite.origin(.Internet),
+        .Expand => PracticeSite.origin(.Expand)
+    }
+}
+
+pub struct DemoLookup {
+    priv scope:str
+    priv queue:Cocoa
+}
+
+fn start_lookup(account:DemoAccount) -> DemoLookup needs { Apple,objc.BlockRuntime } {
+    let queue = Apple.make(Apple.operation_queue())
+    // The one-shot queue doubles as the mailbox. Cancellation drops the
+    // consumer's reference. The worker can always finish its cleanup.
+    let owner = Apple.retain(queue)
+    let work = Apple.void_handler(|| -> () {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        defer Apple.release(owner)
+        let key = Apple.selector(c"arteryDemoResult")
+        // Publish only after deletion. Atomic retain makes the immutable
+        // value safe to read on the UI thread. A number signals failure.
+        if account.read() is .Some(value) {
+            Apple.attach(owner,key,value,769)
+            Apple.release(value)
+        } else { Apple.attach(owner,key,Apple.number(Apple.number_class(),0),769) }
+    })
+    Apple.enqueue(queue,work)
+    objc.block_release(move work)
+    DemoLookup { scope:account.scope(),queue }
+}
+
+fn DemoLookup.ready(job:DemoLookup) -> bool needs { Apple } {
+    Apple.attached(job.queue,Apple.selector(c"arteryDemoResult")).is_some()
+}
+
+fn DemoLookup.take(job:DemoLookup,account:DemoAccount) -> Option<Cocoa> needs { Apple } {
+    if account.scope() != job.scope { return .None }
+    let key = Apple.selector(c"arteryDemoResult")
+    let .Some(value) = Apple.attached(job.queue,key) else { return .None }
+    if !Apple.kind(value,Apple.string_class()) { return .None }
+    let copy = Apple.retain(value)
+    Apple.associate(job.queue,key,.None,769)
+    .Some(copy)
+}
+
+fn DemoLookup.retire(move job:DemoLookup) needs { Apple } {
+    Apple.release(job.queue)
+}

@@ -14,6 +14,10 @@ fn PracticeSite.account(site:PracticeSite) -> str {
     if site is .Internet { "tomsmith" } else { "practice" }
 }
 
+fn practice_destination(id:u64) -> Option<PracticeSite> {
+    if id == 1 { .Some(.Internet) } else if id == 2 { .Some(.Expand) } else { .None }
+}
+
 fn practice_site(address:str) -> Option<PracticeSite> {
     match address {
         "https://the-internet.herokuapp.com/login" => .Some(.Internet),
@@ -106,9 +110,9 @@ priv fn practice_script() -> str {
 
 // No page-supplied arguments. This route is separate from the extension
 // key, which never submits a form on the user's behalf.
-fn PracticeTarget.submit(target:PracticeTarget,page:Surface,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
+fn PracticeTarget.submit(target:PracticeTarget,page:Surface,job:DemoLookup,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
     if !target.matches(page) { return false }
-    let .Some(password) = practice_password(target.site) else { return false }
+    let .Some(password) = job.take(target.site.demo_account()) else { return false }
     defer Apple.release(password)
     let args = login_arguments(target.site.account(),password)
     defer Apple.release(args)
@@ -169,17 +173,35 @@ fn NativeWindow.request_practice(mut b:NativeWindow,ticket:u64) needs { Apple,ob
     let .Some(owner) = Apple.event_window(b.pages[i].view) else { return }
     if owner.raw != b.window.raw { return }
     let .Some(target) = b.take_practice(ticket) else { return }
-    let number = Apple.window_number(b.window)
-    let request = b.begin_account_action(.Practice)
+    let request = b.begin_account_action(.Reading)
     b.accounts.deadline = request+10000000000
     b.accounts.target = target
+    b.accounts.lookup = .Some(start_lookup(target.site.demo_account()))
+}
+
+// A click authorizes exactly one attempt on this foreground document.
+// Invalidate the lookup even if the tab changes before the worker returns.
+fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let target = b.accounts.target
+    let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
+    let page = b.pages[i]
+    let .Some(owner) = Apple.event_window(page.view) else { b.clear_accounts(); return }
+    if b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
+        page.practice_used != target.document || !target.matches(page) { b.clear_accounts(); return }
+    let .Some(job) = move b.accounts.lookup else { b.accounts.lookup = .None; b.clear_accounts(); return }
+    if !job.ready() { b.accounts.lookup = .Some(move job); return }
+    b.accounts.lookup = .None
+    defer job.retire()
+    let number = Apple.window_number(b.window)
+    let request = b.accounts.ticket
+    b.accounts.phase = .Practice
     let reply = Apple.object_error_handler({ value,error =>
         let status = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
             if Apple.value(Cocoa { raw:value }) == 1 { 1u64 } else { 2u64 }
         } else { 3u64 }
         account_reply(number,request,status)
     })
-    let started = target.submit(b.pages[i],reply)
+    let started = target.submit(page,job,reply)
     objc.block_release(move reply)
     if !started {
         b.clear_accounts()

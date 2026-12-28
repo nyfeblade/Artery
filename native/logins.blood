@@ -1,7 +1,7 @@
 namespace artery
 
 @derive(Copy)
-pub enum AccessPhase { Idle, Choosing, Loading, Submitting, Authorizing, Practice }
+pub enum AccessPhase { Idle, Choosing, Loading, Submitting, Authorizing, Reading, Practice }
 
 pub struct AccountAccess {
     phase:AccessPhase = .Idle
@@ -10,6 +10,7 @@ pub struct AccountAccess {
     choice:u64 = 0
     target:PracticeTarget = PracticeTarget {}
     deadline:u64 = 0
+    lookup:Option<DemoLookup> = .None
     preview:Option<LoginPreview> = .None
 }
 
@@ -28,9 +29,18 @@ fn accept_account_reply(window:Cocoa,ticket:u64,result:u64) -> bool needs { Appl
 }
 
 fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
+    // A canceled lookup never reached WebKit. Re-enable the same form
+    // with a fresh gesture, without reviving a ticket after dispatch.
+    if b.accounts.phase is .Reading {
+        let target = b.accounts.target
+        if b.index(target.tab) is .Some(i) && b.pages[i].view.raw == target.view &&
+            b.pages[i].practice_used == target.document { b.pages[i].practice_used = 0 }
+    }
+    let job = move b.accounts.lookup
     let preview = move b.accounts.preview
     b.accounts = AccountAccess {}
     b.dirty = true
+    if job is .Some(read) { read.retire() }
     if preview is .Some(form) { form.retire() }
     for key in [c"arteryAccountTicket",c"arteryAccountReply",c"arteryAccountSheet",c"arteryPasskeyManager"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
@@ -118,6 +128,7 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         b.notify("Sign-in request timed out")
         return
     }
+    if b.accounts.phase is .Reading { b.poll_practice_lookup(); return }
     if b.accounts.phase is .Authorizing {
         let .Some(manager) = Apple.attached(b.window,Apple.selector(c"arteryPasskeyManager")) else { b.clear_accounts(); return }
         let answer = associated_number(manager,Apple.selector(c"arteryAuthorization"))
@@ -129,6 +140,7 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
     if b.accounts.phase is .Choosing {
         if result == 0 { return }
         if result > 2 || !foreground_window(b.window) { b.clear_accounts(); return }
+        let .Some(account) = preview_account(result) else { b.clear_accounts(); return }
         let .Some(form) = new_preview() else {
             b.clear_accounts()
             b.notify("Couldn’t open the demo")
@@ -142,6 +154,7 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         b.accounts.phase = .Loading
         b.accounts.deadline = now+10000000000
         b.accounts.preview = .Some(move form)
+        b.accounts.lookup = .Some(start_lookup(account))
         Apple.associate(b.window,Apple.selector(c"arteryAccountSheet"),.None,1)
         set_associated_number(b.window,Apple.selector(c"arteryAccountReply"),0)
         return
@@ -149,14 +162,26 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
     if b.accounts.phase is .Loading {
         if !foreground_window(b.window) || b.covered { b.clear_accounts(); return }
         let .Some(form) = move b.accounts.preview else { b.accounts.preview = .None; b.clear_accounts(); return }
-        if !form.ready() { b.accounts.preview = .Some(move form); return }
+        let .Some(job) = move b.accounts.lookup else {
+            b.accounts.lookup = .None
+            b.accounts.preview = .Some(move form)
+            b.clear_accounts()
+            return
+        }
+        if !job.ready() || !form.ready() {
+            b.accounts.lookup = .Some(move job)
+            b.accounts.preview = .Some(move form)
+            return
+        }
+        b.accounts.lookup = .None
+        defer job.retire()
         let number = Apple.window_number(b.window)
         let reply = Apple.object_error_handler({ value,error =>
             let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
                 Apple.value(Cocoa { raw:value }) == 1
             account_reply(number,ticket,if ok { 1 } else { 2 })
         })
-        let sent = form.submit(b.accounts.choice,reply)
+        let sent = form.submit(b.accounts.choice,job,reply)
         objc.block_release(move reply)
         b.accounts.preview = .Some(move form)
         b.accounts.phase = .Submitting

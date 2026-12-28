@@ -1,17 +1,76 @@
-"""Read the signed app's browser configuration without opening it or a vault."""
+"""Inspect Artery's signed passkey configuration without launching the app."""
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
-
+import tempfile
 
 CAPABILITY = "com.apple.developer.web-browser.public-key-credential"
+APP_ID = "com.apple.application-identifier"
+TEAM_ID = "com.apple.developer.team-identifier"
+SANDBOX = "com.apple.security.app-sandbox"
+CLIENT = "com.apple.security.network.client"
+BUNDLE = "dev.artery.bloodhost"
+
+
+def profile_issues(profile, bundle, grants, team, leaf, now):
+    """Diagnostic comparisons for explicit macOS profiles. The OS authorizes use."""
+    if not isinstance(profile, dict) or not isinstance(profile.get("Entitlements"), dict):
+        return ["unreadable profile entitlements"]
+    issues = []
+    allowed = profile["Entitlements"]
+    platforms = profile.get("Platform")
+    if not isinstance(platforms, list) or not any(p in platforms for p in ("OSX", "macOS")):
+        issues.append("missing Mac platform")
+    expiry = profile.get("ExpirationDate")
+    start = profile.get("CreationDate")
+    # plistlib decodes dates in UTC. Use naive UTC for older Python releases.
+    if not isinstance(start, datetime) or not isinstance(expiry, datetime) or not start <= now < expiry:
+        issues.append("profile outside its validity period")
+    if allowed.get(CAPABILITY) is not True:
+        issues.append("profile lacks browser passkey permission")
+    teams = profile.get("TeamIdentifier")
+    if (not team or team == "not set" or not isinstance(teams, list) or team not in teams or
+            allowed.get(TEAM_ID) != team or grants.get(TEAM_ID) != team):
+        issues.append("team mismatch")
+    # The App ID prefix can differ from the team identifier.
+    prefixes = profile.get("ApplicationIdentifierPrefix")
+    identifier = grants.get(APP_ID)
+    if (not isinstance(prefixes, list) or not isinstance(identifier, str) or
+            not any(identifier == f"{prefix}.{bundle}" for prefix in prefixes
+                    if isinstance(prefix, str) and prefix and "*" not in prefix) or
+            allowed.get(APP_ID) != identifier):
+        issues.append("expected an explicit matching Mac App ID")
+    certs = profile.get("DeveloperCertificates")
+    if not isinstance(certs, list) or not leaf or leaf not in certs:
+        issues.append("signing certificate absent from profile")
+    return issues
+
+
+def read_profile(path):
+    # Consult only the embedded profile. Never enumerate developer accounts,
+    # identities or the user's installed profiles. Keep CMS output private.
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 8 * 1024 * 1024:
+        raise ValueError("invalid profile")
+    data = subprocess.run(["/usr/bin/security", "cms", "-D", "-i", path],
+                          capture_output=True, check=True).stdout
+    return plistlib.loads(data)
+
+
+def signing_certificate(bundle):
+    with tempfile.TemporaryDirectory() as folder:
+        prefix = Path(folder) / "cert"
+        subprocess.run(["/usr/bin/codesign", "-d", "--extract-certificates", prefix, bundle],
+                       capture_output=True, check=True)
+        return (Path(folder) / "cert0").read_bytes()
 
 
 def inspect(app):
     bundle = app.resolve()
-    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", bundle], check=True)
+    subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", bundle],
+                   capture_output=True, check=True)
     info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
     schemes = {name.lower() for entry in info.get("CFBundleURLTypes", [])
                for name in entry.get("CFBundleURLSchemes", [])}
@@ -19,18 +78,30 @@ def inspect(app):
         ["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", "--verbose=2", bundle],
         capture_output=True, check=True)
     grants = plistlib.loads(display.stdout) if display.stdout else {}
-    ad_hoc = b"Signature=adhoc" in display.stderr.splitlines()
+    fields = dict(line.split("=", 1) for line in display.stderr.decode(errors="replace").splitlines()
+                  if "=" in line)
+    ad_hoc = fields.get("Signature") == "adhoc"
     managed = grants.get(CAPABILITY) is True
     web = {"http", "https"} <= schemes
-    profile = (bundle / "Contents/embedded.provisionprofile").is_file()
-    print("Bundle", info["CFBundleIdentifier"], info["CFBundleShortVersionString"])
+    sandbox = grants.get(SANDBOX) is True and grants.get(CLIENT) is True
+    identifier = info["CFBundleIdentifier"]
+    same_app = fields.get("Identifier") == identifier == BUNDLE
+    path = bundle / "Contents/embedded.provisionprofile"
+    print("Bundle", identifier, info["CFBundleShortVersionString"])
+    print("Artery bundle and signature identifiers", "match" if same_app else "mismatch")
     print("HTTP and HTTPS schemes", "present" if web else "missing")
-    print("Signature", "ad hoc" if ad_hoc else "certificate")
-    print("Embedded provisioning profile", "present" if profile else "absent")
+    print("Sandbox and network client", "present" if sandbox else "missing")
+    print("Signature", "ad hoc" if ad_hoc else "certificate expected")
+    print("Embedded provisioning profile", "present" if path.is_file() else "absent")
     print("Browser public-key credential entitlement", "present" if managed else "absent")
-    # The OS decides whether a profile authorizes the entitlement. This
-    # command makes no live WebAuthn request and cannot establish access.
-    return web and managed and not ad_hoc and profile
+    if ad_hoc or not path.is_file():
+        return False
+    issues = profile_issues(read_profile(path), identifier, grants, fields.get("TeamIdentifier"),
+                            signing_certificate(bundle), datetime.now(timezone.utc).replace(tzinfo=None))
+    for issue in issues:
+        print("Profile check failed –", issue)
+    # Apple's system checks, including the DER profile, remain authoritative.
+    return same_app and web and sandbox and managed and not issues
 
 
 def main():
@@ -39,7 +110,12 @@ def main():
     parser.add_argument("--require-managed", action="store_true",
                         help="Fail on missing configuration for a provisioned development build")
     args = parser.parse_args()
-    configured = inspect(args.app)
+    try:
+        configured = inspect(args.app)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, plistlib.InvalidFileException,
+            subprocess.CalledProcessError):
+        print("Cannot verify signature, app metadata or embedded profile.", file=sys.stderr)
+        return 2
     if not configured:
         print("Browser access needs a provisioned build. WebAuthn was not exercised.")
     else:

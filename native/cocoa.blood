@@ -25,6 +25,9 @@ pub struct KeychainRef { raw:u64 = 0 }
 pub struct KeychainLength { length:u32 = 0 }
 
 extern service Apple {
+    @objc_class("NSOperationQueue") fn operation_queue() -> ObjcClass
+    @objc("addOperationWithBlock:") fn enqueue(queue:Cocoa,work:objc.ObjcBlock<fn() -> ()>)
+    fn main_thread() -> i32 = "pthread_main_np"
     // The preview owns a short-lived test keychain. No default keychain,
     // search-list or item enumeration calls are bound.
     fn create_keychain(@ptr path:[u8],size:u32,@ptr key:[u8],prompt:bool,access:u64,mut result:KeychainRef) -> i32 = "SecKeychainCreate"
@@ -89,7 +92,7 @@ extern service Apple {
     fn fetch_sites(store:Cocoa,types:Cocoa,reply:objc.ObjcBlock<fn(Cocoa) -> ()>)
     @objc("removeDataOfTypes:forDataRecords:completionHandler:")
     fn remove_site(store:Cocoa,types:Cocoa,records:Cocoa,reply:objc.ObjcBlock<fn() -> ()>)
-    @objc_block("repeatable") fn removal_handler(f:|| -> ()) -> objc.ObjcBlock<fn() -> ()>
+    @objc_block("repeatable") fn void_handler(f:|| -> ()) -> objc.ObjcBlock<fn() -> ()>
     // WKDownload and the native Save / Open sheets.
     @c_symbol("artery_new_download") fn download_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64) -> ()>
     @c_symbol("artery_download_destination") fn destination_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>

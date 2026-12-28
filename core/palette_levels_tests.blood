@@ -287,7 +287,7 @@ test "logins cycles approved sites and sends the selected revision without navig
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         scene.input_with(mut s,.Commit { text:"logins" },draw_chrome,on_intent)
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-        assert s.palette.count() == 4 && s.palette.row(0).id == 100
+        assert s.palette.count() == 6 && s.palette.row(0).id == 100
         assert s.palette.row(3).command == "previewLogins"
         scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
         assert s.palette.cursor() == 1 && s.palette.search.scope == 0
@@ -329,6 +329,28 @@ test "account commands reach the host once through the palette without credentia
         let cmd = s.outbox[1]
         assert cmd.name == (if term == "try artery logins" { "previewLogins" } else { "browserPasskeys" })
         assert cmd.id == 0 && cmd.value.is_empty()
+    }
+    scene.close()
+}
+
+test "login demos opens the selected website without a submission or page input" {
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for i in 0..2 {
+        let s = draft_window(1)
+        s.mac_passwords = true
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"login demos" },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if i == 1 { scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent) }
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        let cmd = s.outbox[1]
+        assert cmd.name == "openPractice" && cmd.id == i+1 && cmd.value.is_empty()
     }
     scene.close()
 }

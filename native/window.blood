@@ -176,6 +176,7 @@ pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
 // while it has no parent view. Reattach it without another request.
 pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
     if b.pending.ticket != 0 && b.active != b.pending.tab { b.pending.stale = true }
+    if b.accounts.ticket != 0 && b.active != b.accounts.tab { b.clear_accounts() }
     b.record_selection()
     b.split = std.hot.with_box<Window,TabSplit>(b.handle) { w => w.visible_split() }
     let peer = b.split.other(b.active)
@@ -291,7 +292,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile)
         b.books.phase is .Writing || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,wait)
     }
-    if b.accounts.phase is .Loading { wait = std.num.min(16u64,wait) }
+    if b.accounts.phase is .Loading || b.accounts.phase is .Reading { wait = std.num.min(16u64,wait) }
     if b.accounts.phase is .Authorizing { wait = std.num.min(150u64,wait) }
     wait = wait_until(wait,now,b.accounts.deadline)
     if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.export.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||

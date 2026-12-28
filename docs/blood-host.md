@@ -1,4 +1,4 @@
-# Artery Blood 0.75.0 for macOS
+# Artery Blood 0.76.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -165,14 +165,16 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 ## One-click demo login
 
-1. Open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
+1. In a regular window press **⌘K**, type `login demos` and choose a site. This opens a new tab and leaves the form untouched. You can also open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
 2. Let the page finish loading. Keep the username and password empty. Scroll the whole form into view if necessary.
 3. Click **Demo login** beside the address. The keyboard equivalent is **⌘K**, type exactly `demo login`, then choose **Demo Login**. The normal extension key and **⇧⌘L** still use your approved extension.
 4. Check the site's `/secure` page for its logout control. Log out when done. A regular tab uses normal website storage, so the test site can keep a session cookie.
 
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
-The [Blood implementation](../native/practice.blood) uses a disposable Keychain and the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
+The [Blood implementation](../native/practice.blood) reads a [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the active window, selected tab, document and exact site before filling. Leaving while the lookup is pending cancels that attempt. A request already sent to a site cannot be recalled.
+
+Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
 ## Artery Logins preview
 
@@ -184,7 +186,7 @@ This is an offline demo. The account picker belongs to Artery. It cannot accept 
 
 ## Find an approved site
 
-In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app, extension setup and offline Artery Logins preview appear below the sites when available.
+In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app, extension setup, offline Artery Logins preview and links to the two public practice sites appear below the sites when available. The practice links only open pages.
 
 Type `logins example.org` to filter by host, or include a port as in `logins example.org:8443`. Exact matches take priority over partial matches. Check the full site and tab number before pressing Return. **Tab** and **Shift-Tab** cycle through results. **Return** opens the selected extension action. Use [autofill](#autofill-with-a-site-extension) separately. A reload, closed tab or changed selection can invalidate the choice.
 
@@ -384,6 +386,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.76 verification
+
+Artery Blood 0.76.0 (build 61) adds **⌘K → login demos** and moves the temporary Keychain work off the UI thread. Opening either site leaves the form untouched until you click **Demo login** or choose the exact keyboard command.
+
+- The [live checks](results/blood-host/0.76/practice.log) used the sites’ own dummy accounts in separate, nonpersistent WebKit stores. A simulated Blood UI click selected the document ticket. The test drove the background read and submission separately because a detached window must refuse the foreground command. It also checked cancellation before submission, stale choices, wrong-site results and repeat use. On both sites a new main document committed at the expected HTTPS address and displayed a logout control, twice including a network reload.
+- Expand Testing initially timed out while WebKit still reported loading after a commit. The [test](../tests/detached_practice.blood.in) now verifies each newly committed protected document directly. It checks the exact URL in WebKit and the DOM, TLS, an interactive or complete document, no password field and the logout control. The original login form must still finish loading before Artery offers a click.
+- Both [core runners](results/blood-host/0.76/core.log) passed 179 tests each, including selecting either destination with the keyboard. The [offline tests](results/blood-host/0.76/detached.log) also exercised overlapping Keychain jobs, cancellation and one-time reads. The public C interface was unchanged.
+- The [local build](results/blood-host/0.76/linkage.txt) passed signature verification. The [passkey preflight](results/blood-host/0.76/passkeys.log) correctly refused the ad-hoc build in strict mode. Six tests exercised profile comparisons with synthetic data. An Apple-provisioned signature, passkey registration, authentication, physical foreground clicks and accessibility remain unverified.
 
 ## 0.75 verification
 

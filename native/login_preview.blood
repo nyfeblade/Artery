@@ -91,16 +91,13 @@ priv fn submit_preview_script() -> str {
     }"#
 }
 
-fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
+fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,job:DemoLookup,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
     let name = demo_name(choice)
     if name.is_empty() || !preview.ready() { return false }
-    preview.submitted = true
-    let .Some(vault) = demo_vault() else { return false }
-    let password = vault.password(choice)
-    let removed = vault.destroy()
-    let .Some(value) = password else { return false }
+    let .Some(account) = preview_account(choice) else { return false }
+    let .Some(value) = job.take(account) else { return false }
     defer Apple.release(value)
-    if !removed { return false }
+    preview.submitted = true
     let args = login_arguments(name,value)
     defer Apple.release(args)
     let world = apple_string("dev.artery.login-preview")

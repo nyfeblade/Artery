@@ -122,6 +122,8 @@ Version 0.74.0 adds a [Keychain-backed offline login preview](blood-host.md#074-
 
 Version 0.75.0 adds [one-click sign-in on two HTTPS practice sites](blood-host.md#075-verification) using only public test accounts. Keep the allowlist closed. Next, verify macOS browser passkey provisioning and complete a controlled registration and authentication round trip. Review the production store and form policy independently before requesting personal credentials.
 
+Version 0.76.0 moves the demo Keychain work to a background queue and adds [practice site shortcuts](blood-host.md#076-verification) in ⌘K. The [passkey check](sign-in.md#passkeys-on-macos) compares the signed app and embedded profile. The next step needs an approved development profile, a test signing identity and a controlled relying party.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

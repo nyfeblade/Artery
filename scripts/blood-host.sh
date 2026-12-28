@@ -19,6 +19,7 @@ if [[ "${1:-}" == "--no-windows" ]]; then
     )
     python3 tests/test_fixture_server.py
     python3 tests/test_window_frames.py
+    python3 tests/test_passkey_profile.py
     scripts/check-ad-rules.sh
     scripts/check-webkit.sh
 fi
@@ -67,6 +68,7 @@ fi
 if [[ "${1:-}" == "--test" ]]; then
     python3 tests/test_fixture_server.py
     python3 tests/test_window_frames.py
+    python3 tests/test_passkey_profile.py
     python3 tests/blood_host.py "$bin"
     python3 tests/blood_host.py "$bin" wake
     python3 tests/blood_host.py "$bin" rapid

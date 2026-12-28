@@ -614,6 +614,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.toggle_reader()
     } else if cmd == "addExtension" {
         if id == b.active { b.choose_package(.None) }
+    } else if cmd == "openPractice" {
+        if !r.value.is_empty() || b.temporary || b.recovery != 0 || b.prompt.ticket != 0 ||
+            !b.running || b.files.closing || b.accounts.ticket != 0 || !foreground_window(b.window) { return }
+        let .Some(site) = practice_destination(r.id) else { return }
+        let origin = site.origin()
+        tab_change(mut b,"new",0)
+        b.load("$origin/login")
     } else if cmd == "practiceLogin" {
         if r.value.is_empty() { b.request_practice(r.id) }
     } else if cmd == "autofillExtension" {
@@ -770,6 +777,9 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
         return
     }
     if b.prompt.ticket != 0 { b.finish_capture(false) }
+    // Dispatch can refresh before the queued navigation has changed the
+    // visible page. Drop an outstanding lookup before that refresh.
+    if b.accounts.phase is .Reading && item.name != "practiceLogin" { b.clear_accounts() }
     if b.dirty { b.refresh() }
     b.act(item)
 }

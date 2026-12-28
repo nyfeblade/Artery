@@ -473,7 +473,7 @@ test "logins prefers the current document, exact origin and most recent approved
     ]
     let search = build_search(s,Library {},false,0)
     search.filter("  LoGiNs  ")
-    assert search.logins && search.order.len() == 6
+    assert search.logins && search.order.len() == 8
     assert search.result(0).command == "showExtension" && search.result(0).id == active && search.result(0).url == "13"
     assert search.result(1).id == same && search.result(1).hint == "Tab 2"
     assert search.result(2).id == recent && search.result(3).id == old
@@ -509,8 +509,9 @@ test "logins offers only live complete origins and explicit setup or Passwords c
     ]
     let search = build_search(s,Library {},false,4)
     search.filter("logins")
-    assert search.order.len() == 3 && search.result(0).command == "passwords"
+    assert search.order.len() == 5 && search.result(0).command == "passwords"
     assert search.result(1).command == "addExtension" && search.result(2).command == "previewLogins"
+    assert search.result(3).command == "openPractice" && search.result(4).command == "openPractice"
     search.filter("logins example")
     assert search.order.is_empty()
     search.scope = 0
@@ -565,6 +566,28 @@ test "the demo can submit only via an explicit action on an eligible site" {
                 }
             }
             assert offered == (mode == 0 && q == "demo login")
+        }
+    }
+}
+
+test "practice destinations are separate from submitting and never enter a fuzzy result" {
+    for mode in 0..5 {
+        let s = Chrome { mac_passwords:mode != 1,private_mode:mode == 2,sign_in:mode == 3,
+            recovery:if mode == 4 { 1 } else { 0 },practice_ticket:123,page:true }
+        let search = build_search(s,Library {},false,0)
+        for term in ["","login","login demo","login demos","demo login","logins","logins practice","example.org"] {
+            search.filter(term)
+            let count = 0u64
+            for i in 0..search.order.len() {
+                let row = search.result(i)
+                if row.command == "openPractice" {
+                    count += 1
+                    assert row.id == count && row.url.is_empty()
+                    assert row.detail == (if count == 1 { "the-internet.herokuapp.com" } else { "practice.expandtesting.com" })
+                }
+                if term != "demo login" { assert row.command != "practiceLogin" }
+            }
+            assert count == (if mode == 0 && (term == "logins" || term == "login demos") { 2u64 } else { 0u64 })
         }
     }
 }

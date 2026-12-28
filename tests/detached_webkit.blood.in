@@ -1299,12 +1299,29 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
     Apple.release(b)
     assert good
     std.sys.Stdio.eprintln("PASS isolated Keychain write / read / delete and passkey entitlement guard")
+    // Force overlapping requests, then retire an in-flight request.
+    // Even a late worker result must stay with its original queue.
+    assert Apple.main_thread() != 0
+    let canceled = start_lookup(.Personal)
+    canceled.retire()
+    let other = start_lookup(.Studio)
+    let limit = Apple.clock(8)+8000000000
+    while !other.ready() && Apple.clock(8) < limit { tick(loop_ref,app) }
+    assert other.ready()
+    assert other.take(.Personal).is_none() && other.take(.Internet).is_none()
+    let .Some(item) = other.take(.Studio) else { assert false; return }
+    assert read_string(item,64) == "synthetic-studio" && other.take(.Studio).is_none()
+    Apple.release(item)
+    other.retire()
+    std.sys.Stdio.eprintln("PASS background Keychain cancellation, concurrent account isolation and one-time consumption")
     for scenario in 0..9 {
         let choice = if scenario > 2 { 1u64 } else { scenario }
+        let job = start_lookup(preview_account(choice) ?? DemoAccount.Personal)
+        defer job.retire()
         let .Some(preview) = new_preview() else { assert false; return }
         let deadline = Apple.clock(8)+8000000000
-        while !preview.ready() && Apple.clock(8) < deadline { tick(loop_ref,app) }
-        assert preview.ready()
+        while (!preview.ready() || !job.ready()) && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        assert preview.ready() && job.ready()
         let mutation = match scenario {
             3 => "document.forms[0].action='https://other.invalid/session'",
             4 => "document.forms[0].elements[1].type='text'",
@@ -1323,9 +1340,9 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
             let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) && Apple.value(Cocoa { raw:value }) == 1
             set_associated_number(app,key,if ok { 1 } else { 2 })
         })
-        assert !preview.submit(3,reply)
-        let started = preview.submit(choice,reply)
-        if choice != 0 { assert !preview.submit(choice,reply) }
+        assert !preview.submit(3,job,reply)
+        let started = preview.submit(choice,job,reply)
+        if choice != 0 { assert !preview.submit(choice,job,reply) }
         objc.block_release(move reply)
         assert started == (choice != 0)
         if started {
