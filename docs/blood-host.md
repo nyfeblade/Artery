@@ -1,4 +1,4 @@
-# Artery Blood 0.81.0 for macOS
+# Artery Blood 0.82.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -128,7 +128,9 @@ If the destination is still loading, **⌘K**, **⌘L** and **⌘T** can take yo
 
 Look for **⌃⇥** beside the tab in ⌘K, type **last used tab**, or choose **Browse → Switch to Last Used Tab**. Pinning or moving the tab keeps it available. Closing it makes the next most recent open tab eligible. This list holds the last 32 distinct selections in this window. It starts fresh after a relaunch. The shortcut disappears from Browse when there is no recent destination.
 
-Put the cursor in a text box and switch to another tab. Open **⌘K**, find the original tab, press **Return** and keep typing. The first letters should land at the cursor, even when macOS delivers them together with Return. Escape from the palette returns to the current page.
+Put the cursor in a text box and switch to another tab or workspace. Open **⌘K**, find the original tab, press **Return** and keep typing. You can also press **⌘K** again and choose **Switch to Tab** or type `focus tab`. Escape from the palette returns to the current page.
+
+For a live page, Artery keeps focus in the palette until it has attached the selected page. It briefly holds keystrokes that arrive with Return or immediately afterward while WebKit regains focus. If you switch away and back during that check, Artery discards those keys. It also checks that the original web view still owns the document, even if a replacement has the same address.
 
 You can also type straight after **⇧⌘]** or **⇧⌘[** to continue in the next or previous tab’s editor. **⌘T** followed by text starts a query on a new tab. If you open **⌘K** partway through an address and change your mind, press Escape to return to the unfinished address.
 
@@ -411,6 +413,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.82 verification
+
+Artery Blood 0.82.0 (build 67) extends [switch and type](#switch-and-type) to live tabs in other workspaces and to the **Switch to Tab** action. The new [keyboard test](../tests/detached_keys.blood.in) first reproduced the missing workspace destination on 0.81.
+
+- Both [core runners](results/blood-host/0.82/core.log) passed 198 tests each. Filtering actions by `focus tab` keeps the selected tab and workspace and leaves the address query out of the match.
+- The [offscreen checks](results/blood-host/0.82/detached.log) ran the host command loop with detached WebKit views, synthetic key events and a stand-in for the window. Only the destination received a focus request. The first key-down and key-up stayed in order whether they arrived with Return or in the next poll.
+- While a simulated focus check was pending, a replaced view with the same tab ID, address and document number caused the held events to be discarded. Tests also covered navigation, a tab round trip, a mismatched workspace, an interrupted Return and overflow.
+- The [Apple Silicon build](results/blood-host/0.82/linkage.txt) passed local signature checks. No visible window was opened. Actual first responder timing and text insertion in a foreground web editor still need verification.
 
 ## 0.81 verification
 

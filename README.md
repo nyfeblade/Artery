@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.81.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.82.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -36,7 +36,7 @@ Open **⌘K** to sort tabs by domain or [close a group of tabs](docs/blood-host.
 
 Writing with a source open beside you? Select a passage on a Side Trip and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Your draft returns with a small quote and source preview. Choose **Copy** when you want both on the clipboard.
 
-Hold **⌘K** to open the palette once. Release and press it again to see actions for the selected result. If a tab switch leaves an editor waiting for focus, a [fresh browser shortcut](docs/blood-host.md#053-verification) can still start a query when that editor cannot accept input.
+Hold **⌘K** to open the palette once. Release and press it again to see actions for the selected result. Choose **Switch to Tab** or type `focus tab` to [return to an editor](docs/blood-host.md#switch-and-type) in another workspace. If a tab switch leaves an editor waiting for focus, a [fresh browser shortcut](docs/blood-host.md#053-verification) can still start a query when that editor cannot accept input.
 
 To pin a tab while staying on the page you’re reading, press **⌘K**, find the tab, press **⌘K** again and type `pin`. Press Return. The [action filter](docs/blood-host.md#searchable-actions) also understands `split`, `copy link` and `clone`. Escape returns to your original search and selection.
 

@@ -287,7 +287,13 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime
     // Code zero is reserved for a tab chosen in the palette or returning
     // from a Side Trip via Escape.
     let trip = associated_number(events,Apple.selector(c"arteryTripChoice")) != 0
-    if code == 0 && !trip && Apple.attached(events,Apple.selector(c"arteryPaletteChoice")).is_none() { return }
+    if code == 0 && !trip {
+        let .Some(choice) = Apple.attached(events,Apple.selector(c"arteryPaletteChoice")) else { return }
+        let .Some(owner) = Apple.attached(choice,Apple.selector(c"arteryInputOwner")) else { return }
+        let .Some(i) = b.index(b.active) else { return }
+        let epoch = Apple.selector(c"arteryFileEpoch")
+        if owner.raw != b.pages[i].observer.raw || associated_number(events,epoch) != associated_number(b.window,epoch) { return }
+    }
     let command = if code == 0 { "select" } else { b.keys[code-1].command.clone() }
     let step = step_shortcut(command) || command == "select"
     let app = Apple.app(Apple.application_class())

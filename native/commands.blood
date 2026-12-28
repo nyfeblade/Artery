@@ -233,7 +233,10 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
     } else if cmd == "switchSpace" || cmd == "selectSpaceTab" {
         if cmd == "selectSpaceTab" {
             let space = std.num.parse_u64(value) ?? 0
-            if !b.select_workspace_tab(space,id,frame) { return }
+            if !b.select_workspace_tab(space,id,frame) {
+                Apple.associate(b.window,Apple.selector(c"arteryPaletteBatch"),.None,1)
+                return
+            }
         } else if !b.switch_workspace(id,frame) { return }
         b.present()
         let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
@@ -538,7 +541,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         // Keep the field focused while exchanging the web views. Closing
         // the overlay then transfers focus directly to the selected tab.
         if switches_tab(cmd) {
-            tab_change(mut b,cmd,id)
+            if cmd == "selectSpaceTab" { b.workspace_command(cmd,r.id,r.value) }
+            else { tab_change(mut b,cmd,id) }
             b.overlay(false)
             return
         }
@@ -788,7 +792,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
 }
 
 priv fn switches_tab(cmd:str) -> bool {
-    cmd == "select" || cmd == "new" || cmd == "next" || cmd == "previous"
+    cmd == "select" || cmd == "selectSpaceTab" || cmd == "new" || cmd == "next" || cmd == "previous"
 }
 
 // Selection and a shortcut can arrive in one poll. Project any pending

@@ -382,3 +382,28 @@ test "keep a background editor live and release it from filtered keyboard action
     }
     scene.close()
 }
+
+test "focus tab action retains the original page and workspace without matching a private URL suffix" {
+    let w = restore([])
+    let url = "https://notes.test/read?hiddenfilter=1#part"
+    assert w.session.update(1,url,"Field journal")
+    for remote in [false,true] {
+        if remote { assert w.create_space("Work") == 2 }
+        let s = Chrome { session:w.session.clone(),page:true }
+        let p = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        p.search.filter("field journal")
+        p.more()
+        p.query.set("focus tab")
+        p.filter_actions()
+        assert p.count() == 1
+        let result = p.row(0)
+        assert result.id == 1 && result.url == url
+        assert result.workspace == (if remote { 1u64 } else { 0 })
+        assert result.command == (if remote { "selectSpaceTab" } else { "select" })
+        assert !result.detail.contains("hiddenfilter")
+        assert !p.quick_action(.NewTab) && !p.quick_action(.Beside) && !p.quick_action(.Background)
+        p.query.set("hiddenfilter")
+        p.filter_actions()
+        assert p.count() == 0
+    }
+}

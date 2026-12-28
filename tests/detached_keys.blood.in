@@ -32,7 +32,7 @@ pub fn key_forward(receiver:u64,_sel:u64,_message:u64) -> u64 {
     }
 }
 
-priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck } {
+priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck,ImeCheck } {
     let cls = Apple.subclass(Apple.base(),c"ArteryTestResponder",0)
     for sel in [c"firstResponder",c"attachedSheet",c"window"] {
         assert InputCheck.getter(cls,Apple.selector(sel),InputCheck.object_imp(),c"@@:")
@@ -41,6 +41,7 @@ priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck } {
         assert Apple.add_action(cls,Apple.selector(sel),InputCheck.flag_imp(),c"B@:")
     }
     assert InputCheck.forward(cls,Apple.selector(c"forwardingTargetForSelector:"),InputCheck.forward_imp(),c"@@::")
+    assert ImeCheck.add_focus(cls,Apple.selector(c"makeFirstResponder:"),ImeCheck.focus_imp(),c"B@:@")
     Apple.register(cls)
     cls
 }
@@ -182,7 +183,126 @@ priv fn type_palette(model:NativeWindow,app:Cocoa,cls:ObjcClass,query:str) needs
     }
 }
 
-priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+// Drive the production command loop with an offscreen NSView and a
+// responder stand-in. No NSWindow or event delivery to another app.
+priv fn check_switch_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa,remote:bool,scenario:str)
+    needs { Apple,InputCheck,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio } {
+    let b = keyboard_model(cls,2)
+    let original = b.root
+    defer Apple.release(original)
+    b.root = Apple.make(Apple.view_class())
+    Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    assert Apple.event_window(b.root).is_none()
+    if remote {
+        b.temporary = false
+        b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+            assert w.create_space("Work") == 2
+            assert w.session.update(w.session.active,"https://work.test/","Work")
+            w.session.active
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+        project_external_tab(b,"https://work.test/")
+    }
+    let i = b.make_view(1,b.frame())
+    let j = b.make_view(b.active,b.frame())
+    b.pages[i].committed = true
+    b.pages[i].address = "https://notes.test/live/1"
+    let doc = Apple.selector(c"arteryFileDocument")
+    set_associated_number(b.pages[i].observer,doc,7)
+    let query = "draft 1 f"
+    type_palette(b,app,cls,query)
+    replay_palette(mut b,app,query)
+    if scenario == "actions" {
+        show_palette(b.slot,b.handle,0)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            assert d.state.palette.row(0).title == "Switch to Tab"
+        }
+    }
+    b.palette_choice()
+    let .Some(choice) = Apple.attached(b.window,Apple.selector(c"arteryPaletteChoice")) else {
+        std.sys.Stdio.eprintln("Missing tab choice for remote=$remote scenario=$scenario")
+        assert false
+        return
+    }
+    let mode = apple_string("kCFRunLoopDefaultMode")
+    defer Apple.release(mode)
+    let enter = fixture_key(cls,b.window,10,"\r",36,0,false)
+    defer Apple.release(enter)
+    assert !queue_after_return(b.window,choice,enter,10,mode.raw)
+    if scenario == "interrupted" {
+        let tab = fixture_key(cls,b.window,10,"\t",48,0,false)
+        defer Apple.release(tab)
+        assert !queue_after_return(b.window,choice,tab,10,mode.raw)
+    }
+    let pairs = if scenario == "late" || scenario == "interrupted" { 0u64 } else if scenario == "overflow" { 65 } else { 1 }
+    for _ in 0..pairs {
+        for kind in [10u64,11u64] {
+            let ev = fixture_key(cls,b.window,kind,"a",0,0,false)
+            defer Apple.release(ev)
+            assert queue_after_return(b.window,choice,ev,kind,mode.raw)
+        }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].id == 1
+        if scenario == "wrong-space" { d.state.outbox[1].value = "3" }
+        if remote {
+            assert !palette_handoff(d.state.outbox,1,1,0)
+            assert !palette_handoff(d.state.outbox,1,1,2)
+        }
+    }
+    let focus = Apple.selector(c"arteryTestFocusCount")
+    set_associated_number(b.window,focus,0)
+    b.dirty = false
+    let previous = b.active
+    b.commands()
+    assert !b.covered && associated_number(b.window,focus) == 1
+    let refused = scenario == "wrong-space"
+    assert b.active == (if refused { previous } else { 1 })
+    let target = b.pages[if refused { j } else { i }].view
+    assert Apple.responder(b.window) is .Some(responder) && responder.raw == target.raw
+    assert Apple.event_window(b.pages[i].view).is_none() && Apple.event_window(b.pages[j].view).is_none()
+    let pending = Apple.selector(c"arteryPendingKeys")
+    assert Apple.attached(b.window,Apple.selector(c"arteryPaletteBatch")).is_none()
+    if refused || scenario == "overflow" || scenario == "interrupted" {
+        assert !b.defer_keys && Apple.attached(b.window,pending).is_none()
+    } else {
+        assert b.defer_keys
+        let .Some(held) = Apple.attached(b.window,pending) else { assert false; return }
+        if scenario == "late" {
+            assert Apple.count(held) == 0
+            hold_key(cls,b.window,menu,"a",0,0)
+        }
+        assert Apple.count(held) == 2 && Apple.event_type(Apple.at_index(held,0)) == 10 && Apple.event_type(Apple.at_index(held,1)) == 11
+        assert associated_number(held,doc) == 7 && associated_number(held,Apple.selector(c"arteryInputTab")) == 1
+        // Stand in for a focus query already in flight. A valid batch
+        // remains pending. None of these cases sends a key to the system.
+        set_associated_number(held,Apple.selector(c"arteryFocusTicket"),Apple.clock(8))
+        b.finish_input()
+        assert Apple.attached(b.window,pending) is .Some(waiting) && waiting.raw == held.raw
+        if scenario == "replacement" {
+            let .Some(old) = b.pages.try_remove(i) else { assert false; return }
+            old.retire()
+            let next = b.make_view(1,b.frame())
+            b.pages[next].address = "https://notes.test/live/1"
+            b.pages[next].committed = true
+            set_associated_number(b.pages[next].observer,doc,7)
+            Apple.attach(b.window,Apple.selector(c"firstResponder"),b.pages[next].view,1)
+        } else if scenario == "round-trip" {
+            b.active = previous
+            b.record_selection()
+            b.active = 1
+            b.record_selection()
+        } else { advance_document(b.pages[i].observer) }
+        b.finish_input()
+        assert Apple.attached(b.window,pending).is_none()
+    }
+    Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)
+    close_keyboard(move b)
+}
+
+priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
     let nav = Apple.selector(c"arteryNavigationItems")
@@ -190,6 +310,12 @@ priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,PaletteInput,LoadCheck,ui
     Apple.attach(app,nav,menu,1)
     defer Apple.associate(app,nav,.None,1)
     defer Apple.release(menu)
+    for remote in [true,false] {
+        for scenario in ["direct","actions","late"] { check_switch_keys(app,cls,menu,remote,scenario) }
+    }
+    std.sys.Stdio.eprintln("PASS local and workspace switches via Return and Actions focused only the selected editor and held the first key pair in either poll")
+    for scenario in ["wrong-space","interrupted","overflow","replacement","round-trip"] { check_switch_keys(app,cls,menu,true,scenario) }
+    std.sys.Stdio.eprintln("PASS workspace selection dropped input on wrong destination, interrupted Return, overflow, replaced WebKit view, tab round trip and navigation")
     for n in [2u64,10u64,100u64] {
         for query in ["draft 1 f","letter","doood"] {
             let model = keyboard_model(cls,n)
@@ -208,7 +334,7 @@ priv fn check_keys(app:Cocoa) needs { Apple,InputCheck,PaletteInput,LoadCheck,ui
                 d.scene.input_with(mut d.state,.Key { key:.Escape },draw_chrome,on_intent)
                 assert d.state.palette.query.value == query && d.state.palette.row(0).id == 1
                 d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
-                assert palette_handoff(d.state.outbox,1,1)
+                assert palette_handoff(d.state.outbox,1,1,0)
                 std.hot.box_put(model.slot,move d)
             }
             close_keyboard(move model)

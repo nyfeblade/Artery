@@ -77,11 +77,15 @@ priv fn queue_after_return(window:Cocoa,choice:Cocoa,event:Cocoa,kind:u64,mode:u
         let mode_key = Apple.selector(c"arteryPaletteMode")
         let .Some(original) = Apple.attached(batch,mode_key) else { return false }
         // Stop at a shortcut, another field or a different event loop.
-        if original.raw != mode || Apple.count(batch) >= 128 || enter || code == 48 || code == 53 ||
+        if original.raw != mode || enter || code == 48 || code == 53 ||
             (Apple.event_flags(event) & 0x9c0000) != 0 || !Apple.key(window) || Apple.sheet(window).is_some() ||
             Apple.modal(Apple.app(Apple.application_class())).is_some() {
             Apple.associate(batch,mode_key,.None,1)
             return false
+        }
+        if Apple.count(batch) >= 128 {
+            set_associated_number(batch,Apple.selector(c"arteryInputOverflow"),1)
+            return true
         }
         Apple.push(batch,event)
         return true
@@ -99,65 +103,81 @@ priv fn queue_after_return(window:Cocoa,choice:Cocoa,event:Cocoa,kind:u64,mode:u
     false
 }
 
-// Bind to the visible row, before AppKit takes the next batch. The
-// browser can receive a navigation callback inside that same poll.
-priv fn NativeWindow.tab_result(b:NativeWindow) -> u64 {
-    if !b.covered { return 0 }
-    std.hot.with_box<Desktop,u64>(b.slot) { d =>
+// Bind to the displayed result, including the nested Switch to Tab action.
+// Never buffer for an address, a split picker, or a page that must wake up.
+priv fn NativeWindow.tab_result(b:NativeWindow) -> (u64,u64) {
+    if !b.covered { return (0,0) }
+    std.hot.with_box<Desktop,(u64,u64)>(b.slot) { d =>
         let p = d.state.palette
-        if !(p.panel is .Search) || p.search.scope == 12 || p.cursor() >= p.count() { return 0 }
+        if !(p.panel is .Search) || p.search.scope == 12 || p.cursor() >= p.count() { return (0,0) }
         let row = p.row(p.cursor())
-        if row.command == "select" && b.index(row.id) is .Some(i) && row.url == b.pages[i].address {
-            row.id
-        } else { 0 }
+        let local = row.command == "select" && row.workspace == 0
+        let other = row.command == "selectSpaceTab" && row.workspace != 0 &&
+            !b.temporary && !d.state.private_mode && !d.state.sign_in
+        if (local || other) && !row.url.is_empty() && b.index(row.id) is .Some(i) && row.url == b.pages[i].address {
+            (row.id,row.workspace)
+        } else { (0,0) }
     }
 }
 
 pub fn NativeWindow.palette_choice(b:NativeWindow) needs { Apple } {
     let key = Apple.selector(c"arteryPaletteChoice")
     let tab = Apple.selector(c"arteryInputTab")
+    let space = Apple.selector(c"arteryInputSpace")
     let doc = Apple.selector(c"arteryFileDocument")
-    let id = b.tab_result()
-    let revision = if id != 0 && b.index(id) is .Some(i) {
+    let owner = Apple.selector(c"arteryInputOwner")
+    let (id,workspace) = b.tab_result()
+    let previous = Apple.attached(b.window,key)
+    if id != 0 && b.index(id) is .Some(i) {
         let page = b.pages[i]
-        if page.committed && !page.provisional && !page.failed && !Apple.loading(page.view) {
-            associated_number(page.observer,doc)
-        } else { 0 }
-    } else { 0 }
-    if Apple.attached(b.window,key) is .Some(previous) {
-        if associated_number(previous,tab) == id && associated_number(previous,doc) == revision { return }
-        Apple.associate(b.window,key,.None,1)
+        let revision = associated_number(page.observer,doc)
+        if revision != 0 && page.committed && !page.provisional && !page.failed && !Apple.loading(page.view) {
+            if previous is .Some(old) && associated_number(old,tab) == id && associated_number(old,space) == workspace &&
+                associated_number(old,doc) == revision && Apple.attached(old,owner) is .Some(original) &&
+                original.raw == page.observer.raw { return }
+            let choice = Apple.make(Apple.base())
+            set_associated_number(choice,tab,id)
+            set_associated_number(choice,space,workspace)
+            set_associated_number(choice,doc,revision)
+            // A rebuilt web view can have the same tab ID and document number.
+            Apple.attach(choice,owner,page.observer,1)
+            Apple.attach(b.window,key,choice,1)
+            Apple.release(choice)
+            return
+        }
     }
-    if revision == 0 { return }
-    let choice = Apple.make(Apple.base())
-    set_associated_number(choice,tab,id)
-    set_associated_number(choice,doc,revision)
-    Apple.attach(b.window,key,choice,1)
-    Apple.release(choice)
+    if previous.is_some() { Apple.associate(b.window,key,.None,1) }
 }
 
-// Only a successful switch matching the original row can receive text.
-// URL visits, new tabs, dismissed searches and other commands cannot.
-pub fn palette_handoff(items:Vec<Request>,highlighted:u64,active:u64) -> bool {
-    highlighted != 0 && highlighted == active && items.len() == 2 &&
-        items[0].name == "restoreFocus" && items[1].name == "select" && items[1].id == active
+// A local result cannot authorize a workspace jump, or vice versa.
+pub fn palette_handoff(items:Vec<Request>,highlighted:u64,active:u64,space:u64) -> bool {
+    if highlighted == 0 || highlighted != active || items.len() != 2 ||
+        items[0].name != "restoreFocus" || items[1].id != active { return false }
+    if space == 0 { return items[1].name == "select" }
+    items[1].name == "selectSpaceTab" && items[1].value == "$space"
 }
 
 pub fn NativeWindow.bind_palette(mut b:NativeWindow,items:Vec<Request>) needs { Apple } {
     let key = Apple.selector(c"arteryPaletteBatch")
     let .Some(batch) = Apple.attached(b.window,key) else { return }
     defer Apple.associate(b.window,key,.None,1)
-    if Apple.count(batch) == 0 { return }
+    if b.covered || associated_number(batch,Apple.selector(c"arteryInputOverflow")) != 0 { return }
+    // An empty batch may span one more poll only if no field change,
+    // shortcut or different event loop intervened after Return.
+    if Apple.count(batch) == 0 && Apple.attached(batch,Apple.selector(c"arteryPaletteMode")).is_none() { return }
     let .Some(choice) = Apple.attached(batch,Apple.selector(c"arteryPaletteChoice")) else { return }
     let tab = Apple.selector(c"arteryInputTab")
     let doc = Apple.selector(c"arteryFileDocument")
-    if !palette_handoff(items,associated_number(choice,tab),b.active) { return }
+    let space = associated_number(choice,Apple.selector(c"arteryInputSpace"))
+    if !palette_handoff(items,associated_number(choice,tab),b.active,space) { return }
     let pending = Apple.selector(c"arteryPendingKeys")
     if Apple.attached(b.window,pending).is_some() { return }
     set_associated_number(batch,tab,b.active)
     set_associated_number(batch,doc,associated_number(choice,doc))
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(batch,epoch,associated_number(b.window,epoch))
     Apple.attach(b.window,pending,batch,1)
-    // After leaving Blood UI, let WebKit process the focus transition.
-    // Drain one nonblocking poll with later keys still queued in order.
+    // Even when Return arrived alone, protect the first keys in the next
+    // nonblocking poll while WebKit is still processing its focus change.
     b.defer_keys = true
 }
