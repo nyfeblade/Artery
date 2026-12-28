@@ -57,9 +57,10 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let hint = v.style(ui.Style { color:.Some(t.tone(0.84)),font:ui.Font.sized(12.0,1) })
     let actions = !p.actions.is_empty()
     v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
+        v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 25 { "Bookmark name" }
         else if p.search.scope == 23 { "Filter tabs by title, site or folder" }
         else if p.search.scope == 20 { "Find a folder or type a new name" }
         else if p.search.scope == 22 { "Filter folder actions" }
@@ -127,6 +128,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.on_click(pick(.GroupDestination))
                 v.describe_click_label("Choose a folder for selected tabs")
             }
+        } else if p.search.scope == 25 {
+            let path = p.search.filing.origin
+            v.text_box("folder",if path.is_empty() { "Bookmarks" } else { folder_label(path) },.Fill,.Fixed(18.0),muted)
         } else if nested {
             let parent = p.search.result(p.search.cursor)
             v.text_box("target",parent.title,.Fill,.Fixed(16.0),muted)
@@ -173,6 +177,8 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 else if selected.command == "refreshLogin" || selected.command == "refreshLoginTab" || selected.command == "refreshPractice" { "Refresh" }
                 else if selected.command == "practiceLogin" { "Sign in" }
                 else if selected.command == "restoreBookmark" { "Restore" }
+                else if selected.command == "renameBookmark" { "Continue" }
+                else if selected.command == "saveBookmarkName" { "Save" }
                 else if selected.command == "fileBookmark" { "Choose folder" }
                 else if selected.command == "moveBookmark" { "Move" }
                 else if selected.command == "chooseProfileSite" { "Choose" }
@@ -258,6 +264,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
+                        else if p.search.scope == 25 { p.search.filing.name_message(p.query.value) }
                         else if p.search.scope == 24 { "No matching profiles" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
                         else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
@@ -270,7 +277,10 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if !p.query.value.is_empty() { "No matching results" }
                         else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }
-                    v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(rows_h) }) { mut v => v.text("none",message,muted) }
+                    v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(rows_h) }) { mut v =>
+                        v.text("none",message,muted)
+                        if p.search.scope == 25 { v.describe_live_polite() }
+                    }
                 } else {
                     // Fixed-height spacers preserve the full scroll range. Only
                     // declare one screen of rows and two spare rows per side.

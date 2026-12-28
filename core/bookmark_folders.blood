@@ -6,6 +6,8 @@ pub struct BookmarkFiling {
     url:str = ""
     title:str = ""
     origin:str = ""
+    ticket:u64 = 0
+    error:str = ""
 }
 
 @derive(std.Json)
@@ -48,17 +50,20 @@ pub fn Window.move_bookmark(mut w:Window,request:Request,mut cache:SavedRows) ->
         w.library.saved[i].folder = move old
         return false
     }
+    w.refresh_bookmark_row(i,request.id,mut cache)
+    true
+}
+
+// A move or rename preserves every position in the newest-first index.
+// Only advance an exact snapshot and always retire delayed commands.
+fn Window.refresh_bookmark_row(mut w:Window,i:u64,revision:u64,mut cache:SavedRows) {
     w.invalidate_bookmarks()
-    // The palette returned its newest-first rows when it dismissed. A
-    // folder move preserves every index. Only advance a matching snapshot,
-    // and always retire the original token, including for delayed commands.
     let count = w.library.saved.len()
     let pos = count-1-i
-    if cache.revision == request.id && cache.rows.len() == count && cache.rows[pos].url == change.url {
+    if cache.revision == revision && cache.rows.len() == count && cache.rows[pos].url == w.library.saved[i].url {
         cache.rows[pos] = link_choice(w.library.saved[i],2)
         cache.revision = w.bookmark_revision()
     } else { cache = SavedRows {} }
-    true
 }
 
 // Only project the immediate children. A 32-deep import must not expand

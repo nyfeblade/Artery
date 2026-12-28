@@ -198,6 +198,8 @@ Version 0.113.0 [expires sign-in actions across in-page navigation](blood-host.m
 
 Version 0.114.0 improves [multilingual command search](blood-host.md#search-in-different-languages) and reuses the existing bookmark order on the initial screen. [Offscreen measurements](blood-host.md#0114-verification) include 100 tab records and 10,000 bookmarks. Visible response, composition with a physical input method and equivalent accent encodings still need work.
 
+Version 0.115.0 adds [Rename Bookmark](blood-host.md#rename-a-bookmark) to the actions for a saved page. [Windowless checks](blood-host.md#0115-verification) cover canceling, stale edits, a restart and HTML exchange with 10,000 bookmarks. Verify native focus, text composition and VoiceOver with permission.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -167,6 +167,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
         if p.search.folders && p.search.saved.revision != 0 {
             p.actions.push(Choice { title:"Move to Folder…",symbol:"folder",command:"fileBookmark",
                 detail:if item.folder.is_empty() { "Bookmarks" } else { folder_label(item.folder) } })
+            p.actions.push(Choice { title:"Rename Bookmark…",symbol:"pencil",command:"renameBookmark" })
         }
         p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", id:p.search.saved.revision, url:item.url.clone() })
     } else if item.source == 3 {
@@ -245,6 +246,16 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         let .Some(filing) = s.tab_filing(selected.id) else { return }
         s.palette.search.filing_tab = move filing
         s.palette.open_destination(if name == "renameTabFolder" { 21 } else { 20 },"")
+        return
+    }
+    if name == "renameBookmark" {
+        if s.can_name_bookmark() { s.palette.begin_rename() }
+        return
+    }
+    if name == "saveBookmarkName" {
+        if s.can_name_bookmark() && s.palette.search.scope == 25 {
+            s.outbox.push(Request { name,id:selected.id,value:s.palette.query.value.trim().clone() })
+        }
         return
     }
     if name == "fileBookmark" { s.palette.file_bookmark(); return }

@@ -19,20 +19,29 @@ pub fn NativeWindow.move_bookmark(mut b:NativeWindow,r:Request) needs { Apple } 
 }
 
 pub fn NativeWindow.edit_bookmark(mut b:NativeWindow,r:Request) needs { Apple } {
-    if b.temporary || r.id == 0 { return }
+    let rename = r.name == "saveBookmarkName"
+    if b.temporary || r.id == 0 || (rename && !b.covered) { return }
     if b.books.phase is .Approved || b.books.phase is .Writing {
         b.notify("Finishing bookmark changes")
         return
     }
     let d = std.hot.box_take<Desktop>(b.slot)
     let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
-        w.edit_bookmark(mut d.state,r)
+        if rename { w.rename_bookmark(mut d.state,r) } else { w.edit_bookmark(mut d.state,r) }
     }
-    if changed { d.scene.invalidate() }
+    if changed || rename { d.scene.invalidate() }
     std.hot.box_put(b.slot,move d)
+    if rename && !changed { b.dirty = true; return }
     if !changed { b.notify("Bookmarks changed. Reopen Bookmarks and try again."); return }
     b.library_dirty = true
     b.library_menu_dirty = true
+    if rename {
+        set_associated_number(b.window,Apple.selector(c"arteryBookmarkRenamed"),1)
+        b.notify("Bookmark renamed")
+        b.notice_kind = 1
+        b.until = Apple.clock(8)+1600000000
+        return
+    }
     let removed = r.name == "unsave"
     b.notify(if removed { "Bookmark removed" } else { "Bookmark restored" })
     b.notice_kind = if removed { 6 } else { 1 }

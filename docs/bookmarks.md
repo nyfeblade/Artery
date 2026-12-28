@@ -4,6 +4,8 @@ In a regular window, choose **Library → Import Bookmarks…** or type **Import
 
 Find a page by typing a folder name, title, host or path into ⌘K. Use **⌥⌘B** to search saved pages alone. Artery uses the complete saved URL when you open the result. Its address label drops queries and fragments. Titles and folder names may still contain personal information.
 
+In the standalone Blood app you can [rename a bookmark](blood-host.md#rename-a-bookmark) after import. The next export includes your name for the page. Renaming a page keeps it in its original batch for **Undo Last Bookmark Import…**.
+
 **Library → Export Bookmarks…** saves a new HTML file. Choose an unused name. Anyone with access to that file may see full links with sensitive query strings or fragments. The export includes saved URLs, titles and folders. It excludes history, passwords, cookies, open tabs, site icons and private-window data.
 
 ## What changes on approval

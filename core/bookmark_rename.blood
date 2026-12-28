@@ -1,0 +1,84 @@
+namespace artery
+
+fn Chrome.can_name_bookmark(s:Chrome) -> bool {
+    s.bookmark_folders && !s.private_mode && !s.sign_in && !s.little && (s.palette.panel is .Search)
+}
+
+pub fn Palette.begin_rename(mut p:Palette) {
+    if p.actions.is_empty() || p.parents.is_empty() || !p.search.folders || p.search.saved.revision == 0 ||
+        (p.search.scope != 0 && p.search.scope != 2) || p.search.cursor >= p.search.order.len() { return }
+    let item = p.search.result(p.search.cursor).to_owned()
+    if item.source != 2 || item.url.is_empty() { return }
+    p.search.filing = BookmarkFiling { url:move item.url,title:move item.title,origin:move item.folder }
+    p.open_destination(25,"")
+    p.query.set(p.search.filing.title)
+    p.query.select_all()
+    p.search.filter(p.query.value)
+}
+
+fn BookmarkFiling.name_message(edit:BookmarkFiling,value:str) -> str {
+    if !edit.error.is_empty() { return edit.error.clone() }
+    let name = value.trim()
+    if name.is_empty() || name == edit.title { return "Enter a new name" }
+    if name.len() > 512 { return "Choose a shorter name (512 bytes maximum)" }
+    for c in value.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 8232 && c <= 8238) || (c >= 8294 && c <= 8297) {
+            return "Use one line without control characters"
+        }
+    }
+    ""
+}
+
+// The request carries a ticket for the displayed draft, never a destination
+// URL supplied by the caller. Replacing text or leaving the editor retires it.
+fn Search.bookmark_name_row(mut search:Search,value:str) {
+    search.filing.ticket = 0
+    search.filing.error = ""
+    if search.filing.url.is_empty() || !search.filing.name_message(value).is_empty() { return }
+    let id = std.sync.next_unique_id()
+    if id == 0 { id = std.sync.next_unique_id() }
+    search.filing.ticket = id
+    search.order.push(search.rows.len()+search.saved.rows.len())
+    search.rows.push(Choice { source:10,id,command:"saveBookmarkName",title:"Save name",
+        symbol:"checkmark",detail:search_detail(search.filing.url) })
+}
+
+priv fn Search.rename_error(mut search:Search,message:str) -> bool {
+    search.filing.error = message.clone()
+    search.filing.ticket = 0
+    search.order.clear()
+    false
+}
+
+pub fn Window.rename_bookmark(mut w:Window,mut s:Chrome,r:Request) -> bool {
+    if r.name != "saveBookmarkName" || r.id == 0 || !s.can_name_bookmark() || !s.palette.actions.is_empty() ||
+        s.palette.search.scope != 25 || s.palette.parents.len() < 2 || !s.palette.search.folders ||
+        r.id != s.palette.search.filing.ticket || r.value != s.palette.query.value.trim() ||
+        !s.palette.search.filing.name_message(s.palette.query.value).is_empty() { return false }
+    let revision = s.palette.search.saved.revision
+    if revision == 0 || revision != w.saved_revision {
+        return s.palette.search.rename_error("Bookmarks changed. Reopen Bookmarks to try again.")
+    }
+    let url = s.palette.search.filing.url.clone()
+    let .Some(i) = link_index(w.library.saved,url) else { return false }
+    let old = std.mem.replace(mut w.library.saved[i].title,r.value.clone())
+    if !bookmarks_fit(w.library.saved) {
+        w.library.saved[i].title = move old
+        return s.palette.search.rename_error("Bookmarks are full. Try a shorter name.")
+    }
+    w.refresh_bookmark_row(i,revision,mut s.palette.search.saved)
+    s.saved_cache = std.mem.replace(mut s.palette.search.saved,SavedRows {})
+    // Skip Actions and restore the original query, selection and undo stack.
+    // Rebuild its results just once, after the new index is in place.
+    let last = s.palette.parents.len()-1
+    let _ = s.palette.parents.try_remove(last)
+    let rev = s.palette.query.rev
+    s.palette.query = std.mem.replace(mut s.palette.parents[last-1].field,ui.TextField {})
+    s.palette.query.rev = rev+1
+    s.palette.search.scope = s.palette.parents[last-1].scope
+    s.palette.search.folder = s.palette.parents[last-1].folder.clone()
+    s.palette.search.cursor = s.palette.parents[last-1].cursor
+    let _ = s.palette.parents.try_remove(last-1)
+    w.refresh_bookmark_search(mut s,url)
+    true
+}

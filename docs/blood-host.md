@@ -1,4 +1,4 @@
-# Artery Blood 0.114.0 for macOS
+# Artery Blood 0.115.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -61,13 +61,23 @@ Click **Bookmarks** or press **⌥⌘B**. Open a folder with Return. Escape retu
 
 Queue Folder is available for folders of up to 100 saved pages including subfolders. For larger collections, open a smaller subfolder or queue individual pages. Folders belong to bookmarks and disappear when the last page leaves. The existing library supports up to 32 levels and 1,024 UTF-8 bytes per folder path. A slash in an imported name remains part of that name. Select that folder directly to file a page there. Moving an imported bookmark keeps it in its [import batch](#move-bookmarks) for undo.
 
+## Rename a bookmark
+
+[Edit in dark mode](results/blood-host/0.115/rename.png) · [Save in light mode](results/blood-host/0.115/save.png)
+
+Find a saved page in **Bookmarks** (⌥⌘B) or **⌘K**. With the bookmark selected, click **Actions** or press **⌘K**. Choose **Rename Bookmark…**. Type over the selected title, or move the caret to edit part of it. Press Return or click **Save name**. Escape cancels the edit and returns to Actions.
+
+Artery keeps your query and folder. If the new title still matches, the selection follows it. If it drops out of the results, search for the new title or the site. Artery changes the title without loading the page. It keeps the exact address, folder, position and import membership. The new title appears in [HTML exports](#move-bookmarks).
+
+Use a single line of up to 512 UTF-8 bytes. Spaces at the ends are trimmed. If the library changed while you were editing, reopen Bookmarks before trying again.
+
 ## Restore a removed bookmark
 
 In **Bookmarks** (⌥⌘B), select a page, press **⌘K** and choose **Remove Bookmark**. Artery keeps the current query and folder open. If a neighboring bookmark matches, it becomes the selection. Click **Undo removal** to bring the page back and select it. You can undo even after removing the last page in a folder. **⌘Z** still edits the search text.
 
 On a page, remove the bookmark with **⌘D** or the bookmark button. Click **Undo** in the five-second notice. After the notice fades, choose **Library → Restore Removed Bookmark** or search for **Restore Removed Bookmark** in **⌘K**. Restoring puts the title, exact address, folder, original position and import membership back without loading the page. Repeat to recover earlier removals, newest first.
 
-Up to 25 consecutive removals stay in memory in that regular window. Saving another bookmark, moving one, applying an import or undoing an import starts a new sequence. Closing the window, clearing history or clearing visits for a site in the sequence discards it. The existing [Undo Last Bookmark Import](#move-bookmarks) command is separate and survives restart.
+Up to 25 consecutive removals stay in memory in that regular window. Saving another bookmark, moving or renaming one, applying an import or undoing an import starts a new sequence. Closing the window, clearing history or clearing visits for a site in the sequence discards it. The existing [Undo Last Bookmark Import](#move-bookmarks) command is separate and survives restart.
 
 ## Browser profiles
 
@@ -2143,3 +2153,12 @@ Run `scripts/bench-checkpoint.sh --multilingual`. Both release binaries used Blo
 First opens include building the index. Across 12 launches the median English open went from 2.984 to 2.850 ms. The mixed library took longer, rising from 2.501 to 2.875 ms. Its first query was Japanese. The slowest initial English open rose to 5.662 ms. Repeat searches improved overall, with individual outliers including an 8.234 ms French search.
 
 [Both test runners](results/blood-host/0.114/core.log) passed 300 tests each. The 17 helpers, public C interface comparison and [detached WebKit checks](results/blood-host/0.114/detached.log) passed. Two existing copy-size advisories remain for the login worker and its keys. The [standalone host](results/blood-host/0.114/linkage.txt) uses system WebKit. No visible window, live input method or personal data was used.
+
+## 0.115 verification
+
+Artery Blood 0.115.0 (build 100) adds [Rename Bookmark](#rename-a-bookmark). The [editor](../core/bookmark_rename.blood) binds each save to the active draft and the current library revision. A successful edit refreshes one cached row and runs the previous search again. Moving or renaming a bookmark ends the current chain of removal undos. The separate import undo still recognizes the page.
+
+- [Core and helper checks](results/blood-host/0.115/core.log) passed on Blood 0.0.26 with 303 tests per runner, 17 Python tests, the public C interface comparison and compiled WebKit blocking rules. Two existing lint advisories cover the size of the login worker and key structs.
+- [Editor tests](../core/bookmark_rename_tests.blood) exercise selected text, keyboard input, canceling, a pointer save, filtered results, private and temporary contexts, delayed commands, hidden URL parameters and the 512-byte boundary.
+- [371 detached checks](results/blood-host/0.115/detached.log) include a synthetic profile with 10,000 bookmarks. A title containing Japanese text, angle brackets, quotes and an ampersand survived reopening the profile and an HTML round trip. The original link retained both query parameters and its fragment. The profile retained the nested folder and membership in the last import.
+- [Executable details](results/blood-host/0.115/linkage.txt) record the Apple Silicon binary and system frameworks. Both screenshots above use the headless Blood renderer. Physical keyboard, mouse, input method and VoiceOver checks still need an approved session.

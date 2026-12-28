@@ -1,0 +1,132 @@
+namespace artery
+
+test "rename a bookmark from filtered Actions, cancel and save in a nested folder" {
+    let w = restore([])
+    let s = Chrome { bookmark_folders:true,session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    for i in 0..265 {
+        w.library.saved.push(Link { url:"https://journal.test/$i?view=one#résumé",title:"Paper $i",
+            folder:"Library\nデザイン",imported:true })
+    }
+    let before = std.json.encode(w.library)
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    for _ in 0..2 {
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    }
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"paper" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    let revision = s.palette.search.saved.revision
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"rename" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "renameBookmark"
+    for attempt in 0..2 {
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.search.scope == 25 && s.palette.query.selected() == "Paper 263" && s.palette.count() == 0
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        scene.input_with(mut s,.Commit { text:"  Paper & 紙  " },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 1 && s.palette.row(0).detail == "journal.test/263"
+        assert !s.palette.quick_action(.NewTab) && !s.palette.quick_action(.Background)
+        if attempt == 0 {
+            scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert s.palette.query.value == "rename" && s.palette.row(0).command == "renameBookmark"
+            assert s.outbox.is_empty() && std.json.encode(w.library) == before
+        }
+    }
+    let root = ui.key("window").child("palette").child("position").child("panel")
+    let .Some(save) = scene.rect_of(root.child("footer").child("choose")) else { assert false; return }
+    let x = save.x+save.w/2.0
+    let y = save.y+save.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].value == "Paper & 紙"
+    let request = s.outbox[0].clone()
+    assert w.rename_bookmark(mut s,request) && !w.rename_bookmark(mut s,request)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.eph.focus == palette_id() && s.palette.query.value == "paper" && s.palette.count() == 265
+    assert s.palette.search.folder == "Library\nデザイン" && s.palette.parents.len() == 2
+    assert s.palette.row(s.palette.cursor()).title == "Paper & 紙" && s.palette.search.saved.revision != revision
+    assert s.palette.search.saved.rows[1].title == "Paper & 紙" && s.palette.search.saved.revision == w.saved_revision
+    assert w.library.plan_removal().rows.len() == 265
+    w.library.saved[263].title = "Paper 263"
+    assert std.json.encode(w.library) == before
+}
+
+priv fn name_draft(mut p:Palette,text:str) -> Request {
+    p.query.set(text)
+    p.search.filter(p.query.value)
+    assert p.count() == 1
+    Request { name:"saveBookmarkName",id:p.row(0).id,value:text.clone() }
+}
+
+test "bookmark rename rejects stale, cross-window and replacement drafts without navigating" {
+    let w = restore([])
+    let s = Chrome { bookmark_folders:true }
+    w.library.saved.push(Link { url:"https://quartz.test/here?hide=1#part",title:"Zeroth" })
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    s.palette.query.set("zeroth")
+    s.palette.search.filter(s.palette.query.value)
+    assert s.palette.row(0).source == 2
+    s.palette.more()
+    s.palette.begin_rename()
+    let old = name_draft(mut s.palette,"Revised")
+    let _ = name_draft(mut s.palette,"Another")
+    let next = name_draft(mut s.palette,"Revised")
+    assert !w.rename_bookmark(mut s,old)
+    assert s.palette.ascend()
+    assert !w.rename_bookmark(mut s,next)
+    s.palette.begin_rename()
+    let r = name_draft(mut s.palette,"Revised")
+    assert !w.rename_bookmark(mut s,next)
+    s.private_mode = true
+    assert !w.rename_bookmark(mut s,r)
+    s.private_mode = false
+    s.little = true
+    assert !w.rename_bookmark(mut s,r)
+    s.little = false
+    s.sign_in = true
+    assert !w.rename_bookmark(mut s,r)
+    s.sign_in = false
+    assert !w.rename_bookmark(mut s,Request { name:r.name.clone(),id:r.id,value:"Forged" })
+    assert w.rename_bookmark(mut s,r) && s.palette.search.scope == 0 && s.palette.query.value == "zeroth"
+    for i in 0..s.palette.count() { assert s.palette.row(i).source != 2 }
+    s.palette.query.set("revised")
+    s.palette.search.filter("revised")
+    assert s.palette.row(0).title == "Revised"
+    s.palette.more()
+    s.palette.begin_rename()
+    let pending = name_draft(mut s.palette,"Outdated")
+    w.invalidate_bookmarks()
+    assert !w.rename_bookmark(mut s,pending) && w.library.saved[0].title == "Revised"
+    assert !s.palette.search.filing.error.is_empty() && s.palette.count() == 0 && s.outbox.is_empty()
+}
+
+test "bookmark names keep URL parameters out of the field and reject invalid input without truncation" {
+    let w = restore([])
+    let s = Chrome { bookmark_folders:true }
+    let url = "https://book.test/item?token=secret#part"
+    w.library.saved.push(Link { url:url.clone(),title:url.clone() })
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    s.palette.more()
+    s.palette.begin_rename()
+    assert s.palette.query.selected() == "book.test/item"
+    let limit = ""
+    for _ in 0..256 { limit.push("é") }
+    for invalid in ["", "    ", " book.test/item ", "a\tb", "one\ntwo", "ab\u{202e}c", "${limit}é"] {
+        s.palette.search.filter(invalid)
+        assert s.palette.count() == 0 && !s.palette.search.filing.name_message(invalid).is_empty()
+    }
+    let r = name_draft(mut s.palette,limit)
+    assert w.rename_bookmark(mut s,r)
+    assert w.library.saved[0].title.len() == 512 && w.library.saved[0].url == url
+}

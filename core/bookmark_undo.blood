@@ -85,7 +85,6 @@ pub fn Chrome.can_edit_bookmark(s:Chrome) -> bool {
 pub fn Window.edit_bookmark(mut w:Window,mut s:Chrome,r:Request) -> bool {
     if !s.can_edit_bookmark() { return false }
     let open = s.palette.panel is .Search
-    let scope = s.palette.search.scope
     let neighbor = if open && r.name == "unsave" { s.palette.search.adjacent_bookmark(r.value) } else { "" }
     let cache = if open { std.mem.replace(mut s.palette.search.saved,SavedRows {}) }
         else { std.mem.replace(mut s.saved_cache,SavedRows {}) }
@@ -99,24 +98,28 @@ pub fn Window.edit_bookmark(mut w:Window,mut s:Chrome,r:Request) -> bool {
     if !cache.rows.is_empty() { cache.revision = w.bookmark_revision() }
     s.saved_cache = move cache
     s.bookmark_ticket = w.bookmark_ticket
-    if open {
-        let cursor = s.palette.search.cursor
-        let folder = s.palette.search.folder.clone()
-        let query = s.palette.query.value.clone()
-        let next = w.search_at(mut s,scope,folder,query)
-        if !next.order.is_empty() {
-            next.cursor = std.num.min(cursor,next.order.len()-1)
-            let url = restored ?? neighbor
-            if !url.is_empty() {
-                for i in 0..next.order.len() {
-                    let row = next.result(i)
-                    if row.source == 2 && row.url == url { next.cursor = i; break }
-                }
+    if open { w.refresh_bookmark_search(mut s,restored ?? neighbor) }
+    true
+}
+
+// Keep the result by identity when a change affects ranking. If a page
+// no longer matches, stay as close to the original position as possible.
+fn Window.refresh_bookmark_search(mut w:Window,mut s:Chrome,url:str) {
+    let scope = s.palette.search.scope
+    let cursor = s.palette.search.cursor
+    let folder = s.palette.search.folder.clone()
+    let query = s.palette.query.value.clone()
+    let next = w.search_at(mut s,scope,folder,query)
+    if !next.order.is_empty() {
+        next.cursor = std.num.min(cursor,next.order.len()-1)
+        if !url.is_empty() {
+            for i in 0..next.order.len() {
+                let row = next.result(i)
+                if row.source == 2 && row.url == url { next.cursor = i; break }
             }
         }
-        s.palette.search = move next
-        s.palette.reveal = true
-        s.palette.bookmark_feedback = w.bookmark_ticket != 0
     }
-    true
+    s.palette.search = move next
+    s.palette.reveal = true
+    s.palette.bookmark_feedback = w.bookmark_ticket != 0
 }

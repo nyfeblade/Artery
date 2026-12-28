@@ -14,6 +14,7 @@ pub fn scope_name(scope: u64) -> str {
         22 => "Tab Folder",
         23 => "Group Tabs",
         24 => "Open in Profile",
+        25 => "Rename Bookmark",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -235,6 +236,11 @@ pub fn Search.filter(mut search: Search, value: str) {
         if search.engine is .Some(id) { search.engines(input,id) }
         return
     }
+    if search.scope == 25 {
+        search.previous = ""
+        search.bookmark_name_row(value)
+        return
+    }
     if search.scope == 24 {
         search.previous = ""
         search.profile_site_rows(input)
@@ -414,7 +420,7 @@ priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
 fn link_choice(item:Link,source:u64) -> Choice {
     let saved = source == 2
     let clean = search_detail(item.url)
-    let title = if item.title.is_empty() { clean.clone() } else { item.title.clone() }
+    let title = if item.title.is_empty() || (saved && item.title == item.url) { clean.clone() } else { item.title.clone() }
     // Breadcrumb separators are always “›” and “·”. Check the original
     // text once so those marks alone never require Unicode folding.
     let ascii = std.text.is_ascii(clean) && std.text.is_ascii(item.folder)
