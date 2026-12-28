@@ -1,0 +1,101 @@
+namespace artery
+
+@derive(Copy)
+pub enum TabCloseKind { Duplicates, Others, Below }
+
+// Bind the gesture to the original layout and the exact URLs considered.
+// An unvisited tab stays cold. A live page needs a clean WebKit result.
+// The host counts an unfinished New Tab as live but never approves it.
+pub struct TabClosePlan {
+    kind: TabCloseKind
+    space: u64
+    active: u64
+    revision: u64
+    targets: Map<u64,str>
+    live: Set<u64>
+}
+
+priv fn Session.duplicates(s: Session, linked: Set<u64>) -> Map<u64,str> {
+    let kept = Set.new<str>()
+    for tab in s.tabs {
+        if (tab.pinned || tab.id == s.active) && !tab.url.is_empty() {
+            let _ = kept.insert(tab.url.clone())
+        }
+    }
+    let targets = Map.new<u64,str>()
+    for tab in s.tabs {
+        if tab.pinned || tab.id == s.active || tab.url.is_empty() { continue }
+        if !kept.insert(tab.url.clone()) && !linked.contains(tab.id) {
+            targets.insert(tab.id,tab.url.clone())
+        }
+    }
+    move targets
+}
+
+pub fn Session.duplicate_tab_count(s: Session) -> u64 {
+    s.duplicates(Set.new<u64>()).len()
+}
+
+priv fn Window.close_targets(w: Window, kind: TabCloseKind) -> Map<u64,str> {
+    let linked = Set.new<u64>()
+    for pair in w.pairs {
+        let _ = linked.insert(pair.left)
+        let _ = linked.insert(pair.right)
+    }
+    for shelf in w.shelves {
+        let _ = linked.insert(shelf.home)
+        for id in shelf.items { let _ = linked.insert(id) }
+    }
+    if kind is .Duplicates { return w.session.duplicates(linked) }
+    let targets = Map.new<u64,str>()
+    let below = false
+    for tab in w.session.tabs {
+        if tab.id == w.session.active { below = true; continue }
+        if tab.pinned || linked.contains(tab.id) || (kind is .Below && !below) { continue }
+        targets.insert(tab.id,tab.url.clone())
+    }
+    move targets
+}
+
+pub fn Window.plan_tab_close(w: Window, kind: TabCloseKind, move live: Set<u64>) -> TabClosePlan {
+    TabClosePlan { kind,space:w.space_id,active:w.session.active,revision:w.tabs_revision,
+        targets:w.close_targets(kind),live:move live }
+}
+
+pub fn Window.apply_tab_close(mut w: Window, plan: TabClosePlan, live: Set<u64>, clean: Set<u64>) -> Vec<u64> {
+    if plan.space != w.space_id || plan.active != w.session.active || w.session.index(plan.active).is_none() ||
+        plan.revision != w.tabs_revision || plan.targets.len() == 0 { return [] }
+    let current = w.close_targets(plan.kind)
+    let approved = Set.new<u64>()
+    for tab in w.session.tabs {
+        let id = tab.id
+        let .Some(url) = plan.targets.get_view(id) else { continue }
+        if tab.url != url || !current.contains(id) || plan.live.contains(id) != live.contains(id) { continue }
+        if live.contains(id) && !clean.contains(id) { continue }
+        let _ = approved.insert(id)
+    }
+    if approved.len() == 0 { return [] }
+    w.record_rewind(match plan.kind {
+        .Others => "close other tabs",
+        .Below => "close tabs below",
+        .Duplicates => "close duplicate tabs"
+    })
+
+    // Compact once, even if clean and protected tabs alternate. Preserve
+    // the previous right-to-left close order for Reopen Closed Tab.
+    let tabs = move w.session.tabs
+    w.session.tabs = []
+    let recent:Vec<Tab> = []
+    let removed:Vec<u64> = []
+    for tab in move tabs {
+        if !approved.contains(tab.id) { w.session.tabs.push(move tab); continue }
+        removed.push(tab.id)
+        if !tab.url.is_empty() && recent.len() < 25 { recent.push(move tab) }
+    }
+    while !recent.is_empty() {
+        if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+        if recent.try_remove(recent.len()-1) is .Some(tab) { w.closed.push(move tab) }
+    }
+    w.tabs_revision += 1
+    move removed
+}

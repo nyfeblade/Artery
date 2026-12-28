@@ -104,14 +104,23 @@ priv fn NativeWindow.set_pin_home(mut b:NativeWindow,id:u64) needs { Apple } {
 }
 
 pub fn NativeWindow.retire_ids(mut b:NativeWindow,ids:Vec<u64>) needs { Apple } {
-    for id in ids {
-        b.warm.forget(id)
-        if b.mounted_left == id { b.mounted_left = 0 }
-        if b.mounted_right == id { b.mounted_right = 0 }
-        if b.index(id) is .Some(i) {
-            if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
-            if b.pages.try_remove(i) is .Some(old) { old.retire(); b.live_changed = true }
-        }
+    if ids.is_empty() { return }
+    let retired = Set.new<u64>()
+    for id in ids { let _ = retired.insert(id) }
+    if retired.contains(b.mounted_left) { b.mounted_left = 0 }
+    if retired.contains(b.mounted_right) { b.mounted_right = 0 }
+    let warm = move b.warm.rows
+    b.warm.rows = []
+    for row in warm { if !retired.contains(row.id) { b.warm.rows.push(row) } }
+    // Most tabs can be dormant. Walk the views once, even for a large
+    // removal, keeping the order and identity of all surviving views.
+    let pages = move b.pages
+    b.pages = []
+    for page in move pages {
+        if !retired.contains(page.id) { b.pages.push(move page); continue }
+        if page.capture.devices != 0 { b.devices_dirty = true }
+        page.retire()
+        b.live_changed = true
     }
 }
 
@@ -144,20 +153,6 @@ priv fn NativeWindow.apply_rewind(mut b:NativeWindow) needs { Apple } {
     if n == 0 { b.notify("Rewound $label") }
     else if n == 1 { b.notify("Rewound $label · 1 tab will reload") }
     else { b.notify("Rewound $label · $n tabs will reload") }
-}
-
-priv fn NativeWindow.close_group(mut b:NativeWindow,below:bool,id:u64) needs { Apple } {
-    let w = std.hot.box_take<Window>(b.handle)
-    let closed = if below { w.close_tabs_below(id) } else { w.close_other_tabs(id) }
-    let active = w.session.active
-    std.hot.box_put(b.handle,move w)
-    if closed.is_empty() { return }
-    let count = closed.len()
-    b.active = active
-    b.retire_ids(closed)
-    b.pair_dirty = true
-    b.resume_page()
-    b.notify(if count == 1 { "Closed 1 tab" } else { "Closed $count tabs" })
 }
 
 priv fn NativeWindow.reorder_tab(mut b:NativeWindow,id:u64,earlier:bool) {
@@ -646,9 +641,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "rewind" {
         b.apply_rewind()
     } else if cmd == "closeOthers" || cmd == "closeBelow" {
-        b.close_group(cmd == "closeBelow",id)
+        b.close_group(if cmd == "closeBelow" { .Below } else { .Others },id)
     } else if cmd == "closeDuplicates" {
-        b.close_duplicates()
+        b.close_group(.Duplicates,id)
     } else if cmd == "sortTabsDomain" {
         let _ = b.sort_tabs_domain()
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {

@@ -1,0 +1,42 @@
+namespace artery
+extern service BenchClock {
+    fn now(code:u32) -> u64 = "clock_gettime_nsec_np"
+}
+
+// Each pair is one original and one dormant duplicate. Measure the whole
+// selection and commit, including the Rewind snapshot and closed history.
+fn measure_cleanup(n:u64,old:bool) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    for i in 0..n {
+        let x = 100000+i/2
+        if i > 0 { let _ = w.session.open(true) }
+        w.session.tabs[i].url = "https://site$x.example.test/docs?id=$x"
+    }
+    let none = Set.new<u64>()
+    let t = BenchClock.now(8)
+    let removed = if old {
+        let plan = w.plan_duplicates(Set.new<u64>())
+        w.close_duplicate_tabs(plan,none,none)
+    } else {
+        let plan = w.plan_tab_close(.Duplicates,Set.new<u64>())
+        w.apply_tab_close(plan,none,none)
+    }
+    let ns = BenchClock.now(8)-t
+    assert removed.len() == n/2 && w.rewind_stack.len() == 1 && w.session.active == 1
+    for i in 0..(n/2) { assert w.session.tabs[i].id == 2*i+1 }
+    assert w.closed.len() == std.num.min(25u64,n/2)
+    assert w.closed[w.closed.len()-1].id == 2
+    std.sys.Stdio.eprintln("$n $old $ns")
+}
+pub fn main() needs { std.sys.Stdio } {
+    provide { std.Unsafe } {
+        provide { BenchClock } {
+            for n in [100u64,1000u64,10000u64] {
+                for k in 0..8 {
+                    measure_cleanup(n,k%2==0)
+                    measure_cleanup(n,k%2!=0)
+                }
+            }
+        }
+    }
+}

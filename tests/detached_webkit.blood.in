@@ -219,11 +219,12 @@ priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
     // Close other tabs and open an unrelated tab so rewind exercises both
     // retirement of newer tabs and lazy restoration of closed tabs.
     let closed = std.hot.with_box_mut<Window,Vec<u64>>(b.handle) { mut win =>
-        let gone = win.close_other_tabs(1)
+        let plan = win.plan_tab_close(.Others,Set.new<u64>())
+        let gone = win.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>())
         let _ = win.session.open(true)
         gone
     }
-    assert closed.len() == 2
+    assert closed.len() == 1 && closed[0] == three
     b.retire_ids(closed)
     let .Some(out) = b.rewind_window(frame) else { assert false; return }
     assert out.label == "close other tabs" && out.reloaded == 2 && out.retired.len() == 1
@@ -244,10 +245,13 @@ priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
 
 // Detached views use an association owner instead of a numbered NSWindow.
 priv fn send_detached_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
-    for probe in b.sleep.probes {
-        let obs = probe.observer
+    for i in 0..b.sleep.probes.len() {
+        let probe = b.sleep.probes[i]
+        let tab_id = probe.id
+        let owner = Apple.retain(b.window)
         let reply = Apple.object_error_handler({ value,error =>
-            let _ = receive_sleep_result(obs,ticket,value,error)
+            let _ = accept_tab_reply(owner,ticket,i,tab_id,value,error)
+            Apple.release(owner)
         })
         probe_sleep_view(Cocoa { raw:probe.view },probe.address,reply)
         objc.block_release(move reply)
@@ -1142,13 +1146,13 @@ priv fn check_duplicate_safety(app:Cocoa,loop_ref:Cocoa,base:str)
     let first_obs = b.pages[0].observer
     let clean = Apple.number(Apple.number_class(),0)
     // The deadline also applies if WebKit replies before the host polls again.
-    let late = b.prepare_duplicates(Apple.clock(8)-600000000)
+    let late = b.prepare_tab_close(.Duplicates,b.active,Apple.clock(8)-600000000)
     assert late != 0 && !receive_sleep_result(first_obs,late,clean.raw,0)
     let _ = b.poll_sleep(Apple.clock(8))
     assert b.pages.len() == 6 && b.sleep.ticket == 0
-    let expired = b.prepare_duplicates(Apple.clock(8))
+    let expired = b.prepare_tab_close(.Duplicates,b.active,Apple.clock(8))
     assert expired != 0 && b.sleep.probes.len() == 6
-    assert b.prepare_sleep(Apple.clock(8)) == 0 && b.prepare_duplicates(Apple.clock(8)) == 0
+    assert b.prepare_sleep(Apple.clock(8)) == 0 && b.prepare_tab_close(.Duplicates,b.active,Apple.clock(8)) == 0
     // A clean reply for a document replaced during the check has no authority.
     assert receive_sleep_result(first_obs,expired,clean.raw,0)
     advance_document(first_obs)
@@ -1158,7 +1162,7 @@ priv fn check_duplicate_safety(app:Cocoa,loop_ref:Cocoa,base:str)
     assert !receive_sleep_result(b.pages[1].observer,expired,clean.raw,0)
     assert std.hot.with_box<Window,bool>(b.handle) { model => model.rewind_stack.is_empty() && model.closed.is_empty() }
 
-    let ticket = b.prepare_duplicates(Apple.clock(8))
+    let ticket = b.prepare_tab_close(.Duplicates,b.active,Apple.clock(8))
     assert ticket != 0 && !receive_sleep_result(first_obs,expired,clean.raw,0)
     send_detached_checks(b,ticket)
     while b.sleep.ticket != 0 {
@@ -1179,6 +1183,103 @@ priv fn check_duplicate_safety(app:Cocoa,loop_ref:Cocoa,base:str)
     assert std.hot.with_box<Window,bool>(b.handle) { model => model.session.tabs.len() == 13 }
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Duplicate cleanup closed only the clean copy, kept draft, media, rich editor, frame and password page, ignored stale and missing replies, and rewound without loads")
+}
+
+// Three unloaded originals sit above the anchor. Below it are three live
+// copies, a parked New Tab draft, an empty tab and an unvisited link.
+priv fn check_group_cleanup(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let stages = ["shadow-clean","shadow-dirty","shadow-closed"]
+    for kind in [TabCloseKind.Below,TabCloseKind.Others,TabCloseKind.Duplicates] {
+        let w = restore([])
+        for i in 0..3 {
+            let stage = stages[i]
+            let id = if i == 0 { 1u64 } else { w.session.open(true) }
+            assert w.session.update(id,"$base/$stage","Original")
+        }
+        let anchor = w.session.open(false)
+        for stage in stages {
+            let id = w.session.open(true)
+            assert w.session.update(id,"$base/$stage","Copy")
+        }
+        let draft = w.session.open(true)
+        let blank = w.session.open(true)
+        let cold = w.session.open(true)
+        assert w.session.update(cold,"$base/rewind-idle","Unvisited")
+        let b = detached_model(std.hot.box_new(move w),kind is .Others)
+        b.active = anchor
+        b.record_selection()
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.session.active = draft
+            d.state.home_field.value = "synthetic search"
+            d.park_draft()
+            d.state.session.active = anchor
+            assert d.drafts.len() == 1
+        }
+        let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+        for i in 0..3 {
+            let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+            let observer = listener(b.target)
+            configure_page(view,observer)
+            let page = Surface { id:anchor+i+1,view,observer,committed:true }
+            page.watch(true)
+            b.pages.push(move page)
+            read_fixture(app,loop_ref,view,base,stages[i])
+            let _ = b.pages[i].refresh(b.handle)
+            let mask = read_sleep_mask(app,loop_ref,view,observer,b.pages[i].address)
+            let expected = if i == 0 { 0u64 } else if i == 1 { 1u64 } else { 4u64 }
+            if mask != expected { std.sys.Stdio.eprintln("Wrong editor result at $i, got $mask") }
+            assert mask == expected
+        }
+        let editor = b.pages[1].view
+        assert b.prepare_tab_close(kind,1,Apple.clock(8)) == 0
+        let stale = b.prepare_tab_close(kind,anchor,Apple.clock(8))
+        assert stale != 0 && b.sleep.probes.len() == 3
+        let zero = Apple.number(Apple.number_class(),0)
+        assert !accept_tab_reply(b.window,stale,3,5,zero.raw,0)
+        assert !accept_tab_reply(b.window,stale,0,6,zero.raw,0)
+        assert accept_tab_reply(b.window,stale,0,5,zero.raw,0)
+        assert !accept_tab_reply(b.window,stale,0,5,zero.raw,0)
+        // Switching away and immediately back still invalidates this check.
+        b.active = 1
+        b.record_selection()
+        b.active = anchor
+        b.record_selection()
+        let _ = b.poll_sleep(Apple.clock(8))
+        assert b.sleep.ticket == 0 && b.pages.len() == 3
+        assert !receive_sleep_result(b.pages[0].observer,stale,Apple.number(Apple.number_class(),0).raw,0)
+        assert std.hot.with_box<Window,bool>(b.handle) { model =>
+            model.session.tabs.len() == 10 && model.rewind_stack.is_empty() && model.closed.is_empty()
+        }
+        let ticket = b.prepare_tab_close(kind,anchor,Apple.clock(8))
+        assert ticket != 0 && b.prepare_tab_close(.Others,anchor,Apple.clock(8)) == 0
+        send_detached_checks(b,ticket)
+        while b.sleep.ticket != 0 {
+            tick(loop_ref,app)
+            let _ = b.poll_sleep(Apple.clock(8))
+        }
+        let dup = kind is .Duplicates
+        let others = kind is .Others
+        assert b.pages.len() == 2 && b.pages[0].view.raw == editor.raw && b.index(5).is_none()
+        assert std.hot.with_box<Window,bool>(b.handle) { model =>
+            model.session.active == anchor && model.rewind_stack.len() == 1 &&
+            model.session.index(1).is_some() == !others && model.session.index(2).is_some() == !others &&
+            model.session.index(3).is_some() == !others && model.session.index(5).is_none() &&
+            model.session.index(6).is_some() && model.session.index(7).is_some() &&
+            model.session.index(draft).is_some() && model.session.index(blank).is_some() == dup &&
+            model.session.index(cold).is_some() == dup && model.session.valid()
+        }
+        let .Some(undo) = b.rewind_window(frame) else { assert false; return }
+        assert undo.label == (if dup { "close duplicate tabs" } else if others { "close other tabs" } else { "close tabs below" })
+        assert b.pages.len() == 2 && b.pages[0].view.raw == editor.raw && b.index(cold).is_none()
+        assert std.hot.with_box<Window,bool>(b.handle) { model => model.session.tabs.len() == 10 && model.session.active == anchor }
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.drafts.len() == 1 && d.drafts[0].center.value == "synthetic search" }
+        let verify = r#"const t = document.querySelector('draft-box').shadowRoot.firstChild.shadowRoot.firstChild;
+            return +(t.value === 'unsaved' && t.selectionStart === 1 && t.selectionEnd === 4)"#
+        assert probe_reader_dom(app,loop_ref,editor,b.pages[0].observer,verify) == 1
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS All three close commands kept nested drafts, selection, closed custom editor and New Tab search, rejected a stale selection and rewound without extra loads")
 }
 
 // Close Duplicate Tabs and Sort Tabs by Domain must protect pins and the active
@@ -1214,7 +1315,7 @@ priv fn check_tab_organize_and_markdown(app:Cocoa,loop_ref:Cocoa,local:str,targe
     let _ = b.pages[0].refresh(b.handle)
 
     // Close Duplicate Tabs closes only d2, leaves pin + active + d1 + other intact.
-    b.close_duplicates()
+    b.close_group(.Duplicates,b.active)
     assert b.notice == "Closed 1 duplicate tab"
     assert std.hot.with_box<Window,u64>(b.handle) { win => win.session.tabs.len() } == 4
 
@@ -1482,6 +1583,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_custom_ad_rules(app,loop_ref,local,store,profiles)
             check_tab_organize_and_markdown(app,loop_ref,local,target)
             check_duplicate_safety(app,loop_ref,local)
+            check_group_cleanup(app,loop_ref,local)
             check_ime(app)
             check_quotes(app,loop_ref,local)
             check_keys(app)

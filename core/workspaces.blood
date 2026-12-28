@@ -104,12 +104,20 @@ pub fn Window.total_tabs(w: Window) -> u64 {
     total
 }
 
-pub fn Window.tab_pinned_anywhere(w: Window, id: u64) -> bool {
-    if w.session.index(id) is .Some(i) { return w.session.tabs[i].pinned }
-    for sp in w.parked_spaces {
-        if sp.session.index(id) is .Some(i) { return sp.session.tabs[i].pinned }
+// Session.valid guarantees that pins form a prefix. Collect it once for
+// the entire window before scanning any live pages, including parked ones.
+priv fn Session.collect_pins(s: Session, mut ids: Set<u64>) {
+    for tab in s.tabs {
+        if !tab.pinned { break }
+        let _ = ids.insert(tab.id)
     }
-    false
+}
+
+pub fn Window.pinned_tab_ids(w: Window) -> Set<u64> {
+    let ids = Set.new<u64>()
+    w.session.collect_pins(mut ids)
+    for space in w.parked_spaces { space.session.collect_pins(mut ids) }
+    move ids
 }
 
 pub fn Window.update_tab_anywhere(mut w: Window, id: u64, url: str, title: str) -> bool {

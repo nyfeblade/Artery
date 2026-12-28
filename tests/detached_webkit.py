@@ -97,7 +97,8 @@ REDIRECTS = ("redir.js", "redir-frame", "redir.png")
 ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIRECTS
 
 
-TRIP = ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
+TRIP = SHADOW + ("draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -298,6 +299,21 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage in TRIP and host == origin and not name:
             if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main", "org-main"):
                 data = EDITOR
+            elif stage in SHADOW:
+                data = b"""<!doctype html><meta charset=utf-8><draft-box></draft-box><script>
+                customElements.define('draft-box', class extends HTMLElement {
+                    constructor() {
+                        super();
+                        const outer = this.attachShadow({mode: 'STAGE' === 'shadow-closed' ? 'closed' : 'open'});
+                        const inner = outer.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+                        const input = inner.appendChild(document.createElement('textarea'));
+                        input.defaultValue = 'original';
+                        if ('STAGE' !== 'shadow-clean') input.value = 'unsaved';
+                        input.setSelectionRange(1, 4);
+                    }
+                });
+                document.title = 'ready-STAGE';
+                </script>""".replace(b"STAGE", stage.encode())
             elif stage == "org-clean":
                 data = SLEEP_CLEAN.replace(b"sleep-clean", b"org-clean")
             elif stage == "org-edit":
@@ -426,6 +442,8 @@ def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("sleep-clean", "site", "")] = 2
+    for stage in SHADOW:
+        expected[(stage, "site", "")] = 3
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1

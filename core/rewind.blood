@@ -138,56 +138,6 @@ pub fn Session.can_move_tab(s: Session, id: u64, earlier: bool) -> bool {
     s.tabs[pos+1].pinned == s.tabs[pos].pinned
 }
 
-pub fn Window.close_other_tabs(mut w: Window, keep_id: u64) -> Vec<u64> {
-    if w.session.index(keep_id).is_none() || !w.session.has_other_unpinned(keep_id) { return [] }
-    w.record_rewind("close other tabs")
-    let removed:Vec<u64> = []
-    let i = w.session.tabs.len()
-    while i > 0 {
-        i -= 1
-        let tab = w.session.tabs[i]
-        if tab.pinned || tab.id == keep_id { continue }
-        let id = tab.id
-        if w.session.tabs.try_remove(i) is .Some(old) {
-            let _ = w.separate(id)
-            w.remove_from_shelves(id)
-            if !old.url.is_empty() {
-                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
-                w.closed.push(move old)
-            }
-            removed.push(id)
-        }
-    }
-    w.session.active = keep_id
-    w.tabs_revision += 1
-    move removed
-}
-
-pub fn Window.close_tabs_below(mut w: Window, anchor_id: u64) -> Vec<u64> {
-    let .Some(pos) = w.session.index(anchor_id) else { return [] }
-    if !w.session.has_unpinned_below(anchor_id) { return [] }
-    w.record_rewind("close tabs below")
-    let removed:Vec<u64> = []
-    let i = w.session.tabs.len()
-    while i > pos+1 {
-        i -= 1
-        if w.session.tabs[i].pinned { continue }
-        let id = w.session.tabs[i].id
-        if w.session.tabs.try_remove(i) is .Some(old) {
-            let _ = w.separate(id)
-            w.remove_from_shelves(id)
-            if !old.url.is_empty() {
-                if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
-                w.closed.push(move old)
-            }
-            removed.push(id)
-        }
-    }
-    if w.session.index(w.session.active).is_none() { w.session.active = anchor_id }
-    w.tabs_revision += 1
-    move removed
-}
-
 pub fn Window.move_tab(mut w: Window, id: u64, earlier: bool) -> bool {
     if !w.session.can_move_tab(id,earlier) { return false }
     let .Some(pos) = w.session.index(id) else { return false }

@@ -124,6 +124,8 @@ Version 0.75.0 adds [one-click sign-in on two HTTPS practice sites](blood-host.m
 
 Version 0.76.0 moves the demo Keychain work to a background queue and adds [practice site shortcuts](blood-host.md#076-verification) in ⌘K. The [passkey check](sign-in.md#passkeys-on-macos) compares the signed app and embedded profile. The next step needs an approved development profile, a test signing identity and a controlled relying party.
 
+Version 0.77.0 extends [draft protection](blood-host.md#077-verification) to all three group close commands, checks nested open shadow roots and reduces the cost of closing many duplicates. Editors that hold edits only in JavaScript still need a way for users to keep a tab open during cleanup.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

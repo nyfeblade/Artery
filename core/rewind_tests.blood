@@ -19,25 +19,26 @@ test "Rewind restores multi-tab close, pin order, splits, divider width and relo
     w.resize_panes(720)
     assert w.rewind_stack.len() == 1 && w.rewind_label() == "resize panes"
 
-    // Close Other Tabs keeps active + pinned tabs and records an atomic snapshot.
-    let closed = w.close_other_tabs(two)
-    assert closed.len() == 2 && w.session.tabs.len() == 2
+    // Keep the visible pair, including the second pane, and all pins.
+    let plan = w.plan_tab_close(.Others,Set.new<u64>())
+    let closed = w.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>())
+    assert closed.len() == 1 && closed[0] == four && w.session.tabs.len() == 3
     assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
-    assert w.session.tabs[1].id == two && w.visible_split().left == 0
+    assert w.session.tabs[1].id == two && w.visible_split().other(two) == three
     assert w.rewind_label() == "close other tabs"
 
-    // Suppose only tabs 1 and 2 stayed live; rewinding restores tabs 3 & 4 and reports 2 reloads.
+    // Rewind restores the background tab without disturbing either pane.
     let live = Set.new<u64>()
     let _ = live.insert(1)
     let _ = live.insert(two)
+    let _ = live.insert(three)
     let .Some(out) = w.rewind(live) else { assert false; return }
-    assert out.label == "close other tabs" && out.reloaded == 2 && out.retired.is_empty()
+    assert out.label == "close other tabs" && out.reloaded == 1 && out.retired.is_empty()
     assert w.session.tabs.len() == 4 && w.session.active == two
     assert w.visible_split().left == two && w.visible_split().right == three && w.visible_split().share == 720
     assert w.session.valid()
 
     // Rewinding again restores the pre-resize 500 share in one step.
-    let _ = live.insert(three)
     let _ = live.insert(four)
     let .Some(out2) = w.rewind(live) else { assert false; return }
     assert out2.label == "resize panes" && out2.reloaded == 0
@@ -63,7 +64,9 @@ test "Close Tabs Below, Move Tab and 100-tab Rewind keep pins grouped and bounde
     assert w.session.tabs[2].id == 4 && w.session.tabs[3].id == 3 && w.session.valid()
 
     // Close Tabs Below anchor tab 50 closes 50 unpinned tabs in one step.
-    let below = w.close_tabs_below(50)
+    assert w.session.select(50) == 50
+    let plan = w.plan_tab_close(.Below,Set.new<u64>())
+    let below = w.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>())
     assert below.len() == 50 && w.session.tabs.len() == 50 && w.session.active == 50
     let live = Set.new<u64>()
     for t in w.session.tabs { let _ = live.insert(t.id) }

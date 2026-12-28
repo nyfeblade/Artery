@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.76.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.77.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -28,7 +28,7 @@ When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-si
 
 Try [Side Trips](docs/blood-host.md#side-trips) and [Read in Place](docs/blood-host.md#061-verification) in the Blood preview. **Shift-click** a link to open it beside the page, then **Shift-click** more links from the original page to queue them lazily on the attached reading shelf without opening background clutter. Step through them with **⌥⌘]** and **⌥⌘[** (or the right-pane chevrons), discard finished items without waking unvisited links, or press **Escape** to return to the original and keep the other pages as tabs, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**. New Tab drafts now follow their tabs when you switch. Accidentally exit a split, unpin a tab, move tabs or close a group? Press **⌥⌘Z** or search `rewind` in **⌘K** to [Rewind the Window](docs/blood-host.md#059-verification) in one step, keeping open documents live and clearly reporting how many closed tabs will reload on demand.
 
-To tidy a crowded window, open **⌘K** and choose **Sort Tabs by Domain** or **Close Duplicate Tabs**. [Duplicate cleanup](docs/blood-host.md#073-verification) checks live copies for edits and playing media. It leaves pins, split panes and Side Trip reading lists alone. **⌥⌘Z** restores the previous tab layout. Save important work first, since custom web editors can keep drafts that Artery cannot detect.
+Open **⌘K** to sort tabs by domain or [close a group of tabs](docs/blood-host.md#077-verification). **Close Duplicate Tabs**, **Close Other Tabs** and **Close Tabs Below** leave pins, split panes, Side Trip reading lists and unfinished New Tab searches in place. Artery checks live pages for edits and playing media before closing them. **⌥⌘Z** restores the layout. Save important work first. Custom editors can hide drafts from these checks, and reopening a page can lose unsaved text.
 
 Writing with a source open beside you? Select a passage on a Side Trip and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Your draft returns with a small quote and source preview. Choose **Copy** when you want both on the clipboard.
 

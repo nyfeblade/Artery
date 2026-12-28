@@ -1,4 +1,4 @@
-# Artery Blood 0.76.0 for macOS
+# Artery Blood 0.77.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -387,6 +387,26 @@ python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
 
+## 0.77 verification
+
+Artery Blood 0.77.0 (build 62) extends draft checks to **Close Other Tabs** and **Close Tabs Below**. All three group commands keep the active tab, pins, split pairs, Side Trip reading lists and parked New Tab drafts. A change of selection cancels the operation, even if you switch back. **⌥⌘Z** restores the previous layout in one step.
+
+Live pages must pass the same checks used for tab sleep. The scan follows nested open shadow roots and returns only flags to the browser. It leaves pages open when a defined custom element could contain a closed editor, the scan exceeds 50,000 elements, or a valid reply fails to arrive within 500 ms. A draft held only in JavaScript, hidden in a closed tree on a regular element or changed after the scan may still be lost. Rewind may reload a closed page. Save important work first. Closing a single tab is unchanged.
+
+Both [core runners](results/blood-host/0.77/core.log) passed 182 tests each. The [detached WebKit tests](results/blood-host/0.77/detached.log) checked all three commands in regular and private sessions. They kept the edited text, selection and New Tab draft, rejected stale replies and restored the layout without extra requests. The [local app](results/blood-host/0.77/linkage.txt) passed signature verification. No foreground or live-site checks ran for this build.
+
+### Duplicate cleanup timing
+
+The new code collects the surviving tabs in one pass instead of removing entries one at a time. These are median times for the Blood tab model on this Mac.
+
+| Dormant tabs | 0.76 | 0.77 |
+| ---: | ---: | ---: |
+| 100 | 0.0237 ms | 0.0155 ms |
+| 1,000 | 0.8151 ms | 0.1433 ms |
+| 10,000 | 71.7779 ms | 1.4405 ms |
+
+Run `scripts/bench-tab-close.sh` from a full Git checkout with the pinned toolchain. It builds the [0.76 implementation](https://github.com/nyfeblade/Artery/blob/24104e01d325b60cf0debfc3e178a90279e8e145/core/duplicate_tabs.blood) and the current one in a single release executable. The [eight samples per combination](results/blood-host/0.77/cleanup.csv) alternate execution order. Every URL occurs twice. Timing includes selecting candidates, validating the plan, saving one Rewind snapshot, closing half the tabs and updating recently closed history. It excludes setup, rendering, network activity and live WebKit checks.
+
 ## 0.76 verification
 
 Artery Blood 0.76.0 (build 61) adds **⌘K → login demos** and moves the temporary Keychain work off the UI thread. Opening either site leaves the form untouched until you click **Demo login** or choose the exact keyboard command.
@@ -423,7 +443,7 @@ Artery Blood 0.73.0 (build 58) improves the two tab organization commands in **B
 
 Before closing a live copy, Artery checks it in an isolated WebKit world. Only a numeric result leaves the document. The same check now keeps password fields, embedded frames and rich editors open during **Sleep Inactive Tabs**. Changed forms, playing media, capture, file pickers, popups, extensions and uncertain results prevent a live copy from closing. Artery checks the workspace, selection, URL, tab identity and document again before acting. A missing or late reply after 500 ms keeps the page open.
 
-**⌥⌘Z** restores the layout in one step. Closed pages may reload when selected. Save work in custom editors before bulk actions. A website can keep state in JavaScript or a closed shadow tree that the check cannot see. This change covers duplicate cleanup and sleep. Other close commands still follow their existing behavior.
+**⌥⌘Z** restores the layout in one step. Closed pages may reload when selected. Save work in custom editors before bulk actions. A website can keep state in JavaScript or a closed shadow tree that the check cannot see. The [0.77 checks](#077-verification) also cover Close Other Tabs and Close Tabs Below.
 
 **Sort Tabs by Domain** builds each sort key once, groups by normalized host and full URL, then moves tabs by index. Pins keep their positions. Equal URLs and blank tabs keep their relative order. The active tab, split pairs and live views keep their identities.
 
