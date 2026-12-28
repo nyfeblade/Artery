@@ -190,6 +190,8 @@ Version 0.109.0 adds [Resume Address Draft](blood-host.md#resume-an-address-draf
 
 Version 0.110.0 [keeps the first keystrokes after resuming a draft](blood-host.md#0110-verification). The new input benchmark covers 1, 10 and 100 tab records. Visible latency and live input methods still require a foreground test with permission.
 
+Version 0.111.0 [expires pending login choices on window changes](blood-host.md#0111-verification). Two disposable WebKit stores exercise the same site under matching tab numbers. Still verify actual window activation, provider popovers and system authorization on a provisioned Mac with synthetic accounts.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

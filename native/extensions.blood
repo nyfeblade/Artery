@@ -153,6 +153,8 @@ fn NativeWindow.attach_extension(mut b:NativeWindow,ext:Cocoa,archive:Cocoa,url:
     // The observer outlives the grant. A page can begin and finish
     // another navigation in the same poll, including a same-URL reload.
     Apple.attach(obj,Apple.selector(c"arteryPopupObserver"),observer,0)
+    let focus = Apple.selector(c"arteryLoginFocus")
+    if Apple.attached(b.window,focus) is .Some(counter) { Apple.attach(obj,focus,counter,1) }
     set_associated_number(obj,Apple.selector(c"arterySelected"),1)
     configure_page(view,observer)
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
@@ -193,7 +195,7 @@ pub fn Extension.update(e:Extension,selected:bool) -> str needs { Apple } {
     if !selected { return "" }
     let revision = associated_number(target,Apple.selector(c"arteryPopupDocument"))
     if revision != 0 {
-        if revision != popup_document(target) { dismiss_popup(target) }
+        if !popup_current(target,revision) { dismiss_popup(target) }
         else if Apple.attached(target,Apple.selector(c"arteryPopover")) is .Some(popup) && !Apple.shown(popup) {
             dismiss_popup(target)
         }
@@ -216,7 +218,7 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple,objc.BlockR
     let .Some(i) = b.index(b.active) else { return }
     let .Some(addon) = b.pages[i].addon else { return }
     let view = b.pages[i].view
-    if b.temporary || b.covered || Apple.sheet(b.window).is_some() ||
+    if b.temporary || b.covered || !foreground_window(b.window) ||
         Apple.hidden(view) || b.pages[i].extension_document() == 0 { return }
     // A command can dismiss the palette and switch tabs in one pass.
     // Restore controller focus before WebKit asks for the current tab.
@@ -233,7 +235,7 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple,objc.BlockR
         if Apple.enabled(item) {
             set_associated_number(obj,Apple.selector(c"arteryStatus"),0)
             if Apple.presents(item) {
-                let document = popup_document(obj)
+                let document = login_document(obj)
                 if document == 0 { return }
                 Apple.attach(obj,Apple.selector(c"arteryPopupAction"),item,1)
                 set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),document)
@@ -258,7 +260,7 @@ fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
     if !p.committed || p.provisional || p.failed || p.leaving || Apple.loading(p.view) { return 0 }
     let .Some(url) = Apple.url(p.view) else { return 0 }
     if !extension_action_url(addon.target,url) { return 0 }
-    popup_document(addon.target)
+    login_document(addon.target)
 }
 
 // WebKit providers use tabs.onUpdated to refresh suggestions when a
@@ -280,8 +282,9 @@ fn Surface.update_extension_route(mut page:Surface) needs { Apple } {
 
 // Snapshot only when opening search. Reloads and in-page URL changes
 // invalidate the choice, even after returning to the original address.
-pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
+pub fn NativeWindow.offer_extensions(mut b:NativeWindow) needs { Apple } {
     if b.temporary || !b.extension_supported { return }
+    b.search_focus = login_focus(b.window)
     let current = ""
     if b.index(b.active) is .Some(i) {
         if Apple.url(b.pages[i].view) is .Some(url) { current = grant_origin(url) }
@@ -299,7 +302,19 @@ pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
     std.hot.box_put(b.slot,move d)
 }
 
-// Update the existing result only on a page event. No scripts or timers
+// A focus change does not generate a WebKit page event. Update the
+// background rows once, leaving the query, draft and selection intact.
+fn NativeWindow.refresh_login_focus(mut b:NativeWindow) needs { Apple } {
+    if !b.covered || !b.extension_supported || b.temporary { return }
+    let focus = login_focus(b.window)
+    if b.search_focus == focus { return }
+    b.search_focus = focus
+    for i in 0..b.pages.len() {
+        if b.pages[i].addon.is_some() { b.project_login_tab(i) }
+    }
+}
+
+// Update the existing result on a page or focus change. No scripts or timers
 // run in hidden tabs on behalf of the command picker.
 fn NativeWindow.project_login_tab(b:NativeWindow,i:u64) needs { Apple } {
     if !b.covered || b.temporary || b.pages[i].id == b.active { return }

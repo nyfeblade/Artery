@@ -746,7 +746,7 @@ def main():
         profiles(root, server.server_port)
         binary = helper(Path(sys.argv[1]).resolve(), root, server.server_port)
         if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
-            expected["signin", "target", ""] = 6
+            expected["signin", "target", ""] = 7  # Includes the second regular profile.
             expected["signin?departed", "site", ""] = 1
             expected["signin?locked", "target", ""] = 1
             expected["signin?private", "target", ""] = 1

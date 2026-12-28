@@ -1,0 +1,34 @@
+namespace artery
+
+// A profile switch can finish entirely within one AppKit event pump.
+// Each regular window owns a small counter shared by its extension grants.
+// The observer holds no window, page, scene or account reference.
+fn watch_login_focus(center:Cocoa,window:Cocoa,cls:ObjcClass,name:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arteryLoginFocus")
+    assert Apple.attached(window,key).is_none()
+    let target = Apple.make(cls)
+    defer Apple.release(target)
+    Apple.attach(window,key,target,1)
+    Apple.listen_for(center,target,Apple.selector(c"arteryLoginResigned:"),name,window)
+}
+
+fn stop_login_focus(center:Cocoa,window:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arteryLoginFocus")
+    let .Some(target) = Apple.attached(window,key) else { return }
+    Apple.stop_listening(center,target)
+    Apple.associate(window,key,.None,1)
+}
+
+@c_fn("artery_login_resigned")
+pub fn login_resigned(receiver:u64,_sel:u64,_notice:u64) {
+    provide { Apple } {
+        let counter = Cocoa { raw:receiver }
+        let key = Apple.selector(c"arteryLoginGeneration")
+        set_associated_number(counter,key,associated_number(counter,key)+1)
+    }
+}
+
+fn login_focus(owner:Cocoa) -> u64 needs { Apple } {
+    let .Some(counter) = Apple.attached(owner,Apple.selector(c"arteryLoginFocus")) else { return 0 }
+    associated_number(counter,Apple.selector(c"arteryLoginGeneration"))
+}

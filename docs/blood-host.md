@@ -1,4 +1,4 @@
-# Artery Blood 0.110.0 for macOS
+# Artery Blood 0.111.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -329,11 +329,13 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
-The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
+The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. Switching windows cancels a pending check or lookup. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
 
 Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
 ## Artery Logins preview
+
+If you switch profiles or move to another window while choosing an account, waiting for a lookup or approving Studio, Artery cancels the request. Open **Try Artery Logins** again to start a fresh sign-in.
 
 Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood UI card shows the reserved address `login.artery.invalid` and two fictional accounts.
 
@@ -373,6 +375,8 @@ In a regular window, [approve a trusted test extension](#extensions-for-one-site
 When a site asks for your email first, advance to the next step and use the key again for the password. If the URL changes, Artery closes an outdated provider popup and retires previous ⌘K login choices. Switching away from the tab cancels a queued fill even if you switch straight back. A new address never triggers the autofill command by itself.
 
 Keep ⌘K open if a site reloads or advances to the password step. While the page is loading or handling a sign-in callback, the old result stays in place and Return does nothing. Once the same approved site is ready, **Page changed** or **Choice expired** appears beside **Refresh Autofill** or **Refresh Extension**. Choose Refresh to review the updated result. Check the site and sign-in step before pressing Return again to ask the extension to act.
+
+Switching windows expires pending sign-in choices even if you return to the same tab. In ⌘K, use **Refresh Autofill** or **Refresh Extension** when offered. Refreshing a choice leaves your query in place. Check the site before choosing the action again. Artery cannot retract a command already handed to an extension.
 
 Switching tabs requires a new search. Leaving the approved origin ends access, even if the new site uses the same tab. If the provider popup closes, open it again on an approved page.
 
@@ -2054,3 +2058,18 @@ All times are in milliseconds. The three phase columns are medians. Total percen
 | 10 | 10,000 | 0.271 | 0.845 | 0.094 | 1.215 | 1.478 | 1.521 |
 | 100 | 0 | 0.128 | 0.456 | 0.125 | 0.709 | 0.713 | 0.713 |
 | 100 | 10,000 | 0.286 | 0.909 | 0.125 | 1.320 | 1.335 | 1.340 |
+
+## 0.111 verification
+
+Artery Blood 0.111.0 (build 96) retires pending login choices when the window loses key status. Previously, the account card still accepted a queued choice after a focus change between two polls. A [window observer](../native/login_focus.blood) now records each loss of focus without touching any account, page or Blood UI state. The observer is shared only with that window’s extension grants. A presented popover can take focus itself, so its document and form checks remain separate from pending requests.
+
+| Offscreen scenario | Observed result |
+| --- | --- |
+| Two [account cards](../tests/detached_logins.blood.in) on matching tab numbers | Moving away expired only the first choice. The test also canceled a pending lookup and a queued Studio approval. A new Personal sign-in succeeded. |
+| A reply arrives before the switch or after it | Neither started another lookup. A stale ticket failed against the replacement attempt and the other window. Removing the observer stopped further updates. |
+| Two [WebKit stores](../tests/detached_provider.blood.in) on one loopback site | A delayed form callback failed to change the original document counter. The fixture issued a fresh synthetic extension command in the second store. The first remained locked with both fields empty. The server recorded no form submissions. |
+| A pending extension popup, a captured fill and two background choices | The pending popup state cleared without a timeout. Old commands expired. Refreshing a single choice preserved the query, tab, focus and unfinished address. |
+
+The [detached checks](results/blood-host/0.111/detached.log) used a private notification center and stand-ins for the two windows. They verified the AppKit notification name against the SDK symbol. WebKit ran without a visible window. The fixture dispatched the test provider command separately after checking the new choice. Real focus transitions, popover presentation, third-party vaults and passkeys remain unverified. No personal credentials were used.
+
+[Both Blood 0.0.26 runners](results/blood-host/0.111/core.log) passed 287 tests each. The 17 helper tests passed and the public C interface matched its fixture. Two existing copy-size advisories concern the test login worker. The [Apple Silicon host](results/blood-host/0.111/linkage.txt) uses system WebKit.

@@ -3,6 +3,7 @@ namespace artery
 // This is the only entry point in the test program. There is no Artery
 // window, personal profile, activation, event monitor or external service.
 extern service LoadCheck {
+    @objc("postNotificationName:object:") fn post_notice(center:Cocoa,name:Cocoa,window:Cocoa)
     @objc("urlForWebExtensionContext:") fn provider_url(target:Cocoa,context:Cocoa) -> Option<Cocoa>
     @c_symbol("artery_test_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>
     @objc("pasteboardWithUniqueName") fn private_board(cls:ObjcClass) -> Cocoa
@@ -2035,6 +2036,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     check_protected(app,loop_ref,keys)
                     check_preview(app,loop_ref)
                     check_studio(app,loop_ref)
+                    assert read_string(Apple.resign_key_name().read(),64) == "NSWindowDidResignKeyNotification"
                     check_demo_cards(app,loop_ref)
                     check_bundled_art()
                     check_login_edits(app,loop_ref)

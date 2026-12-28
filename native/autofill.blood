@@ -74,7 +74,9 @@ priv fn NativeWindow.fill_target(b:NativeWindow) -> FillTarget needs { Apple } {
     if document == 0 { return FillTarget {} }
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
     let grant = addon.target.raw
-    let fields = associated_number(addon.target,Apple.selector(c"arteryLoginFields"))
+    // Count focus changes alongside form edits so the refresh hint
+    // distinguishes a retired choice from an actual page navigation.
+    let fields = associated_number(addon.target,Apple.selector(c"arteryLoginFields"))+login_focus(addon.target)
     let same = b.fill.grant == grant && b.fill.tab == page.id && b.fill.selection == selection &&
         b.fill.document == document && b.fill.fields == fields && b.fill.address == page.address
     // Menu events and regular Browse item indices share a FIFO. Reserve
@@ -84,6 +86,7 @@ priv fn NativeWindow.fill_target(b:NativeWindow) -> FillTarget needs { Apple } {
 }
 
 pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
+    b.refresh_login_focus()
     if b.fill.ticket == 0 && !b.has_extension() { return }
     b.record_selection()
     let target = b.fill_target()

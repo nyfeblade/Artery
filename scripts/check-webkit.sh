@@ -31,7 +31,7 @@ cp tests/detached_protected.blood.in "$root/app/protected_checks.blood"
 cp tests/detached_practice.blood.in "$root/app/examples.blood"
 cp tests/detached_ime.blood.in "$root/app/ime.blood"
 sed '/"@indirect"/a\
-            "urlForWebExtensionContext:", "artery_test_popup", "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "interpretKeyEvents:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
+            "postNotificationName:object:", "urlForWebExtensionContext:", "artery_test_popup", "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "interpretKeyEvents:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
             "pasteboardWithUniqueName", "releaseGlobally", "stringForType:",\
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "characters", "artery_test_key_flag", "artery_test_key_object", "artery_test_key_forward",\
             "arteryWebLink:reply:", "NSAppleEventDescriptor", "appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:", "descriptorWithString:", "setParamDescriptor:forKeyword:",\

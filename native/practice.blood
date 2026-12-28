@@ -30,6 +30,7 @@ fn practice_site(address:str) -> Option<PracticeSite> {
 pub struct PracticeTarget {
     ticket:u64 = 0
     selection:u64 = 0
+    focus:u64 = 0
     tab:u64 = 0
     view:u64 = 0
     document:u64 = 0
@@ -211,10 +212,11 @@ priv fn NativeWindow.practice_target(b:NativeWindow) -> PracticeTarget needs { A
     let document = page.practice_document()
     if document == 0 || document == page.practice_used { return PracticeTarget {} }
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    let focus = login_focus(b.window)
     let old = b.practice
-    if old.selection == selection && old.tab == page.id && old.view == page.view.raw && old.document == document &&
+    if old.focus == focus && old.selection == selection && old.tab == page.id && old.view == page.view.raw && old.document == document &&
         old.site.origin() == site.origin() { return old }
-    PracticeTarget { ticket:std.num.max(1u64,Apple.clock(8)),selection,tab:page.id,view:page.view.raw,document,site }
+    PracticeTarget { ticket:std.num.max(1u64,Apple.clock(8)),selection,focus,tab:page.id,view:page.view.raw,document,site }
 }
 
 fn NativeWindow.project_practice(mut b:NativeWindow) needs { Apple } {
@@ -270,6 +272,7 @@ fn AccountAccess.before_practice(a:AccountAccess) -> bool {
 // original deadline but retire its callback ticket before starting work.
 fn NativeWindow.practice_checked(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     if !(b.accounts.phase is .Checking) { return }
+    if b.accounts.target.focus != login_focus(b.window) { b.clear_accounts(); return }
     let result = associated_number(b.window,Apple.selector(c"arteryAccountReply"))
     if result == 0 { return }
     if result != 1 {
@@ -292,7 +295,7 @@ fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.Bloc
     let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
     let page = b.pages[i]
     let .Some(owner) = Apple.event_window(page.view) else { b.clear_accounts(); return }
-    if b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
+    if target.focus != login_focus(b.window) || b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
         associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != target.selection ||
         page.practice_used != target.document || !target.matches(page) { b.clear_accounts(); return }
     if b.accounts.phase is .Checking { b.practice_checked(); return }

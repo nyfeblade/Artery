@@ -420,6 +420,9 @@ priv fn check_login_departure(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
 priv fn check_background_logins(app:Cocoa,loop_ref:Cocoa,ext:Cocoa,archive:Cocoa,url:Cocoa,store:Cocoa,frame:Rect)
     needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = detached_model(std.hot.box_new(restore([])),false)
+    let center = Apple.make(Apple.notification_center())
+    defer Apple.release(center)
+    observe_profile(center,b)
     b.extension_supported = true
     Apple.use_store(b.config,store)
     for i in 0..2 {
@@ -470,8 +473,129 @@ priv fn check_background_logins(app:Cocoa,loop_ref:Cocoa,ext:Cocoa,archive:Cocoa
     }
     let request = provider_enter(b,"switchExtension",query)
     assert request.id == first && request.value == refresh.value
+    open_provider_picker(mut b,query,"switchExtension")
+    resign_profile(center,b.window)
+    assert !b.matches_extension(request.id,std.num.parse_u64(request.value) ?? 0,false)
+    b.project_fill()
+    let renew = provider_enter(b,"refreshLoginTab",query)
+    b.act(renew)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.palette.row(0).command == "switchExtension" && d.state.palette.row(0).url == renew.value &&
+            d.state.palette.row(1).command == "refreshLoginTab" && d.scene.eph.focus == palette_id() &&
+            d.state.field.value == "notes.test/unfinished" && d.state.session.active == 1
+    }
+    stop_login_focus(center,b.window)
     close_model(move b)
+    std.sys.Stdio.eprintln("PASS both background choices expired on window switch, one refreshed without selecting a tab or changing the address draft")
     std.sys.Stdio.eprintln("PASS two background approvals on one site preserved the active draft, focus and second grant across a reload and stale refresh")
+}
+
+priv fn check_provider_focus(mut b:NativeWindow,center:Cocoa)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(addon) = b.pages[0].addon else { assert false; return }
+    let obj = addon.target
+    let key = choice_key(false)
+    let base = popup_document(obj)
+    let query = "fill login"
+    open_provider_picker(mut b,query,"autofillExtension")
+    for i in 0..2 {
+        let ticket = b.fill.ticket
+        let document = b.fill.document
+        let pending = associated_number(obj,key)
+        assert pending != 0 && b.matches_extension(b.active,document,true)
+        resign_profile(center,b.window)
+        assert !b.matches_extension(b.active,document,true)
+        assert !finish_login_choice(obj,key,pending,document,true)
+        b.project_fill()
+        assert b.fill.ticket != ticket && b.fill.document == document+1 && popup_document(obj) == base
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.row(0).hint == "Choice expired" }
+        let request = provider_enter(b,"refreshLogin",query)
+        if i == 0 {
+            resign_profile(center,b.window)
+            b.act(request)
+            assert associated_number(obj,key) == 0
+            b.project_fill()
+            let fresh = provider_enter(b,"refreshLogin",query)
+            b.act(fresh)
+        } else { b.act(request) }
+        assert associated_number(obj,key) != 0 && b.login_picker.ticket == b.fill.ticket
+    }
+    let captured = provider_enter(b,"autofillExtension",query)
+    b.end_login_picker()
+    b.covered = false
+    assert b.matches_fill(captured.id)
+    // Hold WebKit's popup reply until the owner has gone away and back.
+    let doc = b.fill.document
+    set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),doc)
+    set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+3000000000)
+    b.pages[0].watch_login_choice(true)
+    assert popup_current(obj,doc) && associated_number(obj,choice_key(true)) != 0
+    resign_profile(center,b.window)
+    assert !b.matches_fill(captured.id) && !popup_current(obj,doc)
+    let .Some(current) = b.pages[0].addon else { assert false; return }
+    assert current.update(true) == "clear" && associated_number(obj,choice_key(true)) == 0
+    assert associated_number(obj,Apple.selector(c"arteryDeadline")) == 0
+    assert associated_number(obj,Apple.selector(c"arteryPopupDocument")) == 0
+    b.project_fill()
+    assert b.matches_fill(b.fill.ticket) && !b.matches_fill(captured.id)
+    assert popup_document(obj) == base && b.fill.document > doc
+    std.sys.Stdio.eprintln("PASS profile round trips expired the active extension, stale refresh, queued fill and pending popup while keeping the grant")
+}
+
+// The two grants have the same host and local tab number, but different
+// site stores. Deliver a real isolated-world reply after a focus change.
+priv fn check_provider_profiles(app:Cocoa,loop_ref:Cocoa,source:NativeWindow,center:Cocoa,
+    ext:Cocoa,archive:Cocoa,url:Cocoa,frame:Rect)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let id = Apple.new_uuid(Apple.uuid_class())
+    let pool = Apple.pool()
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    b.person = 2
+    b.extension_supported = true
+    observe_profile(center,b)
+    Apple.use_store(b.config,Apple.profile_store(Apple.store_class(),id))
+    assert Apple.store(b.config).raw != Apple.store(source.config).raw
+    let .Some(access) = inspect_package(ext,url) else { assert false; return }
+    assert b.attach_extension(ext,archive,url,move access,frame)
+    b.start_extension(url)
+    let web = b.pages[0].view
+    await_title(app,loop_ref,web,"fresh")
+    let original = provider_document(mut b)
+    let .Some(addon) = b.pages[0].addon else { assert false; return }
+    let obj = addon.target
+    let owner = b.pages[0].observer
+    let ticket = b.fill.ticket
+    assert source.active == b.active && source.person != b.person && source.matches_fill(source.fill.ticket)
+    assert !b.matches_fill(source.fill.ticket) && !source.matches_fill(ticket)
+    let query = "fill login"
+    open_provider_picker(mut b,query,"autofillExtension")
+    let key = choice_key(false)
+    let pending = associated_number(obj,key)
+    assert pending != 0
+    // Wait for WebKit to run the form observer before the switch.
+    assert probe_reader_dom(app,loop_ref,web,owner,"return +(document.forms.length === 1)") == 1
+    resign_profile(center,b.window)
+    assert probe_reader_dom(app,loop_ref,web,owner,
+        "const p=document.forms[0].elements.password;p.disabled=true;p.disabled=false;return 1") == 1
+    let deadline = Apple.clock(8)+3000000000
+    while associated_number(obj,key) == pending && Apple.clock(8) < deadline { tick(loop_ref,app) }
+    assert associated_number(obj,key) == 0 && popup_document(obj) == original
+    assert source.matches_fill(source.fill.ticket) && !b.matches_extension(b.active,original,true)
+    b.project_fill()
+    let renew = provider_enter(b,"refreshLogin",query)
+    b.act(renew)
+    let fresh = provider_enter(b,"autofillExtension",query)
+    b.end_login_picker()
+    b.covered = false
+    assert fresh.id != ticket && b.matches_fill(fresh.id) && !b.matches_fill(ticket)
+    provider_reply(app,loop_ref,b,"choice1")
+    assert probe_reader_dom(app,loop_ref,source.pages[0].view,source.pages[0].observer,
+        "return +(document.title==='ready-locked' && [...document.forms[0].elements].every(el=>el.value===''))") == 1
+    stop_login_focus(center,b.window)
+    close_model(move b)
+    Apple.drain(pool)
+    discard_test_store(app,loop_ref,id)
+    std.sys.Stdio.eprintln("PASS separate profile stores with matching tab IDs ignored a delayed WebKit form reply and kept the first profile empty during a fresh synthetic fill")
 }
 
 priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
@@ -484,6 +608,9 @@ priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let archive = Apple.package_url(Apple.url_class(),path,false)
     Apple.release(path)
     let b = detached_model(std.hot.box_new(restore([])),false)
+    let center = Apple.make(Apple.notification_center())
+    defer Apple.release(center)
+    observe_profile(center,b)
     b.extension_supported = true
     Apple.use_store(b.config,Apple.profile_store(Apple.store_class(),id))
     let owner = b.window
@@ -566,8 +693,11 @@ priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     std.sys.Stdio.eprintln("PASS locked provider acknowledged its exact route before the command")
     provider_reply(app,loop_ref,b,"locked")
     std.sys.Stdio.eprintln("PASS synthetic provider selected two accounts and left both fields empty while locked")
+    check_provider_profiles(app,loop_ref,b,center,ext,archive,url,frame)
+    check_provider_focus(mut b,center)
     check_login_departure(app,loop_ref,mut b)
     check_background_logins(app,loop_ref,ext,archive,url,Apple.store(b.config),frame)
+    stop_login_focus(center,b.window)
     close_model(move b)
     Apple.drain(pool)
     discard_test_store(app,loop_ref,id)

@@ -81,6 +81,23 @@ fn popup_document(obj:Cocoa) -> u64 needs { Apple } {
         associated_number(obj,Apple.selector(c"arteryLoginFields"))
 }
 
+// Queued commands and pending popup requests must survive neither a
+// navigation nor a focus round trip. A presented popover may itself
+// become key, so only its original document and form stay under watch.
+fn login_document(obj:Cocoa) -> u64 needs { Apple } {
+    let document = popup_document(obj)
+    if document == 0 { return 0 }
+    document+login_focus(obj)
+}
+
+fn popup_current(obj:Cocoa,revision:u64) -> bool needs { Apple } {
+    if revision == 0 { return false }
+    if Apple.attached(obj,Apple.selector(c"arteryPopover")).is_some() {
+        return revision == popup_document(obj)
+    }
+    revision == login_document(obj)
+}
+
 pub fn dismiss_popup(obj:Cocoa) needs { Apple } {
     end_login_choice(obj,true)
     set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
@@ -109,20 +126,22 @@ priv fn show_popup(obj:Cocoa,action:Cocoa,context:u64) -> bool needs { Apple } {
     if Apple.hidden(view) || Apple.loading(view) || !extension_action_url(obj,url) { return false }
     let .Some(window) = Apple.event_window(view) else { return false }
     let .Some(active) = command_window() else { return false }
-    if active.raw != window.raw || Apple.sheet(window).is_some() { return false }
+    if active.raw != window.raw || !foreground_window(window) { return false }
     let revision = associated_number(obj,Apple.selector(c"arteryPopupDocument"))
-    if revision == 0 || revision != popup_document(obj) { return false }
+    if revision == 0 || revision != login_document(obj) { return false }
     let .Some(requested) = Apple.attached(obj,Apple.selector(c"arteryPopupAction")) else { return false }
     if requested.raw != action.raw { return false }
     let .Some(popup) = Apple.popover(action) else { return false }
-    Apple.associate(obj,Apple.selector(c"arteryPopupAction"),.None,1)
-    set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
     let anchor = Apple.content(window)
     let layout = associated_number(window,Apple.selector(c"arteryLayout"))
     let inset = if layout == 0 { 38.0 } else if layout == 1 { 164.0 } else { 197.0 }
     let top = if layout == 0 { 8.0 } else { 14.0 }
     let bounds = Apple.bounds(anchor)
     let y = if Apple.flipped(anchor) { top } else { bounds.h-top-28.0 }
+    if revision != login_document(obj) { return false }
+    Apple.associate(obj,Apple.selector(c"arteryPopupAction"),.None,1)
+    set_associated_number(obj,Apple.selector(c"arteryDeadline"),0)
+    set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),popup_document(obj))
     Apple.attach(obj,Apple.selector(c"arteryPopover"),popup,1)
     Apple.behavior(popup,1)
     Apple.present_popup(popup,Rect { x:bounds.w-inset,y,w:30.0,h:28.0 },anchor,1)
@@ -143,7 +162,8 @@ pub fn ext_popup(receiver:u64,_sel:u64,_controller:u64,action:u64,context:u64,re
             // A late callback for a canceled or replaced document
             // must not put a warning on the new page.
             let document = associated_number(obj,Apple.selector(c"arteryPopupDocument"))
-            if document != 0 && document == popup_document(obj) &&
+            if document != 0 && document == login_document(obj) &&
+                associated_number(obj,Apple.selector(c"arteryDeadline")) != 0 &&
                 associated_number(obj,Apple.selector(c"arterySelected")) == 1 {
                 set_associated_number(obj,Apple.selector(c"arteryStatus"),1)
             }

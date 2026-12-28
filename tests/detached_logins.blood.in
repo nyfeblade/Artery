@@ -81,10 +81,102 @@ priv fn await_card(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) needs { Apple,Lo
     assert !(b.accounts.phase is .Loading)
 }
 
+// Deliver the actual AppKit notification name through a private center.
+// Both profiles use the same tab number. Never activate a window.
+fn observe_profile(center:Cocoa,b:NativeWindow) needs { Apple } {
+    let name = apple_string("NSWindowDidResignKeyNotification")
+    defer Apple.release(name)
+    watch_login_focus(center,b.window,b.target,name)
+}
+
+fn resign_profile(center:Cocoa,window:Cocoa) needs { Apple,LoadCheck } {
+    let name = apple_string("NSWindowDidResignKeyNotification")
+    defer Apple.release(name)
+    LoadCheck.post_notice(center,name,window)
+}
+
+priv fn check_profile_accounts(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
+    defer Apple.release(center)
+    let other = detached_model(std.hot.box_new(restore([])),false)
+    other.person = 2
+    observe_profile(center,b)
+    observe_profile(center,other)
+    b.covered = true
+    b.begin_demo_card()
+    other.covered = true
+    other.begin_demo_card()
+    assert b.demo_context() && other.demo_context() && b.active == other.active
+    card_choice(b.slot,b.accounts.ticket,1)
+    resign_profile(center,b.window)
+    assert !b.demo_context() && other.demo_context()
+    resign_profile(center,other.window)
+    b.advance_demo_card()
+    other.advance_demo_card()
+    assert !b.covered && b.accounts.ticket == 0 && b.accounts.demo.is_none()
+    assert !other.covered && other.accounts.ticket == 0
+    // Lose focus during a lookup and again after the separate Studio
+    // approval has been queued. Late events must not tick a new card.
+    let stale = 0u64
+    for step in 0..3 {
+        b.covered = true
+        b.begin_demo_card()
+        card_choice(b.slot,stale,1)
+        b.advance_demo_card()
+        assert b.accounts.phase is .Choosing
+        card_choice(b.slot,b.accounts.ticket,if step == 1 { 2 } else { 1 })
+        b.advance_demo_card()
+        assert b.accounts.phase is .Loading
+        if step == 1 {
+            await_card(app,loop_ref,mut b)
+            assert b.accounts.phase is .Approving
+            card_choice(b.slot,b.accounts.ticket,1)
+        }
+        stale = b.accounts.ticket
+        if step != 2 {
+            resign_profile(center,b.window)
+            b.advance_demo_card()
+            assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.notice.is_empty()
+        } else {
+            await_card(app,loop_ref,mut b)
+            assert b.accounts.ticket == 0 && b.notice == "Demo signed in"
+            b.notice = ""
+        }
+    }
+    // Deliver a reply before the switch, after the switch, and after
+    // replacing the attempt. None may start a read on the next page.
+    let late = b.begin_account_action(.Checking)
+    let separate = other.begin_account_action(.Checking)
+    resign_profile(center,b.window)
+    assert !accept_account_reply(b.window,late,1) && !accept_account_reply(other.window,late,1)
+    assert accept_account_reply(other.window,separate,1)
+    b.poll_accounts()
+    assert b.accounts.ticket == 0 && b.accounts.lookup.is_none()
+    let fresh = b.begin_account_action(.Checking)
+    b.accounts.target.focus = login_focus(b.window)
+    assert !accept_account_reply(b.window,late,1) && accept_account_reply(b.window,fresh,1)
+    resign_profile(center,b.window)
+    b.practice_checked()
+    assert b.accounts.ticket == 0 && b.accounts.lookup.is_none()
+    other.clear_accounts()
+    let .Some(counter) = Apple.attached(b.window,Apple.selector(c"arteryLoginFocus")) else { assert false; return }
+    let kept = Apple.retain(counter)
+    let before = login_focus(b.window)
+    stop_login_focus(center,b.window)
+    resign_profile(center,b.window)
+    assert before != 0 && associated_number(kept,Apple.selector(c"arteryLoginGeneration")) == before
+    Apple.release(kept)
+    stop_login_focus(center,other.window)
+    close_model(move other)
+    std.sys.Stdio.eprintln("PASS switching profiles retired queued account choices with identical tab numbers")
+    std.sys.Stdio.eprintln("PASS focus changes canceled a lookup, queued approval and early or late replies, preserved a fresh demo and detached the observer")
+}
+
 priv fn check_demo_cards(app:Cocoa,loop_ref:Cocoa)
     needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let _ = native_class()
     let b = detached_model(std.hot.box_new(restore([])),false)
+    check_profile_accounts(app,loop_ref,mut b)
     for i in 0..8 {
         b.covered = true
         b.notice = ""

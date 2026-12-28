@@ -90,7 +90,9 @@ fn choice_key(popup:bool) -> Cocoa needs { Apple } {
 fn finish_login_choice(obj:Cocoa,key:Cocoa,ticket:u64,document:u64,changed:bool) -> bool needs { Apple } {
     if ticket == 0 || associated_number(obj,key) != ticket { return false }
     Apple.associate(obj,key,.None,1)
-    if !changed || document == 0 || popup_document(obj) != document { return false }
+    if !changed || document == 0 { return false }
+    let current = if key.raw == choice_key(true).raw { popup_document(obj) } else { login_document(obj) }
+    if current != document { return false }
     let .Some(owner) = Apple.attached(obj,Apple.selector(c"arteryPopupObserver")) else { return false }
     let revision = Apple.selector(c"arteryLoginFields")
     set_associated_number(obj,revision,associated_number(obj,revision)+1)
@@ -112,8 +114,8 @@ fn end_login_choice(obj:Cocoa,popup:bool) needs { Apple } {
 fn Surface.watch_login_choice(page:Surface,popup:bool) needs { Apple,objc.BlockRuntime } {
     let .Some(addon) = page.addon else { return }
     if !addon.can_fill || Apple.hidden(page.view) { return }
-    let document = page.extension_document()
-    if document == 0 { return }
+    if page.extension_document() == 0 { return }
+    let document = if popup { popup_document(addon.target) } else { login_document(addon.target) }
     let .Some(url) = Apple.url(page.view) else { return }
     let obj = addon.target
     end_login_choice(obj,!popup)

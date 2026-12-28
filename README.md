@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.110.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.111.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -70,7 +70,7 @@ You can switch workspaces while a [sign-in popup](docs/blood-host.md#sign-in-pop
 
 Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. Use disposable data only.
 
-For the [offline demo](docs/blood-host.md#artery-logins-preview), choose **⌘K → Try Artery Logins**. Click **Personal** for a one-click sign-in or **Studio** to try a separate password step and simulated approval. Both accounts are fictional. **Manage logins** lets you remove or restore either sample in this window. Every new window starts with both samples.
+For the [offline demo](docs/blood-host.md#artery-logins-preview), choose **⌘K → Try Artery Logins**. Click **Personal** for a one-click sign-in or **Studio** to try a separate password step and simulated approval. Both accounts are fictional. [Switching windows](docs/blood-host.md#0111-verification) cancels a pending demo choice, even if you return immediately. **Manage logins** lets you remove or restore either sample in this window. Every new window starts with both samples.
 
 Personal logins, imports and actual passkey authentication remain unverified. See [what's needed for passkeys](docs/sign-in.md#passkeys-on-macos).
 
