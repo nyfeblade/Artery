@@ -77,6 +77,15 @@ priv fn library_from(bytes:[u8]) -> Option<Library> {
     if lib.valid() { .Some(move lib) } else { .None }
 }
 
+// Only our own writer can mark an encoded bookmark array for reuse.
+// No offsets come from disk. The bytes belong to the primary snapshot.
+@derive(Copy)
+pub struct BookmarkRange {
+    revision:u64 = 0
+    count:u64 = 0
+    start:u64 = 0
+}
+
 // Keep the previous bytes to detect changes by another application. At
 // most one ordinary copy can change between two complete file replacements.
 pub struct Copies {
@@ -88,6 +97,7 @@ pub struct Copies {
     blocked:bool = false
     dirty:bool = false
     repair:bool = false
+    bookmarks:BookmarkRange = BookmarkRange {}
     // The requested value is durable, including an already identical copy.
     primary_written:bool = false
 }
@@ -111,6 +121,7 @@ priv fn Copies.checked(mut pair:Copies,same:bool,main:bool,alt:bool) {
 
 priv fn Copies.store(mut pair:Copies,move bytes:Vec<u8>) -> bool needs { Archive } {
     pair.primary_written = false
+    pair.bookmarks = BookmarkRange {}
     if pair.blocked || bytes.is_empty() || bytes.len() > 16777216 { return false }
     let path = pair.path
     let backup = "$path.recovery"
@@ -136,6 +147,35 @@ priv fn Copies.store(mut pair:Copies,move bytes:Vec<u8>) -> bool needs { Archive
 fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
     if pair.blocked || text.len() > 16777216 { pair.primary_written = false; return false }
     pair.store(std.bytes.of_str(text))
+}
+
+// The library-v1 envelope stays byte-identical to std.json.encode(Library).
+// Link data always goes through the standard encoder. Visits can change
+// independently of the saved array, even during a previous checkpoint.
+priv fn Copies.store_library(mut pair:Copies,lib:Library,revision:u64,history_only:bool) -> bool needs { Archive } {
+    if revision == 0 {
+        return !history_only && pair.replace(std.json.encode(lib))
+    }
+    let previous = pair.bookmarks
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"version\":1,\"history\":")
+    out.push_str(std.json.encode(lib.history))
+    out.push_str(",\"saved\":")
+    let start = out.len()
+    let count = lib.saved.len()
+    if history_only {
+        if previous.revision != revision || previous.start == 0 || previous.start >= pair.primary.data.len() ||
+                !lib.saved.is_empty() { return false }
+        let source = pair.primary.data.view_of()
+        out.push_bytes(source[previous.start..source.len()])
+        count = previous.count
+    } else {
+        out.push_str(std.json.encode(lib.saved))
+        out.push_str("}")
+    }
+    if !pair.store(std.bytes.Bytes.into_vec(move out)) { return false }
+    pair.bookmarks = BookmarkRange { revision,count,start }
+    true
 }
 
 // Run on the writer. Copy the validated bytes exactly, even if recovery
@@ -247,6 +287,8 @@ pub struct SaveJob {
     parents:Map<u64,u64>
     window:Option<SavedWindow> = .None
     library:Option<Library> = .None
+    bookmark_revision:u64 = 0
+    history_only:bool = false
     reviewed:bool = false
     too_large:bool = false
     published:bool = false
@@ -272,8 +314,7 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
         if job.reviewed && std.json.encode(lib.saved).len() > 10485760 {
             job.too_large = true
         } else if lib.valid() {
-            let text = std.json.encode(lib)
-            let complete = job.links.replace(text)
+            let complete = job.links.store_library(lib,job.bookmark_revision,job.history_only)
             if job.reviewed {
                 // If only the primary made it to disk, use that exact
                 // version in memory and leave the mirror due for repair.
@@ -352,7 +393,19 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         job.reviewed = true
         job.library = move approved
     } else if job.links.dirty && !job.links.blocked {
-        job.library = .Some(std.hot.with_box<Window,Library>(handle) { w => w.library.clone() })
+        let cached = job.links.bookmarks
+        let snapshot = std.hot.with_box_mut<Window,Library>(handle) { mut w =>
+            if w.library.saved.len() >= 256 {
+                job.bookmark_revision = w.bookmark_revision()
+                if cached.revision != 0 && cached.revision == job.bookmark_revision &&
+                        cached.count == w.library.saved.len() {
+                    job.history_only = true
+                    return Library { version:w.library.version,history:w.library.history.clone() }
+                }
+            }
+            w.library.clone()
+        }
+        job.library = .Some(move snapshot)
     }
     move job
 }

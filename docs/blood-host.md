@@ -1,4 +1,4 @@
-# Artery Blood 0.99.0 for macOS
+# Artery Blood 0.100.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -565,6 +565,25 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.100 verification
+
+Artery Blood 0.100.0 (build 85) reduces the time a visit takes away from ⌘K during [autosave](#what-survives-a-restart). With at least 256 bookmarks, the first successful ordinary save records the position of the bookmark array in the validated bytes already held in memory. A later history update can reuse that array when the revision and count still match. The UI copies the current history and the writer joins it with the existing bookmarks. The on-disk format and number of files are unchanged. A history update still writes both full files.
+
+The [windowless measurement](../tests/checkpoint_input.blood.in) uses a release build with 100 tabs, 24 pinned icons, 512 history entries and either zero or 10,000 bookmarks. It gives the actual profile worker a due tab and history save. A warm ⌘K search then receives its last character and Return in a headless Blood UI scene. The test verifies the query, top result, selected tab and restored data, including the full bookmark order. Run `scripts/bench-checkpoint.sh` from a checkout with the pinned dependencies available.
+
+Times below are cumulative milliseconds from just before the save handoff. Each cell gives median / p95 / maximum using nearest ranks over 93 samples. The last column includes waiting for the worker after selection and receiving its reply in the harness.
+
+| Bookmarks | Build | Save handed off | Search result ready | Tab selected in UI model | Save acknowledged |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | 0.99 | 0.024 / 0.036 / 0.047 | 0.113 / 0.168 / 0.223 | 0.222 / 0.303 / 0.379 | 1.292 / 1.848 / 2.454 |
+| 0 | 0.100 | 0.026 / 0.040 / 0.058 | 0.115 / 0.151 / 0.259 | 0.226 / 0.285 / 0.389 | 1.295 / 1.778 / 2.081 |
+| 10,000 | 0.99 | 0.198 / 0.228 / 0.277 | 0.326 / 0.410 / 0.556 | 0.459 / 0.560 / 0.746 | 4.854 / 5.399 / 5.646 |
+| 10,000 | 0.100 | 0.033 / 0.049 / 0.079 | 0.149 / 0.193 / 0.264 | 0.279 / 0.377 / 0.426 | 2.640 / 3.369 / 3.788 |
+
+[Raw timings in nanoseconds](results/blood-host/0.100/input.csv) come from an Apple M1 Pro running macOS 27.2.1 with Blood 0.0.25. The same harness ran against [0.99.0](https://github.com/nyfeblade/Artery/commit/d1bbfa684a7d3f7b251de53b7997838d3086c267) and this build, in order A, B, B, A, A, B. Each process used fresh synthetic directories and discarded five warmups per library before recording 31 trials. The empty-library control saw small changes in both directions. These timings exclude cold palette opening, physical keys, frame presentation, WebKit and network activity.
+
+[Core tests](results/blood-host/0.100/core.log) check revision isolation without building search rows. [Detached tests](results/blood-host/0.100/detached.log) compare both generations against the full JSON encoder during a folder move, then verify deletion, history clearing, reviewed import, undo, a conflicting external edit, retry and restart. [Host linkage](results/blood-host/0.100/linkage.txt) records the local executable.
 
 ## 0.99 verification
 

@@ -1,0 +1,144 @@
+namespace artery
+
+priv fn project_bench_tab(b:NativeWindow) needs { ui.WindowHost } {
+    let flags = PageState {
+        page:true,busy:false,back:false,forward:false,editor:false,downloading:false,
+        addon_available:false,addon_active:false,copied:false,notice_kind:0,appearance:0,layout:0,
+        dark:false,contrast:false,recovery:0,tint:0
+    }
+    let id = b.active
+    let url = std.hot.with_box<Window,str>(b.handle) { w => w.session.tabs[w.session.index(id) ?? 0].url.clone() }
+    project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str("doc$id.test"),[],
+        PaneState { tint:0,https:true },[])
+}
+
+// Measure one key behind a due save. A retained array stands in for native
+// controls. There is no NSWindow, website, event tap or real profile here.
+priv fn bench_input(count:u64,requests:std.sync.Channel<SaveJob>,results:std.sync.Channel<SaveJob>)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let p = open_profile("synthetic-$count",mut w)
+    assert p.fd >= 0 && !p.tabs.primary.exists && !p.links.primary.exists
+    let pixels = ""
+    for _ in 0..5462 { pixels.push("A") }
+    pixels.push("==")
+    for id in 1..101 {
+        if id > 1 { assert w.session.open(false) == id }
+        let url = "https://doc$id.test/notes/$id"
+        assert w.session.update(id,url,"Document $id")
+        if id <= 24 {
+            w.session.pin(id)
+            let tab = w.session.tabs[w.session.index(id) ?? 0].clone()
+            assert w.remember_image(tab,url,pixels.clone())
+        }
+    }
+    assert w.pin_art.len() == 24 && w.session.active == 100
+    for i in 0..count {
+        let group = i%40
+        w.library.saved.push(Link { url:"https://saved.test/research/entry-$i",title:"Project reference $i",folder:"Work\nFolder $group" })
+    }
+    for i in 0..512 { w.library.history.push(Link { url:"https://history.test/$i",title:"Article $i" }) }
+    assert w.library.valid() && w.session.valid()
+    let state = Chrome { bookmark_folders:true }
+    let slot = std.hot.box_new(Desktop {
+        shell:ui.Window.headless(.Light),scene:ui.Scene.open<Intent>(512,1024.0,640.0),state:move state
+    })
+    let owner = Apple.make(Apple.array())
+    defer Apple.release(owner)
+    let handle = std.hot.box_new(move w)
+    let b = NativeWindow { slot,handle,window:owner,root:owner,editor:owner,config:owner,themes:owner,
+        target:Apple.array(),keys:[],menu:owner,menus:NativeMenus { browse:owner,library:owner,library_item:owner,tabs:owner,tabs_item:owner },
+        active:100,temporary:false,icon_jobs:owner,files:Transfers { inbox:owner },divider:Divider { view:owner,grip:owner } }
+    let start = Apple.clock(8)
+    for n in 0..36 {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let target = if n%2 == 0 { 87u64 } else { 88u64 }
+        let last = if target == 87 { "7" } else { "8" }
+        let now = start+n*500000000
+        std.hot.with_box_mut<Window,()>(handle) { mut model =>
+            assert model.library.record(Link { url:"https://recent.test/$n",title:"A new visit $n" })
+            assert model.update_tab_anywhere(100,"https://recent.test/$n","A new visit $n")
+        }
+        b.library_dirty = true
+        let _ = p.checkpoint(mut b,now,false,requests,results)
+        assert p.tabs.dirty && p.links.dirty && !p.pending
+        project_bench_tab(b)
+        show_palette(slot,handle,0)
+        std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            d.scene.input_with(mut d.state,.Commit { text:"Document 8" },draw_chrome,on_intent)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        }
+        let a = Apple.clock(8)
+        let _ = p.checkpoint(mut b,now+400000000,false,requests,results)
+        let sent = Apple.clock(8)
+        assert p.pending
+        let d = std.hot.box_take<Desktop>(slot)
+        d.scene.input_with(mut d.state,.Commit { text:last.clone() },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let key = Apple.clock(8)
+        assert d.state.palette.query.value == "Document $target" && d.state.palette.row(0).id == target
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !d.state.outbox.is_empty()
+        let selected = d.state.outbox[d.state.outbox.len()-1].id
+        d.state.outbox.clear()
+        assert selected == target && std.hot.with_box_mut<Window,u64>(handle) { mut model => model.session.select(selected) } == target
+        std.hot.box_put(slot,move d)
+        b.active = selected
+        project_bench_tab(b)
+        std.hot.with_box_mut<Desktop,()>(slot) { mut desktop =>
+            let _ = desktop.scene.step_with(desktop.state,mut desktop.shell,ui.OutlineText {},draw_chrome)
+            assert desktop.state.session.active == target && !desktop.state.palette.visible()
+        }
+        let switched = Apple.clock(8)
+        // Wait only after dispatch, search and selection have been timed.
+        let reply = results.recv() catch { std.sync.ChannelClosed { .. } => { assert false; continue } }
+        assert results.send(move reply) is .Ok(_)
+        let _ = p.checkpoint(mut b,now+400000001,false,requests,results)
+        let done = Apple.clock(8)
+        assert !p.pending && p.warning.is_empty() && !p.links.dirty
+        if n >= 5 {
+            std.sys.Stdio.eprintln("$count $n ${sent-a} ${key-a} ${switched-a} ${done-a}")
+        }
+    }
+    let _ = p.checkpoint(mut b,start+37000000000,true,requests,results)
+    assert p.fd < 0 && p.warning.is_empty()
+    b.dormant.clear()
+    assert b.demo_store.close()
+    for page in move b.pages { page.retire() }
+    std.hot.box_drop<Window>(handle)
+    close_desktop(slot)
+    let check = restore([])
+    let again = open_profile("synthetic-$count",mut check)
+    assert again.fd >= 0 && again.recovery == 0 && again.links.primary.data == again.links.mirror.data
+    assert check.session.active == 88 && check.pin_art.len() == 24 && check.library.saved.len() == count
+    assert check.library.history.len() == 512 && check.library.history[511].url == "https://recent.test/35"
+    for i in 0..count {
+        assert check.library.saved[i].url == "https://saved.test/research/entry-$i"
+    }
+    assert again.links.primary.data == std.bytes.of_str(std.json.encode(check.library))
+    assert Archive.release(again.fd) == 0
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    provide { std.Unsafe } {
+        provide { Apple,Archive,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime,std.tasks.PoolTasks } {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            assert std.tasks.Tasks.width() > 1
+            let requests = std.sync.Channel.new<SaveJob>(1)
+            let results = std.sync.Channel.new<SaveJob>(1)
+            scope {
+                let writer = fork { write_loop(requests,results) }
+                std.sys.Stdio.eprintln("bookmarks sample dispatch_ns key_ready_ns selected_ns acknowledged_ns")
+                bench_input(0,requests,results)
+                bench_input(10000,requests,results)
+                std.sync.Channel.close(requests)
+                std.tasks.Task.join_ok(move writer)
+            }
+            std.sync.Channel.release(move requests)
+            std.sync.Channel.release(move results)
+        }
+    }
+}

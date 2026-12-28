@@ -84,6 +84,16 @@ pub fn Library.bookmark(mut lib: Library, move item: Link) -> bool {
     true
 }
 
+// The command palette and profile writer identify the same bookmark
+// revisions. Assigning a token must not build a search index on save.
+pub fn Window.bookmark_revision(mut w:Window) -> u64 {
+    if w.saved_revision == 0 && !w.library.saved.is_empty() {
+        w.saved_revision = std.sync.next_unique_id()
+        if w.saved_revision == 0 { w.saved_revision = std.sync.next_unique_id() }
+    }
+    w.saved_revision
+}
+
 // The command snapshot and an unconfirmed import are tied to exactly
 // the same set of saved pages. Ordinary history updates affect neither.
 pub fn Window.invalidate_bookmarks(mut w: Window) {

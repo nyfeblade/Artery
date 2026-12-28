@@ -47,3 +47,27 @@ test "a delayed title fills one existing blank visit without changing its order"
     lib.history.clear()
     assert !lib.complete_title(Link { url,title:"Deleted" }) && lib.history.is_empty()
 }
+
+test "profile snapshots share a bookmark token with search without preparing rows" {
+    let first = restore([])
+    let second = restore([])
+    assert first.bookmark_revision() == 0
+    for i in 0..256 {
+        let item = Link { title:"Saved $i",url:"https://saved.test/$i" }
+        first.library.saved.push(item.clone())
+        second.library.saved.push(move item)
+    }
+    let revision = first.bookmark_revision()
+    assert revision != 0 && second.bookmark_revision() != revision
+    assert first.saved_index.is_empty() && second.saved_index.is_empty()
+    assert first.library.record(Link { title:"Visit",url:"https://visit.test/" })
+    assert first.bookmark_revision() == revision
+    let s = Chrome { session:first.session.clone() }
+    let search = first.open_search(mut s,0)
+    assert search.saved.revision == revision && search.saved.rows.len() == 256
+    let request = Request { name:"moveBookmark",id:revision,
+        value:std.json.encode(BookmarkMove { url:"https://saved.test/4",folder:"Work" }) }
+    assert first.move_bookmark(request) && first.saved_revision == 0
+    assert first.bookmark_revision() != revision && !first.move_bookmark(request)
+    assert !second.move_bookmark(request) && second.library.saved[4].folder.is_empty()
+}

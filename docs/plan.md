@@ -168,6 +168,8 @@ Version 0.98.0 makes [8 MB a review threshold](blood-host.md#download-size). Kee
 
 Version 0.99.0 [measures session writes](blood-host.md#099-verification) with 100 tabs, coalesces background title changes and repairs interrupted profile saves. Next, measure input latency with a busy writer and realistic bookmark and pin collections. Keep synthetic timing results separate from visible response measurements.
 
+Version 0.100.0 [measures a warm command and tab switch during autosave](blood-host.md#0100-verification) with real file writes. The writer reuses unchanged bookmark data under a revision check. Next, measure cold ⌘K opening, the first character after a bookmark edit and task completion in large libraries. Visible frame timing requires an approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -354,3 +354,116 @@ priv fn check_copy_recovery(root:str)
     assert Archive.release(again.fd) == 0
     std.sys.Stdio.eprintln("PASS interrupted saves repaired only the stale or damaged copy, kept the split and pause, and respected external edits")
 }
+
+// The worker may see a visit before a newer folder edit. Compare each
+// generation to an independent full encode, including escaped delimiters.
+priv fn check_bookmark_writes(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/bookmark_writes"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && !p.links.blocked
+    for i in 0..257 {
+        w.library.saved.push(Link { title:"Guide $i · \"筆記\" ]}",folder:"A\nB",url:"https://notes.test/$i?open=1#end" })
+    }
+    let b = detached_model(std.hot.box_new(move w),false)
+    let direct = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(direct)
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let now = Apple.clock(8)
+    b.library_dirty = true
+    let _ = p.checkpoint(mut b,now,false,direct,output)
+    let _ = p.checkpoint(mut b,now+400000000,false,direct,output)
+    let first = p.links.bookmarks.revision
+    assert first != 0 && p.links.bookmarks.count == 257 && !p.needs_save()
+    let expected = std.hot.with_box_mut<Window,str>(b.handle) { mut model =>
+        assert model.saved_index.is_empty() && model.saved_revision == first
+        assert p.links.primary.data == std.bytes.of_str(std.json.encode(model.library))
+        assert model.library.record(Link { title:"},\"saved\":[ →",url:"https://visit.test/one" })
+        std.json.encode(model.library)
+    }
+    b.library_dirty = true
+    let _ = p.checkpoint(mut b,now+500000000,false,input,output)
+    let _ = p.checkpoint(mut b,now+900000000,false,input,output)
+    assert p.pending && input.len() == 1
+    let sample = input.recv() ?? SaveJob { tabs:Copies {},links:Copies {},parents:Map.new<u64,u64>() }
+    assert sample.history_only && sample.bookmark_revision == first
+    assert sample.library is .Some(rows) && rows.saved.is_empty() && rows.history.len() == 1
+    assert input.send(move sample) is .Ok(_)
+    let url = "https://notes.test/7?open=1#end"
+    b.move_bookmark(Request { name:"moveBookmark",id:first,value:std.json.encode(BookmarkMove { url:url.clone(),folder:"Changed\nFolder" }) })
+    assert b.library_dirty
+    let _ = p.checkpoint(mut b,now+1000000000,false,input,output)
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    let _ = p.checkpoint(mut b,now+1100000000,false,input,output)
+    assert !p.pending && p.links.dirty && p.links.primary.data == std.bytes.of_str(expected)
+    let _ = p.checkpoint(mut b,now+1400000000,false,input,output)
+    let latest = p.links.bookmarks.revision
+    assert latest != 0 && latest != first && !p.links.dirty
+    std.hot.with_box<Window,()>(b.handle) { model =>
+        assert model.library.saved[7].folder == "Changed\nFolder"
+        assert p.links.primary.data == std.bytes.of_str(std.json.encode(model.library))
+    }
+    b.change_library("unsave","https://notes.test/8?open=1#end")
+    assert b.library_dirty
+    let _ = p.checkpoint(mut b,now+1500000000,false,input,output)
+    let _ = p.checkpoint(mut b,now+1900000000,false,input,output)
+    assert p.links.bookmarks.revision != latest && p.links.bookmarks.count == 256
+    assert p.clear_all_history(b.handle) && p.links.bookmarks.revision == 0
+    for step in 0..2 {
+        std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+            if step == 0 {
+                model.draft = model.library.plan_import(BookmarkBatch { links:[Link { url:"https://import.test/",title:"New" }] })
+            } else { model.draft = model.library.plan_removal() }
+            assert model.draft.valid && model.draft.rows.len() == 1
+        }
+        b.books.phase = .Approved
+        let _ = p.checkpoint(mut b,now+2000000000+step,false,input,output)
+        assert p.links.bookmarks.revision == 0 && p.warning.is_empty()
+        assert std.hot.with_box<Window,bool>(b.handle) { model =>
+            model.library.saved.len() == 257-step && model.library.history.is_empty() &&
+                p.links.primary.data == std.bytes.of_str(std.json.encode(model.library))
+        }
+    }
+    // Seed a fresh range after undo. Another process changing the
+    // recovery file must prevent publishing even a history-only edit.
+    b.library_dirty = true
+    let _ = p.checkpoint(mut b,now+2100000000,false,input,output)
+    let _ = p.checkpoint(mut b,now+2500000000,false,input,output)
+    assert p.links.bookmarks.revision != 0 && !p.links.dirty
+    let file = "$path/library-v1.json"
+    let backup = "$file.recovery"
+    let primary = save_inode(file)
+    assert commit_file(backup,[123])
+    std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+        assert model.library.record(Link { title:"Visit",url:"https://after.test/" })
+    }
+    b.library_dirty = true
+    let _ = p.checkpoint(mut b,now+2600000000,false,input,output)
+    let _ = p.checkpoint(mut b,now+3000000000,false,input,output)
+    assert p.links.dirty && !p.warning.is_empty() && p.links.bookmarks.revision == 0
+    assert save_inode(file) == primary && !p.links.primary_written
+    assert snapshot(backup,1) is .Some(changed) && changed.data == [123]
+    // Restore our synthetic fixture, retry via a full snapshot and clear
+    // the test visit. Bookmarks must still match the approved undo.
+    assert commit_file(backup,p.links.mirror.data)
+    let _ = p.checkpoint(mut b,now+8000000000,false,input,output)
+    assert !p.links.dirty && p.warning.is_empty() && p.links.bookmarks.revision != 0
+    assert p.clear_site_visits(b.handle,false,["after.test"])
+    let _ = p.checkpoint(mut b,now+8100000000,true,input,output)
+    std.sync.Channel.close(output)
+    std.sync.Channel.release(move direct)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move b)
+    let check = restore([])
+    let again = open_profile(path,mut check)
+    assert again.fd >= 0 && !again.needs_save() && again.links.bookmarks.revision == 0
+    assert check.library.saved.len() == 256 && check.library.saved[7].folder == "Changed\nFolder"
+    assert check.library.history.is_empty() && link_index(check.library.saved,"https://notes.test/8?open=1#end").is_none()
+    assert Archive.release(again.fd) == 0
+    std.sys.Stdio.eprintln("PASS bookmark reuse stopped on an outside edit and retried with a full snapshot before clearing one site")
+    std.sys.Stdio.eprintln("PASS bookmark reuse matched full JSON and kept a pending move, deletion, history clear, import and undo across restart")
+}
