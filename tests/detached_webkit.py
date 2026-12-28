@@ -160,6 +160,9 @@ def media_fixture(stage):
         f"setTimeout(()=>{{document.title=(!a.paused&&!a.ended)?'ready-{stage}':'paused-'+a.paused+'-'+a.readyState}},50)</script>"
     ).encode()
 QUOTES = ("draft", "empty", "form", "editable", "crossing", "long", "article?token=fixture")
+KEY_PAGES = {"key-source?token=fixture": b"""<!doctype html><article>Reference.</article>
+             <script>getSelection().selectAllChildren(document.querySelector('article'))
+             document.title = 'ready-key-source'</script>"""}
 CITATIONS = {
     "entry": b'<!doctype html><title>ready-entry</title><a href="guide">Guide</a>',
     "guide": b'<!doctype html><title>ready-guide</title><a href="source-2?token=fixture#chapter">Chapter</a>',
@@ -435,6 +438,10 @@ class Fixture(BaseHTTPRequestHandler):
                 mime = "application/javascript"
         elif stage.startswith("signin") and not name and (host == origin) == (stage == "signin?departed"):
             data = SIGNIN
+        elif stage == "passage" and host == origin and name in KEY_PAGES:
+            data = KEY_PAGES[name]
+        elif stage == "passage" and host == origin and name == "key-editor":
+            data = EDITOR
         elif stage == "passage" and host == origin and name in CITATIONS:
             data = CITATIONS[name]
         elif stage == "passage" and host == origin and name in (*QUOTES, "editor"):
@@ -736,6 +743,7 @@ def main():
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(5))
     expected.update(("passage", "site", name) for name in ("editor", *CITATIONS) for _ in range(2))
+    expected.update(("passage", "site", name) for name in ("key-editor", *KEY_PAGES) for _ in range(4))
     expected[("queued", "site", "little")] = 1
     expected[("queued", "site", "little-discard")] = 1
     expected[("queued", "site", "little-attachment")] = 1

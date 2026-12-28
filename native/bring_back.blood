@@ -14,6 +14,7 @@ struct QuoteRead {
     ticket:u64 = 0
     epoch:u64 = 0
     focus:u64 = 0
+    keyboard:bool = false
     home:QuotePage = QuotePage {}
     away:QuotePage = QuotePage {}
 }
@@ -59,6 +60,13 @@ priv fn clear_quote_reply(window:Cocoa) needs { Apple } {
 
 fn NativeWindow.clear_quote(mut b:NativeWindow) needs { Apple } {
     if b.quote.ticket == 0 { return }
+    if b.quote.keyboard {
+        let key = Apple.selector(c"arteryPendingKeys")
+        if Apple.attached(b.window,key) is .Some(events) &&
+                associated_number(events,Apple.selector(c"arteryQuoteTicket")) == b.quote.ticket {
+            Apple.associate(b.window,key,.None,1)
+        }
+    }
     clear_quote_reply(b.window)
     b.quote = QuoteRead {}
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.quote = TripQuote {} }
@@ -136,6 +144,10 @@ fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple }
 fn NativeWindow.bring_back(mut b:NativeWindow,id:u64) needs { Apple,objc.BlockRuntime } {
     if !foreground_window(b.window) || b.quote.ticket != 0 { return }
     if !b.prepare_quote(id) { b.notify("Select text on a loaded Side Trip"); return }
+    b.request_passage()
+}
+
+fn NativeWindow.request_passage(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
     let ticket = b.quote.ticket
     let reply = Apple.object_error_handler({ value,error => quote_reply(number,ticket,value,error) })
@@ -143,12 +155,17 @@ fn NativeWindow.bring_back(mut b:NativeWindow,id:u64) needs { Apple,objc.BlockRu
     objc.block_release(move reply)
 }
 
-priv fn NativeWindow.quote_current(b:NativeWindow,check_url:bool) -> bool needs { Apple } {
+fn NativeWindow.quote_current(b:NativeWindow,check_url:bool) -> bool needs { Apple } {
     let q = b.quote
     if !b.running || b.files.closing || q.ticket == 0 ||
         q.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
     if q.away.id == 0 {
         return b.active == q.home.id && b.split.left == 0 && q.home.matches(b,check_url)
+    }
+    if q.keyboard {
+        let .Some(events) = Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) else { return false }
+        if !waiting_for_passage(b.window,events) || !quote_responder(b.window) ||
+                associated_number(events,Apple.selector(c"arteryInputOverflow")) != 0 { return false }
     }
     q.focus == window_focus_epoch(b.window) && b.active == q.away.id &&
         !b.covered && b.prompt.ticket == 0 && b.find_owner == 0 &&
@@ -192,6 +209,13 @@ fn NativeWindow.poll_quote(mut b:NativeWindow,foreground:bool,now:u64) -> bool n
     d.state.quote = move q
     std.hot.box_put(b.slot,move d)
     true
+}
+
+fn NativeWindow.update_quote(mut b:NativeWindow,foreground:bool,now:u64) needs { Apple } {
+    let away = b.quote.away.id
+    if !b.poll_quote(foreground,now) { return }
+    b.present()
+    if b.quote.keyboard { b.bind_trip_input(away,true) }
 }
 
 fn NativeWindow.quote_action(mut b:NativeWindow,ticket:u64,board:Option<Cocoa>) needs { Apple } {

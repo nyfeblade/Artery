@@ -23,10 +23,19 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
         }
         return .Some(event)
     }
+    if (kind == 10 || kind == 11) && quote_key_release(window,event,kind) { return .None }
     // AppKit can drain a whole batch before Blood changes tabs. Hold the
     // original events until the command has chosen its destination.
     let pending = Apple.selector(c"arteryPendingKeys")
     if Apple.attached(window,pending) is .Some(events) {
+        // A browser shortcut or Escape during a selection read supersedes
+        // it. Earlier typing belongs to neither the source nor the new tab.
+        if kind == 10 && associated_number(events,Apple.selector(c"arteryQuoteKey")) != 0 &&
+            associated_number(events,Apple.selector(c"arteryInputTab")) == 0 &&
+            (Apple.input_code(event) == 53 || navigation_item(window,event,navigation).is_some()) {
+            Apple.associate(window,pending,.None,1)
+            return window_input(event,navigation)
+        }
         // Collapse adjacent steps only until the first other keyDown or
         // dispatch. A different key starts a new sequence for its target.
         let group = Apple.selector(c"arteryStepping")
@@ -44,6 +53,10 @@ pub fn window_input(event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple
     if trip_escape(window,event) { return .None }
     let .Some(item) = navigation_item(window,event,navigation) else { return .Some(event) }
     if repeated_shortcut(item,event) { return .None }
+    if associated_number(item,Apple.selector(c"arteryQuoteShortcut")) != 0 {
+        hold_quote_keys(window,event)
+        return .None
+    }
     let events = Apple.make(Apple.array())
     set_associated_number(events,pending,Apple.tag(item))
     if record_step(events,item,true) {
@@ -67,8 +80,16 @@ priv fn navigation_item(window:Cocoa,event:Cocoa,navigation:Cocoa) -> Option<Coc
     let .Some(key) = Apple.key_base(event,0) else { return .None }
     for i in 0..Apple.count(navigation) {
         let item = Apple.at_index(navigation,i)
-        if Apple.key_mask(item) == mods && Apple.equal(Apple.key_equivalent(item),key) &&
-                Apple.enabled(item) && !Apple.hidden(item) { return .Some(item) }
+        if Apple.key_mask(item) != mods { continue }
+        let equivalent = Apple.key_equivalent(item)
+        // Menu items use uppercase letters for some shifted shortcuts
+        // and unshifted punctuation for others, such as ⇧⌘].
+        if !Apple.equal(equivalent,key) {
+            if mods != 1179648 || associated_number(item,Apple.selector(c"arteryQuoteShortcut")) == 0 { continue }
+            let .Some(shifted) = Apple.key_base(event,131072) else { continue }
+            if !Apple.equal(equivalent,shifted) { continue }
+        }
+        if Apple.enabled(item) && !Apple.hidden(item) { return .Some(item) }
     }
     .None
 }
@@ -141,7 +162,7 @@ pub fn NativeWindow.bind_input(mut b:NativeWindow,code:u64) needs { Apple } {
     }
 }
 
-// Bind keys held after Escape in a Side Trip to the restored home document.
+// Bind keys held after Escape or Bring Back to the restored home document.
 pub fn NativeWindow.bind_trip_input(mut b:NativeWindow,away:u64,returned:bool) needs { Apple } {
     let key = Apple.selector(c"arteryPendingKeys")
     let .Some(events) = Apple.attached(b.window,key) else { return }
@@ -195,6 +216,8 @@ priv fn input_deadline(ticket:u64) -> u64 { ticket+150000000 }
 
 pub fn input_wait(window:Cocoa,limit:u64,now:u64) -> u64 needs { Apple } {
     let .Some(events) = Apple.attached(window,Apple.selector(c"arteryPendingKeys")) else { return limit }
+    // WebKit wakes the loop on reply. The quote deadline already caps the wait.
+    if waiting_for_passage(window,events) { return limit }
     let ticket = associated_number(events,Apple.selector(c"arteryFocusTicket"))
     if ticket == 0 || associated_number(events,Apple.selector(c"arteryFocusResult")) != 0 { return 0 }
     let retry = associated_number(events,Apple.selector(c"arteryFocusRetry"))
@@ -279,18 +302,25 @@ priv fn NativeWindow.next_shortcut(b:NativeWindow,events:Cocoa,discarded:bool) -
 }
 
 pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let .Some(held) = Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) else { return }
+    b.deliver_input(Apple.app(Apple.application_class()),held)
+}
+
+fn NativeWindow.deliver_input(b:NativeWindow,app:Cocoa,held:Cocoa) needs { Apple,objc.BlockRuntime } {
+    if waiting_for_passage(b.window,held) { return }
     let pending = Apple.selector(c"arteryPendingKeys")
-    let .Some(held) = Apple.attached(b.window,pending) else { return }
     let events = Apple.retain(held)
     defer Apple.release(events)
     Apple.associate(b.window,pending,.None,1)
+    let quote = associated_number(events,Apple.selector(c"arteryQuoteTicket"))
+    if quote != 0 && (quote != b.quote.ticket || b.quote.away.id != 0 ||
+            b.quote.focus != window_focus_epoch(b.window) || !b.quote_current(true)) { return }
     let count = Apple.count(events)
     if associated_number(events,Apple.selector(c"arteryInputOverflow")) != 0 { return }
     if count == 0 || b.active != associated_number(events,Apple.selector(c"arteryInputTab")) { return }
     let code = associated_number(events,pending)
     if code > b.keys.len() { return }
-    // Code zero is reserved for a tab chosen in the palette or returning
-    // from a Side Trip via Escape.
+    // Code zero is reserved for a palette choice or a Side Trip return.
     let trip = associated_number(events,Apple.selector(c"arteryTripChoice")) != 0
     if code == 0 && !trip {
         let .Some(choice) = Apple.attached(events,Apple.selector(c"arteryPaletteChoice")) else { return }
@@ -301,7 +331,6 @@ pub fn NativeWindow.finish_input(b:NativeWindow) needs { Apple,objc.BlockRuntime
     }
     let command = if code == 0 { "select" } else { b.keys[code-1].command.clone() }
     let step = step_shortcut(command) || command == "select"
-    let app = Apple.app(Apple.application_class())
     if step {
         if b.index(b.active) is .Some(i) {
             let page = b.pages[i]

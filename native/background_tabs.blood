@@ -30,9 +30,13 @@ fn NativeWindow.queue_link(mut b:NativeWindow,source:u64,address:str) -> bool ne
     true
 }
 
-priv fn NativeWindow.background_address(b:NativeWindow,address:str) -> Option<str> needs { Apple } {
+fn NativeWindow.resolved_link(b:NativeWindow,address:str) -> Option<Cocoa> needs { Apple } {
     let link = if b.clean_links { clean_tracking_url(address).url.clone() } else { address.clone() }
-    let .Some(request) = page_request(link) else { return .None }
+    page_request(link)
+}
+
+priv fn NativeWindow.background_address(b:NativeWindow,address:str) -> Option<str> needs { Apple } {
+    let .Some(request) = b.resolved_link(address) else { return .None }
     let .Some(url) = Apple.url(request) else { return .None }
     .Some(read_string(Apple.address(url),65536))
 }

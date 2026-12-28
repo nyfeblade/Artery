@@ -1,4 +1,4 @@
-# Artery Blood 0.120.0 for macOS
+# Artery Blood 0.121.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -134,7 +134,9 @@ The [link gesture](../native/trips.blood) requires a recent Command-click on the
 
 ## Side Trips
 
-With a single page in view, **Shift-click** a web link. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
+While writing on a loaded page, open **⌘K**. Enter an address or a search starting with `?`, or highlight a bookmark or history result. Press **⇧⌥Return** to open it beside your draft. You can also press **⌘K** again and choose **Open in Side Trip**. Press **Escape** to return, or [bring back a passage](#bring-back) with **⇧⌘B**. **⌥Return** still opens an ordinary split.
+
+You can also **Shift-click** a web link on the page. The original stays on the left and the link opens on the right. Follow more links in the right pane, or **Shift-click** additional links from the original home pane to queue up to 32 links lazily on an attached **Read in Place** shelf without loading unvisited links. Step through shelf items with **⌥⌘]** / **⌥⌘[**, the right-pane chevrons, **Browse** or **⌘K**, or choose **Discard Shelf Item** to close the current shelf page and advance without waking unvisited links. To return, click the bent arrow on the left or press **Escape** with a page focused. Artery keeps the other pages as tabs (dormant if never viewed) so any edits stay open, and holds trailing keystrokes from the same event batch for your home page or a following **⌘K**, **⌘L** or **⌘T**. Click the checkmark on the right to keep both pages in Split View instead. All Side Trip choices are in the Browse menu during a trip.
 
 **Discard Shelf Item** checks the selected shelf page before closing it. Artery keeps it open if it detects unsaved form edits or playing media, if you type or click during the check, or if it can’t confirm that the page is safe to close. Save your work or pause playback before trying again. Press **Escape** to return to the original and keep the other pages open. For work held only in a site’s own memory, use **Keep Tab Live**. The check can miss changes in a custom editor.
 
@@ -160,9 +162,11 @@ The same link restrictions as manual Side Trips apply. Private windows, forms, r
 
 ### Bring Back
 
-**Shift-click** a source link from the page you’re working on. Select a short passage in the new pane, then press **⇧⌘B**. You can also click the quote bubble when there’s room, choose **Browse → Bring Back Selection**, or search for `bring back` in **⌘K**.
+Start a [Side Trip](#side-trips) with **Shift-click** or from **⌘K**. Select a short passage in the source pane, then press **⇧⌘B**. You can also click the quote bubble when there’s room, choose **Browse → Bring Back Selection**, or search for `bring back` in **⌘K**.
 
 You return to your original tab. A small card previews the passage and source. Choose **Copy** for the full passage in quotation marks and a plain link on the next line. Click **×** to discard it. Both commands are also in ⌘K. The browser never pastes into your draft. The source stays open as a normal tab.
+
+Artery briefly holds any typing that follows **⇧⌘B** until the original page regains focus. If the selection fails, focus moves elsewhere or the draft page changes, those keystrokes are discarded. Wait for the card before typing anything important. A new tab or address shortcut during the read cancels it.
 
 The [selection reader](../native/bring_back.blood) runs only on request in an isolated WebKit world. Select ordinary text in the main document, outside editable fields. Empty or unsupported selections leave the split open. This preview accepts up to 4,096 UTF-8 bytes of text and collapses whitespace. The source comes from WebKit. Artery omits the query and fragment to limit sharing of incidental data, so the link can lose a search, section or app route. Paths can still include sensitive data. Check what you paste before sharing.
 
@@ -2285,3 +2289,15 @@ The [loopback server](../tests/detached_webkit.py) counted one additional load o
 - [Core checks](results/blood-host/0.120/core.log) passed 318 tests on each Blood 0.0.26 runner, all 17 helper tests and the public C interface comparison.
 - [434 detached checkpoints](results/blood-host/0.120/detached.log) include repeated page loads and both shelf runs. They use synthetic content. Physical shortcut handling, visible notice layout and VoiceOver still need a foreground trial.
 - [Executable details](results/blood-host/0.120/linkage.txt) record the local Apple Silicon build.
+
+## 0.121 verification
+
+Artery Blood 0.121.0 (build 106) adds **Open in Side Trip** and **⇧⌥Return** to [⌘K actions](../core/palette.blood). The [Blood UI tests](../core/side_trip_tests.blood) cover a typed address, a bookmark, a history entry and a search using the second engine in the results. Ordinary Split View keeps its shortcut. Temporary sign-in windows, existing pairs, local commands and filtered-out actions do not offer the new shortcut.
+
+The [input handler](../native/quote_input.blood) intercepts **⇧⌘B** in the source pane. Previously, the shortcut and the next letter could both pass through before the selection came back. The handler now checks both documents at key-down and dispatch. It holds the following keys during the WebKit read, then waits for the original page to regain focus. A superseding browser shortcut takes only its own following keys. The selection still requires an explicit Copy.
+
+The [offscreen fixture](../tests/detached_keys.blood.in) used the Blood palette, real menu items, synthetic Mac key events and two WebKit views. It opened the source, returned with a quote and checked the draft text, selection and scroll position. The [test server](../tests/detached_webkit.py) recorded one request per document per run. Both regular and private models passed. A changed route, focus loss, timeout, missing selection or full input queue prevented delivery. The test supplied the focus acknowledgement and collected the original events in a stand-in responder. Physical key delivery, VoiceOver and real editor behavior still need a foreground trial.
+
+- [Core checks](results/blood-host/0.121/core.log) passed 320 tests per runner, 17 helper tests and the public C interface comparison on Blood 0.0.26.
+- [454 offscreen checkpoints](results/blood-host/0.121/detached.log) include repeated page loads and the four shortcut runs.
+- [Executable details](results/blood-host/0.121/linkage.txt) record the local Apple Silicon build.

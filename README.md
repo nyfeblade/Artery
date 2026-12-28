@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.120.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.121.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -36,15 +36,13 @@ Press **⌘K** and type `closed` to [find a recently closed tab](docs/blood-host
 
 When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-sign-in) together, Artery selects the last one and queues the others. The regular session keeps their addresses even if ad-blocker setup fails. Look for them with **⌘K** and `queued`.
 
-To cite a source, **Shift-click** a link, follow the links you need in the new pane and select a passage. Press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back) beside your draft. **Copy** takes the quote and final link without the query or fragment. You decide where to paste.
+Research while you write. In **⌘K**, enter a URL or `? search terms`, or select a bookmark or history result. Press **⇧⌥Return** to open a [Side Trip](docs/blood-host.md#side-trips) beside your draft. Select a passage and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Choose **Copy** for the quote and final link without the query or fragment. You decide where to paste.
 
 Try [Side Trips](docs/blood-host.md#side-trips) and [Read in Place](docs/blood-host.md#061-verification) in the Blood preview. **Shift-click** a link to open it beside the page, then **Shift-click** more links from the original page to queue them lazily on the attached reading shelf without opening background clutter. Step through them with **⌥⌘]** and **⌥⌘[** (or the right-pane chevrons), discard finished items without waking unvisited links, or press **Escape** to return to the original and keep the other pages as tabs, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**. New Tab drafts now follow their tabs when you switch. Accidentally exit a split, unpin a tab, move tabs or close a group? Press **⌥⌘Z** or search `rewind` in **⌘K** to [Rewind the Window](docs/blood-host.md#rewind-window) in one step. Open documents stay live. The notice shows how many tabs need to load now and how many will wait until you select them.
 
 For a drawing, live dashboard or unfinished edit, choose [**Keep Tab Live**](docs/blood-host.md#keep-tab-live) in **⌘K** or **Browse**. The bolt marks a tab that skips sleep and group closing. To protect a background tab without switching, find it in **⌘K**, press **⌘K** again and choose **Keep Tab Live**. Use **Allow Tab Cleanup** to release it. Keep saving your work. This setting lasts only for the live tab.
 
 Open **⌘K** to sort tabs by domain or [close a group of tabs](docs/blood-host.md#077-verification). **Close Duplicate Tabs**, **Close Other Tabs** and **Close Tabs Below** leave pins, split panes, Side Trip reading lists and unfinished New Tab searches in place. Artery checks live pages for edits and playing media before closing them. **⌥⌘Z** restores the layout. Save important work first. Custom editors can hide drafts from these checks, and reopening a page can lose unsaved text.
-
-Writing with a source open beside you? Select a passage on a Side Trip and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Your draft returns with a small quote and source preview. Choose **Copy** when you want both on the clipboard.
 
 Hold **⌘K** to open the palette once. Release and press it again to see actions for the selected result. Choose **Switch to Tab** or type `focus tab` to [return to an editor](docs/blood-host.md#switch-and-type) in another workspace. If a tab switch leaves an editor waiting for focus, a [fresh browser shortcut](docs/blood-host.md#053-verification) can still start a query when that editor cannot accept input.
 

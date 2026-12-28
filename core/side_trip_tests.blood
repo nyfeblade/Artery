@@ -119,3 +119,71 @@ test "Side Trip controls stay clickable at minimum width without covering either
         scene.close()
     }
 }
+
+test "Side Trip from command search uses the chosen destination and the original document" {
+    let library = Library {}
+    assert library.bookmark(Link { title:"Notebook",url:"https://books.test/page?part=1#topic" })
+    library.history.push(Link { title:"Manual",url:"https://docs.test/manual" })
+    for source in [2u64,3u64,5u64,7u64] {
+        let s = Chrome { page:true,url:"https://notes.test/",address_epoch:88,search_engine:.Some(0),
+            live_tabs:.Some(Map.new<u64,LiveTab>()),private_mode:source == 7 }
+        let id = s.session.open(false)
+        assert s.session.update(id,s.url,"Writing")
+        let scope = if source < 4 { source } else { 0u64 }
+        s.palette = Palette { panel:.Search,search:build_search(s,library,false,scope) }
+        let scene = ui.Scene.open<Intent>(512,900.0,600.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let input = match source { 2 => "notebook", 3 => "manual", 5 => "guide.test/p#one", _ => "? lighthouse design" }
+        scene.input_with(mut s,.Commit { text:input },draw_chrome,on_intent)
+        if source == 7 { s.palette.select(1) }
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let row = s.palette.row(s.palette.cursor())
+        assert row.source == source && restorable_address(row.url)
+        if source == 2 {
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Commit { text:"research" },draw_chrome,on_intent)
+            assert s.palette.count() == 1 && s.palette.row(0).command == "openSideTrip"
+            scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        } else {
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { opt:true,shift:true } },draw_chrome,on_intent)
+        }
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        let cmd = s.outbox[1]
+        assert cmd.name == "openSideTrip" && cmd.id == 88 && cmd.value == row.url
+        assert s.session.active == id && s.session.tabs.len() == 1
+        scene.close()
+    }
+}
+
+test "Side Trip shortcut leaves ineligible results and normal split actions alone" {
+    let s = Chrome { page:true,url:"https://notes.test/",address_epoch:13,live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    let id = s.session.open(false)
+    assert s.session.update(id,s.url,"Writing")
+    for reason in ["blank","input","pair","cold","login","little","recovery","command","tab","action","split","callback"] {
+        let c = s.clone()
+        if reason == "blank" { c.page = false }
+        if reason == "input" { c.address_epoch = 0 }
+        if reason == "cold" { c.loading = true }
+        if reason == "pair" { c.split = TabSplit { left:id,right:9,share:500 } }
+        if reason == "login" { c.sign_in = true }
+        if reason == "little" { c.little = true }
+        if reason == "recovery" { c.recovery = 1 }
+        let p = Palette { panel:.Search,search:build_search(c,Library {},false,0) }
+        let text = match reason {
+            "command" => "New Tab", "tab" => "Writing", "callback" => "https://login.test/callback?code=a&state=b", _ => "guide.test/page"
+        }
+        p.search.filter(text)
+        if reason == "action" { p.more(); p.query.set("copy"); p.filter_actions() }
+        if reason == "split" {
+            assert p.quick_action(.Beside) && p.row(p.cursor()).command == "pairURL"
+        } else {
+            assert !p.quick_action(.SideTrip)
+            if reason == "action" { assert p.count() == 1 && p.row(0).command == "copy" }
+            else { assert p.actions.is_empty() }
+        }
+    }
+}

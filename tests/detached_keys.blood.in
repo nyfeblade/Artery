@@ -3,6 +3,7 @@ namespace artery
 // Real NSEvents and NSMenuItems, with lightweight stand-ins for their
 // window and responder. Do not register event monitors or create windows.
 extern service InputCheck {
+    @c_symbol("artery_test_key_sink") fn sink_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
     @c_symbol("artery_test_key_scale") fn scale_imp() -> std.ffi.CFn<fn(u64,u64) -> f64>
     fn scale(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64) -> f64>,types:std.ffi.CStr) -> bool = "class_addMethod"
     @c_symbol("artery_test_key_object") fn object_imp() -> std.ffi.CFn<fn(u64,u64) -> u64>
@@ -38,9 +39,20 @@ pub fn key_forward(receiver:u64,_sel:u64,_message:u64) -> u64 {
     }
 }
 
+// Receive synthetic events in a test object so no keyboard input
+// reaches NSApplication or a real window, even on a successful handoff.
+@c_fn("artery_test_key_sink")
+pub fn key_sink(receiver:u64,sel:u64,event:u64) {
+    provide { Apple } {
+        let .Some(queue) = Apple.attached(Cocoa { raw:receiver },Cocoa { raw:sel }) else { assert false; return }
+        Apple.push(queue,Cocoa { raw:event })
+    }
+}
+
 priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck,ImeCheck } {
     let cls = Apple.subclass(Apple.base(),c"ArteryTestResponder",0)
-    for sel in [c"firstResponder",c"attachedSheet",c"window"] {
+    assert Apple.add_event(cls,Apple.selector(c"sendEvent:"),InputCheck.sink_imp(),c"v@:@")
+    for sel in [c"firstResponder",c"attachedSheet",c"window",c"modalWindow"] {
         assert InputCheck.getter(cls,Apple.selector(sel),InputCheck.object_imp(),c"@@:")
     }
     for sel in [c"isKeyWindow",c"isMiniaturized",c"isHidden",c"hasMarkedText"] {
@@ -83,7 +95,7 @@ priv fn key_menu(keys:Vec<Shortcut>) -> Cocoa needs { Apple } {
     let menu = Apple.make(Apple.array())
     for i in 0..keys.len() {
         let key = keys[i]
-        if key.command != "commands" && key.command != "location" && key.command != "new" { continue }
+        if !early_shortcut(key.command) { continue }
         let item = Apple.make(Apple.item_class())
         let text = apple_string(key.key)
         defer Apple.release(item)
@@ -736,6 +748,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
     std.sys.Stdio.eprintln("PASS loading, stale and refused page input yielded only the later explicit browser field shortcut")
     std.sys.Stdio.eprintln("PASS pending focus kept its batch, unsafe or repeated shortcuts did not redirect any held text")
     check_trip_escape_handoff(app,cls,menu)
+    check_quote_keys(app,loop_ref,base,cls,menu)
 }
 
 priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
@@ -1287,4 +1300,224 @@ priv fn check_library_switch(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
     Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS library switch preserved WebKit draft, selection, scroll and focus and refused stale URL, replaced view, private and other profile")
+}
+
+// Begin beside a live editor with the real Blood palette and pane layout.
+// Switch between the direct shortcut and filtering the Actions list.
+priv fn open_quote_trip(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,base:str,source:str,actions:bool)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let editor = "$base/passage/key-editor"
+    std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+        assert model.session.update(1,editor,"Writing")
+    }
+    b.wake_tab(1,b.frame())
+    b.present()
+    let home = b.pages[0].view
+    await_title(app,loop_ref,home,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    b.project_address()
+    b.project_live_tabs()
+    project_external_tab(b,editor)
+    b.overlay(true)
+    show_palette(b.slot,b.handle,0)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Commit { text:source.clone() },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    assert d.state.palette.row(0).url == source
+    if actions {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.More },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"side trip" },draw_chrome,on_intent)
+        assert d.state.palette.row(0).command == "openSideTrip"
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    } else {
+        d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { opt:true,shift:true } },draw_chrome,on_intent)
+    }
+    let choices = move d.state.outbox
+    d.state.outbox = []
+    std.hot.box_put(b.slot,move d)
+    assert choices.len() == 2 && choices[0].name == "restoreFocus" && choices[1].name == "openSideTrip"
+    let epoch = choices[1].id
+    assert epoch != 0 && choices[1].value == source
+    b.act(choices[0])
+    assert !b.palette_trip(epoch+1,source) && !b.palette_trip(epoch,"not a link")
+    assert !b.palette_trip(epoch,"https://login.test/callback?code=a&state=b")
+    assert b.active == 1 && b.pages.len() == 1
+    b.act(choices[1])
+    assert b.split.other(1) == 2 && b.active == 2 && b.pages.len() == 2 && !b.covered
+    assert !b.palette_trip(epoch,source)
+    await_title(app,loop_ref,home,"narrow")
+    await_title(app,loop_ref,b.pages[1].view,"key-source")
+    b.pages[1].read_events()
+    let _ = b.pages[1].refresh(b.handle)
+    assert b.pages[1].address == source
+}
+
+priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Cocoa)
+    needs { Apple,InputCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
+    defer Apple.release(center)
+    let pending = Apple.selector(c"arteryPendingKeys")
+    let first = Apple.selector(c"firstResponder")
+    let sink = Apple.make(cls)
+    defer Apple.release(sink)
+    let sent = Apple.make(Apple.array())
+    defer Apple.release(sent)
+    Apple.attach(sink,Apple.selector(c"sendEvent:"),sent,1)
+    let item = for n in 0..Apple.count(menu) {
+        let node = Apple.at_index(menu,n)
+        if associated_number(node,Apple.selector(c"arteryQuoteShortcut")) != 0 { break node }
+    } else { assert false; return }
+    register_divider()
+    for scenario in ["regular","private","stale","refocus"] {
+        let b = keyboard_model(cls,1)
+        let original = b.root
+        defer Apple.release(original)
+        b.root = Apple.make(Apple.view_class())
+        Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+        b.temporary = scenario == "private" || scenario == "refocus"
+        observe_profile(center,b)
+        b.divider = make_divider()
+        let divider = b.divider.view
+        defer Apple.release(divider)
+        let source = "$base/passage/key-source?token=fixture#chapter"
+        open_quote_trip(mut b,app,loop_ref,base,source,scenario == "private")
+        let home = b.pages[0].view
+        let away = b.pages[1].view
+        b.project_trip()
+        let press = fixture_key(cls,b.window,10,"B",11,1179648,false)
+        let held = fixture_key(cls,b.window,10,"B",11,1179648,true)
+        let up = fixture_key(cls,b.window,11,"B",11,1179648,false)
+        defer Apple.release(press)
+        defer Apple.release(held)
+        defer Apple.release(up)
+        // The address field and original page must not pull a selection
+        // from the other pane, even with a stale enabled menu item.
+        project_external_tab(b,source)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.editing = true
+            d.state.field.set("unfinished address")
+        }
+        for focus in [b.editor,home] {
+            Apple.attach(b.window,first,focus,1)
+            assert !quote_responder(b.window)
+            let _ = window_input(press,menu)
+            assert Apple.attached(b.window,pending).is_none() && !b.has_commands()
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            assert d.state.editing && d.state.field.value == "unfinished address"
+            d.state.editing = false
+        }
+        Apple.attach(b.window,first,away,1)
+        Apple.hide(item,true)
+        assert window_input(press,menu).is_some()
+        Apple.hide(item,false)
+        assert window_input(held,menu).is_none() && Apple.attached(b.window,pending).is_none()
+        assert quote_responder(b.window)
+        for reason in ["background","before","source","home","switch","location","palette","empty","overflow","timeout","success"] {
+            assert window_input(press,menu).is_none()
+            let .Some(events) = Apple.attached(b.window,pending) else { assert false; return }
+            let late = scenario == "private" && reason == "success"
+            assert window_input(held,menu).is_none()
+            if !late { assert window_input(up,menu).is_none() }
+            assert Apple.count(events) == 0 && !b.has_commands()
+            if reason == "before" { resign_profile(center,b.window) }
+            if reason == "source" { test_route_cycle(app,loop_ref,b.pages[1]) }
+            if reason == "home" { test_route_cycle(app,loop_ref,b.pages[0]) }
+            if reason == "background" || reason == "before" || reason == "source" || reason == "home" {
+                assert !b.prepare_quote_keys(events,reason != "background")
+                assert b.quote.ticket == 0 && Apple.attached(b.window,pending).is_none()
+                continue
+            }
+            hold_key(cls,b.window,menu,"x",7,0)
+            assert b.prepare_quote_keys(events,true)
+            let ticket = b.quote.ticket
+            assert ticket != 0 && input_wait(b.window,500,Apple.clock(8)) == 500
+            b.deliver_input(sink,events)
+            assert Apple.count(sent) == 0 && Apple.attached(b.window,pending) is .Some(waiting) && waiting.raw == events.raw
+            if reason == "switch" || reason == "location" || reason == "palette" {
+                if reason == "switch" { hold_key(cls,b.window,menu,"1",18,1048576) }
+                else if reason == "palette" { hold_key(cls,b.window,menu,"k",40,1048576) }
+                else { hold_key(cls,b.window,menu,"l",37,1048576) }
+                hold_key(cls,b.window,menu,"d",2,0)
+                let tag = next_event(b.window)
+                assert tag != 0 && next_event(b.window) == 0
+                let cmd = match reason { "switch" => "numberTab", "palette" => "commands", _ => "location" }
+                assert b.keys[tag-1].command == cmd
+                assert receive_passage(b.window,ticket,0,0)
+                b.update_quote(true,Apple.clock(8))
+                let .Some(replacement) = Apple.attached(b.window,pending) else { assert false; return }
+                assert associated_number(replacement,pending) == tag
+                // A tab step consumes its key-up. Location keeps it.
+                let start = if reason == "switch" { 0u64 } else { 1u64 }
+                assert Apple.count(replacement) == start+2
+                assert Apple.input_code(Apple.at_index(replacement,start)) == 2
+                Apple.associate(b.window,pending,.None,1)
+            } else if reason == "empty" {
+                assert receive_passage(b.window,ticket,0,0)
+                b.update_quote(true,Apple.clock(8))
+            } else if reason == "overflow" {
+                for _ in 0..64 { hold_key(cls,b.window,menu,"a",0,0) }
+                b.update_quote(true,Apple.clock(8))
+            } else if reason == "timeout" {
+                b.update_quote(true,b.quote.deadline())
+            } else {
+                // Another poll sees an ordinary 'b' after the shortcut keyUp.
+                if !late { hold_key(cls,b.window,menu,"b",11,0) }
+                let count = if late { 2u64 } else { 4u64 }
+                assert Apple.count(events) == count
+                assert collect_passage(b,app,loop_ref,source,0) == ticket
+                b.update_quote(true,Apple.clock(8))
+                assert b.quote.ticket == ticket && b.active == 1 && b.split.left == 0 && b.defer_keys
+                assert Apple.responder(b.window) is .Some(responder) && responder.raw == home.raw
+                await_title(app,loop_ref,home,"back")
+                let check = "const f=document.querySelector('textarea');return +(f.value==='café 的 notes' && f.selectionStart===2 && f.selectionEnd===6 && scrollY===400)"
+                assert probe_reader_dom(app,loop_ref,home,b.pages[0].observer,check) == 1
+                project_external_tab(b,"$base/passage/key-editor")
+                let expected = "“Reference.”\n$base/passage/key-source"
+                assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.quotation(ticket) == .Some(expected.clone()) }
+                let focus = Apple.selector(c"arteryFocusTicket")
+                set_associated_number(events,focus,Apple.clock(8))
+                b.deliver_input(sink,events)
+                assert Apple.attached(b.window,pending).is_some() && Apple.count(sent) == 0
+                if scenario == "refocus" { resign_profile(center,b.window) }
+                if scenario == "stale" { test_route_cycle(app,loop_ref,b.pages[0]) }
+                // Supply the positive focus reply only to our offscreen sink.
+                set_associated_number(events,focus,Apple.clock(8))
+                set_associated_number(events,Apple.selector(c"arteryFocusResult"),1)
+                b.deliver_input(sink,events)
+                assert Apple.attached(b.window,pending).is_none()
+                let delivered = scenario == "regular" || scenario == "private"
+                if late {
+                    Apple.hide(item,true)
+                    assert window_input(held,menu).is_none() && window_input(up,menu).is_none()
+                    assert window_input(up,menu).is_some()
+                    Apple.hide(item,false)
+                }
+                assert Apple.count(sent) == (if delivered { count } else { 0u64 })
+                if delivered {
+                    for n in 0..count {
+                        let event = Apple.at_index(sent,n)
+                        assert Apple.input_code(event) == (if n < 2 { 7u16 } else { 11u16 })
+                        assert Apple.event_type(event) == 10+n%2 && Apple.event_flags(event) == 0
+                    }
+                    for _ in 0..count { Apple.pop(sent,0) }
+                }
+                b.clear_quote()
+                break
+            }
+            assert b.active == 2 && b.split.other(2) == 1 && b.quote.ticket == 0
+            assert Apple.attached(b.window,pending).is_none() && !receive_passage(b.window,ticket,0,0)
+            assert Apple.count(sent) == 0
+        }
+        stop_window_focus(center,b.window)
+        close_keyboard(move b)
+        check_background(app)
+    }
+    std.sys.Stdio.eprintln("PASS ⇧⌥Return and filtered Actions opened the selected URL as a Side Trip, refused stale and invalid targets, left the original editor live")
+    std.sys.Stdio.eprintln("PASS ⇧⌘B held the first letters over a WebKit quote read, kept the draft and selection, released typing only to the focused test responder in both modes")
+    std.sys.Stdio.eprintln("PASS changed source or draft before dispatch, held key, editor, overflow, empty selection, timeout and lost focus refused quote input")
+    std.sys.Stdio.eprintln("PASS ⌘1, ⌘K and ⌘L superseded a pending quote without carrying earlier typing to the new destination")
 }

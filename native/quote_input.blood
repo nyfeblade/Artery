@@ -1,0 +1,107 @@
+namespace artery
+
+// The menu is shared by all windows. At keyDown, require the responder
+// to be in the projected source pane, never in a draft or address field.
+fn quote_responder(window:Cocoa) -> bool needs { Apple } {
+    let home = associated_number(window,Apple.selector(c"arteryTripHome"))
+    if home == 0 { return false }
+    let .Some(focus) = Apple.responder(window) else { return false }
+    if !Apple.kind(focus,Apple.view_class()) { return false }
+    for key in [c"arteryTripView",c"arteryLinkPeer"] {
+        let .Some(view) = Apple.attached(window,Apple.selector(key)) else { continue }
+        if view.raw == home || Apple.hidden(view) { continue }
+        if focus.raw != view.raw && !Apple.inside(focus,view) { continue }
+        return Apple.fullscreen_state(view) == 0 &&
+            (!Apple.responds(focus,Apple.selector(c"hasMarkedText")) || !Apple.composing(focus))
+    }
+    false
+}
+
+// Callbacks can change a page between the key press and command dispatch.
+// Use each pane's observer and its two counters, without copying any URL.
+priv fn capture_quote_panes(window:Cocoa,events:Cocoa) -> bool needs { Apple } {
+    let home = associated_number(window,Apple.selector(c"arteryTripHome"))
+    for name in [c"arteryTripView",c"arteryLinkPeer"] {
+        let .Some(view) = Apple.attached(window,Apple.selector(name)) else { return false }
+        let .Some(owner) = Apple.nav_delegate(view) else { return false }
+        let doc = Apple.selector(c"arteryFileDocument")
+        let revision = associated_number(owner,doc)
+        if revision == 0 { return false }
+        let page = Apple.make(Apple.base())
+        defer Apple.release(page)
+        Apple.attach(page,Apple.selector(c"arteryInputOwner"),owner,1)
+        set_associated_number(page,doc,revision)
+        set_associated_number(page,Apple.selector(c"arteryQuoteRoute"),track_page_route(owner))
+        let key = if view.raw == home { Apple.selector(c"arteryQuoteHome") } else { Apple.selector(c"arteryQuoteSource") }
+        Apple.attach(events,key,page,1)
+    }
+    true
+}
+
+priv fn NativeWindow.same_quote_pane(b:NativeWindow,id:u64,events:Cocoa,key:Cocoa) -> bool needs { Apple } {
+    let .Some(page) = Apple.attached(events,key) else { return false }
+    let .Some(owner) = Apple.attached(page,Apple.selector(c"arteryInputOwner")) else { return false }
+    let .Some(i) = b.index(id) else { return false }
+    let doc = Apple.selector(c"arteryFileDocument")
+    b.pages[i].observer.raw == owner.raw && associated_number(page,doc) == associated_number(owner,doc) &&
+        associated_number(page,Apple.selector(c"arteryQuoteRoute")) == page_route(owner)
+}
+
+// The input monitor cannot borrow a session. Park only original events
+// and the identity of the displayed trip until the command loop runs.
+fn hold_quote_keys(window:Cocoa,event:Cocoa) needs { Apple } {
+    let away = associated_number(window,Apple.selector(c"arteryTripEscape"))
+    if away == 0 || away != associated_number(window,Apple.selector(c"arteryFileTab")) ||
+            !quote_responder(window) { return }
+    let events = Apple.make(Apple.array())
+    defer Apple.release(events)
+    if !capture_quote_panes(window,events) { return }
+    set_associated_number(window,Apple.selector(c"arteryQuoteDown"),Apple.input_code(event).to_u64()+1)
+    set_associated_number(events,Apple.selector(c"arteryQuoteKey"),1)
+    set_associated_number(events,Apple.selector(c"arteryTripChoice"),away)
+    set_associated_number(events,Apple.selector(c"arteryQuoteFocus"),window_focus_epoch(window))
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(events,epoch,associated_number(window,epoch))
+    Apple.attach(window,Apple.selector(c"arteryPendingKeys"),events,1)
+}
+
+// A held shortcut can outlive both the read and the focus check. Do not
+// forward repeats or an orphan keyUp to the home page. A fresh press wins
+// even when a different application received the previous keyUp.
+fn quote_key_release(window:Cocoa,event:Cocoa,kind:u64) -> bool needs { Apple } {
+    let key = Apple.selector(c"arteryQuoteDown")
+    let code = associated_number(window,key)
+    if code == 0 || code != Apple.input_code(event).to_u64()+1 { return false }
+    if kind == 10 && Apple.repeating(event) { return true }
+    Apple.associate(window,key,.None,1)
+    kind == 11
+}
+
+fn waiting_for_passage(window:Cocoa,events:Cocoa) -> bool needs { Apple } {
+    let key = Apple.selector(c"arteryQuoteTicket")
+    let ticket = associated_number(events,key)
+    ticket != 0 && ticket == associated_number(window,key)
+}
+
+fn NativeWindow.prepare_quote_keys(mut b:NativeWindow,events:Cocoa,foreground:bool) -> bool needs { Apple } {
+    let away = associated_number(events,Apple.selector(c"arteryTripChoice"))
+    let key = Apple.selector(c"arteryPendingKeys")
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    if !foreground || away != b.active || !quote_responder(b.window) ||
+            associated_number(events,epoch) != associated_number(b.window,epoch) ||
+            associated_number(events,Apple.selector(c"arteryQuoteFocus")) != window_focus_epoch(b.window) ||
+            associated_number(events,Apple.selector(c"arteryInputOverflow")) != 0 ||
+            !b.same_quote_pane(away,events,Apple.selector(c"arteryQuoteSource")) ||
+            !b.same_quote_pane(b.split.other(away),events,Apple.selector(c"arteryQuoteHome")) {
+        Apple.associate(b.window,key,.None,1)
+        return false
+    }
+    if !b.prepare_quote(away) {
+        Apple.associate(b.window,key,.None,1)
+        b.notify("Select text on a loaded Side Trip")
+        return false
+    }
+    b.quote.keyboard = true
+    set_associated_number(events,Apple.selector(c"arteryQuoteTicket"),b.quote.ticket)
+    true
+}

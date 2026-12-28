@@ -68,6 +68,7 @@ pub struct Search {
     rows: Vec<Choice> = []
     beside: u64 = 0
     queue_from: u64 = 0
+    trip_epoch: u64 = 0
     library_owner:u64 = 0
     account_space:u64 = 0
     profile_site:ProfileSite = ProfileSite {}
@@ -504,6 +505,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.can_file_tabs = s.tab_folders && !s.little && !s.sign_in && s.recovery == 0
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     if search.queue_from != 0 && !s.sign_in { search.account_space = space }
+    if search.queue_from != 0 && s.page && !s.little && !s.sign_in && !s.loading &&
+        s.split.left == 0 && s.session.tabs.len() < 20000 && restorable_address(s.url) && !login_handoff(s.url) {
+        search.trip_epoch = s.address_epoch
+    }
     if search.account_space != 0 && s.can_visit_profile() {
         search.person = s.person
     }

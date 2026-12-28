@@ -107,6 +107,7 @@ priv fn action_score(item: Choice, q: str) -> u64 {
     let alias = match item.command {
         "pairTab" => "split view",
         "pairURL" => "split view",
+        "openSideTrip" => "research peek side trip bring back",
         "copy" => "copy link address",
         "switchOpenTab" => "return to existing tab",
         "renameBookmark" => "edit title change name",
@@ -187,6 +188,7 @@ pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
             if !(destination is .Background) { return false }
         } else if row.source == 4 || row.url.is_empty() { return false }
         if (destination is .Background) && !p.search.can_queue(row) { return false }
+        if (destination is .SideTrip) && !p.search.can_trip(row) { return false }
         if destination is .Beside {
             if !row.can_pair(p.search.beside) { return false }
         } else if row.source == 1 { return false }
@@ -198,6 +200,7 @@ pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
         let matches = match destination {
             .Background => action == "queueLink" || action == "queueClosed" || action == "queueFolder",
             .Beside => action == "pairTab" || action == "pairURL",
+            .SideTrip => action == "openSideTrip",
             .NewTab => action == "visit"
         }
         if matches {

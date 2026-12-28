@@ -196,6 +196,24 @@ fn NativeWindow.take_trip_request(mut b:NativeWindow,id:u64,owner:Cocoa,foregrou
     .Some(request)
 }
 
+// A palette result already contains the final destination. Reuse the
+// browser's URL validation and optional tracking cleanup without ever
+// interpreting failed input as a search or navigating the current tab.
+fn NativeWindow.palette_trip(mut b:NativeWindow,epoch:u64,url:str) -> bool needs { Apple } {
+    if !b.running || b.files.closing || b.covered || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.split.left != 0 || epoch == 0 || url.len() > 65536 || login_handoff(url) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    if !page.address_matches(epoch,page.address) || login_handoff(page.address) { return false }
+    let .Some(request) = b.resolved_link(url) else { return false }
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.start_trip(b.active) }
+    if id == 0 { return false }
+    b.active = id
+    b.pair_dirty = true
+    b.navigate(request)
+    true
+}
+
 pub fn NativeWindow.step_trip_shelf(mut b:NativeWindow,next:bool,frame:Rect) -> u64 needs { Apple } {
     let w = std.hot.box_take<Window>(b.handle)
     let target = w.step_trip_shelf(next)

@@ -67,6 +67,13 @@ pub fn Window.forget_trip(mut w: Window, id: u64) {
     }
 }
 
+// Only resolved destinations can begin a Side Trip. Existing tabs keep
+// their own split, and a local command never turns into a web search.
+pub fn Search.can_trip(s:Search,row:Choice) -> bool {
+    s.trip_epoch != 0 && row.workspace == 0 && (row.source == 2 || row.source == 3 ||
+        row.source == 5 || (row.source == 7 && s.web)) && restorable_address(row.url) && !login_handoff(row.url)
+}
+
 pub fn Window.start_trip(mut w: Window, home: u64) -> u64 {
     if home == 0 || w.session.active != home || w.session.tabs.len() >= 20000 ||
         w.visible_split().left != 0 { return 0 }

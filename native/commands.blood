@@ -899,6 +899,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.open_editor = true
     } else if cmd == "queueFolder" {
         b.queue_folder(r)
+    } else if cmd == "openSideTrip" {
+        if !b.palette_trip(r.id,r.value) { b.notify("Cannot open Side Trip here") }
     } else if cmd == "queueLink" {
         if r.id == b.active && b.queue_link(r.id,r.value) { b.notify("Opened in background") }
         else { b.notify("Couldn’t open background tab") }
@@ -1051,5 +1053,10 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
             } else { b.dispatch(Request { name:command }) }
             b.bind_input(code)
         }
+    }
+    if Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) is .Some(events) &&
+            associated_number(events,Apple.selector(c"arteryQuoteKey")) != 0 &&
+            associated_number(events,Apple.selector(c"arteryQuoteTicket")) == 0 {
+        if b.prepare_quote_keys(events,foreground_window(b.window)) { b.request_passage() }
     }
 }

@@ -129,12 +129,23 @@ priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
     menu
 }
 
-// A held palette shortcut must not count as a second press to open
-// actions. Bind repeat behavior to the command even if its shortcut moves.
+// Use the installed items for early key handling. Keep the live modifier
+// mask, key equivalent, visibility and enabled state authoritative.
+fn early_shortcut(cmd:str) -> bool {
+    cmd == "commands" || cmd == "location" || cmd == "new" || cmd == "bringBack" || step_shortcut(cmd)
+}
+
 fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
     Apple.set_tag(item,tag)
     Apple.modifiers(item,key.mods)
-    if key.command == "commands" || key.command == "lastTab" {
+    if key.command == "next" || key.command == "previous" {
+        set_associated_number(item,Apple.selector(c"arteryTabDirection"),if key.command == "next" { 1 } else { 2 })
+    }
+    if key.number != 0 { set_associated_number(item,Apple.selector(c"arteryTabNumber"),key.number) }
+    if key.command == "bringBack" {
+        set_associated_number(item,Apple.selector(c"arteryQuoteShortcut"),1)
+    }
+    if key.command == "commands" || key.command == "lastTab" || key.command == "bringBack" {
         set_associated_number(item,Apple.selector(c"arterySinglePress"),1)
     }
 }
@@ -170,13 +181,7 @@ pub fn install_menu(target:Cocoa,keys:Vec<Shortcut>,navigation:Cocoa) -> NativeM
         if cmd == "back" || cmd == "closeCurrent" {
             set_associated_number(item,Apple.selector(c"arteryLoginCommand"),if cmd == "back" { 1 } else { 2 })
         }
-        if cmd == "next" || cmd == "previous" {
-            set_associated_number(item,Apple.selector(c"arteryTabDirection"),if cmd == "next" { 1 } else { 2 })
-        }
-        if keys[i].number != 0 {
-            set_associated_number(item,Apple.selector(c"arteryTabNumber"),keys[i].number)
-        }
-        if cmd == "commands" || cmd == "location" || cmd == "new" || step_shortcut(cmd) {
+        if early_shortcut(cmd) {
             Apple.push(navigation,item)
         }
     }
@@ -365,7 +370,8 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "returnTrip" || cmd == "keepTrip" || cmd == "bringBack" {
                     let away = associated_number(b.window,Apple.selector(c"arteryTripEscape"))
-                    let hide = b.covered || b.split.left == 0 || away == 0 || (cmd == "bringBack" && b.active != away)
+                    let hide = b.covered || b.split.left == 0 || away == 0 || (cmd == "bringBack" &&
+                        (b.active != away || !quote_responder(b.window)))
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if pane_command(cmd) || needs_page {
