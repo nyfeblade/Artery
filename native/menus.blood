@@ -83,6 +83,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Save Page as PDF…",command:"exportPDF",key:"P",mods:1179648 },
         Shortcut { title:"Save Web Archive…",command:"exportWebArchive" },
         Shortcut { title:"Clean Links",command:"toggleCleanLinks" },
+        Shortcut { title:"Preview External Links in Little Artery",command:"toggleLittle" },
         Shortcut { title:"Reload Without Cache",command:"reloadOrigin",key:"R",mods:1179648 },
         Shortcut { title:"Reader View",command:"toggleReader",key:"r",mods:1572864 },
         Shortcut { title:"Copy Markdown Link",command:"copyMarkdownCurrent",key:"c",mods:1572864 },
@@ -230,6 +231,12 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let hide = host.is_empty()
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     let state = if !hide && ad_site_allowed(b.ad_allowed,host) { 1i64 } else { 0i64 }
+                    if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "toggleLittle" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.temporary || b.person != 1 || b.recovery != 0
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                    let state = if !hide && b.little_links { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
                 } else if cmd == "toggleCleanLinks" {
                     let item = Apple.menu_entry(b.menu,i)

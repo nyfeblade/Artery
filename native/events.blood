@@ -71,7 +71,7 @@ pub fn menu_callback(_receiver:u64, _sel:u64, sender:u64) {
     provide { Apple } {
         let code = Apple.tag(Cocoa {raw:sender})
         if Apple.key_window(Apple.app(Apple.application_class())) is .Some(key) {
-            if login_shortcut(key,Cocoa { raw:sender }) { return }
+            if little_menu(key,code) || login_shortcut(key,Cocoa { raw:sender }) { return }
         }
         if Apple.current_event(Apple.app(Apple.application_class())) is .Some(event) {
             if Apple.event_type(event) == 10 {
@@ -97,7 +97,8 @@ pub fn foreground_window(window:Cocoa) -> bool needs { Apple } {
 pub fn command_window() -> Option<Cocoa> needs { Apple } {
     let app = Apple.app(Apple.application_class())
     if Apple.key_window(app) is .Some(window) {
-        if Apple.attached(window,Apple.selector(c"arteryLoginWindow")).is_some() { return .None }
+        if Apple.attached(window,Apple.selector(c"arteryLoginWindow")).is_some() ||
+            Apple.attached(window,Apple.selector(c"arteryLittleView")).is_some() { return .None }
         if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_some() { return .Some(window) }
     }
     if Apple.main_window(app) is .Some(window) {

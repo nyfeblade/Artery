@@ -1,0 +1,95 @@
+namespace artery
+
+test "little artery defers to workspace rules and the ordinary batch queue" {
+    let w = restore([])
+    let link = "https://fly.example.test/a?b=2#anchor"
+    assert w.preview_link(link,1)
+    for count in [0u64,2,256] { assert !w.preview_link(link,count) }
+    for invalid in ["", "https:///oops", "file:///data", "https://user@test.example/","javascript:void(0)"] {
+        assert !w.preview_link(invalid,1)
+        assert w.keep_preview(invalid) == 0
+    }
+    assert w.route_host_here("example.test")
+    assert !w.preview_link(link,1)
+    assert w.create_space("Spare") != 0 && !w.preview_link(link,1)
+    assert w.preview_link("https://anotherexample.test/",1)
+    assert w.session.tabs.len() == 1 && w.session.tabs[0].url.is_empty()
+}
+
+test "little artery keeps a unique tab on explicit adoption and never replaces a draft or pin" {
+    let w = restore([])
+    let url = "https://editor.test/drafts"
+    assert w.session.update(1,url,"Mail")
+    w.session.pin(1)
+    let blank = w.session.open(false)
+    let before = std.json.encode(w.session)
+    assert w.preview_link(url,1) && std.json.encode(w.session) == before
+    let id = w.keep_preview(url)
+    assert id != 0 && id != blank && w.session.active == id && w.session.valid()
+    assert w.session.tabs.len() == 3 && w.session.tabs[0].pinned && w.session.tabs[0].url == url
+    assert w.session.tabs[1].id == blank && w.session.tabs[1].url.is_empty()
+    assert !w.session.tabs[2].pinned && w.session.tabs[2].url == url
+    w.session.next = std.u64.MAX/2
+    assert !w.preview_link(url,1) && w.keep_preview(url) == 0
+    assert w.session.tabs.len() == 3 && w.session.active == id
+}
+
+test "little artery command is explicit and scoped to the primary regular profile" {
+    let w = restore([])
+    for i in 0..7 {
+        let s = Chrome { session:w.session.clone(),person:if i == 2 { 2 } else { 1 },
+            recovery:if i == 3 { 1 } else { 0 },sign_in:i == 4,private_mode:i == 5 }
+        if i != 6 { s.little_links = .Some(i == 1) }
+        let search = w.open_search(mut s,0)
+        search.filter("little artery")
+        if i < 2 {
+            assert search.order.len() != 0
+            assert search.result(0).command == (if i == 0 { "enableLittle" } else { "disableLittle" })
+        } else {
+            for row in search.rows { assert row.command != "enableLittle" && row.command != "disableLittle" }
+        }
+    }
+}
+
+test "little artery is off in older settings and survives an explicit preference round trip" {
+    let legacy = std.bytes.of_str("{\"version\":1,\"clean_links\":true}")
+    let .Some(old) = decode_settings(legacy) else { assert false;return }
+    assert !old.little_links && old.clean_links && !default_settings().little_links
+    old.little_links = true
+    let .Some(after) = decode_settings(std.bytes.of_str(encode_settings(old))) else { assert false;return }
+    assert after.little_links && after.clean_links
+}
+
+test "little artery keeps the real origin and promotion button above an edge to edge page" {
+    for width in [540.0f32,704.0,1200.0] {
+        let scene = ui.Scene.open<Intent>(256,width,420.0)
+        let shell = ui.FakeShell {}
+        for dark in [false,true] {
+            let s = Chrome { little:true,site:"https://docs.test",page_title:"Regular window",look:Look { dark,contrast:dark } }
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let root = ui.key("little")
+            let bar = root.child("bar")
+            let .Some(button) = scene.rect_of(bar.child("keep")) else { assert false; return }
+            let .Some(origin) = scene.rect_of(bar.child("identity").child("origin")) else { assert false; return }
+            let .Some(web) = scene.rect_of(root.child("web")) else { assert false; return }
+            assert origin.w >= width-363.0 && origin.x+origin.w < button.x
+            assert button.x+button.w <= width && button.y+button.h <= web.y
+            assert web.w == width && web.x == 0.0 && web.y == little_top().to_f32() && web.h+web.y == 420.0
+            assert scene.rect_of(tab_scroll_id()).is_none() && scene.rect_of(palette_id()).is_none()
+            let x = button.x+button.w/2.0
+            let y = button.y+button.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "keepLittle"
+        }
+        scene.close()
+    }
+}
+
+test "little artery keeps modified Escape and ordinary Return in the document" {
+    assert little_command(53,0) == 1 && little_command(53,65537) == 1
+    assert little_command(36,1048576) == 2 && little_command(76,3145728) == 2
+    for flags in [131072u64,262144,524288,1048576,1179648] { assert little_command(53,flags) == 0 }
+    assert little_command(36,0) == 0 && little_command(36,1179648) == 0 && little_command(14,1048576) == 0
+}

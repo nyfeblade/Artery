@@ -25,6 +25,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let site_test = fixture != 0 && scenario == "sites"
             let file_test = fixture != 0 && (scenario == "files" || scenario == "file-sheets")
             let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test && !book_test && !media_test { .Hidden } else { .Visible }
+            let launch_app:Option<Cocoa> = if integration { preview_return_app() } else { .None }
             let slot = open_desktop(temporary,if integration { .Hidden } else { startup })
             assert slot != 0
             let auth_launch = sys.listen(slot,auth_test && scenario == "login-cold")
@@ -57,10 +58,10 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let owners = ProfileWorkers {}
             let windows:Vec<NativeWindow> = []
             if !auth_launch {
-                let browser = launch_browser(slot,temporary,target,menu,supported,mut profiles[0],mut directory,sys.links)
+                let browser = launch_browser(slot,temporary,target,menu,supported,mut profiles[0],mut directory,sys.links,launch_app)
                 browser.files.fixture = file_test
                 browser.files.native_check = file_test && scenario == "file-sheets"
-                if integration || media_test || scenario == "books-scale" || (fixture != 0 && scenario == "extensions") {
+                if !browser.little_only && (integration || media_test || scenario == "books-scale" || (fixture != 0 && scenario == "extensions")) {
                     Apple.front(browser.window,.None)
                     SystemSessions.activate_app(Apple.app(Apple.application_class()))
                 }
@@ -132,13 +133,19 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     // a page confirmation, use the regular app's wait policy.
                     if trial.live != 0 && (trial.stage == 0 || trial.stage == 2) { wait = 0 }
                     let delivery = 0u64
+                    let returning = Apple.selector(c"arteryExternalReturn")
+                    if Apple.count(sys.links) == 0 {
+                        let enabled = for view in windows { if view.little_links { break true } } else { false }
+                        let previous:Option<Cocoa> = if enabled { preview_return_app() } else { .None }
+                        Apple.associate(sys.owner,returning,previous,1)
+                    }
                     if !exiting && Apple.count(sys.links) != 0 {
                         let regular = for n in 0..windows.len() {
                             if !windows[n].temporary && windows[n].person == 1 { break n }
                         } else { windows.len() }
                         if regular == windows.len() {
                             let new_slot = open_desktop(false,.Hidden)
-                            if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profiles[0],mut directory,sys.links)) }
+                            if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profiles[0],mut directory,sys.links,Apple.attached(sys.owner,returning))) }
                             else { Apple.pop(sys.links,0) }
                             wait = 0
                         } else if windows[regular].ready_for_links() && Apple.sheet(windows[regular].window).is_none() {
@@ -163,11 +170,19 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             if poll(current,wait) {
                                 windows[i].commands()
                                 if current == delivery && !quit && before == windows[i].active {
-                                    let _ = windows[i].open_links(sys.links)
+                                    let _ = windows[i].deliver_links(sys.links,false,Apple.attached(sys.owner,returning))
                                 }
                                 if trial.live != 0 { trial.measure_selection(windows[i].active) }
                             } else if quit_requested(current) { quit = true }
                             else { windows[i].running = false }
+                            // This writer also owns the preview. A window close
+                            // must never silently retire a different live page.
+                            if !windows[i].running && !quit && !windows[i].files.closing &&
+                                windows[i].little is .Some(preview) {
+                                windows[i].running = true
+                                windows[i].notify("Close or keep Little Artery first")
+                                Apple.front(preview.window,.None)
+                            }
                             if !windows[i].running && windows[i].files.closing { windows[i].running = true }
                             if !windows[i].running && windows[i].files.downloading() {
                                 windows[i].running = true
@@ -175,6 +190,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                         }
                         wait = 0
+                        if !quit && windows[i].running && windows[i].little.is_some() && windows[i].pump_little() { quit = true }
                         if windows[i].running {
                             windows[i].refresh()
                             windows[i].update_menu()
@@ -325,19 +341,19 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     }
 }
 
-priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,mut directory:ProfileDirectory,links:Cocoa)
-    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
+priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,mut directory:ProfileDirectory,links:Cocoa,previous:Option<Cocoa>)
+    -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let w = restore([])
     if !temporary {
         profile = open_profile(support_folder(),mut w)
         if profile.fd >= 0 && directory.lock < 0 { directory = profile_directory(profile.folder) }
     }
-    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,move w)
+    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,previous,move w)
 }
 
 priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,
-    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,move w:Window)
-    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
+    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,previous:Option<Cocoa>,move w:Window)
+    -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let handle = std.hot.box_new(move w)
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
     browser.extension_supported = supported && !temporary
@@ -354,6 +370,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
         browser.set_saver(profile.memory_saver)
         browser.ad_custom = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
         browser.set_ads(profile.ad_block,.Restore)
+        browser.little_links = person == 1 && profile.little_links
         browser.clean_links = profile.clean_links
         browser.pause_history = profile.pause_history
         browser.set_search_engine(profile.search_engine)
@@ -361,7 +378,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored
         // pages dormant, just as if the user selected a different tab.
-        let incoming = Apple.count(links) != 0 && browser.open_links(links)
+        let incoming = Apple.count(links) != 0 && browser.deliver_links(links,true,previous)
         if !incoming && Apple.count(links) == 0 && browser.recovery == 0 { browser.resume_page() }
     }
     browser.update_menu()
@@ -374,7 +391,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
 // current window borrow. A profile always has at most one regular window.
 priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Request,mut profiles:Vec<Profile>,
     mut directory:ProfileDirectory,target:ObjcClass,menu:NativeMenus,supported:bool)
-    needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
+    needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     if windows[from_index].temporary || !windows[from_index].running || windows[from_index].files.closing ||
         directory.lock < 0 || Apple.sheet(windows[from_index].window).is_some() { return }
     let source = windows[from_index].person
@@ -411,7 +428,7 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
     // A profile switch never consumes URLs delivered to the default window.
     let links = Apple.make(Apple.array())
     defer Apple.release(links)
-    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,move w)
+    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,.None,move w)
     Apple.front(browser.window,.None)
     windows.push(move browser)
 }

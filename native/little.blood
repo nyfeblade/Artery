@@ -1,0 +1,293 @@
+namespace artery
+
+// A preview borrows the original profile's WebKit configuration. The regular
+// window remains the sole writer. No second session or profile lock exists.
+pub struct LittleWindow {
+    slot:u64
+    window:Cocoa
+    root:Cocoa
+    page:Surface
+    initial:str
+    origin:str = ""
+    status:str = ""
+    back:bool = false
+    forward:bool = false
+    busy:bool = false
+    dark:bool = false
+    contrast:bool = false
+    width:f64 = 0.0
+    height:f64 = 0.0
+    committed:bool = false
+    first:bool = true
+    refused:bool = false
+}
+
+// Paint the new window in the delivery turn. A completed rules build
+// must release the pending GET without another input event or idle wait.
+fn LittleWindow.preview_wait(preview:LittleWindow,limit:u64,ads:AdBlock) -> u64 {
+    if preview.first || (!preview.page.deferred.is_empty() && !ads.waiting()) { return 0 }
+    if (preview.busy && !ads.unavailable) ||
+        (std.hot.with_box<Desktop,bool>(preview.slot) { d => d.scene.wants_frame() }) {
+        return std.num.min(16u64,limit)
+    }
+    limit
+}
+
+fn NativeWindow.little_destination(b:NativeWindow,queue:Cocoa) -> str needs { Apple } {
+    if !b.little_links || b.little.is_some() || b.temporary || b.person != 1 || b.recovery != 0 ||
+        Apple.count(queue) != 1 || !b.ready_for_links() { return "" }
+    let .Some(url) = Apple.first(queue) else { return "" }
+    let raw = read_string(Apple.address(url),65536)
+    let link = if b.clean_links { clean_tracking_url(raw).url.clone() } else { move raw }
+    let ok = std.hot.with_box<Window,bool>(b.handle) { w => w.preview_link(link,1) }
+    if ok { move link } else { "" }
+}
+
+fn NativeWindow.make_little_page(b:NativeWindow,request:Cocoa) -> Surface needs { Apple } {
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:704.0,h:508.0 },b.config)
+    let observer = listener(b.target)
+    // No uploads, popup windows, downloads or device grants until adoption.
+    set_associated_number(observer,Apple.selector(c"arteryLittlePage"),1)
+    configure_page(view,observer)
+    Apple.hide(view,true)
+    let page = Surface { id:0,view,observer }
+    page.watch(true)
+    page.request_page(request,b.ads)
+    move page
+}
+
+// When the event arrives during a poll, AppKit may have already activated
+// Artery. Retain only the app frontmost just before this poll, never a PID
+// supplied with a URL. No application identity goes to disk or into a page.
+pub fn preview_return_app() -> Option<Cocoa> needs { Apple } {
+    if Apple.app_active(Apple.app(Apple.application_class())) { return .None }
+    Apple.front_app(Apple.workspace(Apple.workspace_class()))
+}
+
+fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,cold:bool,previous:Option<Cocoa>) -> bool
+    needs { Apple,Mac,SystemSessions,ui.WindowHost,objc.BlockRuntime } {
+    if Apple.sheet(b.window).is_some() { return false }
+    let link = b.little_destination(queue)
+    if !link.is_empty() && page_request(link) is .Some(request) {
+        let slot = desktop_shell(false,.Hidden,true)
+        if slot != 0 {
+            let window = Cocoa { raw:nswindow(slot) }
+            let root = Apple.content(window)
+            let page = b.make_little_page(request)
+            Apple.pop(queue,0)
+            Apple.attach(window,Apple.selector(c"makeFirstResponder:"),Apple.last(Apple.children(root)),1)
+            Apple.attach(window,Apple.selector(c"arteryLittleView"),page.view,1)
+            if previous is .Some(app) { Apple.attach(window,Apple.selector(c"arteryLittleReturn"),app,1) }
+            SystemSessions.restorable(window,false)
+            SystemSessions.center(window)
+            Apple.add(root,page.view)
+            b.little_only = cold
+            b.little = .Some(LittleWindow { slot,window,root,initial:move link,page:move page })
+            return true
+        }
+    }
+    if !b.open_links(queue) { return false }
+    b.little_only = false
+    true
+}
+
+pub fn little_menu(window:Cocoa,code:u64) -> bool needs { Apple } {
+    if Apple.attached(window,Apple.selector(c"arteryLittleView")).is_none() { return false }
+    set_associated_number(window,Apple.selector(c"arteryLittleMenu"),code)
+    true
+}
+
+pub fn little_key(window:Cocoa,view:Cocoa,event:Cocoa) -> bool needs { Apple } {
+    let choice = little_command(Apple.input_code(event),Apple.event_flags(event))
+    if choice == 0 || !foreground_window(window) || Apple.fullscreen_state(view) != 0 { return false }
+    if Apple.responder(window) is .Some(focus) {
+        if Apple.responds(focus,Apple.selector(c"hasMarkedText")) && Apple.composing(focus) { return false }
+    }
+    if !Apple.repeating(event) {
+        set_associated_number(window,Apple.selector(c"arteryLittleKey"),choice)
+    }
+    true
+}
+
+fn LittleWindow.discard(move preview:LittleWindow) needs { Apple,ui.WindowHost } {
+    Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
+    preview.page.retire()
+    close_desktop(preview.slot)
+}
+
+// Use the displayed document, never a provisional URL. A failed load can
+// leave a previous document visible. Do not relabel it as the failed site.
+fn LittleWindow.read_page(mut preview:LittleWindow,handle:u64,ads:AdBlock,paused:bool) -> bool needs { Apple } {
+    preview.page.release_waiting(ads)
+    preview.page.read_events()
+    if preview.page.update is .Quiet { return false }
+    let _ = preview.page.refresh(handle)
+    let arrived = preview.page.visit
+    preview.page.visit = false
+    !paused && preview.page.remember(handle,arrived)
+}
+
+fn little_origin(address:str) -> str {
+    if !restorable_address(address) { return "" }
+    let authority = address.split("/")[2].split("?")[0].split("#")[0].clone()
+    if authority.is_empty() || authority.len() > 320 { return "" }
+    for c in authority.chars() { if c < 33 || c > 126 { return "" } }
+    let scheme = std.text.ascii_lower_str(address.split(":")[0])
+    "$scheme://$authority"
+}
+
+priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs { Apple,SystemSessions,ui.WindowHost } {
+    let area = Apple.bounds(preview.root)
+    let resized = preview.width != area.w || preview.height != area.h
+    let page = preview.page
+    if resized {
+        preview.width = area.w
+        preview.height = area.h
+        let y = little_top().to_f64()
+        Apple.set_frame(page.view,Rect { x:0.0,y:if Apple.flipped(preview.root) { y } else { 0.0 },
+            w:area.w,h:std.num.max(1.0,area.h-y) })
+    }
+    let busy = !page.deferred.is_empty() || Apple.loading(page.view)
+    let back = Apple.has_back(page.view)
+    let forward = Apple.has_forward(page.view)
+    let origin = little_origin(if page.committed { page.address.clone() } else { preview.initial.clone() })
+    let status = if preview.refused { "Finish in the main window first" }
+        else if ads.unavailable && !page.deferred.is_empty() { "Ad blocker unavailable" }
+        else if !page.message.is_empty() { page.message.clone() }
+        else if busy { "Regular window · Loading…" } else { "Regular window" }
+    if preview.first || resized || preview.committed != page.committed || preview.origin != origin || preview.status != status ||
+        preview.busy != busy || preview.back != back || preview.forward != forward ||
+        preview.dark != look.dark || preview.contrast != look.contrast {
+        preview.committed = page.committed
+        preview.origin = origin.clone()
+        preview.status = status.clone()
+        preview.busy = busy
+        preview.back = back
+        preview.forward = forward
+        preview.dark = look.dark
+        preview.contrast = look.contrast
+        let font = SystemSessions.font(SystemSessions.font_class(),14.0,0.3)
+        let key = apple_string("NSFont")
+        defer Apple.release(key)
+        let label = apple_string(origin)
+        defer Apple.release(label)
+        let width = SystemSessions.measure(label,SystemSessions.attributes(Apple.dict_class(),font,key)).x
+        let fits = !origin.is_empty() && width > 0.0 && width <= area.w-363.0
+        let d = std.hot.box_take<Desktop>(preview.slot)
+        if d.state.look.dark != look.dark {
+            let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
+        }
+        d.state.look = look
+        d.state.page_title = move status
+        d.state.site = if fits { move origin } else { "Open to view address" }
+        d.state.loading = busy
+        d.state.back = back
+        d.state.forward = forward
+        d.scene.invalidate()
+        std.hot.box_put(preview.slot,move d)
+        if !fits && !Apple.hidden(page.view) { Apple.hide(page.view,true) }
+        if fits && page.committed && Apple.hidden(page.view) {
+            Apple.hide(page.view,false)
+            let _ = Apple.focus(preview.window,page.view)
+        }
+    }
+    render_desktop(preview.slot)
+    if preview.first {
+        preview.first = false
+        Apple.front(preview.window,.None)
+        SystemSessions.activate_app(Apple.app(Apple.application_class()))
+    }
+}
+
+fn LittleWindow.action(mut preview:LittleWindow,keys:Vec<Shortcut>) -> u64 needs { Apple,ui.WindowHost } {
+    if !poll_desktop(preview.slot,0) { return if quit_requested(preview.slot) { 3 } else { 1 } }
+    let items = std.hot.with_box_mut<Desktop,Vec<Request>>(preview.slot) { mut d =>
+        let out = move d.state.outbox
+        d.state.outbox = []
+        move out
+    }
+    let key = Apple.selector(c"arteryLittleKey")
+    let pressed = associated_number(preview.window,key)
+    Apple.associate(preview.window,key,.None,1)
+    let menu = Apple.selector(c"arteryLittleMenu")
+    let code = associated_number(preview.window,menu)
+    Apple.associate(preview.window,menu,.None,1)
+    if pressed != 0 { return pressed }
+    if code > 0 && code <= keys.len() { items.push(Request { name:keys[code-1].command.clone() }) }
+    for item in items {
+        let command = item.name
+        let view = preview.page.view
+        if command == "keepLittle" { return 2 }
+        if command == "closeCurrent" { return 1 }
+        if command == "back" && Apple.has_back(view) { let _ = Apple.back(view) }
+        if command == "forward" && Apple.has_forward(view) { let _ = Apple.forward(view) }
+        if command == "reload" {
+            if preview.page.cancel_waiting() { continue }
+            if Apple.loading(view) { Apple.stop(view) }
+            else if !preview.page.retry.is_empty() && page_request(preview.page.retry) is .Some(request) {
+                let _ = Apple.navigate(view,request)
+            } else { let _ = Apple.reload(view) }
+        }
+    }
+    0
+}
+
+fn NativeWindow.reserve_little(mut b:NativeWindow,preview:LittleWindow) -> u64 needs { Apple } {
+    if b.temporary || b.person != 1 || !b.ready_for_links() || b.recovery != 0 ||
+        preview.page.id != 0 || associated_number(preview.page.observer,Apple.selector(c"arteryLittlePage")) == 0 ||
+        Apple.store(Apple.configuration(preview.page.view)).raw != Apple.store(b.config).raw { return 0 }
+    let link = if preview.page.address.is_empty() { preview.initial.clone() } else { preview.page.address.clone() }
+    std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.keep_preview(link) }
+}
+
+// Transfer the same retained WKWebView and KVO listener. No URL replay,
+// reload, reconstruction of history, or handoff of a request body.
+fn NativeWindow.adopt_little(mut b:NativeWindow,move preview:LittleWindow,id:u64) needs { Apple,ui.WindowHost } {
+    let page = move preview.page
+    Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
+    Apple.remove(page.view)
+    Apple.associate(page.observer,Apple.selector(c"arteryLittlePage"),.None,1)
+    page.id = id
+    page.stored = false
+    page.update = .Immediate
+    b.pages.push(move page)
+    b.live_changed = true
+    b.active = id
+    b.pair_dirty = true
+    b.dirty = true
+    b.little_only = false
+    close_desktop(preview.slot)
+}
+
+pub fn NativeWindow.pump_little(mut b:NativeWindow) -> bool needs { Apple,SystemSessions,ui.WindowHost,objc.BlockRuntime } {
+    let .Some(preview) = move b.little else { b.little = .None; return false }
+    b.little = .None
+    if b.little_only && Apple.visible(b.window) { b.little_only = false }
+    let action = preview.action(b.keys)
+    if preview.read_page(b.handle,b.ads,b.pause_history) { b.library_dirty = true }
+    if action == 1 || action == 3 {
+        if action == 1 && foreground_window(preview.window) {
+            if Apple.attached(preview.window,Apple.selector(c"arteryLittleReturn")) is .Some(app) && !Apple.terminated(app) {
+                Apple.yield_to(Apple.app(Apple.application_class()),app)
+                let _ = Apple.resume_app(app,0)
+            }
+        }
+        preview.discard()
+        if b.little_only && action == 1 { b.running = false }
+        return action == 3
+    }
+    if action == 2 {
+        let id = if Apple.sheet(b.window).is_none() { b.reserve_little(preview) } else { 0u64 }
+        if id != 0 {
+            if b.find_owner != 0 { b.end_find(false) }
+            b.adopt_little(move preview,id)
+            b.present()
+            Apple.front(b.window,.None)
+            return false
+        }
+        preview.refused = true
+    }
+    preview.paint(b.look,b.ads)
+    b.little = .Some(move preview)
+    false
+}

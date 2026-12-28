@@ -51,7 +51,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
-    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.89 Safari/605.1.15"))
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.90 Safari/605.1.15"))
         throw Error("browser identity");
     const writing = stage === "storage-write";
     const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
@@ -310,7 +310,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             agent = self.headers.get("User-Agent", "")
-            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.89 Safari/605.1.15"):
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.90 Safari/605.1.15"):
                 return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
@@ -329,7 +329,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == ads and name == "pin-external":
             data = b"<!doctype html><title>ready-pin-external</title>"
         elif stage == "queued" and host == origin:
-            data = EDITOR if name in ("source", "pin-editor") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
+            data = EDITOR if name in ("source", "pin-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
             if stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
@@ -445,6 +445,8 @@ class Fixture(BaseHTTPRequestHandler):
         else:
             return self.send_error(404)
         self.send_response(200)
+        if stage == "queued" and name == "little-attachment":
+            self.send_header("Content-Disposition", 'attachment; filename="sample.txt"')
         self.send_header("Content-Type", mime)
         self.send_header("Access-Control-Allow-Origin", f"http://{origin}")
         self.send_header("Cache-Control", "max-age=3600" if stage in ("nav-1", "nav-2", "nav-3", "storage-asset") else "no-store")
@@ -532,6 +534,9 @@ def main():
     expected[("reader-article", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
+    expected[("queued", "site", "little")] = 1
+    expected[("queued", "site", "little-discard")] = 1
+    expected[("queued", "site", "little-attachment")] = 1
     expected[("queued", "site", "pin-editor")] = 1
     expected[("queued", "target", "pin-external")] = 1
     expected[("queued", "site", "selected")] = 1
@@ -579,6 +584,7 @@ def main():
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")
+    print("PASS Little Artery fetched each preview once, with no reload on adoption or extra requests on dismissal")
     print("PASS auto Side Trip fetched the pin and external page once each, no stale or duplicate requests")
     print("PASS folder queue fetched the selected page once, with no requests for the pin or the cold bookmark")
     print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.89.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.90.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -86,7 +86,7 @@ Press **⌘K**, type **site data**, and press Return to [review an individual si
 
 Choose **Library → Import Bookmarks…** or search **Import Bookmarks** in ⌘K to [review an HTML file](docs/blood-host.md#move-bookmarks). Find imported pages by folder, export the library or undo the last import after relaunch. Try a copy with test data.
 
-The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-and-app-sign-in). They go to the regular window. It also has a separate sign-in window for requests from macOS. Tests used simulated calling apps with local accounts. Real system sign-in delivery still needs verification.
+The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-and-app-sign-in). In the original profile, press **⌘K**, search for **Little Artery** and turn it on to [preview a link in a compact window](docs/blood-host.md#little-artery). **⌘Return** keeps the live page in a tab. **Escape** closes the preview. It also has a separate sign-in window for requests from macOS. Tests used simulated calling apps with local accounts. Real system sign-in delivery still needs verification.
 
 Drag a sidebar tab up to **Pin here** or use the pin beside its title. Hover over a tile to unpin it. When a pinned tab navigates away from its saved home URL, clicking the tile always returns to your live page, while hovering reveals a [Home button](docs/blood-host.md#058-verification) (also **Return Pin to Home** in **⌘K** and **Browse**) that loads the home URL and keeps the drifted document live in a regular tab without reloading it. The first six [pinned sites](docs/blood-host.md#site-icons) appear above New Tab. On New Tab, the wallpaper extends behind the toolbar and the center field keeps your draft through background changes.
 

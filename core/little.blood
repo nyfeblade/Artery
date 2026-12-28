@@ -1,0 +1,59 @@
+namespace artery
+
+// An explicit workspace rule wins, including one for the current space.
+// A burst stays together in the normal lazy tab queue.
+pub fn Window.preview_link(w:Window,link:str,count:u64) -> bool {
+    count == 1 && restorable_address(link) && !visit_host(link).is_empty() &&
+        w.routed_space_for_url(link).is_none() && w.total_tabs() < 20000 && w.session.next < std.u64.MAX/2
+}
+
+// Allocate only at the point of adoption. Never replace a pin, the contents
+// of the address editor, a new-tab draft or one side of a live pair.
+pub fn Window.keep_preview(mut w:Window,link:str) -> u64 {
+    if !restorable_address(link) || w.total_tabs() >= 20000 { return 0 }
+    if w.accept_links([link.clone()],false) != 1 { return 0 }
+    w.session.active
+}
+
+// Plain Escape dismisses. Command-Return promotes. Ignore Caps Lock
+// and device-specific modifier bits, as in the other page shortcuts.
+pub fn little_command(code:u16,flags:u64) -> u64 {
+    let modifiers = flags & 0xfffe0000
+    if code == 53 && modifiers == 0 { return 1 }
+    if (code == 36 || code == 76) && (modifiers == 1048576 || modifiers == 3145728) { return 2 }
+    0
+}
+
+pub fn little_top() -> u64 { 52 }
+
+pub fn draw_little(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let paper = v.style(ui.Style { bg:.Some(t.paper()) })
+    let line = v.style(ui.Style { font:ui.Font.sized(11.0,1),color:.Some(t.tone(if t.contrast { 1.0 } else { 0.72 })) })
+    let text = v.style(ui.Style { font:ui.Font.sized(13.0,2),color:.Some(t.ink()) })
+    let button = v.style(ui.Style {
+        radius:9.0,bg:.Some(t.tone(if t.contrast { 0.21 } else { 0.085 })),
+        hover_bg:.Some(t.tone(0.14)),pressed_bg:.Some(t.tone(0.19))
+    })
+    v.col("little",ui.Box { h:.Fill,style:paper }) { mut v =>
+        v.row("bar",ui.Box { h:.Fixed(little_top().to_f32()),gap:6.0,align:.Center,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+            v.spacer("lights",.Fixed(66.0),.Fixed(1.0))
+            icon_button(mut v,t,"back","chevron.left",s.back,0)
+            icon_button(mut v,t,"forward","chevron.right",s.forward,0)
+            icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },true,0)
+            v.spacer("space",.Fixed(3.0),.Fixed(1.0))
+            v.col("identity",ui.Box { w:.Fill,h:.Hug,gap:1.0 }) { mut v =>
+                v.text_box("profile",s.page_title,.Fill,.Fixed(15.0),line)
+                v.text_box("origin",s.site,.Fill,.Fixed(18.0),text)
+                v.describe_live_polite()
+            }
+            v.row("keep",ui.Box { w:.Fixed(144.0),h:.Fixed(30.0),align:.Center,justify:.Center,gap:7.0,style:button }) { mut v =>
+                v.text("label","Open in Artery",text)
+                v.system_symbol("arrow","arrow.up.forward",14.0,11.0,1,.Color(t.ink()))
+            }
+            v.on_click(.Action { name:"keepLittle" })
+            v.describe_click_label("Open in Artery and keep this page")
+        }
+        v.surface("web",1,.Fill,.Fill)
+    }
+}

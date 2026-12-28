@@ -59,6 +59,9 @@ pub struct NativeWindow {
     warm:WarmViews = WarmViews {}
     titles:TitlePaint = TitlePaint {}
     memory_saver:bool = false
+    little_links:bool = false
+    little:Option<LittleWindow> = .None
+    little_only:bool = false
     clean_links:bool = false
     pause_history:bool = false
     clear_history_phase:u64 = 0
@@ -100,7 +103,7 @@ pub fn appearance_names() -> Cocoa needs { Apple } {
 // append the desktop compatibility token only to browsing configurations.
 pub fn configure_browser_config(config:Cocoa,temporary:bool) needs { Apple } {
     configure_web_config(config,temporary)
-    let name = apple_string("Artery/0.89 Safari/605.1.15")
+    let name = apple_string("Artery/0.90 Safari/605.1.15")
     defer Apple.release(name)
     Apple.browser_name(config,name)
 }
@@ -158,6 +161,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     b.finish_sites()
     reply_capture(b.window,false)
     b.stop_files()
+    if (move b.little) is .Some(preview) { preview.discard() }
     for page in move b.pages { page.retire() }
     Apple.remove(b.divider.view)
     Apple.release(b.divider.view)
@@ -300,6 +304,7 @@ priv fn authority(url:str) -> str {
 pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile) -> u64 needs { Apple } {
     if b.dirty || b.defer_keys || b.has_commands() { return 0 }
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
+    if b.little is .Some(preview) { wait = preview.preview_wait(wait,b.ads) }
     wait = wait_until(wait,now,b.warm.deadline())
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())
@@ -499,6 +504,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.reader_active = reader_active
         d.state.background_live_tabs = bg_live
         d.state.custom_engines = custom_engines.clone()
+        d.state.little_links = if !b.temporary && b.person == 1 { .Some(b.little_links) } else { .None }
         d.state.clean_links = b.clean_links
         d.state.pause_history = b.pause_history
         d.state.sleepable_tabs = sleepable

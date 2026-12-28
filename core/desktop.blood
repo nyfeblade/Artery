@@ -31,13 +31,20 @@ pub fn desktop(private_mode: bool) -> u64 {
 pub enum DesktopStartup { Visible, Hidden }
 
 pub fn open_desktop(private_mode:bool,start:DesktopStartup) -> u64 needs { ui.WindowHost } {
-    let mode = ui.SurfaceMode.Standard { start_hidden:start is .Hidden, tabbed: true, min_w_pt: 720.0, min_h_pt: 440.0 }
-    let shell = ui.Window.open(1180.0,760.0,"Artery",.Light,mode)
+    desktop_shell(private_mode,start,false)
+}
+
+priv fn desktop_shell(private_mode:bool,start:DesktopStartup,little:bool) -> u64 needs { ui.WindowHost } {
+    let width = if little { 704.0f32 } else { 1180.0 }
+    let height = if little { 560.0f32 } else { 760.0 }
+    let mode = ui.SurfaceMode.Standard { start_hidden:start is .Hidden, tabbed:true,
+        min_w_pt:if little { 540.0 } else { 720.0 }, min_h_pt:if little { 340.0 } else { 440.0 } }
+    let shell = ui.Window.open(width,height,if little { "Little Artery" } else { "Artery" },.Light,mode)
     if !shell.is_open() { return 0 }
     let d = Desktop {
         shell
-        state: Chrome { private_mode }
-        scene: ui.Scene.open<Intent>(512,1180.0,760.0)
+        state: Chrome { private_mode,little }
+        scene: ui.Scene.open<Intent>(512,width,height)
     }
     for _ in 0..512 {
         d.events.push(ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })

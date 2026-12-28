@@ -839,6 +839,11 @@ priv fn check_profiles(root:str)
     b.person = 2
     a.show_profiles(directory)
     b.show_profiles(directory)
+    assert !a.little_links && !b.little_links
+    a.act(Request { name:"enableLittle" })
+    a.act(Request { name:"enableLittle" })
+    b.act(Request { name:"enableLittle" })
+    assert a.little_links && !b.little_links
     a.act(Request { name:"togglePinTrips" })
     assert std.hot.with_box<Window,bool>(a.handle) { w => w.pin_trip_source(1) }
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.person == 2 && d.state.profiles[1] == "Studio" }
@@ -896,6 +901,8 @@ priv fn check_profiles(root:str)
     let p2 = open_profile(reopened.folder(2),mut y)
     assert p1.fd >= 0 && p2.fd >= 0 && p1.search_engine == 0 && p2.search_engine == 1
     assert x.session.tabs[0].pinned && x.session.tabs[0].url == "https://one.test/"
+    assert p1.little_links && !p2.little_links
+    std.sys.Stdio.eprintln("PASS Little Artery preference survived profile reopen and stayed in the original profile")
     assert x.pin_trip_source(1) && !y.pin_trip_source(1)
     std.sys.Stdio.eprintln("PASS auto Side Trips setting survived profile reopen and stayed with the original pin")
     assert !y.session.tabs[0].pinned && y.session.tabs[0].url == "https://two.test/"

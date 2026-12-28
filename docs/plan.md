@@ -148,6 +148,8 @@ Version 0.88.0 adds [bookmark folders](blood-host.md#bookmark-folders) and queue
 
 Version 0.89.0 adds [Auto Side Trips](blood-host.md#auto-side-trips-for-pins) as a per-pin choice. The [windowless checks](blood-host.md#089-verification) cover profile persistence, stale clicks, link cleaning and preserving the original document. Native mouse delivery still needs a foreground check.
 
+Version 0.90.0 adds [Little Artery](blood-host.md#little-artery) for external web links. The [windowless checks](blood-host.md#090-verification) cover profile ownership, toolbar actions, live page adoption and dismissal. Verify Launch Services, keyboard focus and window behavior separately with approval.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

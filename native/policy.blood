@@ -42,6 +42,8 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
+    let little = associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0
+    if little && frame.is_none() { page_event(owner.raw,9); return 0 }
     let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
     if limited && frame.is_none() { page_event(owner.raw,9); return 0 }
     if !permitted_action(action) {
@@ -49,7 +51,7 @@ priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple 
         return 0
     }
     if Apple.download_action(action) {
-        if (top || frame.is_none()) && !limited { return 2 }
+        if (top || frame.is_none()) && !limited && !little { return 2 }
         page_event(owner.raw,10)
         return 0
     }
@@ -92,7 +94,8 @@ priv fn decide_response(owner:Cocoa,response:Cocoa) -> i64 needs { Apple } {
         }
     }
     if attachment || !Apple.can_display(response) {
-        if top && Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_none() { return 2 }
+        if top && Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_none() &&
+            associated_number(owner,Apple.selector(c"arteryLittlePage")) == 0 { return 2 }
         if top || attachment { page_event(owner.raw,10) }
         return 0
     }

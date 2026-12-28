@@ -155,7 +155,128 @@ priv fn check_links_batch(app:Cocoa,loop_ref:Cocoa,base:str,list:Cocoa,root:str)
     clear_ad_request(resumed.window)
     close_model(move resumed)
     check_link_draft(owner,queue,base)
+    check_little(app,loop_ref,owner,queue,base,list)
     std.sys.Stdio.eprintln("PASS external delivery kept a committed page and both New Tab drafts intact")
     assert commit_file("$root/external/window.open",[]) && Archive.release(profile.fd) == 0
     std.sys.Stdio.eprintln("PASS external batch survived rule failure and restart, preserved fragments and omitted queries from history")
+}
+
+
+// Exercise the actual link queue and WKWebView handoff using a detached
+// container. No NSWindow, NSWorkspace activation or Launch Services calls.
+priv fn check_little(app:Cocoa,loop_ref:Cocoa,owner:Cocoa,queue:Cocoa,base:str,list:Cocoa)
+    needs { Apple,objc.BlockRuntime,LoadCheck,LinkCheck,ui.WindowHost,std.sys.Stdio } {
+    assert Apple.count(queue) == 0
+    let model = restore([])
+    assert model.session.update(1,"https://mail.example.test/","Inbox")
+    model.session.pin(1)
+    let b = detached_model(std.hot.box_new(move model),false)
+    let original = "$base/queued/little?utm_source=outside#anchor"
+    let link = "$base/queued/little#anchor"
+    incoming(owner,original)
+    assert b.little_destination(queue).is_empty()
+    b.act(Request { name:"enableLittle" })
+    assert b.little_links && b.little_destination(queue) == original
+    b.clean_links = true
+    b.covered = true
+    assert b.little_destination(queue).is_empty()
+    b.covered = false
+    b.temporary = true
+    assert b.little_destination(queue).is_empty()
+    b.temporary = false
+    b.person = 2
+    assert b.little_destination(queue).is_empty()
+    b.person = 1
+    b.recovery = 1
+    assert b.little_destination(queue).is_empty()
+    b.recovery = 0
+    incoming(owner,"$base/queued/little-skip")
+    assert b.little_destination(queue).is_empty() && Apple.count(queue) == 2
+    Apple.pop(queue,1)
+    assert b.little_destination(queue) == link
+    let .Some(request) = page_request(b.little_destination(queue)) else { assert false; return }
+    Apple.pop(queue,0)
+    let ticket = b.begin_ads()
+    let page = b.make_little_page(request)
+    assert page.deferred == link && page.id == 0 && !Apple.loading(page.view)
+    let view = page.view
+    let delegate = page.observer
+    let slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
+        scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
+    let pending = LittleWindow { slot,window:b.window,root:b.root,initial:link.clone(),page:move page }
+    assert pending.preview_wait(1000,b.ads) == 0
+    pending.first = false
+    assert pending.preview_wait(1000,AdBlock {}) == 0
+    pending.busy = true
+    assert pending.preview_wait(1000,b.ads) <= 16 && pending.preview_wait(5,b.ads) <= 5
+    std.sys.Stdio.eprintln("PASS Little Artery skipped idle wait on first paint and after rule compilation")
+    b.little = .Some(move pending)
+    incoming(owner,original)
+    assert b.little_destination(queue).is_empty() && Apple.count(queue) == 1
+    Apple.pop(queue,0)
+    assert receive_ad_result(b.window,ticket,list.raw,0)
+    b.poll_ads()
+    assert installed_ads(Apple.configuration(view)).is_some()
+    let .Some(preview) = move b.little else { assert false; return }
+    b.little = .None
+    let _ = preview.read_page(b.handle,b.ads,false)
+    assert preview.page.deferred.is_empty()
+    await_title(app,loop_ref,view,"draft")
+    assert preview.read_page(b.handle,b.ads,false)
+    assert preview.page.committed && preview.page.commits == 1
+    assert little_origin(preview.page.address) == base
+    assert little_origin("https://user@a.test/").is_empty()
+    assert little_origin("https://a.test:8443/a?b=2#test") == "https://a.test:8443"
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.active == 1 && w.session.tabs.len() == 1 && w.session.tabs[0].pinned &&
+        w.library.history.len() == 1 && w.library.history[0].url == "$base/queued/little"
+    }
+    b.prompt.ticket = 1
+    assert b.reserve_little(preview) == 0
+    b.prompt.ticket = 0
+    let other = detached_model(std.hot.box_new(restore([])),false)
+    assert other.reserve_little(preview) == 0
+    close_model(move other)
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:555.0,h:478.0 })
+    await_title(app,loop_ref,view,"narrow")
+    let id = b.reserve_little(preview)
+    assert id == 2
+    b.adopt_little(move preview,id)
+    assert b.pages.len() == 1 && b.active == id && b.pages[0].view.raw == view.raw
+    assert b.pages[0].observer.raw == delegate.raw && associated_number(delegate,Apple.selector(c"arteryLittlePage")) == 0
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:968.0,h:655.0 })
+    await_title(app,loop_ref,view,"back")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    assert b.pages[0].commits == 1 && b.pages[0].address == link && !b.pages[0].visit
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.active == id && w.session.tabs.len() == 2 && w.session.tabs[1].url == link &&
+        w.session.tabs[1].title == "ready-back" && w.session.tabs[0].pinned && w.library.history.len() == 1
+    }
+    let discard_url = "$base/queued/little-discard"
+    let .Some(second) = page_request(discard_url) else { assert false;return }
+    let discard_slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
+        scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
+    let sample = LittleWindow { slot:discard_slot,window:b.window,root:b.root,
+        initial:discard_url.clone(),page:b.make_little_page(second) }
+    await_title(app,loop_ref,sample.page.view,"queued-little-discard")
+    assert !sample.read_page(b.handle,b.ads,true)
+    let .Some(attachment) = page_request("$base/queued/little-attachment") else { assert false;return }
+    let _ = Apple.navigate(sample.page.view,attachment)
+    let stop = Apple.clock(8)+5000000000
+    while sample.page.message.is_empty() && Apple.clock(8) < stop {
+        tick(loop_ref,app)
+        let _ = sample.read_page(b.handle,b.ads,true)
+    }
+    assert sample.page.message == "Download blocked" && sample.page.commits == 1
+    assert sample.page.address == discard_url
+    std.sys.Stdio.eprintln("PASS Little Artery refused a loopback attachment and kept the original document")
+    sample.discard()
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.library.history.len() == 1 && w.session.tabs.len() == 2 && w.session.active == id
+    }
+    std.sys.Stdio.eprintln("PASS Little Artery kept the same WebKit view, observer, draft, selection, scroll and pin through adoption")
+    std.sys.Stdio.eprintln("PASS Little Artery held the request for blocking rules, kept the fragment and rejected busy, private, other-store and batch delivery")
+    std.sys.Stdio.eprintln("PASS Little Artery dismissal with history paused left no preview tab or visit")
+    close_model(move b)
 }

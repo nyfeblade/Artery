@@ -1,4 +1,4 @@
-# Artery Blood 0.89.0 for macOS
+# Artery Blood 0.90.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -212,11 +212,23 @@ A site that only serves icons from another origin, requires a signed-in request 
 
 ## Web links and app sign-in
 
-Open an HTTP or HTTPS link with **Artery Blood** from another Mac app. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
+By default, an HTTP or HTTPS link opened with **Artery Blood** from another Mac app goes to the original profile. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
 
 When several links arrive together, the last accepted link takes focus. The others wait in arrival order. Type `queued` in **⌘K** to find them. An incoming link can use an empty tab once. Pinned tabs, split pairs and New Tab drafts keep their places. A pending permission question or open palette can delay delivery until you finish.
 
-With the ad blocker on, each accepted destination enters the regular session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments. A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
+For regular tabs with the ad blocker on, each accepted destination enters the session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments. A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
+
+### Little Artery
+
+In your original regular profile, press **⌘K**, type **Little Artery**, then choose **Turn On Little Artery**. You can also use **Browse → Preview External Links in Little Artery**. The setting starts off. You can try a public link from another Mac app using **Open With** where available. There is no need to change the default browser.
+
+- **Open in Artery** or **⌘Return** moves the live page into a new tab in the current workspace. You can continue editing or reading from the same spot.
+- **Escape** or **⌘W** dismisses the preview. Artery tries to give focus back to the app that was in front when the link arrived. Keep the page before closing if you have unsaved work.
+- Links with workspace rules, batches of links and additional links while a preview is open use normal tab routing. This keeps the first preview intact. If the main window has a prompt or the palette open, finish there before keeping the page.
+
+Little Artery uses the original profile’s regular cookies, site storage, history preference, ad blocker and Clean Links setting. Closing the preview can leave a history entry and site data. An unkept preview stays out of session restore. File selection, downloads, pop-ups and media capture require the full browser. If the whole origin cannot fit above the page, widen the window or open the page in Artery.
+
+### Sign in from another app
 
 [Apple’s browser sign-in guide](https://developer.apple.com/documentation/authenticationservices/supporting-single-sign-on-in-a-web-browser-app) describes a separate path for an app to request web sign-in through the default browser. Artery registers a [handler](../native/system_sessions.blood) for one request at a time. A sign-in launch can wait up to 15 seconds for a request without opening the regular browser profile. The [sign-in window](../native/login_window.blood) shows the full committed origin above the page. Use Back or ⌘[ for an earlier step. Click **Cancel** or press ⌘W to stop.
 
@@ -490,6 +502,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.90 verification
+
+Artery Blood 0.90.0 (build 75) adds [Little Artery](#little-artery). The [light](results/blood-host/0.90/light.png) and [dark](results/blood-host/0.90/dark.png) toolbar samples are headless Blood UI renders with a sample origin. They omit macOS window controls and website content.
+
+- [Core and helper checks](results/blood-host/0.90/core.log) cover 238 tests per runner, 17 Python helper tests, lint and the public C interface. Blood UI checks cover three sizes, a simulated button press, shortcut matching and profile restrictions. [Host linkage](results/blood-host/0.90/linkage.txt) records the arm64 executable.
+- [Windowless WebKit tests](results/blood-host/0.90/detached.log) passed synthetic Get URL events to the app’s link handler. A local editor retained its WebKit view, delegate, draft, selection and scroll position when adopted. The server saw a single editor request. A second preview refused an attachment and left no tab or history entry when dismissed with history paused. Reopening the profile preserved the preference.
+- The test uses detached views and calls the adoption code directly. Actual window presentation, physical shortcuts, inter-app link delivery and focus return still need an approved foreground test.
 
 ## 0.89 verification
 
