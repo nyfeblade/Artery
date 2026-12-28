@@ -1,4 +1,4 @@
-# Artery Blood 0.74.0 for macOS
+# Artery Blood 0.75.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -162,6 +162,17 @@ In a regular window, use the **Library** menu or search for these commands in **
 The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmark_html.blood) accept UTF-8 Netscape-style lists and HTTP or HTTPS links without user information. The first occurrence of an address wins. Existing titles stay. Artery normalizes whitespace and removes directional controls from labels. Empty folders, toolbar placement, icon metadata and descriptions do not round-trip.
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
+
+## One-click demo login
+
+1. Open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
+2. Let the page finish loading. Keep the username and password empty. Scroll the whole form into view if necessary.
+3. Click **Demo login** beside the address. The keyboard equivalent is **⌘K**, type exactly `demo login`, then choose **Demo Login**. The normal extension key and **⇧⌘L** still use your approved extension.
+4. Check the site's `/secure` page for its logout control. Log out when done. A regular tab uses normal website storage, so the test site can keep a session cookie.
+
+Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
+
+The [Blood implementation](../native/practice.blood) uses a disposable Keychain and the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
 ## Artery Logins preview
 
@@ -373,6 +384,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.75 verification
+
+Artery Blood 0.75.0 (build 60) adds [one-click demo login](#one-click-demo-login). All tests used synthetic accounts and ran without visible browser windows.
+
+- The [opt-in HTTPS checks](results/blood-host/0.75/practice.log) drove a click on a headless Blood UI button for each site. The test consumed the resulting ticket and ran the same submission code on an isolated, nonpersistent WebKit view. Each site redirected to `/secure` and showed a logout control after a network reload. The detached host separately confirmed that the foreground-only command refused a background request. Physical clicks, foreground focus transitions, and VoiceOver remain unverified.
+- The [offline checks](results/blood-host/0.75/detached.log) refused wrong origins, absent TLS trust, and fourteen form mutations per site. Both [core runners](results/blood-host/0.75/core.log) exercised toolbar placement, click dispatch in three layouts, exact palette matching and ineligible states.
+- The [signature check](results/blood-host/0.75/passkeys.log) reports HTTP and HTTPS registration, ad-hoc signing, and a missing managed browser entitlement. No live passkey prompt, creation or assertion was tested. See [binary details](results/blood-host/0.75/linkage.txt).
+
+Run `scripts/check-webkit.sh --practice-logins` only when you want a live sign-in on each public practice site. The default test suite and packaging checks never contact these sites. Their content and availability can change independently of Artery.
 
 ## 0.74 verification
 

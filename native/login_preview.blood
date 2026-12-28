@@ -101,8 +101,18 @@ fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,reply:objc.ObjcBlock<
     let .Some(value) = password else { return false }
     defer Apple.release(value)
     if !removed { return false }
-    let args = Apple.make(Apple.argument_class())
+    let args = login_arguments(name,value)
     defer Apple.release(args)
+    let world = apple_string("dev.artery.login-preview")
+    defer Apple.release(world)
+    let body = apple_string(submit_preview_script())
+    defer Apple.release(body)
+    Apple.call_script(preview.web,body,args,.None,Apple.world(Apple.world_class(),world),reply)
+    true
+}
+
+fn login_arguments(name:str,value:Cocoa) -> Cocoa needs { Apple } {
+    let args = Apple.make(Apple.argument_class())
     let account = apple_string(name)
     defer Apple.release(account)
     let login_key = apple_string("account")
@@ -111,10 +121,5 @@ fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,reply:objc.ObjcBlock<
     defer Apple.release(secret_key)
     Apple.argument(args,account,login_key)
     Apple.argument(args,value,secret_key)
-    let world = apple_string("dev.artery.login-preview")
-    defer Apple.release(world)
-    let body = apple_string(submit_preview_script())
-    defer Apple.release(body)
-    Apple.call_script(preview.web,body,args,.None,Apple.world(Apple.world_class(),world),reply)
-    true
+    args
 }

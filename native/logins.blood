@@ -1,13 +1,14 @@
 namespace artery
 
 @derive(Copy)
-pub enum AccessPhase { Idle, Choosing, Loading, Submitting, Authorizing }
+pub enum AccessPhase { Idle, Choosing, Loading, Submitting, Authorizing, Practice }
 
 pub struct AccountAccess {
     phase:AccessPhase = .Idle
     ticket:u64 = 0
     tab:u64 = 0
     choice:u64 = 0
+    target:PracticeTarget = PracticeTarget {}
     deadline:u64 = 0
     preview:Option<LoginPreview> = .None
 }
@@ -29,13 +30,14 @@ fn accept_account_reply(window:Cocoa,ticket:u64,result:u64) -> bool needs { Appl
 fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
     let preview = move b.accounts.preview
     b.accounts = AccountAccess {}
+    b.dirty = true
     if preview is .Some(form) { form.retire() }
     for key in [c"arteryAccountTicket",c"arteryAccountReply",c"arteryAccountSheet",c"arteryPasskeyManager"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
 }
 
-priv fn NativeWindow.begin_account_action(mut b:NativeWindow,phase:AccessPhase) -> u64 needs { Apple } {
+fn NativeWindow.begin_account_action(mut b:NativeWindow,phase:AccessPhase) -> u64 needs { Apple } {
     let ticket = std.num.max(1u64,Apple.clock(8))
     b.accounts = AccountAccess { phase,tab:b.active,ticket }
     set_associated_number(b.window,Apple.selector(c"arteryAccountTicket"),ticket)
@@ -96,6 +98,21 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
     }
     let now = Apple.clock(8)
     let result = associated_number(b.window,Apple.selector(c"arteryAccountReply"))
+    if b.accounts.phase is .Practice {
+        // Only the site can confirm authentication. Ignore completions
+        // after navigation, including the expected successful redirect.
+        let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
+        if !b.accounts.target.matches(b.pages[i]) { b.clear_accounts(); return }
+        if result == 0 && now < b.accounts.deadline { return }
+        b.clear_accounts()
+        if result == 2 {
+            // A pre-fill refusal permits a fresh gesture, never a retry on
+            // the previous ticket. Uncertain dispatch stays spent.
+            b.pages[i].practice_used = 0
+            b.notify("Show the empty login form and try again")
+        } else if result != 1 { b.notify("Check the site before trying again") }
+        return
+    }
     if b.accounts.deadline != 0 && now >= b.accounts.deadline {
         b.clear_accounts()
         b.notify("Sign-in request timed out")

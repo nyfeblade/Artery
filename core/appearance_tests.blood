@@ -287,3 +287,34 @@ test "Appearance, another wallpaper and location editing keep the center query a
     assert s.outbox.len() == 1 && s.outbox[0].name == "go" && s.outbox[0].value == "morning sky"
     scene.close()
 }
+
+test "one click on Demo login sends only the current ticket in every layout" {
+    let s = Chrome { page:true,site:"the-internet.herokuapp.com",url:"https://the-internet.herokuapp.com/login" }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for layout in [0u64,1u64,2u64] {
+        s.look = Look { layout,dark:layout == 2 }
+        let strip = toolbar_id(layout).child("locationStrip")
+        let key = strip.child("practiceLogin")
+        s.practice_ticket = 23001 + layout
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(r) = scene.rect_of(key) else { assert false; return }
+        let .Some(address) = scene.rect_of(strip.child("url")) else { assert false; return }
+        assert r.w >= 70.0 && address.w > 80.0 && address.x+address.w <= r.x && r.x+r.w <= 720.0
+        let x = r.x+r.w/2.0
+        let y = r.y+r.h/2.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "practiceLogin"
+        assert s.outbox[0].value.is_empty() && s.outbox[0].id == s.practice_ticket
+        s.outbox.clear()
+        s.practice_ticket = 0
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(key).is_none()
+    }
+    scene.close()
+}

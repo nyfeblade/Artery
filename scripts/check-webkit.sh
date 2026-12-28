@@ -25,6 +25,7 @@ cp tests/detached_background.blood.in "$root/app/background.blood"
 cp tests/detached_links.blood.in "$root/app/links.blood"
 cp tests/detached_keys.blood.in "$root/app/keys.blood"
 cp tests/detached_quotes.blood.in "$root/app/quotes.blood"
+cp tests/detached_practice.blood.in "$root/app/examples.blood"
 cp tests/detached_ime.blood.in "$root/app/ime.blood"
 sed '/"@indirect"/a\
             "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "interpretKeyEvents:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
@@ -52,5 +53,9 @@ cat > "$login/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
+if [[ "${1:-}" == "--practice-logins" ]]; then
+    "$login/Contents/MacOS/ArteryLoginCheck" --practice-logins
+    exit 0
+fi
 "$login/Contents/MacOS/ArteryLoginCheck" --login-preview
 python3 tests/detached_webkit.py "$root/check" "$root/rules"

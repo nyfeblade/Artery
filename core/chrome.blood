@@ -81,6 +81,7 @@ pub struct Chrome {
     sign_in: bool = false
     addon_active: bool = false
     fill_ticket: u64 = 0
+    practice_ticket: u64 = 0
     access: Access = Access {}
     media: MediaState = MediaState {}
     downloading: bool = false
@@ -313,6 +314,24 @@ pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
     icon_button(mut v,t,"reload",if s.loading { "xmark" } else { "arrow.clockwise" },s.page,0)
 }
 
+pub fn Chrome.can_practice(s:Chrome) -> bool {
+    s.practice_ticket != 0 && s.page && !s.loading && !s.private_mode && !s.sign_in &&
+        !s.editing && !s.addon_active && !s.inspectable && !s.reader_active && s.recovery == 0
+}
+
+pub fn practice_button(mut v:ui.View<Intent>,s:Chrome,t:Look) {
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.07)),hover_bg:.Some(t.tone(0.13)),
+        pressed_bg:.Some(t.tone(0.18)),radius:8.0 })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,1) })
+    v.row("practiceLogin",ui.Box { w:.Hug,h:.Fixed(27.0),gap:5.0,align:.Center,pad:ui.Insets.xy(9.0,0.0),style }) { mut v =>
+        v.system_symbol("key","key.fill",14.0,11.0,1,.Color(t.ink()))
+        v.text("label","Demo login",text)
+    }
+    v.on_click(.Action { name:"practiceLogin",id:s.practice_ticket })
+    let host = s.site.clone()
+    v.describe_click_label("Sign in to $host with the public demo account")
+}
+
 pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.bar_look()
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
@@ -348,6 +367,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
             if s.page && s.media_suspended { icon_button(mut v,t,"toggleMediaSuspend","speaker.slash",true,0) }
             if s.page && s.reader_active { icon_button(mut v,t,"toggleReader","book.fill",true,0) }
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
+            if s.can_practice() { practice_button(mut v,s,t) }
             if s.addon_active && !s.private_mode {
                 if s.can_fill() { icon_button(mut v,t,"autofillExtension","key.fill",true,s.fill_ticket) }
                 if s.access.status != "" && s.access.status != "clear" {

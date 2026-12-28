@@ -1,6 +1,6 @@
 namespace artery
 
-// Only the offline preview may construct this store. Its two records are
+// Only the offline preview and the two public practice pages use this store. Records are
 // synthetic and accessible exclusively by their original item references.
 // Never point this file-based test adapter at a user's login keychain.
 pub linear struct DemoVault {
@@ -18,8 +18,12 @@ fn demo_name(choice:u64) -> str {
 priv fn fixture_item(chain:Cocoa,choice:u64) -> Option<Cocoa> needs { Apple } {
     let service = "https://login.artery.invalid"
     let account = demo_name(choice)
-    if chain.raw == 0 || account.is_empty() { return .None }
     let sample = if choice == 1 { "synthetic-personal" } else { "synthetic-studio" }
+    insert_fixture(chain,service,account,sample)
+}
+
+priv fn insert_fixture(chain:Cocoa,service:str,account:str,sample:str) -> Option<Cocoa> needs { Apple } {
+    if chain.raw == 0 || service.is_empty() || account.is_empty() || sample.is_empty() { return .None }
     let item = KeychainRef {}
     let status = Apple.store_login(chain,service.len().to_u32(),std.bytes.of_str(service),
         account.len().to_u32(),std.bytes.of_str(account),sample.len().to_u32(),std.bytes.of_str(sample),mut item)
@@ -27,7 +31,7 @@ priv fn fixture_item(chain:Cocoa,choice:u64) -> Option<Cocoa> needs { Apple } {
     .Some(Cocoa { raw:item.raw })
 }
 
-fn demo_vault() -> Option<DemoVault> needs { Apple } {
+priv fn temporary_chain() -> Option<Cocoa> needs { Apple } {
     let manager = Apple.manager(Apple.files_class())
     let .Some(folder) = Apple.path(Apple.temporary_dir(manager)) else { return .None }
     let base = read_string(folder,2048)
@@ -38,16 +42,24 @@ fn demo_vault() -> Option<DemoVault> needs { Apple } {
     let out = KeychainRef {}
     if Apple.create_keychain(std.bytes.of_str("$path\0"),key.len().to_u32(),std.bytes.of_str(key),false,0,mut out) != 0 ||
         out.raw == 0 { return .None }
-    let chain = Cocoa { raw:out.raw }
+    .Some(Cocoa { raw:out.raw })
+}
+
+priv fn discard_chain(chain:Cocoa) -> bool needs { Apple } {
+    let status = Apple.delete_keychain(chain)
+    Apple.dispose(chain)
+    status == 0
+}
+
+fn demo_vault() -> Option<DemoVault> needs { Apple } {
+    let .Some(chain) = temporary_chain() else { return .None }
     let .Some(personal) = fixture_item(chain,1) else {
-        let _ = Apple.delete_keychain(chain)
-        Apple.dispose(chain)
+        let _ = discard_chain(chain)
         return .None
     }
     let .Some(studio) = fixture_item(chain,2) else {
         Apple.dispose(personal)
-        let _ = Apple.delete_keychain(chain)
-        Apple.dispose(chain)
+        let _ = discard_chain(chain)
         return .None
     }
     .Some(DemoVault { chain,personal,studio })
@@ -56,6 +68,10 @@ fn demo_vault() -> Option<DemoVault> needs { Apple } {
 fn DemoVault.password(v:DemoVault,choice:u64) -> Option<Cocoa> needs { Apple } {
     if choice != 1 && choice != 2 { return .None }
     let item = if choice == 1 { v.personal } else { v.studio }
+    fixture_value(item)
+}
+
+priv fn fixture_value(item:Cocoa) -> Option<Cocoa> needs { Apple } {
     let bytes = KeychainRef {}
     let size = KeychainLength {}
     if Apple.read_login(item,0,0,mut size,mut bytes) != 0 || bytes.raw == 0 { return .None }
@@ -68,7 +84,23 @@ fn DemoVault.destroy(move v:DemoVault) -> bool needs { Apple } {
     let DemoVault { chain,personal,studio } = v
     Apple.dispose(personal)
     Apple.dispose(studio)
-    let status = Apple.delete_keychain(chain)
-    Apple.dispose(chain)
-    status == 0
+    discard_chain(chain)
+}
+
+// Both practice sites publish the same disposable example password.
+// The account, service and destination are a closed set. There is no
+// arbitrary credential input, vault search, import or personal lookup.
+fn practice_password(site:PracticeSite) -> Option<Cocoa> needs { Apple } {
+    let .Some(chain) = temporary_chain() else { return .None }
+    let .Some(item) = insert_fixture(chain,site.origin(),site.account(),"SuperSecretPassword!") else {
+        let _ = discard_chain(chain)
+        return .None
+    }
+    let value = fixture_value(item)
+    Apple.dispose(item)
+    if !discard_chain(chain) {
+        if value is .Some(text) { Apple.release(text) }
+        return .None
+    }
+    value
 }

@@ -74,6 +74,28 @@ priv fn other_view(app:Cocoa,loop_ref:Cocoa,config:Cocoa,base:str,stage:str)
     read_fixture(app,loop_ref,view,base,stage)
 }
 
+priv fn discard_test_store(app:Cocoa,loop_ref:Cocoa,id:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    tick(loop_ref,app)
+    let key = Apple.selector(c"arteryStorageDiscarded")
+    // Cache writes can outlive the view. Wait for WebKit to release its
+    // last reference, retrying only this disposable store and never the default.
+    let end = Apple.clock(8)+8000000000
+    loop {
+        set_associated_number(app,key,0)
+        let reply = Apple.cancel_reply({ error =>
+            set_associated_number(app,key,if error == 0 { 1 } else { 2 })
+        })
+        LoadCheck.discard(Apple.store_class(),id,reply)
+        objc.block_release(move reply)
+        while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
+        if associated_number(app,key) == 1 { break }
+        assert Apple.clock(8) < end
+        for _ in 0..5 { tick(loop_ref,app) }
+    }
+    Apple.associate(app,key,.None,1)
+}
+
 // Use a disposable regular WebKit store and a separate private store. Each
 // visit gets a fresh view, so session storage must never follow it.
 priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
@@ -93,24 +115,7 @@ priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
         Apple.release(cfg)
     }
     Apple.drain(pool)
-    tick(loop_ref,app)
-    let key = Apple.selector(c"arteryStorageDiscarded")
-    // Cache writes can outlive the view. Wait for WebKit to release its
-    // last reference, retrying only this disposable store and never the default.
-    let end = Apple.clock(8)+8000000000
-    loop {
-        set_associated_number(app,key,0)
-        let reply = Apple.cancel_reply({ error =>
-            set_associated_number(app,key,if error == 0 { 1 } else { 2 })
-        })
-        LoadCheck.discard(Apple.store_class(),id,reply)
-        objc.block_release(move reply)
-        while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
-        if associated_number(app,key) == 1 { break }
-        assert Apple.clock(8) < end
-        for _ in 0..5 { tick(loop_ref,app) }
-    }
-    Apple.associate(app,key,.None,1)
+    discard_test_store(app,loop_ref,id)
     std.sys.Stdio.eprintln("PASS IndexedDB, Cache Storage, cookies and localStorage survived a new view, sessionStorage stayed local, private store isolated and test store removed")
 }
 
@@ -1338,14 +1343,19 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
 
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
-    if root == "--login-preview" {
+    if root == "--login-preview" || root == "--practice-logins" {
         provide { std.Unsafe } {
-            provide { Apple,LoadCheck,objc.BlockSys,objc.DarwinBlockRuntime } {
+            provide { Apple,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
                 let pool = Apple.pool()
                 defer Apple.drain(pool)
                 let app = Apple.app(Apple.application_class())
                 check_background(app)
-                check_preview(app,LoadCheck.current(Apple.class_named(c"NSRunLoop")))
+                let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
+                if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
+                else {
+                    check_preview(app,loop_ref)
+                    check_practice_guards(app,loop_ref)
+                }
             }
         }
         return

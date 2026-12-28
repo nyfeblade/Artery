@@ -120,6 +120,8 @@ Version 0.73.0 [protects live copies during duplicate cleanup and speeds up doma
 
 Version 0.74.0 adds a [Keychain-backed offline login preview](blood-host.md#074-verification). The next milestone is independent [credential storage and sign-in review](sign-in.md#artery-logins-review), then two synthetic accounts on a controlled HTTPS site. Test passkey registration and authentication separately on an appropriately signed build. Keep personal accounts and imports disabled.
 
+Version 0.75.0 adds [one-click sign-in on two HTTPS practice sites](blood-host.md#075-verification) using only public test accounts. Keep the allowlist closed. Next, verify macOS browser passkey provisioning and complete a controlled registration and authentication round trip. Review the production store and form policy independently before requesting personal credentials.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

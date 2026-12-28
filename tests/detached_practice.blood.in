@@ -1,0 +1,210 @@
+namespace artery
+
+// Explicitly opted-in network test. Only the documented practice accounts
+// and paths are available. No windows, profile, external account or pasteboard.
+priv fn practice_wait(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,before:u64) -> bool
+    needs { Apple,LoadCheck } {
+    let end = Apple.clock(8)+25000000000
+    while Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.pages[0].read_events()
+        if b.pages[0].failed { return false }
+        if b.pages[0].finishes > before && !Apple.loading(b.pages[0].view) {
+            let _ = b.pages[0].refresh(b.handle)
+            return true
+        }
+    }
+    false
+}
+
+// Drive the real Blood toolbar in a headless scene. The production window
+// check refuses detached views. Exercise the ticket and WebKit halves here.
+priv fn practice_click(ticket:u64,url:str,origin:str) -> u64 {
+    let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:ticket }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,1340.0,1100.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(rect) = scene.rect_of(toolbar_id(0).child("locationStrip").child("practiceLogin")) else {
+        scene.close()
+        return 0
+    }
+    let x = rect.x+rect.w/2.0
+    let y = rect.y+rect.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    scene.close()
+    assert s.outbox.len() == 1 && s.outbox[0].name == "practiceLogin" && s.outbox[0].value.is_empty()
+    s.outbox[0].id
+}
+
+priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSite) -> bool
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let origin = site.origin()
+    let login = "$origin/login"
+    let secure = "$origin/secure"
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:1340.0,h:1100.0 },b.config)
+    assert Apple.event_window(view).is_none() && !Apple.persistent(Apple.store(Apple.configuration(view)))
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer }
+    page.watch(true)
+    b.pages.push(move page)
+    let .Some(request) = page_request(login) else { return false }
+    if Apple.navigate(view,request).is_none() || !practice_wait(app,loop_ref,mut b,0) {
+        std.sys.Stdio.eprintln("FAIL $origin unavailable")
+        return false
+    }
+    let doc = b.pages[0].practice_document()
+    if doc == 0 || b.pages[0].address != login {
+        let exact = b.pages[0].address == login
+        let secure_content = Apple.secure_content(view)
+        let trust = Apple.server_trust(view).is_some()
+        std.sys.Stdio.eprintln("FAIL $origin ineligible page (exact $exact, secure $secure_content, trust $trust)")
+        return false
+    }
+    // Wait for the page, not a fixed timer. This probe carries no account,
+    // changes no form values and cannot submit. Dispatch exactly once below.
+    let guard = practice_guard()
+    let probe = "const expected = '$origin'; $guard return 1;"
+    let limit = Apple.clock(8)+10000000000
+    while probe_reader_dom(app,loop_ref,view,observer,probe) != 1 {
+        if Apple.clock(8) >= limit { std.sys.Stdio.eprintln("FAIL $origin form not ready"); return false }
+        for _ in 0..10 { tick(loop_ref,app) }
+    }
+    b.project_practice()
+    let target = b.practice
+    assert target.ticket != 0 && target.matches(b.pages[0])
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.practice_ticket == target.ticket }
+    b.request_practice(0)
+    b.request_practice(target.ticket+1)
+    b.request_practice(target.ticket)
+    assert b.accounts.ticket == 0 && b.pages[0].practice_used == 0
+    b.temporary = true
+    b.project_practice()
+    assert b.practice.ticket == 0
+    b.temporary = false
+    b.project_practice()
+    assert target.ticket != b.practice.ticket && b.practice.ticket != 0
+    assert b.take_practice(target.ticket).is_none()
+    let active_ticket = b.practice.ticket
+    b.active = 2
+    assert b.take_practice(active_ticket).is_none()
+    b.project_practice()
+    b.active = 1
+    b.project_practice()
+    assert b.practice.ticket != active_ticket && b.take_practice(active_ticket).is_none()
+    let clicked = practice_click(b.practice.ticket,login,origin)
+    let .Some(current) = b.take_practice(clicked) else { return false }
+    assert b.take_practice(clicked).is_none() && b.practice.ticket == 0
+    let stale = target
+    stale.document += 1
+    assert !stale.matches(b.pages[0])
+    let wrong = target
+    wrong.site = if site is .Internet { .Expand } else { .Internet }
+    assert !wrong.matches(b.pages[0])
+    let callback = Apple.selector(c"arteryPracticeTest")
+    set_associated_number(app,callback,0)
+    let reply = Apple.object_error_handler({ value,error =>
+        let sent = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
+            Apple.value(Cocoa { raw:value }) == 1
+        set_associated_number(app,callback,if sent { 1 } else { 2 })
+    })
+    let prior = b.pages[0].finishes
+    let dispatched = current.submit(b.pages[0],reply)
+    objc.block_release(move reply)
+    if !dispatched { std.sys.Stdio.eprintln("FAIL $origin refused dispatch"); return false }
+    let end = Apple.clock(8)+8000000000
+    while associated_number(app,callback) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
+    if associated_number(app,callback) != 1 {
+        std.sys.Stdio.eprintln("FAIL $origin form declined")
+        return false
+    }
+    if !practice_wait(app,loop_ref,mut b,prior) || b.pages[0].address != secure {
+        std.sys.Stdio.eprintln("FAIL $origin no authenticated redirect")
+        return false
+    }
+    assert !target.matches(b.pages[0])
+    let proof = "return +!!document.querySelector('a[href=\"/logout\"],form[action=\"/logout\"]')"
+    if probe_reader_dom(app,loop_ref,view,observer,proof) != 1 {
+        std.sys.Stdio.eprintln("FAIL $origin missing signed-in control")
+        return false
+    }
+    let before = b.pages[0].finishes
+    if Apple.reload_origin(view).is_none() || !practice_wait(app,loop_ref,mut b,before) ||
+        b.pages[0].address != secure || probe_reader_dom(app,loop_ref,view,observer,proof) != 1 {
+        std.sys.Stdio.eprintln("FAIL $origin session did not survive reload")
+        return false
+    }
+    std.sys.Stdio.eprintln("PASS $origin one Blood UI click, exact HTTPS form, protected redirect and logout control after reload")
+    true
+}
+
+priv fn check_practice_sites(app:Cocoa,loop_ref:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let _ = native_class()
+    let ok = true
+    for site in [PracticeSite.Internet,PracticeSite.Expand] {
+        let b = detached_model(std.hot.box_new(restore([])),false)
+        configure_browser_config(b.config,true)
+        if !practice_visit(app,loop_ref,mut b,site) { ok = false }
+        close_model(move b)
+        check_background(app)
+    }
+    assert ok
+}
+
+// Default offline suite. A page with the right base URL and correct markup
+// must still fail the native TLS check. Only run the read-only guard on it.
+priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    for site in [PracticeSite.Internet,PracticeSite.Expand] {
+        let origin = site.origin()
+        let address = "$origin/login"
+        assert practice_site(address).is_some()
+        for url in ["$address/","$address?next=/secure","$address#x","$origin:444/login",
+                    "$origin/register","$origin.example.invalid/login","http://practice.expandtesting.com/login",
+                    "https://the-internet.herokuapp.com@other.invalid/login","https://sub.practice.expandtesting.com/login"] {
+            assert practice_site(url).is_none()
+        }
+        let config = Apple.make(Apple.config_class())
+        configure_browser_config(config,true)
+        let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:900.0,h:600.0 },config)
+        let text = apple_string(address)
+        let .Some(base) = Apple.parse(Apple.url_class(),text) else { assert false; return }
+        let html = apple_string(r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'">
+            <title>ready-guard</title><form method="post" action="/authenticate" id="login" name="login">
+            <input id="username" name="username"><input id="password" name="password" type="password">
+            <button type="submit">Sign in</button></form>"#)
+        assert Apple.load_form(view,html,base).is_some()
+        Apple.release(html)
+        Apple.release(text)
+        await_title(app,loop_ref,view,"guard")
+        assert Apple.server_trust(view).is_none()
+        let observer = Apple.make(Apple.array())
+        set_associated_number(observer,Apple.selector(c"arteryFileDocument"),1)
+        set_associated_number(observer,Apple.selector(c"arteryCaptureCommit"),1)
+        let page = Surface { id:1,view,observer,committed:true,address:address.clone() }
+        assert page.practice_document() == 0
+        if site is .Expand {
+            let setup = "const [a,b,c]=document.forms[0].elements;a.autocomplete='off';b.autocomplete='new-password';c.id=c.name='submit-login';return 1"
+            assert probe_reader_dom(app,loop_ref,view,observer,setup) == 1
+        }
+        let guard = practice_guard()
+        let probe = "const expected = '$origin'; $guard return 1;"
+        assert probe_reader_dom(app,loop_ref,view,observer,probe) == 1
+        for change in ["f.action='https://other.invalid/authenticate'", "f.method='get'", "f.target='_blank'",
+                       "c.setAttribute('formaction','/other')", "c.disabled=true", "b.type='text'",
+                       "a.value='draft'", "b.value='draft'", "b.readOnly=true", "b.hidden=true",
+                       "f.hidden=true", "b.autocomplete='current-password'",
+                       "f.append(document.createElement('input'))", "f.append(document.createElement('iframe'))"] {
+            let attempt = "const f=document.forms[0], backup=f.cloneNode(true),[a,b,c]=f.elements; try { $change; return +((()=>{ $probe })() === false) } finally { f.replaceWith(backup) }"
+            assert probe_reader_dom(app,loop_ref,view,observer,attempt) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,probe) == 1
+        }
+        Apple.release(observer)
+        Apple.release(view)
+        Apple.release(config)
+    }
+    std.sys.Stdio.eprintln("PASS both practice profiles refused lookalike URLs, missing TLS trust and 14 altered forms each")
+}

@@ -266,6 +266,8 @@ pub fn Search.filter(mut search: Search, value: str) {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
         if narrowing && row.source != 4 && search.missed[i] { continue }
+        // Submitting a form requires the exact command, never a fuzzy match.
+        if row.command == "practiceLogin" && q != "demo login" { continue }
         let filling = row.command == "autofillExtension"
         if filling && !fill_query(q,search.scope) { continue }
         let primary = if filling && !q.is_empty() { 640u64 } else { fuzzy(row.label,q) }
@@ -457,6 +459,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         }
         let stored = link_index(lib.saved,s.url).is_some()
         if !s.private_mode {
+            if s.can_practice() {
+                search.command(Choice { title:"Demo Login",command:"practiceLogin",symbol:"key.fill",
+                    id:s.practice_ticket,detail:s.site.clone() },"")
+            }
             if s.addon_active {
                 if s.can_fill() {
                     search.command(Choice { title:"Autofill Login with Extension",command:"autofillExtension",

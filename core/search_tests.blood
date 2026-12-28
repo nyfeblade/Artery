@@ -544,3 +544,27 @@ test "offline account preview and browser passkey permission take no page input"
         }
     }
 }
+
+test "the demo can submit only via an explicit action on an eligible site" {
+    for mode in 0..11 {
+        let s = Chrome { page:mode != 1,practice_ticket:if mode == 2 { 0 } else { 30123 },
+            site:"the-internet.herokuapp.com",url:"https://the-internet.herokuapp.com/login",
+            private_mode:mode == 3,sign_in:mode == 4,addon_active:mode == 5,loading:mode == 6,
+            recovery:if mode == 7 { 1 } else { 0 },inspectable:mode == 8,reader_active:mode == 9,editing:mode == 10 }
+        let _ = s.session.open(false)
+        assert s.can_practice() == (mode == 0)
+        let search = build_search(s,Library {},false,0)
+        for q in ["","sign in","login","passwords","demo","demo login","demo login example","example.org"] {
+            search.filter(q)
+            let offered = false
+            for i in 0..search.order.len() {
+                let item = search.result(i)
+                if item.command == "practiceLogin" {
+                    assert item.id == 30123 && item.url.is_empty() && item.detail == s.site
+                    offered = true
+                }
+            }
+            assert offered == (mode == 0 && q == "demo login")
+        }
+    }
+}
