@@ -1,0 +1,48 @@
+namespace artery
+
+// A new session starts at the site root. Never replay a document, search,
+// redirect, fragment or credentials from the first session.
+pub fn account_site(address:str) -> str {
+    if !address.starts_with("https://") || address.len() > 65536 { return "" }
+    extension_origin(address,visit_host(address),0)
+}
+
+fn account_terms() -> str {
+    "second account switch accounts sign in separately private window new login"
+}
+
+fn account_choice(space:u64,id:u64,address:str) -> Option<Choice> {
+    if space == 0 || id == 0 { return .None }
+    let site = account_site(address)
+    if site.is_empty() { return .None }
+    let host = site[8..site.len()]
+    .Some(Choice { title:"Use Another Account",symbol:"person.2",command:"anotherAccount",
+        id,workspace:space,url:site.clone(),detail:"$host · New private window" })
+}
+
+// Bind an action to the displayed site and the exact tab in that workspace.
+// The receiving end compares the whole value. It never navigates to the payload.
+pub fn account_target(space:u64,site:str) -> str { "$space|$site" }
+
+priv fn Session.account_address(session:Session,space:u64,id:u64,target:str) -> str {
+    let .Some(i) = session.index(id) else { return "" }
+    let link = session.tabs[i].url
+    let site = account_site(link)
+    if site.is_empty() || target != account_target(space,site) { return "" }
+    link.clone()
+}
+
+pub fn Window.account_address(w:Window,id:u64,target:str) -> str {
+    if id == 0 || target.is_empty() { return "" }
+    if w.session.index(id).is_some() { return w.session.account_address(w.space_id,id,target) }
+    for space in w.parked_spaces {
+        if space.session.index(id).is_some() { return space.session.account_address(space.id,id,target) }
+    }
+    ""
+}
+
+fn Palette.add_account_action(mut p:Palette,item:Choice) {
+    if item.source != 1 || p.search.account_space == 0 { return }
+    let space = if item.workspace == 0 { p.search.account_space } else { item.workspace }
+    if account_choice(space,item.id,item.url) is .Some(action) { p.actions.push(move action) }
+}

@@ -367,6 +367,95 @@ priv fn check_closed_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS Recently Closed routed background and foreground keyboard actions, refused stale, private, recovery and wrong-workspace requests")
 }
 
+priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass)
+    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,1)
+    let original = b.root
+    defer Apple.release(original)
+    b.root = Apple.make(Apple.view_class())
+    let rect = Rect { x:0.0,y:0.0,w:1024.0,h:640.0 }
+    Apple.set_frame(b.root,rect)
+    b.temporary = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    let address = "https://mail.test:8443/inbox?code=sample#fragment"
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        assert w.session.update(1,"https://docs.test/draft?token=example","Parked")
+        assert w.create_space("Work") == 2
+        assert w.session.update(2,address,"Mail")
+    }
+    b.active = 2
+    let i = b.make_view(2,b.frame())
+    let web = b.pages[i].view
+    let raw = apple_string(address)
+    let html = apple_string("<title>ready-other-account</title><textarea>draft</textarea>")
+    defer Apple.release(raw)
+    defer Apple.release(html)
+    let .Some(url) = Apple.parse(Apple.url_class(),raw) else { assert false; return }
+    assert Apple.load_form(web,html,url).is_some()
+    await_title(app,loop_ref,web,"other-account")
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    b.project_live_tabs()
+    project_external_tab(b,address)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.editing = true
+        d.state.field.set("Unfinished 東京")
+    }
+    b.act(Request { name:"commands" })
+    assert b.covered
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"another account" },draw_chrome,on_intent)
+        assert d.state.palette.row(0).command == "anotherAccount"
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert d.state.outbox[1].value == "2|https://mail.test:8443"
+    }
+    b.dirty = false
+    b.commands()
+    let site = b.take_private()
+    assert site == "https://mail.test:8443" && b.new_private.is_none() && !b.covered
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.editing && d.state.field.value == "Unfinished 東京"
+    }
+    assert !b.begin_private_site(site,rect)
+    let child = detached_model(std.hot.box_new(restore([])),true)
+    assert Apple.store(child.config).raw != Apple.store(b.config).raw
+    let _ = child.begin_ads()
+    for bad in ["","http://mail.test","https://mail.test/login","https://mail.test?code=x","https://a@b.test"] {
+        assert !child.begin_private_site(bad,rect)
+    }
+    assert child.begin_private_site(site,rect)
+    assert !child.begin_private_site(site,rect) && child.pages.len() == 1
+    let page = child.pages[0]
+    assert page.deferred == "https://mail.test:8443/" && page.opener == 0
+    assert Apple.url(page.view).is_none() && !Apple.loading(page.view) && Apple.event_window(page.view).is_none()
+    assert !Apple.persistent(Apple.store(Apple.configuration(page.view)))
+    close_model(move child)
+    b.act(Request { name:"anotherAccountHere" })
+    assert b.take_private() == site
+    b.act(Request { name:"private" })
+    assert b.new_private.is_some() && b.take_private().is_empty() && b.new_private.is_none()
+    b.act(Request { name:"anotherAccount",id:1,value:"1|https://docs.test" })
+    assert b.take_private() == "https://docs.test" && b.index(1).is_none()
+    assert b.active == 2 && b.pages.len() == 1 && b.pages[i].view.raw == web.raw
+    let .Some(live_url) = Apple.url(web) else { assert false; return }
+    assert read_string(Apple.address(live_url),65536) == address
+    b.act(Request { name:"anotherAccount" })
+    b.act(Request { name:"anotherAccount",id:2,value:"2|https://mail.test" })
+    b.act(Request { name:"anotherAccount",id:1,value:"2|https://docs.test" })
+    assert b.new_private.is_none()
+    b.pages[i].provisional = true
+    b.act(Request { name:"anotherAccountHere" })
+    assert b.new_private.is_none()
+    b.pages[i].provisional = false
+    b.pages[i].address = "https://other.test/"
+    b.act(Request { name:"anotherAccountHere" })
+    assert b.new_private.is_none()
+    Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS Use Another Account routed a private HTTPS root through the content gate, left a parked tab asleep and refused changed targets")
+}
+
 priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
@@ -376,6 +465,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
     defer Apple.associate(app,nav,.None,1)
     defer Apple.release(menu)
     check_closed_keys(app,loop_ref,base,cls)
+    check_other_account(app,loop_ref,cls)
     for remote in [true,false] {
         for scenario in ["direct","actions","late"] { check_switch_keys(app,cls,menu,remote,scenario) }
     }

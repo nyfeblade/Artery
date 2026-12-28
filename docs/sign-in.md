@@ -2,6 +2,10 @@
 
 **Use test sites and synthetic accounts only.** The [0.80 checks](blood-host.md#080-verification) covered two HTTPS practice sites and an offline retry after a failed lookup or rejected test password. The [0.83 demo](blood-host.md#artery-logins-preview) lets you remove and restore the two samples independently in each regular window. The Studio account uses a simulated second factor. Personal password storage, saving, recovery, real MFA and passkey sign-in are still unverified. Keep your existing manager for sensitive sign-ins.
 
+## Two sessions on one site
+
+Use [Use Another Account](blood-host.md#use-another-account) for a second test session. The private window starts at the same HTTPS origin in a fresh WebKit data store. It gets no login from the first window. The site can redirect or ask you to sign in. This does not import a vault, select a saved account or grant passkey access.
+
 ## Passkeys on macOS
 
 WebKit handles website WebAuthn requests inside `WKWebView`. Keep that implementation and let the operating system present the credential chooser. Direct browser requests for arbitrary relying parties require a separate managed entitlement. Approval for this capability does not grant access to another browser’s vault. [Apple’s browser guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) · [Managed entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential)

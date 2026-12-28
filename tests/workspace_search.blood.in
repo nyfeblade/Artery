@@ -66,7 +66,8 @@ fn time_closed(tabs:u64,fill:bool) needs { BenchClock,std.sys.Stdio } {
     let closed = w.closed.len()
     let s = Chrome { session:w.session.clone(),page:true,space_name:w.space_name.clone(),
         spaces:w.space_summaries(),search_engine:.Some(0),live_tabs:.Some(Map.new<u64,LiveTab>()) }
-    for term in ["open page 0 0","closed main report 17"] {
+    for term in ["open page 0 0","closed main report 17","another account"] {
+        let account = term == "another account"
         let recent = term.starts_with("closed")
         if recent && !fill { continue }
         let totals = Vec.new<u64>()
@@ -75,12 +76,16 @@ fn time_closed(tabs:u64,fill:bool) needs { BenchClock,std.sys.Stdio } {
             let q = w.open_search(mut s,0)
             q.filter(term)
             let end = BenchClock.now(8)
-            if recent { assert q.result(0).id == ticket && q.result(0).workspace == 1 }
+            if account {
+                let action = q.result(0)
+                assert action.command == "anotherAccount" && action.workspace == w.space_id
+                assert action.id == w.session.active && action.url == "https://docs.test"
+            } else if recent { assert q.result(0).id == ticket && q.result(0).workspace == 1 }
             else { assert q.result(0).id == 1 && q.result(0).source == 1 }
             if k >= 5 { totals.push(end-start) }
         }
         totals.sort()
-        let kind = if recent { "closed" } else { "open" }
+        let kind = if account { "account" } else if recent { "closed" } else { "open" }
         std.sys.Stdio.eprintln("$tabs $closed $kind ${totals[50]} ${totals[95]} ${totals[100]}")
     }
 }

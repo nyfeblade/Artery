@@ -85,6 +85,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
     if item.workspace != 0 {
         p.actions.push(Choice { title:"Switch to Tab",symbol:"square.stack",command:"selectSpaceTab",
             id:item.id,workspace:item.workspace,detail:item.detail.clone(),url:item.url.clone() })
+        p.add_account_action(item)
         if !item.url.is_empty() {
             p.actions.push(Choice { title:"Copy URL",symbol:"link",command:"copy",url:item.url.clone() })
         }
@@ -103,6 +104,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
         }
         p.actions.push(Choice { title:if item.pinned { "Unpin Tab" } else { "Pin Tab" }, symbol:"pin", command:"pin", id:item.id })
         p.actions.push(Choice { title:"Duplicate Tab", symbol:"plus.square.on.square", command:"duplicate", id:item.id })
+        p.add_account_action(item)
         if item.live.ticket != 0 { p.actions.push(item.live.action(item.id)) }
     } else {
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
@@ -174,7 +176,8 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         return
     }
     palette_dismiss(mut s,mut cmds)
-    let value = if selected.workspace != 0 { "${selected.workspace}" } else { selected.url.clone() }
+    let value = if name == "anotherAccount" { account_target(selected.workspace,selected.url) }
+        else if selected.workspace != 0 { "${selected.workspace}" } else { selected.url.clone() }
     s.outbox.push(Request { name, id:selected.id, value:move value })
 }
 

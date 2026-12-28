@@ -47,6 +47,7 @@ pub struct Search {
     rows: Vec<Choice> = []
     beside: u64 = 0
     queue_from: u64 = 0
+    account_space:u64 = 0
     queued_rows: Vec<u64> = []
     queued: bool = false
     closed_enabled:bool = false
@@ -406,13 +407,16 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
-    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],0,"")
+    // Private windows have only their original Main workspace.
+    let space = if s.private_mode { 1u64 } else { 0u64 }
+    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],space,"")
 }
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>,
     closed:Vec<ClosedTab>,space:u64,space_name:str) -> Search {
     let search = Search { scope,engine:s.search_engine,custom_engines:s.custom_engines.clone(),beside:if s.page { s.session.active } else { 0 } }
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
+    if search.queue_from != 0 && !s.sign_in { search.account_space = space }
     if space != 0 && search.queue_from != 0 && !s.private_mode && !s.sign_in {
         search.index_closed(closed,space,space_name,parked)
     }
@@ -611,6 +615,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if !s.url.is_empty() {
             search.command(Choice { title:"Set Pin Home Here",command:"setPinHome",id:s.session.active,symbol:"house.badge.plus",
                 detail:search_detail(s.url) },"update pin home url here")
+        }
+    }
+    if s.page && search.account_space != 0 && s.session.index(s.session.active) is .Some(i) {
+        if account_choice(search.account_space,s.session.active,s.session.tabs[i].url) is .Some(action) {
+            search.command(move action,account_terms())
         }
     }
     search.command(Choice { title:"New Private Window",command:"private",symbol:"eyeglasses",hint:"⇧⌘N" },"incognito private browsing")

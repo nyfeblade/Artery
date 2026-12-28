@@ -1,0 +1,61 @@
+namespace artery
+
+// Match the platform URL parser as well as the tab model. A live page can
+// navigate while the picker is up. Never substitute the newly active tab.
+priv fn checked_account_site(address:str) -> str needs { Apple } {
+    let site = account_site(address)
+    if site.is_empty() { return "" }
+    let value = apple_string(address)
+    defer Apple.release(value)
+    let .Some(url) = Apple.parse(Apple.url_class(),value) else { return "" }
+    if grant_origin(url) == site { site.clone() } else { "" }
+}
+
+fn Surface.account_ready(page:Surface) -> bool {
+    page.committed && !page.provisional && !page.leaving && !page.failed &&
+        page.deferred.is_empty() && page.addon.is_none() && page.address.starts_with("https://")
+}
+
+fn NativeWindow.other_site(b:NativeWindow,id:u64,target:str) -> str needs { Apple } {
+    if b.recovery != 0 || b.files.closing || b.prompt.ticket != 0 || !b.running { return "" }
+    let current = id == 0 && target.is_empty()
+    let tab = if current { b.active } else { id }
+    let address = std.hot.with_box<Window,str>(b.handle) { w =>
+        if current {
+            if w.session.active == tab && w.session.index(tab) is .Some(i) { w.session.tabs[i].url.clone() }
+            else { "" }
+        } else { w.account_address(tab,target) }
+    }
+    let site = checked_account_site(address)
+    if site.is_empty() { return "" }
+    if b.index(tab) is .Some(i) {
+        let page = b.pages[i]
+        if !page.account_ready() || account_site(page.address) != site { return "" }
+        let .Some(url) = Apple.url(page.view) else { return "" }
+        if grant_origin(url) != site { return "" }
+    } else if current || tab == b.active { return "" }
+    site.clone()
+}
+
+// None is idle. An empty string is the ordinary blank private window.
+fn NativeWindow.take_private(mut b:NativeWindow) -> str {
+    let value = move b.new_private
+    b.new_private = .None
+    value ?? ""
+}
+
+// Called once on a newly created window after setting its content rules.
+// Keep the normal first-request gate. No opener, referrer or page state.
+fn NativeWindow.begin_private_site(mut b:NativeWindow,site:str,frame:Rect) -> bool needs { Apple } {
+    if !b.temporary || b.recovery != 0 || !b.pages.is_empty() || b.active == 0 ||
+        Apple.persistent(Apple.store(b.config)) || site.is_empty() || checked_account_site(site) != site { return false }
+    let started = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        if w.session.tabs.len() != 1 || w.session.active != b.active || !w.session.tabs[0].url.is_empty() ||
+            !w.parked_spaces.is_empty() || !w.session.update(b.active,"$site/","") { return false }
+        w.tabs_revision += 1
+        true
+    }
+    if !started { return false }
+    b.wake_tab(b.active,frame)
+    b.index(b.active).is_some()
+}

@@ -1,4 +1,4 @@
-# Artery Blood 0.84.0 for macOS
+# Artery Blood 0.85.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,18 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Use Another Account
+
+To try a second test account on the same site, press **⌘K**, type `another account` and press Return. You can also choose **Browse → Use Another Account in Private Window**. Sign in separately in the new window. The first window stays open.
+
+For a different tab, find it with **⌘K** and press **⌘K** again. Choose **Use Another Account**. A pinned or sleeping tab can stay where it is, even in another workspace. Check the site shown under the command before continuing.
+
+[Tab actions](results/blood-host/0.85/account.png) · [Filtered action](results/blood-host/0.85/filtered.png)
+
+- Artery opens the HTTPS site root. For example, `https://mail.example.com:8443/inbox?view=unread#today` opens `https://mail.example.com:8443/`. The hostname, including any subdomain, stays intact. The site may redirect you.
+- Each new window gets its own temporary WebKit store. Tabs inside it share that store. **⇧⌘N** still creates a blank private window.
+- Use synthetic accounts only. This opens a separate session and leaves sign-in to you. The command requires an eligible HTTPS site. If the tab closes, moves to another workspace or changes sites while you choose, select it again.
 
 ## Ad Blocker
 
@@ -438,6 +450,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.85 verification
+
+Artery Blood 0.85.0 (build 70) adds [Use Another Account](#use-another-account).
+
+- Both [core runners](results/blood-host/0.85/core.log) passed 211 tests each. The [new tests](../core/another_account_tests.blood) cover URL handling, stale choices, private windows and the underlying Blood UI actions.
+- One earlier offline login check failed while inspecting the dummy form fields. The rerun passed with the same assertion and added scenario diagnostics. The cause remains unconfirmed.
+- The [detached WebKit checks](results/blood-host/0.85/detached.log) took the command through a stand-in window and inspected the private window’s first request while content rules held it. A separate loopback fixture wrote distinct cookies, IndexedDB records, local storage and Cache Storage entries for one site in a disposable regular store and two simultaneous private stores. It reopened the first private store and regular store in fresh views.
+- [Apple Silicon executable](results/blood-host/0.85/linkage.txt). The checks leave foreground window activation, VoiceOver, live HTTPS redirects and simultaneous website sign-ins unverified.
+- In the [release search benchmark](results/blood-host/0.85/search.txt), building and filtering the local model for `another account` took 0.083 ms at p95 with 100 open tabs and 200 closed tabs. Run `scripts/bench-workspace-search.sh` to reproduce the workload with 101 measured iterations after five warmups. This excludes drawing, opening a window, page loads and sign-in.
 
 ## 0.84 verification
 

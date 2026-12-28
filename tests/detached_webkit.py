@@ -17,7 +17,7 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
-STORAGE = ("storage-write", "storage-private", "storage-read")
+STORAGE = ("storage-write", "storage-private", "storage-second", "storage-first", "storage-read")
 WEBAUTHN_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-webauthn</title>
 <script>
 (async () => {
@@ -51,6 +51,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 (async () => {
     const stage = location.pathname.slice(1);
     const writing = stage === "storage-write";
+    const fresh = stage === "storage-private" || stage === "storage-second";
     const db = await new Promise((resolve,reject) => {
         const open = indexedDB.open("ArterySynthetic",1);
         open.onupgradeneeded = () => open.result.createObjectStore("records");
@@ -58,10 +59,11 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
         open.onerror = () => reject(open.error);
     });
     const value = await new Promise((resolve,reject) => {
-        const tx = db.transaction("records", writing ? "readwrite" : "readonly");
+        const tx = db.transaction("records", writing || fresh ? "readwrite" : "readonly");
         const store = tx.objectStore("records");
         if (writing) store.put("indexed","key");
         const request = store.get("key");
+        if (fresh) store.put(stage, "key");
         tx.oncomplete = () => resolve(request.result);
         tx.onabort = () => reject(tx.error);
     });
@@ -80,12 +82,17 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
     const hit = await cache.match("/offline");
     const offline = hit && await hit.text();
     const local = localStorage.getItem("stored");
-    const cookie = document.cookie.includes("synthetic=cookie");
-    if (stage === "storage-private") {
-        if (value !== undefined || hit || local || cookie) throw Error("private");
-        await cache.put("/offline",new Response("private"));
-        localStorage.setItem("stored","private");
-    } else if (value !== "indexed" || offline !== "cached" || local !== "local" || !cookie) {
+    const cookie = document.cookie.split("; ").find(item => item.startsWith("synthetic="));
+    if (fresh) {
+        if (value !== undefined || hit || local !== null || cookie) throw Error("private");
+        await cache.put("/offline",new Response(stage));
+        localStorage.setItem("stored",stage);
+        document.cookie = "synthetic=" + stage + "; path=/; SameSite=Strict";
+        if (!document.cookie.includes("synthetic=" + stage)) throw Error("private cookie");
+    } else if (stage === "storage-first") {
+        if (value !== "storage-private" || offline !== value || local !== value ||
+            cookie !== "synthetic=storage-private") throw Error("private mix");
+    } else if (value !== "indexed" || offline !== "cached" || local !== "local" || cookie !== "synthetic=cookie") {
         throw Error("persistent");
     }
     if (sessionStorage.getItem("temporary") !== (writing ? "tab" : null)) throw Error("session");

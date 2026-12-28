@@ -1,0 +1,89 @@
+namespace artery
+
+test "another account keeps the HTTPS site and port only" {
+    for url in ["https://WORK.test:443/report/user?code=sample#token","https://work.test?return=/secret",
+        "https://work.test#secret","https://work.test/path/@someone"] {
+        assert account_site(url) == "https://work.test"
+    }
+    assert account_site("https://Work.test:8443/app") == "https://work.test:8443"
+    for bad in ["","http://work.test/","file:///note","about:blank","https://user@work.test/",
+        "https://user:pass@work.test","https://work.test:65536","https://work.test:00443",
+        "https://work.test:0","https://a..test","https://%77ork.test","https://work.test/a b"] {
+        assert account_site(bad).is_empty()
+    }
+}
+
+test "another account refuses a moved, changed or retired tab" {
+    let w = restore([])
+    let id = w.session.open(true)
+    let link = "https://mail.test/inbox"
+    assert w.session.update(id,link,"Mail")
+    let target = account_target(1,"https://mail.test")
+    assert w.account_address(id,target) == link
+    assert w.account_address(id,"").is_empty() && w.account_address(id,"1|$link").is_empty()
+    assert w.create_space("Work") == 2
+    assert w.account_address(id,target) == link && w.account_address(1,target).is_empty()
+    assert w.switch_space(1) && w.move_tab_to_space(id,2)
+    assert w.account_address(id,target).is_empty()
+    let next = account_target(2,"https://mail.test")
+    assert w.account_address(id,next) == link
+    assert w.update_tab_anywhere(id,"https://mail.test:444/mail","Other")
+    assert w.account_address(id,next).is_empty()
+    assert w.switch_space(2) && w.session.update(id,link,"Mail")
+    let _ = w.close(id)
+    assert w.account_address(id,next).is_empty()
+}
+
+test "another account requires the standalone tab projection and keeps recovery and sign in panels clear" {
+    let w = restore([])
+    assert w.session.update(1,"https://mail.test/path","Mail")
+    for i in 0..6 {
+        let s = Chrome { page:true,private_mode:i == 1,session:w.session.clone(),sign_in:i == 2 }
+        if i != 3 { s.live_tabs = .Some(Map.new<u64,LiveTab>()) }
+        if i == 4 { s.recovery = 1 }
+        if i == 5 { s.page = false }
+        let search = w.open_search(mut s,4)
+        search.filter("another account")
+        let found = false
+        for j in 0..search.order.len() {
+            let row = search.result(j)
+            if row.command == "anotherAccount" {
+                assert row.detail == "mail.test · New private window" && row.url == "https://mail.test"
+                assert row.id == 1 && row.workspace == 1
+                found = true
+            }
+        }
+        assert found == (i < 2)
+    }
+}
+
+test "another account routes current, pinned and parked tabs without exposing the original link" {
+    let w = restore([])
+    assert w.session.update(1,"https://notes.test/doc?secret=hello#hidden","Notebook")
+    w.session.pin(1)
+    let scene = ui.Scene.open<Intent>(512,860.0,580.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for mode in 0..3 {
+        if mode == 2 { assert w.create_space("Work") == 2 }
+        let s = Chrome { session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()),page:mode != 2 }
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if mode != 0 {
+            scene.input_with(mut s,.Commit { text:"notebook" },draw_chrome,on_intent)
+            assert s.palette.row(0).id == 1
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        }
+        scene.input_with(mut s,.Commit { text:if mode == 1 { "second account" } else { "another account" } },draw_chrome,on_intent)
+        assert s.palette.row(0).command == "anotherAccount" && s.palette.row(0).url == "https://notes.test"
+        assert !s.palette.quick_action(.Beside) && !s.palette.quick_action(.NewTab)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2
+        let request = s.outbox[1]
+        assert request.name == "anotherAccount" && request.id == 1 && request.value == "1|https://notes.test"
+    }
+    scene.close()
+}

@@ -41,6 +41,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Copy Clean URL",command:"copyCleanCurrent",key:"C",mods:1179648 },
         Shortcut { title:"Appearance…",command:"customize",key:"," },
         Shortcut { title:"New Private Window",command:"private",key:"N",mods:1179648 },
+        Shortcut { title:"Use Another Account in Private Window",command:"anotherAccountHere" },
         Shortcut { title:"Split View",command:"toggleSplit",key:"\\" },
         Shortcut { title:"Focus Other Pane",command:"otherPane",key:"\\",mods:1572864 },
         Shortcut { title:"Bring Back Selection",command:"bringBack",key:"B",mods:1179648 },
@@ -260,6 +261,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     let state = if !hide && active_idx is .Some(idx) && b.pages[idx].inspectable { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "anotherAccountHere" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.covered || b.recovery != 0 || b.prompt.ticket != 0 ||
+                        (if b.index(b.active) is .Some(idx) { !b.pages[idx].account_ready() } else { true })
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "toggleReader" {
                     let item = Apple.menu_entry(b.menu,i)
                     let active_idx = b.index(b.active)

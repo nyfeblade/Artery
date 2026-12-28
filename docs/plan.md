@@ -138,6 +138,8 @@ Version 0.83.0 adds [removal and restoration of offline sample logins](blood-hos
 
 Version 0.84.0 adds [Recently Closed](blood-host.md#find-a-closed-tab) across workspaces. The [offscreen checks](blood-host.md#084-verification) cover foreground and background restore, request counts and clearing history. Verify physical shortcuts and VoiceOver in a foreground build with permission.
 
+Version 0.85.0 adds [Use Another Account](blood-host.md#use-another-account). The [offscreen checks](blood-host.md#085-verification) cover site selection and storage isolation. Verify foreground focus, VoiceOver and two simultaneous synthetic sign-ins on a controlled HTTPS site before a real-account trial.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

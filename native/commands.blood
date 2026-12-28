@@ -574,7 +574,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.overlay(false)
             return
         }
-        b.uncover(cmd == "location")
+        b.uncover(cmd == "location" || cmd == "anotherAccount")
     }
     if cmd == "bringBack" {
         b.bring_back(id)
@@ -729,7 +729,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
     } else if cmd == "private" {
-        b.new_private = true
+        b.new_private = .Some("")
+    } else if cmd == "anotherAccount" || cmd == "anotherAccountHere" {
+        let valid = if cmd == "anotherAccountHere" { r.id == 0 && r.value.is_empty() }
+            else { r.id != 0 && !r.value.is_empty() }
+        let site = if valid { b.other_site(r.id,r.value) } else { "" }
+        if site.is_empty() { b.notify("Site unavailable. Choose the tab again.") }
+        else { b.new_private = .Some(move site) }
     } else if cmd == "bookmark" || cmd == "unsave" || cmd == "forget" {
         if !b.temporary { b.change_library(cmd,r.value) }
     } else if cmd == "pauseHistory" {
@@ -860,7 +866,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
             (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension" ||
-                items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
+                items[i+1].name == "anotherAccount" || items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
         b.dispatch(items[i])
     }
     b.bind_palette(items)
