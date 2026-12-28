@@ -96,8 +96,26 @@ priv fn discard_test_store(app:Cocoa,loop_ref:Cocoa,id:Cocoa)
     Apple.associate(app,key,.None,1)
 }
 
-// Use a disposable regular WebKit store and two concurrent private stores. Each
-// visit gets a fresh view, so session storage must never follow it.
+priv fn check_http_cache(app:Cocoa,loop_ref:Cocoa,store:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let key = Apple.selector(c"arteryStorageDone")
+    let end = Apple.clock(8)+8000000000
+    let done = Apple.void_handler(|| -> () { set_associated_number(app,key,1) })
+    assert remove_http_cache(store,done)
+    objc.block_release(move done)
+    while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
+    assert associated_number(app,key) == 1
+    Apple.associate(app,key,.None,1)
+    let checked = Apple.find_handler({ items => set_associated_number(app,key,Apple.count(items)+1) })
+    fetch_http_cache(store,checked)
+    objc.block_release(move checked)
+    while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
+    assert associated_number(app,key) == 1
+    Apple.associate(app,key,.None,1)
+}
+
+// Keep both original tabs alive through both clears, then reopen each
+// store in a fresh view to check persistence and tab-local session storage.
 priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let id = Apple.new_uuid(Apple.uuid_class())
@@ -111,14 +129,26 @@ priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     let normal = Apple.make(Apple.config_class())
     Apple.use_store(normal,regular)
     configure_browser_config(normal,false)
-    for stage in ["storage-write","storage-private","storage-second","storage-first","storage-read"] {
-        let cfg = if stage == "storage-second" { second }
-            else if stage == "storage-first" || stage == "storage-private" { first } else { normal }
-        assert Apple.persistent(Apple.store(cfg)) == (cfg.raw == normal.raw)
-        let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:480.0,h:360.0 },cfg)
-        read_fixture(app,loop_ref,web,local,stage)
-        Apple.release(web)
-    }
+    let frame = Rect { x:0.0,y:0.0,w:480.0,h:360.0 }
+    let web = Apple.web(Apple.alloc(Apple.web_class()),frame,normal)
+    let other = Apple.web(Apple.alloc(Apple.web_class()),frame,first)
+    assert Apple.persistent(regular) && !Apple.persistent(Apple.store(first))
+    read_fixture(app,loop_ref,web,local,"storage-write")
+    read_fixture(app,loop_ref,other,local,"storage-private")
+    other_view(app,loop_ref,second,local,"storage-second")
+    check_http_cache(app,loop_ref,regular)
+    read_fixture(app,loop_ref,web,local,"storage-cleared")
+    read_fixture(app,loop_ref,other,local,"storage-private-warm")
+    check_http_cache(app,loop_ref,Apple.store(first))
+    read_fixture(app,loop_ref,other,local,"storage-private-cleared")
+    read_fixture(app,loop_ref,web,local,"storage-warm")
+    Apple.release(web)
+    Apple.release(other)
+    other_view(app,loop_ref,first,local,"storage-first")
+    let reopened = Apple.web(Apple.alloc(Apple.web_class()),frame,normal)
+    read_fixture(app,loop_ref,reopened,local,"storage-read")
+    Apple.release(reopened)
+    std.sys.Stdio.eprintln("PASS cache clears evicted the selected store only, preserved offline data and kept both tab sessions")
     Apple.release(normal)
     Apple.release(first)
     Apple.release(second)

@@ -30,6 +30,23 @@ priv fn selected_types(bits:u64) -> Cocoa needs { Apple } {
     result
 }
 
+// Enumeration can omit reusable responses, so only use it for the follow-up.
+// Never pass caller-selected types to a store-wide removal. FetchCache is
+// offline data and is deliberately outside the disk + memory mask.
+pub fn fetch_http_cache(store:Cocoa,reply:objc.ObjcBlock<fn(Cocoa) -> ()>) needs { Apple } {
+    let types = selected_types(3)
+    defer Apple.release(types)
+    Apple.fetch_sites(store,types,reply)
+}
+
+fn remove_http_cache(store:Cocoa,reply:objc.ObjcBlock<fn() -> ()>) -> bool needs { Apple } {
+    let types = selected_types(3)
+    defer Apple.release(types)
+    if Apple.count(types) != 2 { return false }
+    Apple.remove_since(store,types,Apple.distant_past(Apple.class_named(c"NSDate")),reply)
+    true
+}
+
 pub fn site_name(display:str) -> str needs { Apple } {
     if display.is_empty() || display.len() > 1024 { return "" }
     for c in display.chars() {
@@ -64,7 +81,7 @@ pub fn site_records(records:Cocoa) -> Vec<SiteGroup> needs { Apple } {
 // Only numeric tickets cross callback boundaries. Never borrow a Blood
 // scene from a WebKit or AppKit callback. Retain records for one poll.
 pub fn site_ticket(window:Cocoa) -> u64 needs { Apple } {
-    let ticket = Apple.clock(8)
+    let ticket = std.num.max(1u64,Apple.clock(8))
     set_associated_number(window,Apple.selector(c"arterySiteTicket"),ticket)
     Apple.associate(window,Apple.selector(c"arterySiteReply"),.None,1)
     Apple.associate(window,Apple.selector(c"arterySiteRecords"),.None,1)
@@ -73,6 +90,10 @@ pub fn site_ticket(window:Cocoa) -> u64 needs { Apple } {
 
 pub fn site_reply(number:u64,ticket:u64,value:u64,records:Option<Cocoa>) needs { Apple } {
     let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    deliver_site_reply(window,ticket,value,records)
+}
+
+fn deliver_site_reply(window:Cocoa,ticket:u64,value:u64,records:Option<Cocoa>) needs { Apple } {
     if ticket == 0 || associated_number(window,Apple.selector(c"arterySiteTicket")) != ticket { return }
     Apple.associate(window,Apple.selector(c"arterySiteTicket"),.None,1)
     Apple.associate(window,Apple.selector(c"arterySiteRecords"),records,1)

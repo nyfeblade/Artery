@@ -1,7 +1,10 @@
 namespace artery
 
 @derive(Copy)
-pub enum SitePhase { Closed, Reading, Ready, Review, AwaitWriter, Checking, Removing, Refreshing }
+pub enum SitePhase {
+    Closed, Reading, Ready, Review, AwaitWriter, Checking, Removing, Refreshing,
+    CacheReview, CacheRemoving, CacheChecking
+}
 
 pub struct SitePicker {
     phase:SitePhase = .Closed
@@ -14,18 +17,30 @@ pub struct SitePicker {
     address:str = ""
     removed:u64 = 0
     history_changed:bool = false
+    cache_deadline:u64 = 0
 }
 
+fn SitePicker.clearing_cache(p:SitePicker) -> bool {
+    p.phase is .CacheReview || p.phase is .CacheRemoving || p.phase is .CacheChecking
+}
+
+// Store-wide clearing runs independently of the palette. Keep its ticket
+// through overlay changes, but invalidate it on completion or window close.
 pub fn NativeWindow.dismiss_sites(mut b:NativeWindow) needs { Apple } {
+    if !b.sites.clearing_cache() { b.finish_sites() }
+}
+
+fn NativeWindow.finish_sites(mut b:NativeWindow) needs { Apple } {
     if b.sites.phase is .Closed { return }
     for key in [Apple.selector(c"arterySiteTicket"),Apple.selector(c"arterySiteReply"),
-                Apple.selector(c"arterySiteRecords"),Apple.selector(c"arterySiteAlert")] {
+                Apple.selector(c"arterySiteRecords"),Apple.selector(c"arterySiteAlert"),Apple.selector(c"arteryCacheStore")] {
         Apple.associate(b.window,key,.None,1)
     }
     b.sites = SitePicker {}
 }
 
 pub fn NativeWindow.open_sites(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.sites.clearing_cache() { b.notify("Clearing browser cache…"); return }
     if Apple.sheet(b.window).is_some() { return }
     b.dismiss_sites()
     b.files.visible = false
@@ -91,25 +106,9 @@ pub fn NativeWindow.review_site(mut b:NativeWindow,id:u64,op:str) needs { Apple,
     if index >= b.sites.groups.len() || !b.sites.groups[index].permits(op) { return }
     let name = b.sites.groups[index].name
     let title = site_title(op)
-    let alert = Apple.make(Apple.alert_class())
+    let alert = removal_alert(if op == "siteForget" { "Forget $name?" } else { "$title for $name?" },
+        explain_site(b.sites.groups[index],op,b.temporary),title)
     defer Apple.release(alert)
-    let heading = apple_string(if op == "siteForget" { "Forget $name?" } else { "$title for $name?" })
-    let body = apple_string(explain_site(b.sites.groups[index],op,b.temporary))
-    let cancel = apple_string("Cancel")
-    let confirm = apple_string(title)
-    let enter = apple_string("\r")
-    defer Apple.release(heading)
-    defer Apple.release(body)
-    defer Apple.release(cancel)
-    defer Apple.release(confirm)
-    defer Apple.release(enter)
-    Apple.alert_heading(alert,heading)
-    Apple.alert_body(alert,body)
-    let keep = Apple.alert_button(alert,cancel)
-    let remove = Apple.alert_button(alert,confirm)
-    Apple.set_key(keep,enter)
-    Apple.destructive(remove,true)
-    if Apple.event_window(alert) is .Some(sheet) { Apple.default_button(sheet,Apple.cell(keep)) }
 
     b.sites.selected = index
     b.sites.operation = op.clone()
@@ -117,6 +116,10 @@ pub fn NativeWindow.review_site(mut b:NativeWindow,id:u64,op:str) needs { Apple,
     b.sites.document = b.site_document()
     b.sites.address = b.site_url()
     b.sites.phase = .Review
+    b.ask_site_removal(alert)
+}
+
+fn NativeWindow.ask_site_removal(b:NativeWindow,alert:Cocoa) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
     let ticket = site_ticket(b.window)
     Apple.attach(b.window,Apple.selector(c"arterySiteAlert"),alert,1)
@@ -206,6 +209,7 @@ priv fn SitePicker.outcome(p:SitePicker,records:Vec<SiteGroup>) -> str {
 // the writer is free so a stale response can never authorize a deletion.
 pub fn NativeWindow.poll_sites(mut b:NativeWindow,mut profile:Profile) needs { Apple,Archive,objc.BlockRuntime } {
     if b.sites.phase is .Closed { return }
+    if b.sites.clearing_cache() { b.poll_cache(); return }
     let visible = std.hot.with_box<Desktop,bool>(b.slot) { d =>
         (d.state.palette.panel is .Search) && d.state.palette.search.scope == 6
     }

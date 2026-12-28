@@ -62,3 +62,32 @@ test "site picker never makes a navigation result and offers only applicable cha
     p.search.filter("https://other.test")
     assert p.count() == 0
 }
+
+test "clear browser cache is distinct from site data, history and reload" {
+    for temporary in [false,true] {
+        let s = Chrome { page:true,live_tabs:.Some(Map.new<u64,LiveTab>()),private_mode:temporary }
+        let search = build_search(s,Library {},false,0)
+        for query in ["clear cache","empty cache","clear browser cache","cached files","free space"] {
+            search.filter(query)
+            assert search.result(0).command == "clearBrowserCache"
+            assert search.result(0).detail.contains("private") == temporary
+        }
+        search.filter("cookies")
+        assert search.result(0).command == "sites"
+        search.filter("reload without cache")
+        assert search.result(0).command == "reloadOrigin"
+        if !temporary {
+            search.filter("clear history")
+            assert search.result(0).command == "clearHistory"
+        }
+    }
+}
+
+test "no store-wide cache request from recovery, sign-in, or the comparison host" {
+    for mode in 0..3 {
+        let s = Chrome { recovery:if mode == 1 { 1 } else { 0 },sign_in:mode == 2 }
+        if mode != 0 { s.live_tabs = .Some(Map.new<u64,LiveTab>()) }
+        let search = build_search(s,Library {},false,0)
+        for row in search.rows { assert row.command != "clearBrowserCache" }
+    }
+}

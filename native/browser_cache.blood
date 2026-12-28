@@ -1,0 +1,76 @@
+namespace artery
+
+fn NativeWindow.can_review_cache(b:NativeWindow) -> bool {
+    b.running && b.recovery == 0 && !b.files.closing && b.prompt.ticket == 0 &&
+        b.clear_history_phase == 0 && b.sites.phase is .Closed
+}
+
+fn NativeWindow.confirm_cache(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if !foreground_window(b.window) { return }
+    if b.sites.clearing_cache() { b.notify("Clearing browser cache…"); return }
+    if !b.can_review_cache() { return }
+    let store = Apple.store(b.config)
+    if Apple.persistent(store) == b.temporary { return }
+    let scope = if b.temporary { "all sites in this private window" } else { "all sites across regular workspaces" }
+    let alert = removal_alert("Clear browser cache?",
+        "Remove cached files for $scope. Pages may load more slowly next time.\n\nCookies, history, offline site data and open tabs stay.",
+        "Clear Cache")
+    defer Apple.release(alert)
+    Apple.attach(b.window,Apple.selector(c"arteryCacheStore"),store,1)
+    b.sites.phase = .CacheReview
+    b.ask_site_removal(alert)
+}
+
+// Bind the confirmation to the original WebKit store, never the active tab
+// or the default store. A changed window or a late sheet result cannot widen it.
+fn NativeWindow.cache_store(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
+    let .Some(store) = Apple.attached(b.window,Apple.selector(c"arteryCacheStore")) else { return .None }
+    if !b.running || b.files.closing || b.recovery != 0 || Apple.store(b.config).raw != store.raw ||
+        Apple.persistent(store) == b.temporary { return .None }
+    .Some(store)
+}
+
+fn NativeWindow.poll_cache(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let answer = associated_number(b.window,Apple.selector(c"arterySiteReply"))
+    if answer == 0 {
+        // The sheet waits for the user. Only WebKit work has a deadline.
+        if b.sites.cache_deadline != 0 && Apple.clock(8) >= b.sites.cache_deadline {
+            b.finish_sites()
+            b.notify("Couldn’t verify cache removal")
+        }
+        return
+    }
+    let .Some(store) = b.cache_store() else { b.finish_sites(); return }
+    if b.sites.phase is .CacheReview {
+        Apple.associate(b.window,Apple.selector(c"arterySiteAlert"),.None,1)
+        if answer != 1 || b.prompt.ticket != 0 { b.finish_sites(); return }
+        let number = Apple.window_number(b.window)
+        let ticket = site_ticket(b.window)
+        b.sites.phase = .CacheRemoving
+        b.sites.cache_deadline = Apple.clock(8)+30000000000
+        let done = Apple.void_handler(|| -> () { site_reply(number,ticket,1,.None) })
+        let started = remove_http_cache(store,done)
+        objc.block_release(move done)
+        if !started { b.finish_sites(); b.notify("Browser cache unavailable") }
+        return
+    }
+    if b.sites.phase is .CacheRemoving {
+        let number = Apple.window_number(b.window)
+        let ticket = site_ticket(b.window)
+        b.sites.phase = .CacheChecking
+        b.sites.cache_deadline = Apple.clock(8)+10000000000
+        let checked = Apple.find_handler({ records =>
+            site_reply(number,ticket,if Apple.count(records) == 0 { 1 } else { 2 },.None)
+        })
+        fetch_http_cache(store,checked)
+        objc.block_release(move checked)
+        return
+    }
+    if b.sites.phase is .CacheChecking {
+        b.finish_sites()
+        if answer == 1 {
+            b.notify(if b.temporary { "Private cache cleared" } else { "Browser cache cleared" })
+            b.notice_kind = 1
+        } else { b.notify("Some sites still have cached files") }
+    }
+}

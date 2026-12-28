@@ -574,7 +574,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.overlay(false)
             return
         }
-        b.uncover(cmd == "location" || cmd == "anotherAccount")
+        b.uncover(cmd == "location" || cmd == "anotherAccount" || cmd == "clearBrowserCache")
     }
     if cmd == "bringBack" {
         b.bring_back(id)
@@ -743,6 +743,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.pause_history = !b.pause_history
             b.notify(if b.pause_history { "History paused" } else { "History resumed" })
         }
+    } else if cmd == "clearBrowserCache" {
+        if r.id == 0 && r.value.is_empty() { b.confirm_cache() }
     } else if cmd == "clearHistory" {
         b.confirm_clear_history()
     } else if cmd == "sessionFolder" {
@@ -866,7 +868,8 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
             (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension" ||
-                items[i+1].name == "anotherAccount" || items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
+                items[i+1].name == "anotherAccount" || items[i+1].name == "clearBrowserCache" ||
+                items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
         b.dispatch(items[i])
     }
     b.bind_palette(items)

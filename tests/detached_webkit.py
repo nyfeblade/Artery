@@ -17,7 +17,8 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
-STORAGE = ("storage-write", "storage-private", "storage-second", "storage-first", "storage-read")
+STORAGE = ("storage-write", "storage-private", "storage-second", "storage-first", "storage-read",
+           "storage-cleared", "storage-private-warm", "storage-private-cleared", "storage-warm")
 WEBAUTHN_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-webauthn</title>
 <script>
 (async () => {
@@ -74,9 +75,32 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
         localStorage.setItem("stored","local");
         sessionStorage.setItem("temporary","tab");
         document.cookie = "synthetic=cookie; path=/; SameSite=Strict";
+    }
+    // Same URL and origin. The server increments only on a real cache miss.
+    const expected = {
+        "storage-write": 1, "storage-private": 2, "storage-cleared": 3,
+        "storage-private-warm": 2, "storage-private-cleared": 4, "storage-warm": 3,
+    }[stage];
+    if (expected) {
         for (let i=0; i<2; i++) {
-            const res = await fetch("/storage-asset");
-            if (await res.text() !== "asset") throw Error("resource");
+            window.assetGeneration = 0;
+            await new Promise((resolve, reject) => {
+                const script = document.createElement("script");
+                script.onload = resolve;
+                script.onerror = () => reject(Error("script"));
+                script.src = "/storage-asset";
+                document.head.append(script);
+            });
+            if (window.assetGeneration !== expected) throw Error("resource-" + i + "-" + window.assetGeneration);
+        }
+    }
+    // WebKit can skip the HTTP cache for fetch() in private mode. Keep
+    // coverage of explicit fetches in the persistent store as well as scripts.
+    if (writing || stage === "storage-cleared" || stage === "storage-warm") {
+        for (let i=0; i<2; i++) {
+            const response = await fetch("/storage-asset/data");
+            const text = await response.text();
+            if (text !== (writing ? "data-1" : "data-2")) throw Error("fetch-" + text);
         }
     }
     const hit = await cache.match("/offline");
@@ -89,15 +113,16 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
         localStorage.setItem("stored",stage);
         document.cookie = "synthetic=" + stage + "; path=/; SameSite=Strict";
         if (!document.cookie.includes("synthetic=" + stage)) throw Error("private cookie");
-    } else if (stage === "storage-first") {
+        if (stage === "storage-private") sessionStorage.setItem("temporary","tab");
+    } else if (stage === "storage-first" || stage.startsWith("storage-private-")) {
         if (value !== "storage-private" || offline !== value || local !== value ||
             cookie !== "synthetic=storage-private") throw Error("private mix");
     } else if (value !== "indexed" || offline !== "cached" || local !== "local" || cookie !== "synthetic=cookie") {
         throw Error("persistent");
     }
-    if (sessionStorage.getItem("temporary") !== (writing ? "tab" : null)) throw Error("session");
+    if (sessionStorage.getItem("temporary") !== (expected ? "tab" : null)) throw Error("session");
     document.title = "ready-" + stage;
-})().catch(e => document.title = "storage-failed-" + e.name);
+})().catch(e => document.title = "storage-failed-" + e.name + "-" + e.message);
 </script>"""
 UNSENT = ("cancelled", "replaced", "rewind-idle", "shelf-4", "shelf-5")
 REDIRECTS = ("redir.js", "redir-frame", "redir.png")
@@ -280,9 +305,15 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             data = STORAGE_HTML
-        elif stage == "storage-asset" and host == origin and not name:
-            data = b"asset"
-            mime = "text/plain"
+        elif stage == "storage-asset" and host == origin and name in ("", "data"):
+            with self.server.lock:
+                generation = self.server.hits[stage, "site", name]
+            if name == "data":
+                data = f"data-{generation}".encode()
+                mime = "text/plain"
+            else:
+                data = f"window.assetGeneration={generation};".encode()
+                mime = "application/javascript"
         elif stage.startswith("signin") and host == ads and not name:
             data = SIGNIN
         elif stage == "passage" and host == origin and name in QUOTES:
@@ -471,6 +502,8 @@ def check_profile(root):
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
+    expected[("storage-asset", "site", "")] = 4
+    expected[("storage-asset", "site", "data")] = 2
     expected[("sleep-clean", "site", "")] = 2
     expected[("canvas-notes", "site", "")] = 2
     for stage in SHADOW:
@@ -529,7 +562,7 @@ def main():
     if hits != expected:
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
-    print("PASS two HTTP cache reads requested the resource once")
+    print("PASS 12 script reads made four requests across two stores and two clears, six regular fetches made two requests")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")

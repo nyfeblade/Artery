@@ -456,6 +456,78 @@ priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS Use Another Account routed a private HTTPS root through the content gate, left a parked tab asleep and refused changed targets")
 }
 
+// An inactive app must never display a sheet. Deliver simulated decisions
+// to the actual reply path with no backing NSWindow or personal data store.
+priv fn check_cache_review(cls:ObjcClass)
+    needs { Apple,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,2)
+    b.project_live_tabs()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.editing = true
+        d.state.field.set("Unfinished cache test")
+    }
+    b.act(Request { name:"commands" })
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"empty cache" },draw_chrome,on_intent)
+        assert d.state.palette.row(0).command == "clearBrowserCache"
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        let r = d.state.outbox[1]
+        assert r.name == "clearBrowserCache" && r.id == 0 && r.value.is_empty()
+    }
+    b.dirty = false
+    b.commands()
+    assert !b.covered && b.sites.phase is .Closed && b.can_review_cache()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.editing && d.state.field.value == "Unfinished cache test"
+    }
+    let key = Apple.selector(c"arteryCacheStore")
+    let store = Apple.store(b.config)
+    for scenario in ["cancel","changed","private","closing","prompt","late"] {
+        b.sites.phase = .CacheReview
+        let reviewed = if scenario == "changed" { Apple.ephemeral(Apple.store_class()) } else { store }
+        Apple.attach(b.window,key,reviewed,1)
+        let ticket = site_ticket(b.window)
+        assert !b.can_review_cache()
+        b.dismiss_sites()
+        assert b.sites.phase is .CacheReview
+        deliver_site_reply(b.window,ticket+1,1,.None)
+        b.poll_cache()
+        assert b.sites.phase is .CacheReview
+        if scenario == "private" { b.temporary = false }
+        if scenario == "closing" { b.files.closing = true }
+        if scenario == "prompt" { b.prompt.ticket = 3 }
+        if scenario == "late" { b.finish_sites() }
+        deliver_site_reply(b.window,ticket,if scenario == "cancel" { 2 } else { 1 },.None)
+        deliver_site_reply(b.window,ticket,1,.None)
+        b.poll_cache()
+        assert b.sites.phase is .Closed && Apple.attached(b.window,key).is_none()
+        b.temporary = true
+        b.files.closing = false
+        b.prompt.ticket = 0
+    }
+    b.sites.phase = .CacheRemoving
+    b.sites.cache_deadline = 1
+    Apple.attach(b.window,key,store,1)
+    let expired = site_ticket(b.window)
+    b.poll_cache()
+    deliver_site_reply(b.window,expired,1,.None)
+    assert b.can_review_cache() && b.notice == "Couldn’t verify cache removal"
+    assert associated_number(b.window,Apple.selector(c"arterySiteReply")) == 0
+    for outcome in [1u64,2u64] {
+        b.sites.phase = .CacheChecking
+        Apple.attach(b.window,key,store,1)
+        let ticket = site_ticket(b.window)
+        deliver_site_reply(b.window,ticket,outcome,.None)
+        b.poll_cache()
+        assert b.sites.phase is .Closed && b.can_review_cache()
+        assert (b.notice == "Private cache cleared") == (outcome == 1)
+        assert (b.notice == "Some sites still have cached files") == (outcome == 2)
+    }
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS cache command and ticket handling rejected background, cancel, changed store, privacy mismatch, closing, conflicting prompt, timeout, late and duplicate replies")
+}
+
 priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
@@ -466,6 +538,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
     defer Apple.release(menu)
     check_closed_keys(app,loop_ref,base,cls)
     check_other_account(app,loop_ref,cls)
+    check_cache_review(cls)
     for remote in [true,false] {
         for scenario in ["direct","actions","late"] { check_switch_keys(app,cls,menu,remote,scenario) }
     }

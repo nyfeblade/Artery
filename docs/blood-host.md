@@ -1,4 +1,4 @@
-# Artery Blood 0.85.0 for macOS
+# Artery Blood 0.86.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -313,6 +313,16 @@ For uploads, check the requesting frame’s origin on the Open sheet. A website 
 
 The sandbox allows [read and write access to user-selected files](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.files.user-selected.read-write). The browser has no blanket Downloads folder entitlement.
 
+## Clear Browser Cache
+
+Choose **Browse → Clear Browser Cache…** or type **clear cache** in **⌘K**. Review the scope and click **Clear Cache**. Return defaults to Cancel.
+
+- In a regular window the command covers all sites across regular workspaces. In a private window it applies only to that window.
+- Artery asks WebKit to remove cached files from memory and disk. Cookies, offline Cache Storage, IndexedDB, local and session storage, history, recently closed tabs, bookmarks and open tabs stay. Pages may load more slowly on the next visit.
+- The [Blood host](../native/browser_cache.blood) checks that the same window still has the reviewed store. It checks WebKit's cache records after removal. Open tabs can cache files again immediately.
+
+For one broken page, try **⇧⌘R** to reload from the origin. For one site's cache, use [Manage Site Data](#manage-site-data).
+
 ## Manage Site Data
 
 Press **⌘K**, type **site data**, and press Return. You can also choose **Manage Site Data…** in Browse or the ••• menu. The current site appears first if it has an entry. Type to filter the list, then press Return on a site. Pick an action with the arrows or Tab and press Return to review. Cancel is the default on the Mac sheet. Escape in the picker returns to the previous list and restores your filter.
@@ -450,6 +460,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.86 verification
+
+Artery Blood 0.86.0 (build 71) adds [Clear Browser Cache](#clear-browser-cache). These [regular](results/blood-host/0.86/regular.png) and [private](results/blood-host/0.86/private.png) previews are headless Blood UI renders.
+
+- Both [core runners](results/blood-host/0.86/core.log) passed 213 checks each. The [command tests](../core/site_data_tests.blood) distinguish cache removal from clearing history, managing one site and bypassing the cache for a single reload. All 15 helper checks passed.
+- The [detached checks](results/blood-host/0.86/detached.log) used a local server with versioned responses. Two views loaded one script URL 12 times with four server hits, one per store before and after each store's own clear. The other view reused its previous version. Six regular fetches produced two server hits. Cookies, IndexedDB, offline Cache Storage, local storage and both tabs’ session storage survived. Fresh views had separate session storage.
+- The [window stand-in](../tests/detached_keys.blood.in) checked command routing, preservation of an address draft, cancellation, a changed store, conflicting permission prompts, closing, timeouts and late replies. The [WebKit test](../tests/detached_webkit.blood.in) exercised actual cache removal on disposable stores. No personal store was opened.
+- [Apple Silicon build](results/blood-host/0.86/linkage.txt). The native sheet, VoiceOver, large profiles, retention across restart and service worker behavior remain unverified.
 
 ## 0.85 verification
 

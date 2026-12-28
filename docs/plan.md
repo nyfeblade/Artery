@@ -140,6 +140,8 @@ Version 0.84.0 adds [Recently Closed](blood-host.md#find-a-closed-tab) across wo
 
 Version 0.85.0 adds [Use Another Account](blood-host.md#use-another-account). The [offscreen checks](blood-host.md#085-verification) cover site selection and storage isolation. Verify foreground focus, VoiceOver and two simultaneous synthetic sign-ins on a controlled HTTPS site before a real-account trial.
 
+Version 0.86.0 adds [Clear Browser Cache](blood-host.md#clear-browser-cache) to the Blood host. The [offscreen checks](blood-host.md#086-verification) track which cached resources were fetched again across regular and private tabs. Keep large profiles, real sheet focus, partitioned caches and service workers on the test list.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

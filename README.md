@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.85.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.86.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -76,6 +76,8 @@ When the approved extension provides a login command, click the **key** beside t
 
 Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). If a file takes the name you chose while the download is running, press **Return** on that row to save the completed file under another name on the same disk. Artery won’t fetch it again.
 
+To [clear the browser cache](docs/blood-host.md#clear-browser-cache) across regular workspaces, press **⌘K** and type `clear cache`. In a private window the command applies only to that window. It keeps cookies, offline site data and history.
+
 Press **⌘K**, type **site data**, and press Return to [review an individual site](docs/blood-host.md#manage-site-data). You can clear just its cache, remove visits, clear its WebKit storage, or do both. Review the affected domain and window before confirming.
 
 Choose **Library → Import Bookmarks…** or search **Import Bookmarks** in ⌘K to [review an HTML file](docs/blood-host.md#move-bookmarks). Find imported pages by folder, export the library or undo the last import after relaunch. Try a copy with test data.
@@ -130,6 +132,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
 | Downloads | ⌥⌘L |
+| Clear the browser cache | ⌘K, type clear cache, then review the window scope |
 | Review one site’s data | ⌘K, type site data, then Return |
 | Select the full URL | ⌘L |
 | New or close tab | ⌘T or ⌘W |

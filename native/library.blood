@@ -41,15 +41,14 @@ pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) nee
     } else if toggle { b.warning = "Couldn’t save this page" }
 }
 
-pub fn NativeWindow.confirm_clear_history(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
-    if b.temporary { b.notify("No history in this window"); return }
-    if b.clear_history_phase != 0 || Apple.sheet(b.window).is_some() { return }
+// Return always chooses Cancel, including when a command was invoked with Return.
+// The caller owns the alert and retains it on its window while the sheet is up.
+pub fn removal_alert(question:str,explanation:str,title:str) -> Cocoa needs { Apple } {
     let alert = Apple.make(Apple.alert_class())
-    defer Apple.release(alert)
-    let heading = apple_string("Clear Artery history?")
-    let body = apple_string("This removes visits, recently closed tabs and Rewind history across all workspaces in this window. Open tabs, bookmarks, WebKit page navigation and site data stay on this Mac.")
+    let heading = apple_string(question)
+    let body = apple_string(explanation)
     let cancel = apple_string("Cancel")
-    let confirm = apple_string("Clear History")
+    let confirm = apple_string(title)
     let enter = apple_string("\r")
     defer Apple.release(heading)
     defer Apple.release(body)
@@ -63,6 +62,16 @@ pub fn NativeWindow.confirm_clear_history(mut b:NativeWindow) needs { Apple,objc
     Apple.set_key(keep,enter)
     Apple.destructive(remove,true)
     if Apple.event_window(alert) is .Some(sheet) { Apple.default_button(sheet,Apple.cell(keep)) }
+    alert
+}
+
+pub fn NativeWindow.confirm_clear_history(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.temporary { b.notify("No history in this window"); return }
+    if b.clear_history_phase != 0 || Apple.sheet(b.window).is_some() { return }
+    let alert = removal_alert("Clear Artery history?",
+        "This removes visits, recently closed tabs and Rewind history across all workspaces in this window. Open tabs, bookmarks, WebKit page navigation and site data stay on this Mac.",
+        "Clear History")
+    defer Apple.release(alert)
     let number = Apple.window_number(b.window)
     let ticket = Apple.clock(8)
     if ticket == 0 { ticket = 1 }
