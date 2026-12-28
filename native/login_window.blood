@@ -32,6 +32,8 @@ fn login_window(slot:u64,ticket:Cocoa,request:Cocoa,url:Cocoa) -> LoginWindow ne
     Apple.delegate(view,.Some(ticket))
     Apple.ui_delegate(view,.Some(ticket))
     Apple.attach(window,Apple.selector(c"makeFirstResponder:"),Apple.last(Apple.children(root)),1)
+    bind_resize(window,slot)
+    set_associated_number(view,Apple.selector(c"arteryPaneSide"),1)
     Apple.add(root,view)
     let title = apple_string(if ephemeral { "Private sign-in" } else { "Sign in" })
     Apple.set_title(window,title)
@@ -47,6 +49,7 @@ fn login_window(slot:u64,ticket:Cocoa,request:Cocoa,url:Cocoa) -> LoginWindow ne
 }
 
 priv fn LoginWindow.retire(move login:LoginWindow) needs { Apple,ui.WindowHost } {
+    bind_resize(login.window,0)
     Apple.associate(login.window,Apple.selector(c"arteryLoginWindow"),.None,1)
     Apple.delegate(login.view,.None)
     Apple.ui_delegate(login.view,.None)
@@ -105,7 +108,7 @@ priv fn LoginWindow.refresh(mut login:LoginWindow) needs { Apple,SystemSessions,
 
 priv fn LoginWindow.pump(mut login:LoginWindow,wait:u64) -> bool needs { Apple,SystemSessions,ui.WindowHost } {
     let delay = if login.first || login_outcome(login.ticket) != 0 { 0u64 } else { wait }
-    if !poll_desktop(login.slot,delay) {
+    if !poll_browser(login.slot,delay) {
         let quit = quit_requested(login.slot)
         login_finish(login.ticket,2,.None)
         return quit
@@ -153,7 +156,7 @@ pub fn SystemBridge.pump(mut sys:SystemBridge,wait:u64,stopping:bool) -> bool ne
     let .Some(ticket) = login_ticket(sys.owner) else {
         if sys.waiting == 0 { return false }
         let quit = false
-        if !stopping && !poll_desktop(sys.waiting,wait) { quit = quit_requested(sys.waiting) }
+        if !stopping && !poll_browser(sys.waiting,wait) { quit = quit_requested(sys.waiting) }
         if stopping || quit || (Apple.clock(8) >= sys.deadline && login_ticket(sys.owner).is_none()) {
             close_desktop(sys.waiting)
             sys.waiting = 0

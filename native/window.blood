@@ -23,6 +23,7 @@ pub struct NativeWindow {
     live_serial:u64 = 0
     icon_jobs:Cocoa
     icon_first:u64 = 0
+    pin_art_dirty:bool = false
     active:u64
     quick_tab:u64 = 0
     look:Look = Look {}
@@ -103,7 +104,7 @@ pub fn appearance_names() -> Cocoa needs { Apple } {
 // append the desktop compatibility token only to browsing configurations.
 pub fn configure_browser_config(config:Cocoa,temporary:bool) needs { Apple } {
     configure_web_config(config,temporary)
-    let name = apple_string("Artery/0.91 Safari/605.1.15")
+    let name = apple_string("Artery/0.92 Safari/605.1.15")
     defer Apple.release(name)
     Apple.browser_name(config,name)
 }
@@ -128,6 +129,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         d.state.ad_block = .Some(false)
         d.state.search_engine = .Some(0)
     }
+    bind_resize(window,slot)
     let root = Apple.content(window)
     let config = Apple.make(Apple.config_class())
     configure_browser_config(config,temporary)
@@ -147,6 +149,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    bind_resize(b.window,0)
     for key in [c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
         c"arteryTripView",c"arteryLinkPeer",c"arteryTripEscape",c"arteryTripHome",c"arteryTripReturn",c"arteryTripPress",
         c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
@@ -192,8 +195,7 @@ pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
     let bounds = Apple.bounds(b.root)
     let x = page_left(b.look.layout).to_f64()
     let top = page_top(b.look.layout).to_f64()
-    Rect { x, y:if Apple.flipped(b.root) { top } else { 0.0 },
-        w:std.num.max(1.0,bounds.w-x),h:std.num.max(1.0,bounds.h-top) }
+    page_area(bounds.w,bounds.h,x,top,Apple.flipped(b.root))
 }
 
 // Restore a parked pair together. A page can own a live document even

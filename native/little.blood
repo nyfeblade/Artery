@@ -80,6 +80,8 @@ fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,cold:bool,previous:
             if previous is .Some(app) { Apple.attach(window,Apple.selector(c"arteryLittleReturn"),app,1) }
             SystemSessions.restorable(window,false)
             SystemSessions.center(window)
+            bind_resize(window,slot)
+            set_associated_number(page.view,Apple.selector(c"arteryPaneSide"),1)
             Apple.add(root,page.view)
             b.little_only = cold
             b.little = .Some(LittleWindow { slot,window,root,initial:move link,page:move page })
@@ -110,6 +112,7 @@ pub fn little_key(window:Cocoa,view:Cocoa,event:Cocoa) -> bool needs { Apple } {
 }
 
 fn LittleWindow.discard(move preview:LittleWindow) needs { Apple,ui.WindowHost } {
+    bind_resize(preview.window,0)
     Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
     preview.page.retire()
     close_desktop(preview.slot)
@@ -200,7 +203,7 @@ priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs
 }
 
 fn LittleWindow.action(mut preview:LittleWindow,keys:Vec<Shortcut>) -> u64 needs { Apple,ui.WindowHost } {
-    if !poll_desktop(preview.slot,0) { return if quit_requested(preview.slot) { 3 } else { 1 } }
+    if !poll_browser(preview.slot,0) { return if quit_requested(preview.slot) { 3 } else { 1 } }
     let items = std.hot.with_box_mut<Desktop,Vec<Request>>(preview.slot) { mut d =>
         let out = move d.state.outbox
         d.state.outbox = []
@@ -244,6 +247,7 @@ fn NativeWindow.reserve_little(mut b:NativeWindow,preview:LittleWindow) -> u64 n
 // reload, reconstruction of history, or handoff of a request body.
 fn NativeWindow.adopt_little(mut b:NativeWindow,move preview:LittleWindow,id:u64) needs { Apple,ui.WindowHost } {
     let page = move preview.page
+    bind_resize(preview.window,0)
     Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
     Apple.remove(page.view)
     Apple.associate(page.observer,Apple.selector(c"arteryLittlePage"),.None,1)

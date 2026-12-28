@@ -8,6 +8,7 @@ import shutil
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import threading
@@ -15,6 +16,8 @@ import threading
 from fixture_provider import package
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
+ICON_PNG = Path("native/Art/Icon/Split 32.png").read_bytes()
+ICON_ICO = struct.pack("<HHHBBBBHHII", 0, 1, 1, 32, 32, 0, 0, 1, 32, len(ICON_PNG), 22) + ICON_PNG
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
 STORAGE = ("storage-profile", "storage-profile-read", "storage-write", "storage-private", "storage-second", "storage-first", "storage-read",
@@ -51,7 +54,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
-    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.91 Safari/605.1.15"))
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.92 Safari/605.1.15"))
         throw Error("browser identity");
     const writing = stage === "storage-write";
     const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
@@ -283,8 +286,40 @@ class Fixture(BaseHTTPRequestHandler):
         ads = f"127.0.0.1:{port}"
         if host not in (origin, ads):
             return self.send_error(403)
-        if self.path == "/favicon.ico":
-            return self.send_error(404)
+        if self.path.startswith("/icon-") or self.path == "/favicon.ico":
+            path = self.path[1:]
+            bad = host != origin or self.headers.get("Referer") or (path.endswith((".png", ".svg", ".ico")) and self.headers.get("Cookie"))
+            with self.server.lock:
+                self.server.hits["icons", "unexpected" if bad else "site", path] += 1
+            mime = "text/html"
+            if path == "icon-bad.png":
+                mime, data = "image/png", b"corrupt"
+            elif path == "favicon.ico":
+                mime, data = "image/x-icon", ICON_ICO
+            elif path == "icon-mark.svg":
+                mime = "image/svg+xml"
+                data = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect fill="#dc1f3a" width="32" height="32"/></svg>'
+            elif path in ("icon-ranked", "icon-root", "icon-inline"):
+                links = {
+                    "icon-ranked": '<link rel="icon" sizes="32x32" href="/icon-bad.png">'
+                                   '<link rel="icon" href="/icon-bad.png">'
+                                   '<link rel="apple-touch-icon" href="/icon-mark.svg">',
+                    "icon-root": f'<link rel="icon" href="http://{ads}/icon-foreign.png">'
+                                 '<link rel="icon" href="/icon-bad.png">',
+                    "icon-inline": '<link rel="icon" href="data:image/png;base64,' + base64.b64encode(ICON_PNG).decode() + '">',
+                }[path]
+                data = (f"<title>ready-{path}</title>{links}<script>window.fetch = () => {{throw Error()}}</script>").encode()
+            else:
+                return self.send_error(404)
+            self.send_response(200)
+            if mime == "text/html":
+                self.send_header("Set-Cookie", "icon=on; Path=/")
+            self.send_header("Content-Type", mime)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         stage, _, name = self.path.lstrip("/").partition("/")
         if stage == "revisit?from=app" and not name:
             stage = "revisit"
@@ -310,7 +345,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             agent = self.headers.get("User-Agent", "")
-            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.91 Safari/605.1.15"):
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.92 Safari/605.1.15"):
                 return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
@@ -518,6 +553,9 @@ def main():
     expected[("storage-asset", "site", "data")] = 2
     expected[("sleep-clean", "site", "")] = 2
     expected[("canvas-notes", "site", "")] = 2
+    for path in ("icon-ranked", "icon-root", "icon-inline", "icon-mark.svg", "favicon.ico"):
+        expected["icons", "site", path] = 1
+    expected["icons", "site", "icon-bad.png"] = 3
     for stage in SHADOW:
         expected[(stage, "site", "")] = 3
     expected[("zoom-a", "site", "")] = 1

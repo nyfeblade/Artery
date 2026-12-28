@@ -6,8 +6,6 @@ test "pins occupy two rows without duplicate tabs and overflow stays selectable"
     s.look.contrast = true
     assert !s.bar_look().dark && !s.tinted()
     s.look.contrast = false
-    assert pin_letter("www.artery.test") == "A"
-    assert pin_letter("") == ""
     for _ in 0..10 {
         let id = s.session.open(false)
         s.session.pin(id)
@@ -194,4 +192,55 @@ test "drifted pin tile keeps ordinary selection and offers explicit Return Home 
     p.filter_actions()
     assert p.count() >= 2 && p.action_at(0).command == "pinHome" && p.action_at(0).id == one
     scene.close()
+}
+
+test "pinned icons stay with their original home and workspace and never replace a changed home" {
+    let w = restore([])
+    let link = "https://First.test:8443/a?path=2#heading"
+    assert w.session.update(1,link,"First")
+    w.session.pin(1)
+    let pin = w.session.tabs[0].clone()
+    assert pin.pin_origin() == "https://first.test:8443"
+    let rgba = ""
+    for _ in 0..2133 { rgba.push("////") }
+    rgba.push("/w==")
+    assert !w.remember_image(pin,link,"bad")
+    assert !w.remember_image(pin,"https://first.test:9443/a",rgba.clone())
+    assert w.remember_image(pin,link,rgba.clone())
+    assert !w.remember_image(pin,link,rgba.clone())
+    assert w.create_space("Work") != 0
+    w.trim_images()
+    assert w.pin_art.len() == 1 && w.pin_image(w.session.tabs[0]).is_none()
+    assert w.switch_space(1)
+    assert w.session.update(1,"https://away.test/","Away")
+    let away = w.session.tabs[0].clone()
+    assert w.pin_image(away) == .Some(0)
+    assert !w.remember_image(away,away.url,rgba.clone())
+    assert w.set_pin_home(1) && w.pin_art.is_empty()
+    let next = w.session.tabs[0].clone()
+    assert w.remember_image(next,next.url,rgba.clone())
+    w.session.pin(1)
+    w.trim_images()
+    assert w.pin_art.is_empty()
+}
+
+test "pinned icons ignore duplicate, malformed and foreign records and stay bounded" {
+    let w = restore([])
+    let rgba = ""
+    for _ in 0..2133 { rgba.push("////") }
+    rgba.push("/w==")
+    for i in 1..51 {
+        if i > 1 { let _ = w.session.open(true) }
+        assert w.session.update(i,"https://number-$i.test/","Number")
+        w.session.pin(i)
+        let pin = w.session.tabs[i-1].clone()
+        assert w.remember_image(pin,pin.url,rgba.clone())
+    }
+    assert w.pin_art.len() == 48 && w.pin_art[0].id == 3
+    w.pin_art[0].pixels = "corrupt"
+    w.pin_art[1].origin = "https://other.test"
+    let extra = w.pin_art[2].clone()
+    w.pin_art.push(move extra)
+    w.trim_images()
+    assert w.pin_art.len() == 46 && w.pin_art[0].id == 5
 }

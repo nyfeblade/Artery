@@ -1,4 +1,4 @@
-# Artery Blood 0.91.0 for macOS
+# Artery Blood 0.92.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -217,11 +217,13 @@ Hover over a tab to reveal its pin and close controls, or drag a tab up to **Pin
 ![Dark sidebar and the seventh pin in the scrolling list](results/blood-host/0.27/sidebar-dark.png)
 ![The same icons in Top Tabs](results/blood-host/0.27/top-tabs.png)
 
-Artery reads icons from loaded pages as their tabs enter the visible area or its nearby rows. A restored pin uses its initial or a pin symbol until you open it. An ordinary tab can show a globe. The other pane of a split keeps its split indicator in the tab list. The page controls the artwork. Check the address before acting on sensitive information.
+Artery keeps the home page’s icon on a pin when you follow links. Choose **Set Pin Home Here** to change both the home and its artwork. For a pin from an older version, open its home page once. If the site has no usable icon, the tile shows a small pin. Ordinary tabs can show a globe. Always check the address because websites supply the artwork.
 
-The [icon reader](../native/site_icons.blood) runs a fixed function in an isolated WebKit world. It considers up to 32 icon and Apple touch icon declarations, accepts embedded images and same-origin HTTP or HTTPS images, omits credentials and referrers and disallows redirects. A pin with no declaration can try `/favicon.ico`. The reader rejects bodies over 128 KiB. It requests a 2.5 second fetch timeout and drops late results after five seconds. These limits do not bound WebKit's internal decoding cost. Only the 40 × 40 result reaches Blood. Artery leaves icon pixels out of saved sessions and bookmarks. The site can still observe the image request and WebKit can cache responses.
+Regular profiles save up to 48 [pin images](../core/pin_art.blood) per window across workspaces. The session stores 40 × 40 pixels with the pin ID and origin. Loading a saved image never wakes the tab. Private windows keep their icons in memory. Unpinning drops the saved image at the next checkpoint. Bookmarks do not include image data.
 
-A site that only serves icons from another origin, requires a signed-in request or changes its icon after loading can show a fallback or an earlier image until the next navigation.
+The [icon reader](../native/site_icons.blood) runs in an isolated WebKit world. It ranks up to 32 declarations, tries up to four distinct favicons or Apple touch icons, and skips broken or transparent images. Pins can also try `/favicon.ico` and `/apple-touch-icon.png` on the home site. It accepts embedded and same-origin images, omits credentials and referrers, and blocks redirects. A site with only third-party icons or icons requiring a login may show the fallback. The site can observe icon requests and WebKit can cache responses.
+
+Each image has a 128 KiB response limit and a 1.4 second time budget. The reader stops trying after 4.2 seconds and the host discards late jobs after five seconds. These limits do not bound WebKit’s internal decoding cost. At most four jobs run at a time per window.
 
 ## Web links and app sign-in
 
@@ -515,6 +517,16 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.92 verification
+
+Artery Blood 0.92.0 (build 77) remembers [site icons](#site-icons) and updates the [webpage and controls together during resize](../native/live_resize.blood).
+
+The [light](results/blood-host/0.92/light.png) and [dark](results/blood-host/0.92/dark.png) sidebar previews use six sample site icons read through WebKit and drawn from the pin cache in a headless Blood window.
+
+- [Core and helper checks](results/blood-host/0.92/core.log) cover 246 tests on each runner, 17 Python helper tests, lint and the public C interface.
+- [Windowless WebKit checks](results/blood-host/0.92/detached.log) exercised broken and duplicate declarations, SVG, embedded PNG, a site-root ICO and a restored pin in a separate profile. Synthetic resize events and detached views covered three layouts, split panes, Find and hidden tabs.
+- [Host linkage](results/blood-host/0.92/linkage.txt) records the local build. A visible window-edge drag, focus in multiple windows and live website coverage remain unverified.
 
 ## 0.91 verification
 

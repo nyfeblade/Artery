@@ -1,0 +1,98 @@
+namespace artery
+
+// AppKit tracks a resize inside sendEvent. The normal loop cannot call
+// refresh() here. Route by host because one window may pump another's drag.
+fn bind_resize(window:Cocoa,slot:u64) needs { Apple } {
+    let key = Apple.selector(c"arteryLiveSlot")
+    if slot == 0 { Apple.associate(window,key,.None,1) }
+    else { set_associated_number(window,key,slot) }
+}
+
+fn page_area(width:f64,height:f64,left:f64,top:f64,flipped:bool) -> Rect {
+    Rect { x:left,y:if flipped { top } else { 0.0 },w:std.num.max(1.0,width-left),h:std.num.max(1.0,height-top) }
+}
+
+fn editor_area(area:Rect,find_bar:u64,flipped:bool) -> Rect {
+    let frame = area
+    if find_bar > 0 {
+        let bar = find_bar.to_f64()
+        if flipped { frame.y += bar }
+        frame.h = std.num.max(1.0,frame.h-bar)
+    }
+    frame
+}
+
+// Only mounted, visible siblings participate. Parked tab views keep
+// their frames and never receive a navigation, focus or selection change.
+fn size_mounted(root:Cocoa,s:Chrome,width:f64,height:f64) needs { Apple } {
+    let flipped = Apple.flipped(root)
+    let inset = if s.little { little_top() } else if s.sign_in { sign_in_height() } else { page_top(s.look.layout) }
+    let x = if s.little || s.sign_in { 0.0f64 } else { page_left(s.look.layout).to_f64() }
+    let area = page_area(width,height,x,inset.to_f64(),flipped)
+    let members = Apple.children(root)
+    let pair = s.split.left != 0 && !s.little && !s.sign_in
+    let left = if pair { split_width(area.w.to_u64(),s.split.share).to_f64() } else { area.w }
+    let gap = split_gap().to_f64()
+    for i in 0..Apple.count(members) {
+        let view = Apple.at_index(members,i)
+        if Apple.hidden(view) { continue }
+        let side = associated_number(view,Apple.selector(c"arteryPaneSide"))
+        if side == 1 || (side == 2 && pair) {
+            let id = if !pair { s.session.active } else if side == 1 { s.split.left } else { s.split.right }
+            let column = if side == 1 { Rect { x:area.x,y:area.y,w:left,h:area.h } }
+                else { Rect { x:area.x+left+gap,y:area.y,w:std.num.max(1.0,area.w-left-gap),h:area.h } }
+            Apple.set_frame(view,editor_area(column,if id != 0 && id == s.find.owner { find_height() } else { 0 },flipped))
+        } else if pair && Apple.attached(view,Apple.selector(c"arteryGrip")) is .Some(grip) {
+            Apple.set_frame(view,Rect { x:area.x+left,y:area.y,w:gap,h:area.h })
+            Apple.set_frame(grip,Rect { x:(gap-2.0)/2.0,y:(area.h-32.0)/2.0,w:2.0,h:32.0 })
+        }
+    }
+}
+
+fn apply_resize(slot:u64,target:u64,root:Option<Cocoa>,ev:ui.engine.HostEvent) -> bool needs { Apple,ui.WindowHost } {
+    if slot == 0 || target == 0 || ev.kind != ui.engine.EV_RESIZE || ev.a < 16 || ev.b < 16 { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    if d.shell.host_handle() != target { std.hot.box_put(slot,move d); return false }
+    if root is .Some(view) { size_mounted(view,d.state,ev.a.to_f64()/16.0,ev.b.to_f64()/16.0) }
+    let _ = d.shell.route_event_with(ev,mut d.scene,mut d.state,draw_chrome,on_intent)
+    d.state.revision += 1
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    render_desktop(slot)
+    true
+}
+
+@c_fn("artery_live_resize")
+pub fn live_resize(target:u64,ev:ui.engine.HostEvent,caller:u64) -> u64 {
+    if ev.kind != ui.engine.EV_RESIZE || target == 0 { return 0 }
+    provide { Apple,Mac,ui.WindowHost } {
+        let window = Cocoa { raw:Mac.window(target) }
+        let slot = if window.raw == 0 { caller } else { associated_number(window,Apple.selector(c"arteryLiveSlot")) }
+        let root:Option<Cocoa> = if window.raw == 0 { .None } else { .Some(Apple.content(window)) }
+        if apply_resize(slot,target,root,ev) { return 1 }
+    }
+    0
+}
+
+// No scene borrow may cross poll_live. Keep the ordinary event buffer
+// available to quit_requested and route ordinary input only after tracking.
+fn poll_browser(slot:u64,wait:u64) -> bool needs { Apple,ui.WindowHost } {
+    let d = std.hot.box_take<Desktop>(slot)
+    let delay = if d.scene.wants_frame() { std.num.min(16u64,wait) } else { wait }
+    let host = d.shell.host_handle()
+    let events = move d.events
+    d.events = []
+    std.hot.box_put(slot,move d)
+    let count = ui.poll_live(host,delay,mut events,Apple.resize_callback(),slot)
+    let current = std.hot.box_take<Desktop>(slot)
+    current.events = move events
+    let alive = for i in 0..count {
+        let event = current.events[i]
+        if !ui.engine.route_event_step_with(mut current.shell,event,mut current.scene,mut current.state,draw_chrome,on_intent) {
+            break false
+        }
+    } else { true }
+    current.retain_selection()
+    std.hot.box_put(slot,move current)
+    alive
+}

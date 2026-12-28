@@ -85,13 +85,13 @@ with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Icons) as server, \
         expected = [f"/tile/{n}" for n in range(1, 7)] + ["/declared", "/default", "/external",
                     "/credentials", "/redirect", "/wrong-type", "/oversize", "/stream", "/broken",
                     "/blank", "/slow", "/plain", "/close"]
-        icons = ["/favicon.ico"] + [f"/{name}.png" for name in
+        icons = ["/favicon.ico"] * 9 + [f"/{name}.png" for name in
                  ("declared", "redirect", "wrong-type", "oversize", "stream", "broken", "slow", "close")]
         assert Counter(row[1] for row in requests) == Counter(expected + icons)
         assert all(port == server.server_port for port, *_ in requests)
         assert any(cookie == "fixture=present" for _, path, cookie, _ in requests if path in expected)
         assert all(not cookie and not referrer for _, path, cookie, referrer in requests if path in icons)
-        print("PASS the local server saw each expected page and icon once, no foreign or redirect targets")
+        print("PASS the local server saw each page and declared icon once and nine home icon fallbacks, no foreign or redirect targets")
         print("PASS page cookies worked while icon requests carried neither cookies nor referrers")
     except Exception:
         print(requests, file=sys.stderr)

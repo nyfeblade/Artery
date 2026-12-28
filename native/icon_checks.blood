@@ -112,20 +112,32 @@ pub fn Trial.exercise_icons(mut t:Trial,mut b:NativeWindow) -> bool needs { Appl
             b.load("$base/default")
         }
         15 => {
-            if !ready(b,"default") || !icon_loaded(b,7) { return false }
+            if !ready(b,"default") { return false }
+            if b.pages[6].icon is .Ready {
+                assert count == 7 && tile_at(b,5,7)
+                b.act(Request { name:"setPinHome",id:7 })
+                return false
+            }
+            if !icon_loaded(b,7) { return false }
             assert b.pages[6].icon_ticket != t.first && count == 7
-            std.sys.Stdio.eprintln("PASS navigation replaces the image and a pin without an icon declaration uses favicon.ico")
+            std.sys.Stdio.eprintln("PASS detours keep pin artwork and an updated home without declarations uses favicon.ico")
             b.load("$base/external")
         }
         16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 => {
             let blocked = ["external","credentials","redirect","wrong-type","oversize","stream","broken","blank"]
-            if !ready(b,blocked[stage-16]) || !(b.pages[6].icon is .Missing) { return false }
-            assert !icon_loaded(b,7) && count == 6 && !tile_at(b,5,7)
+            if !ready(b,blocked[stage-16]) { return false }
+            if b.pages[6].icon is .Ready {
+                assert count == 7 && tile_at(b,5,7)
+                b.act(Request { name:"setPinHome",id:7 })
+                return false
+            }
+            if !icon_loaded(b,7) { return false }
+            assert count == 7 && tile_at(b,5,7)
             if stage < 23 {
                 let path = blocked[stage-15]
                 b.load("$base/$path")
             } else {
-                std.sys.Stdio.eprintln("PASS foreign, credentialed, redirected, wrong-type, oversized, corrupt and transparent images fall back")
+                std.sys.Stdio.eprintln("PASS foreign, credentialed, redirected, wrong-type, oversized, corrupt and transparent images fall back to the home site icon")
                 b.act(Request { name:"pinCurrent" })
                 b.load("$base/slow")
             }

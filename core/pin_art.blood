@@ -1,0 +1,74 @@
+namespace artery
+
+// Keep artwork out of Tab. Tab snapshots are copied for search, undo,
+// the desktop projection and session transfers. Artwork belongs to one
+// window and follows a pin across its workspaces.
+@derive(std.Json)
+pub struct PinArtwork {
+    id:u64
+    origin:str
+    pixels:str
+}
+
+pub fn Tab.pin_origin(tab:Tab) -> str {
+    if !tab.pinned || !restorable_address(tab.home_url) { return "" }
+    let start = if tab.home_url.byte(4) == 58 { 7u64 } else { 8u64 }
+    let end = for i in start..tab.home_url.len() {
+        let c = tab.home_url.byte(i)
+        if c == 47 || c == 63 || c == 35 { break i }
+    } else { tab.home_url.len() }
+    if end <= start || end > 328 { return "" }
+    let origin = tab.home_url[0..end].clone()
+    std.text.ascii_lower_str(origin)
+}
+
+pub fn Window.pin_image(w:Window,tab:Tab) -> Option<u64> {
+    if !tab.pinned { return .None }
+    for i in 0..w.pin_art.len() {
+        if w.pin_art[i].id == tab.id && w.pin_art[i].origin == tab.pin_origin() { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Window.forget_image(mut w:Window,id:u64) {
+    for i in 0..w.pin_art.len() {
+        if w.pin_art[i].id == id { let _ = w.pin_art.try_remove(i); return }
+    }
+}
+
+pub fn Window.remember_image(mut w:Window,tab:Tab,address:str,move pixels:str) -> bool {
+    if !tab.pinned || tab.drifted() || tab.home_url != address || pixels.len() != 8536 { return false }
+    let origin = tab.pin_origin()
+    if origin.is_empty() { return false }
+    if w.pin_image(tab) is .Some(i) && w.pin_art[i].pixels == pixels { return false }
+    w.forget_image(tab.id)
+    if w.pin_art.len() >= 48 { let _ = w.pin_art.try_remove(0) }
+    w.pin_art.push(PinArtwork { id:tab.id,origin:move origin,pixels:move pixels })
+    true
+}
+
+priv fn Session.owns_image(s:Session,art:PinArtwork) -> bool {
+    for tab in s.tabs {
+        if !tab.pinned { break }
+        if tab.id == art.id { return tab.pin_origin() == art.origin }
+    }
+    false
+}
+
+// Only keep the current pins in saved data. Bad optional artwork must
+// never cause recovery of an otherwise healthy session.
+pub fn Window.trim_images(mut w:Window) {
+    let seen = Set.new<u64>()
+    let keep:Vec<PinArtwork> = []
+    let items = move w.pin_art
+    w.pin_art = []
+    for art in move items {
+        if keep.len() == 48 { break }
+        if art.id == 0 || art.pixels.len() != 8536 || art.origin.is_empty() || art.origin.len() > 328 { continue }
+        let found = w.session.owns_image(art) || for space in w.parked_spaces {
+            if space.session.owns_image(art) { break true }
+        } else { false }
+        if found && seen.insert(art.id) { keep.push(move art) }
+    }
+    w.pin_art = move keep
+}

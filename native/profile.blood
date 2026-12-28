@@ -25,6 +25,7 @@ pub struct SavedWindow {
     pause_history:bool = false
     search_engine:u64 = 0
     pairs:Vec<TabSplit> = []
+    pin_art:Vec<PinArtwork> = []
     space_name:str = ""
     space_domains:Vec<str> = []
     spaces:Vec<SavedSpace> = []
@@ -160,6 +161,8 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
         w.restore_spaces(saved.space_name,saved.space_domains,saved.spaces,p.recovery != 0)
+        w.pin_art = move saved.pin_art
+        w.trim_images()
         w.site_zooms = move saved.site_zooms
         w.custom_engines = move saved.custom_engines
         w.custom_ad_domains = move saved.custom_ad_domains
@@ -206,7 +209,11 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
         .Some(saved) => {
             if saved.session.valid() {
                 saved.pairs = saved.session.restorable_pairs(saved.pairs)
-                let _ = job.tabs.replace(std.json.encode(saved))
+                let text = std.json.encode(saved)
+                if text.len() > 16777216 && !saved.pin_art.is_empty() {
+                    saved.pin_art.clear()
+                    let _ = job.tabs.replace(std.json.encode(saved))
+                } else { let _ = job.tabs.replace(text) }
             }
         }
         .None => {}
@@ -273,6 +280,10 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
     p.due = 0
     if job.tabs.dirty && !job.tabs.blocked {
         let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
+        let pin_art = std.hot.with_box_mut<Window,Vec<PinArtwork>>(handle) { mut w =>
+            w.trim_images()
+            w.pin_art.clone()
+        }
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
         let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
         let space_name = std.hot.with_box<Window,str>(handle) { w =>
@@ -284,7 +295,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let custom_ad_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,search_engine:p.search_engine,
-            pairs:move pairs,space_name,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true
@@ -339,7 +350,8 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     // A different visit can replace an older one without changing the
     // displayed count or the set of hosts.
     if library_changed && !(b.sites.phase is .Closed) { b.sites.history_changed = true }
-    let pair_changed = b.pair_dirty
+    let extra_changed = b.pair_dirty || b.pin_art_dirty
+    b.pin_art_dirty = false
     b.pair_dirty = false
     b.library_dirty = false
     p.recovery = b.recovery
@@ -351,7 +363,7 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
     let space_id = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
     let space_count = std.hot.with_box<Window,u64>(handle) { w => w.parked_spaces.len()+1 }
-    if pair_changed || revision != p.revision || active != p.active || space_id != p.space_id ||
+    if extra_changed || revision != p.revision || active != p.active || space_id != p.space_id ||
             space_count != p.space_count || p.memory_saver != b.memory_saver ||
             p.little_links != b.little_links || p.ad_block != b.ads.wanted() || p.clean_links != b.clean_links || p.pause_history != b.pause_history || p.search_engine != b.search_engine ||
             p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop {

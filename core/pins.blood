@@ -60,16 +60,6 @@ pub fn pin_target(mut v:ui.View<Intent>,s:Chrome) {
     }
 }
 
-pub fn pin_letter(host: str) -> str {
-    let start = if host.starts_with("www.") { 4u64 } else { 0u64 }
-    if host.len() <= start { return "" }
-    let c = host.byte(start)
-    if !std.text.is_ascii_alnum(c) { return "" }
-    let result = ""
-    result.push_char(std.text.Char(if c >= 97 { c.to_u32()-32 } else { c.to_u32() }))
-    move result
-}
-
 @derive(Copy)
 pub struct TabImage {
     id: u64
@@ -137,8 +127,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
         shadow_blur:if active { 3.0 } else { 0.0 }
         shadow_dy:1.0
     })
-    let host = if icon.is_none() || tab.title.is_empty() { visit_host(tab.url) } else { "" }
-    let letter = pin_letter(host)
+    let host = if tab.title.is_empty() { visit_host(tab.url) } else { "" }
     let id = tab.id
     let drifted = tab.drifted()
     v.stack_ix(id,ui.Box { w:.Fixed(66.0),h:.Fixed(42.0),style:tile }) { mut v =>
@@ -146,11 +135,8 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
         v.row("site",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
             if !icon.is_none() {
                 v.image("icon",ui.Size { w:19.0,h:19.0 },icon)
-            } else if letter.is_empty() {
-                v.system_symbol("pin","pin.fill",18.0,14.0,1,.Color(t.ink()))
             } else {
-                let name = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(16.0,3) })
-                v.text("initial",letter,name)
+                v.system_symbol("pin","pin.fill",18.0,14.0,1,.Color(t.tone(0.64)))
             }
         }
         if drifted {

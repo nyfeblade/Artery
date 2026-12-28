@@ -152,6 +152,8 @@ Version 0.90.0 adds [Little Artery](blood-host.md#little-artery) for external we
 
 Version 0.91.0 adds [tab folders](blood-host.md#tab-folders) to the Blood sidebar. The [checks](blood-host.md#091-verification) cover grouped tab order, private actions, workspace transfer, rewind, profile persistence and an editor that stays live through collapse. Test trackpad drags on a scrolled sidebar, keyboard focus and spoken labels on the next approved foreground run.
 
+Version 0.92.0 adds [persistent home icons](blood-host.md#site-icons) and live resize for the Blood browser. The [checks](blood-host.md#092-verification) use local sites, headless events and detached WebKit views. Confirm frame pacing and page alignment during physical drags on the next approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
