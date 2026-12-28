@@ -29,6 +29,7 @@ pub struct Surface {
     awaiting_title: bool = false
     failed: bool = false
     title: str = ""
+    handoff_title: str = ""
     address: str = ""
     zoom_host: str = ""
     live: LiveTab = LiveTab {}
@@ -227,6 +228,16 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Appl
     let .Some(url) = Apple.url(page.view) else { return update }
     let address = read_string(Apple.address(url),65536)
     let title = if Apple.title(page.view) is .Some(label) { read_string(label,2048) } else { "" }
+    // A site can replace its callback URL before replacing the document
+    // title. Keep that old title out of the new tab identity, even across
+    // repeated reads while the page still reports it.
+    if address != page.address && !page.title.is_empty() && login_handoff(page.address) {
+        page.handoff_title = page.title.clone()
+    }
+    if !page.handoff_title.is_empty() && !title.is_empty() {
+        if title == page.handoff_title { title = "" }
+        else { page.handoff_title = "" }
+    }
     if address != page.address || title != page.title {
         changed = true
         if address != page.address {

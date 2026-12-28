@@ -1010,15 +1010,19 @@ priv fn check_profiles(root:str,pixels:str)
     let now = Apple.clock(8)
     let _ = owners.save_window(mut old,mut a,now,false,input,output)
     let _ = owners.save_window(mut old,mut a,now+500000000,false,input,output)
-    assert owners.save == a.slot && old.pending && input.len() == 1
+    assert owners.saves.active == a.slot && old.pending && input.len() == 1
     std.sync.Channel.close(input)
     write_loop(input,output)
     let _ = owners.save_window(mut work,mut b,now+600000000,false,input,output)
-    assert output.len() == 1 && b.library_dirty
-    let _ = owners.save_window(mut work,mut b,now+700000000,true,input,output)
-    assert output.len() == 1 && owners.save == a.slot
-    let _ = owners.save_window(mut old,mut a,now+800000000,true,input,output)
-    assert output.len() == 0 && owners.save == 0
+    assert output.len() == 1 && work.links.dirty && !b.library_dirty
+    let _ = owners.save_window(mut work,mut b,now+1000000000,false,input,output)
+    let _ = owners.save_window(mut work,mut b,now+1100000000,false,input,output)
+    assert owners.saves.waiting.len() == 1 && !owners.saves.turn(b.slot)
+    assert work.save_due(now+1100000000) && output.len() == 1
+    let _ = owners.save_window(mut work,mut b,now+1200000000,true,input,output)
+    assert output.len() == 1 && owners.saves.active == a.slot && owners.saves.waiting.is_empty()
+    let _ = owners.save_window(mut old,mut a,now+1300000000,true,input,output)
+    assert output.len() == 0 && owners.saves.active == 0
     std.sys.Stdio.eprintln("PASS a second profile closed without consuming the first profile’s pending save")
     std.sync.Channel.close(output)
     assert old.warning.is_empty() && work.warning.is_empty()
@@ -2120,6 +2124,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)
             check_handoff_restart(app,loop_ref,local,profiles)
+            check_login_completion(app,loop_ref,local,target,profiles)
+            check_autosave_turns(profiles)
             check_popups(app,loop_ref,local)
             check_sleep_history(app,loop_ref,local)
             check_sleep(app,loop_ref,local)

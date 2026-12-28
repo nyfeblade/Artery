@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -342,6 +342,12 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "revisit"
         elif stage == "revisit" and not name:
             return self.send_error(400)
+        elif stage == "flow-finish?code=sample-flow&state=sample-session" and not name:
+            stage = "flow-finish"
+        elif stage == "editor?file=2" and not name:
+            stage = "editor"
+        elif stage in ("flow-finish", "editor") and not name:
+            return self.send_error(400)
         elif stage == "login-callback?code=sample-return&state=sample-context" and not name:
             stage = "login-callback"
         elif stage == "route-work?id=7" and not name:
@@ -352,6 +358,13 @@ class Fixture(BaseHTTPRequestHandler):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
+        if stage == "redirect-auth" and host == origin and not name:
+            self.send_response(302)
+            self.send_header("Location", f"http://{ads}/flow-finish?code=sample-flow&state=sample-session")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if name.startswith("go-") and name[3:] in REDIRECTS:
             self.send_response(302)
             self.send_header("Location", f"http://{ads}/{stage}/{name[3:]}")
@@ -411,6 +424,13 @@ class Fixture(BaseHTTPRequestHandler):
                         window.close();
                     };
                     </script>"""
+            elif stage == "flow-finish" and host == ads:
+                data = b"""<!doctype html><title>ready-sample-flow</title>
+                    <button id="finish">Continue</button>
+                    <script>document.getElementById('finish').onclick = () => {
+                      if (location.search === '?code=sample-flow&state=sample-session')
+                        history.replaceState(null, '', '/editor?file=2#page-4');
+                    };</script>"""
             elif stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
             elif stage == "nav-3":
@@ -542,6 +562,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 def profiles(root, port):
     root.mkdir(mode=0o700)
+    (root / "login_completion").mkdir(mode=0o700)
     (root / "login_recovery").mkdir(mode=0o700)
     (root / "login_legacy").mkdir(mode=0o700)
     (root / "spaces").mkdir(mode=0o700)
@@ -580,6 +601,13 @@ def profiles(root, port):
 
 
 def check_profile(root):
+    primary = root / "login_completion/window-v1.json"
+    data = primary.read_bytes()
+    assert data == primary.with_suffix(".json.recovery").read_bytes()
+    assert b"sample-" not in data and b"flow-finish" not in data
+    tab = json.loads(data)["session"]["tabs"][0]
+    assert tab["url"].endswith("/editor?file=2#page-4") and tab["title"] == "Editor 20"
+    print("PASS completed sign-in kept its final page and latest title in both session copies")
     for folder in ("login_recovery", "login_legacy"):
         primary = root / folder / "window-v1.json"
         data = primary.read_bytes()
@@ -628,6 +656,9 @@ def main():
     expected["icons", "site", "icon-bad.png"] = 3
     for stage in SHADOW:
         expected[(stage, "site", "")] = 3
+    expected[("redirect-auth", "site", "")] = 1
+    expected[("flow-finish", "target", "")] = 1
+    expected[("editor", "target", "")] = 1
     expected[("login-callback", "site", "")] = 1
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1

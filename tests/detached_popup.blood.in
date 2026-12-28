@@ -165,3 +165,147 @@ priv fn check_handoff_restart(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     close_model(move migrated)
     std.sys.Stdio.eprintln("PASS login recovery kept the live callback intact, restored its opener and migrated a legacy mirror")
 }
+
+// Hold the writer's reply while the page removes a one-time query via the
+// History API. Use a synthetic monotonic clock for the autosave deadlines.
+priv fn check_login_completion(app:Cocoa,loop_ref:Cocoa,base:str,target:str,root:str)
+    needs { Apple,LoadCheck,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/login_completion"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:600.0,h:400.0 }
+    let i = b.make_view(1,frame)
+    let view = b.pages[i].view
+    let observer = b.pages[i].observer
+    let .Some(request) = page_request("$base/redirect-auth") else { assert false; return }
+    assert Apple.navigate(view,request).is_some()
+    await_title(app,loop_ref,view,"sample-flow")
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    assert b.pages[i].address == "$target/flow-finish?code=sample-flow&state=sample-session"
+    assert !b.pages[i].remember(b.handle,true)
+    let now = Apple.clock(8)
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let _ = p.checkpoint(mut b,now,false,input,output)
+    let _ = p.checkpoint(mut b,now+500000000,false,input,output)
+    assert p.pending && input.len() == 1
+    assert probe_reader_dom(app,loop_ref,view,observer,
+        "document.getElementById('finish').click(); return location.hash === '#page-4' ? 1 : 0;") == 1
+    b.pages[i].read_events()
+    let _ = b.pages[i].refresh(b.handle)
+    let final_url = "$target/editor?file=2#page-4"
+    assert b.pages[i].address == final_url && b.pages[i].commits == 1
+    let start = now+600000000
+    let _ = p.checkpoint(mut b,start,false,input,output)
+    assert p.pending && p.tabs.dirty
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    assert output.len() == 1
+    let _ = p.checkpoint(mut b,start,false,input,output)
+    assert !p.pending && p.tabs.dirty
+    let .Some(first) = snapshot("$path/window-v1.json",16777216) else { assert false; return }
+    let prior = std.json.decode_bytes<SavedWindow>(first.data) catch { std.json.Bad { .. } => { assert false; return } }
+    assert prior.session.tabs[0].url.is_empty() && prior.session.tabs[0].title.is_empty()
+    let label = std.hot.with_box<Window,str>(b.handle) { model =>
+        assert model.session.tabs[0].url == final_url
+        model.session.tabs[0].title.clone()
+    }
+    assert label.is_empty()
+    let _ = b.pages[i].refresh(b.handle)
+    assert b.pages[i].caption().is_empty()
+
+    // A steady stream of document titles must not postpone a checkpoint
+    // forever. The first two seconds belong to the same batch.
+    for n in 1..21 {
+        let title = "Editor $n"
+        assert probe_reader_dom(app,loop_ref,view,observer,"document.title = '$title'; return 1;") == 1
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+        assert b.pages[i].title == title
+        let _ = p.checkpoint(mut b,start+n*100000000,false,input,output)
+        assert p.tabs.dirty == (n < 20)
+    }
+    assert p.tabs.primary_written && p.warning.is_empty()
+    let .Some(last) = snapshot("$path/window-v1.json",16777216) else { assert false; return }
+    let saved = std.json.decode_bytes<SavedWindow>(last.data) catch { std.json.Bad { .. } => { assert false; return } }
+    assert saved.session.tabs[0].url == final_url && saved.session.tabs[0].title == "Editor 20"
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,start+2100000000,true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move b)
+    let next = restore([])
+    let again = open_profile(path,mut next)
+    assert again.fd >= 0 && again.recovery == 0 && next.session.tabs[0].url == final_url
+    let reopened = detached_model(std.hot.box_new(move next),false)
+    reopened.wake_tab(1,frame)
+    assert reopened.pages.len() == 1
+    await_title(app,loop_ref,reopened.pages[0].view,"editor")
+    assert probe_reader_dom(app,loop_ref,reopened.pages[0].view,reopened.pages[0].observer,
+        "return location.search === '?file=2' && location.hash === '#page-4' ? 1 : 0;") == 1
+    close_model(move reopened)
+    assert Archive.release(again.fd) == 0
+    std.sys.Stdio.eprintln("PASS completed sign-in survived a pending save, delayed title and 20 changes, then reopened the editor directly")
+}
+
+// Force a writer backlog without relying on thread scheduling. Both
+// profiles change state while the first checkpoint is queued.
+priv fn check_autosave_turns(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let first = restore([])
+    let second = restore([])
+    let one = open_profile("$root/save_first",mut first)
+    let two = open_profile("$root/save_second",mut second)
+    assert one.fd >= 0 && two.fd >= 0
+    let a = detached_model(std.hot.box_new(move first),false)
+    let b = detached_model(std.hot.box_new(move second),false)
+    let owners = ProfileWorkers {}
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let start = Apple.clock(8)
+    a.search_engine = 1
+    let _ = owners.save_window(mut one,mut a,start,false,input,output)
+    let _ = owners.save_window(mut one,mut a,start+400000000,false,input,output)
+    assert one.pending && owners.saves.active == a.slot
+    a.search_engine = 2
+    b.search_engine = 2
+    for n in 1..8 {
+        let now = start+400000000+n*100000000
+        let _ = owners.save_window(mut one,mut a,now,false,input,output)
+        let _ = owners.save_window(mut two,mut b,now,false,input,output)
+    }
+    assert owners.saves.waiting.len() == 1 && owners.saves.waiting[0] == b.slot
+    assert input.len() == 1 && !two.pending
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    let later = start+1400000000
+    let _ = owners.save_window(mut one,mut a,later,false,input,output)
+    assert owners.saves.turn(b.slot) && !owners.saves.turn(a.slot)
+    assert !one.pending && one.save_due(later) && two.save_due(later)
+    let _ = owners.save_window(mut one,mut a,later,false,input,output)
+    assert one.tabs.dirty
+    // The new edit must be included at the front of the queue, without
+    // extending the deadline. Closed input uses the synchronous fallback.
+    b.search_engine = 1
+    let _ = owners.save_window(mut two,mut b,later,false,input,output)
+    assert !two.tabs.dirty && two.tabs.primary_written && owners.saves.turn(a.slot)
+    let _ = owners.save_window(mut one,mut a,later,false,input,output)
+    assert !one.tabs.dirty && one.tabs.primary_written && owners.saves.waiting.is_empty()
+    let _ = owners.save_window(mut one,mut a,later,true,input,output)
+    let _ = owners.save_window(mut two,mut b,later,true,input,output)
+    std.sync.Channel.close(output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move a)
+    close_model(move b)
+    let x = restore([])
+    let y = restore([])
+    let px = open_profile("$root/save_first",mut x)
+    let py = open_profile("$root/save_second",mut y)
+    assert px.search_engine == 2 && py.search_engine == 1
+    assert Archive.release(px.fd) == 0 && Archive.release(py.fd) == 0
+    std.sys.Stdio.eprintln("PASS busy profiles shared one writer in order and captured the newest edits on their own turns")
+}

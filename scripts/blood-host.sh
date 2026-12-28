@@ -34,6 +34,7 @@ printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$sta
 cp native/Info.plist "$app/Contents/"
 cp native/Artery.icns "$app/Contents/Resources/"
 scripts/pack-art.sh "$app/Contents/Resources/Art"
+python3 scripts/pack-resources.py "$app/Contents/Resources"
 cp LICENSE "$app/Contents/Resources/Licenses/Artery.txt"
 cp licenses/Blood.txt "$app/Contents/Resources/Licenses/"
 if [[ "${1:-}" == "--test-provider" ]]; then

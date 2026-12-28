@@ -56,6 +56,8 @@ cat > "$login/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 scripts/pack-art.sh "$login/Contents/Resources/Art"
+cp native/Artery.icns "$login/Contents/Resources/"
+python3 scripts/pack-resources.py "$login/Contents/Resources"
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
 if [[ "${1:-}" == "--practice-logins" ]]; then
     "$login/Contents/MacOS/ArteryLoginCheck" --practice-logins

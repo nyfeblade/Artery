@@ -353,7 +353,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
                 b.load("$base/second")
             }
             3 => {
-                if !ready(b,"Second") || p.due != 0 || p.pending || b.library_dirty || p.tabs.dirty { return false }
+                if !ready(b,"Second") || p.timer.due != 0 || p.pending || b.library_dirty || p.tabs.dirty { return false }
                 assert p.tabs.primary.exists && p.links.primary.exists
                 assert !p.memory_saver && !b.memory_saver
                 assert !p.ad_block && !b.ads.wanted()
@@ -361,14 +361,14 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
                 b.act(Request { name:"memorySaver" })
             }
             4 => {
-                if !p.memory_saver || p.due != 0 || p.pending || p.tabs.dirty { return false }
+                if !p.memory_saver || p.timer.due != 0 || p.pending || p.tabs.dirty { return false }
                 assert p.ad_block && b.ads.enabled && installed_ads(b.config).is_some()
                 for page in b.pages { assert installed_ads(Apple.configuration(page.view)).is_some() }
                 assert b.search_engine == 0 && p.search_engine == 0
                 b.act(Request { name:"setSearchEngine",value:"2" })
             }
             5 => {
-                if p.search_engine != 2 || p.due != 0 || p.pending || p.tabs.dirty { return false }
+                if p.search_engine != 2 || p.timer.due != 0 || p.pending || p.tabs.dirty { return false }
                 press(b.window,"f",3,1048576)
             }
             6 => {
@@ -453,7 +453,7 @@ pub fn Trial.profile_step(mut t:Trial,mut b:NativeWindow,p:Profile,scenario:str)
             if scenario == "hold" {
                 assert b.recovery == 0 && b.pages.len() == 1
                 assert p.ad_block && b.ads.enabled && installed_ads(b.config).is_some()
-                if !ready(b,"Second") || p.pending || p.due != 0 || p.tabs.dirty || p.links.dirty { return false }
+                if !ready(b,"Second") || p.pending || p.timer.due != 0 || p.tabs.dirty || p.links.dirty { return false }
                 press(b.window,"N",45,1179648)
                 std.sys.Stdio.eprintln("READY")
             } else {

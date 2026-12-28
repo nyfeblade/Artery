@@ -1,0 +1,99 @@
+namespace artery
+
+// Use the same monotonic clock as event_wait. A burst follows the last
+// edit for 400 ms, but pages updating continuously cannot move the
+// original two-second limit or revive an expired timer.
+@derive(Copy)
+pub struct SaveTimer {
+    due:u64 = 0
+    limit:u64 = 0
+}
+
+pub fn SaveTimer.edited(mut timer:SaveTimer,now:u64) {
+    if timer.due != 0 && now >= timer.due { return }
+    if timer.limit == 0 { timer.limit = now+2000000000 }
+    timer.due = std.num.min(now+400000000,timer.limit)
+}
+
+pub fn SaveTimer.ready(timer:SaveTimer,now:u64) -> bool {
+    timer.due != 0 && now >= timer.due
+}
+
+// A profile owns its own snapshots. Only slot IDs wait for the shared
+// writer, so even a slow save cannot freeze a stale copy of another window.
+pub struct SaveQueue {
+    active:u64 = 0
+    waiting:Vec<u64> = []
+}
+
+pub fn SaveQueue.turn(q:SaveQueue,slot:u64) -> bool {
+    if q.active != 0 { return q.active == slot }
+    q.waiting.is_empty() || q.waiting[0] == slot
+}
+
+pub fn SaveQueue.enqueue(mut q:SaveQueue,slot:u64) {
+    if slot == 0 || slot == q.active { return }
+    for other in q.waiting { if other == slot { return } }
+    q.waiting.push(slot)
+}
+
+pub fn SaveQueue.release(mut q:SaveQueue,slot:u64) {
+    if q.active == slot { q.active = 0 }
+    for i in 0..q.waiting.len() {
+        if q.waiting[i] == slot { let _ = q.waiting.try_remove(i); return }
+    }
+}
+
+pub fn SaveQueue.started(mut q:SaveQueue,slot:u64) {
+    q.release(slot)
+    q.active = slot
+}
+
+test "autosave gives short bursts a quiet period and never extends an expired deadline" {
+    let timer = SaveTimer {}
+    assert !timer.ready(2000000000)
+    timer.edited(0)
+    assert timer.due == 400000000
+    timer.edited(250000000)
+    assert timer.due == 650000000 && !timer.ready(649999999)
+    timer.edited(650000000)
+    timer.edited(710000000)
+    assert timer.ready(710000000) && timer.due == 650000000
+}
+
+test "autosave bounds continuous activity from the first edit in each batch" {
+    for start in [1u64,8412300000000u64] {
+        let timer = SaveTimer {}
+        for n in 0..200 {
+            let now = start+n*10000000
+            timer.edited(now)
+            assert !timer.ready(now) && timer.due <= start+2000000000
+        }
+        timer.edited(start+2000000000)
+        assert timer.ready(start+2000000000)
+        assert wait_until(1000,start+1999999999,timer.due) == 1
+        let migration = SaveTimer { due:1 }
+        migration.edited(start)
+        assert migration.ready(start)
+    }
+}
+
+test "queued profiles take turns without holding snapshots or reviving closed windows" {
+    let q = SaveQueue {}
+    assert q.turn(1)
+    q.started(1)
+    for id in [1u64,2u64,3u64,2u64,4u64] { q.enqueue(id) }
+    assert q.waiting.len() == 3 && q.turn(1) && !q.turn(2)
+    q.release(3)
+    q.release(1)
+    q.enqueue(1)
+    assert q.turn(2) && !q.turn(1) && !q.turn(4)
+    q.started(2)
+    assert q.turn(2) && !q.turn(4)
+    q.release(2)
+    assert q.turn(4)
+    q.release(4)
+    assert q.turn(1) && !q.turn(5)
+    q.release(1)
+    assert q.active == 0 && q.waiting.is_empty() && q.turn(5)
+}

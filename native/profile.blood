@@ -137,7 +137,7 @@ pub struct Profile {
     active:u64 = 1
     space_id:u64 = 1
     space_count:u64 = 1
-    due:u64 = 0
+    timer:SaveTimer = SaveTimer {}
     pending:bool = false
     warning:str = ""
 }
@@ -161,7 +161,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     let migrate = false
     let main = window_from(p.tabs.primary.data,mut migrate)
     let alt = window_from(p.tabs.mirror.data,mut migrate)
-    if migrate && !p.tabs.blocked { p.tabs.dirty = true; p.due = 1 }
+    if migrate && !p.tabs.blocked { p.tabs.dirty = true; p.timer.due = 1 }
     p.tabs.bad_primary = p.tabs.primary.exists && main.is_none()
     p.tabs.bad_mirror = p.tabs.mirror.exists && alt.is_none()
     if main.is_none() && alt.is_some() { p.recovery = 2 }
@@ -287,7 +287,7 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
     p.pending = false
     if failed {
         p.warning = "Changes not saved · Check session files"
-        if p.due == 0 && !p.tabs.blocked && !p.links.blocked { p.due = now+5000000000 }
+        if p.timer.due == 0 && !p.tabs.blocked && !p.links.blocked { p.timer.due = now+5000000000 }
     } else if !p.tabs.blocked && !p.links.blocked { p.warning = "" }
 }
 
@@ -295,7 +295,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
     let job = SaveJob { tabs:move p.tabs,links:move p.links,parents:Map.new<u64,u64>() }
     p.tabs = Copies {}
     p.links = Copies {}
-    p.due = 0
+    p.timer = SaveTimer {}
     if job.tabs.dirty && !job.tabs.blocked {
         let session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
         let pin_art = std.hot.with_box_mut<Window,Vec<PinArtwork>>(handle) { mut w =>
@@ -358,10 +358,9 @@ pub fn Profile.clear_all_history(mut p:Profile,handle:u64) -> bool needs { Archi
     true
 }
 
-// Coalesce edits while the single background writer is busy. The idle
-// loop only checks counters. Shutdown always drains before the last save.
-pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
-    input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Apple,Archive } {
+// Track counters even while another profile is using the shared writer.
+// Leave the expensive snapshot until this profile actually gets a turn.
+fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple } {
     let handle = b.handle
     let look = b.look
     let library_changed = b.library_dirty
@@ -375,7 +374,7 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     p.recovery = b.recovery
     if p.fd < 0 {
         if b.books.phase is .Approved { b.end_books("Saved pages are read-only") }
-        return false
+        return
     }
     let revision = std.hot.with_box<Window,u64>(handle) { w => w.tabs_revision }
     let active = std.hot.with_box<Window,u64>(handle) { w => w.session.active }
@@ -397,17 +396,32 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
         p.space_count = space_count
         p.look = look
         p.tabs.dirty = true
-        p.due = now+400000000
+        p.timer.edited(now)
     }
     if library_changed {
         p.links.dirty = true
-        p.due = now+400000000
+        p.timer.edited(now)
     }
+    if !p.tabs.dirty && !p.links.dirty { p.timer = SaveTimer {} }
+}
+
+fn Profile.save_due(p:Profile,now:u64) -> bool {
+    p.timer.ready(now) && (p.tabs.dirty || p.links.dirty)
+}
+
+// Shutdown always drains before the final save. Otherwise, return the
+// writer to the queue before dispatching another batch from this profile.
+pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
+    input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Apple,Archive } {
+    p.observe_edits(mut b,now)
+    if p.fd < 0 { return false }
+    let handle = b.handle
     let before = p.warning.clone()
     if p.pending {
         if !quit && output.len() == 0 { return false }
         let done = output.recv() catch { std.sync.ChannelClosed { .. } => { return false } }
         p.accept(mut b,move done,now)
+        if !quit { return before != p.warning }
     }
     let approved:Option<Library> = .None
     if b.books.phase is .Approved {
@@ -420,7 +434,7 @@ pub fn Profile.checkpoint(mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
         if approved.is_some() { b.books.phase = .Writing }
         else { b.end_books(if p.links.blocked { "Saved pages are read-only" } else { "Bookmarks changed · Review again" }) }
     }
-    if approved.is_some() || ((quit || (p.due != 0 && now >= p.due)) && (p.tabs.dirty || p.links.dirty)) {
+    if approved.is_some() || ((quit || p.timer.ready(now)) && (p.tabs.dirty || p.links.dirty)) {
         let job = p.capture(handle,move approved)
         if job.window.is_some() {
             for page in b.pages {

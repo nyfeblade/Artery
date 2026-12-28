@@ -19,7 +19,7 @@ mkdir "$stage"/{snapshot,unpacked,release}
 tree=$(git write-tree)
 echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
-    native core scripts/blood-host.sh scripts/blood-icon.sh scripts/pack-art.sh scripts/toolchain.sh scripts/check-ad-rules.sh tests/content_rules.blood.in \
+    native core scripts/blood-host.sh scripts/blood-icon.sh scripts/pack-art.sh scripts/pack-resources.py scripts/toolchain.sh scripts/check-ad-rules.sh tests/content_rules.blood.in \
     scripts/check-webkit.sh scripts/check-passkeys.py tests/detached_webkit.blood.in tests/detached_popup.blood.in tests/detached_startup.blood.in tests/detached_provider.blood.in tests/detached_background.blood.in tests/detached_links.blood.in tests/detached_keys.blood.in tests/detached_quotes.blood.in tests/detached_ime.blood.in tests/detached_practice.blood.in tests/detached_logins.blood.in tests/detached_protected.blood.in tests/detached_webkit.py tests/fixture_provider.py \
     tests/fixture_server.py tests/test_fixture_server.py tests/test_passkey_profile.py \
     tests/window_frames.py tests/test_window_frames.py tests/window_marker.m \
@@ -73,15 +73,28 @@ if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit' 
     exit 1
 fi
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
-ditto -c -k --keepParent "$app" Artery-Blood-mac-arm64.zip
-bytes=$(stat -f %z Artery-Blood-mac-arm64.zip)
-if (( bytes > 8000000 )); then
-    echo "App ZIP exceeds 8,000,000 bytes ($bytes). Check the bundled resources." >&2
-    exit 1
-fi
-echo "App ZIP $bytes bytes (limit 8000000)"
+# Keep a normal Finder-compatible ZIP. Size is a review signal. Never
+# drop features or require network downloads to fit a fixed ceiling.
+zip -q -9 -X -r Artery-Blood-mac-arm64.zip "$app"
+python3 - Artery-Blood-mac-arm64.zip <<'REPORT'
+from pathlib import Path
+import sys
+import zipfile
+path = Path(sys.argv[1])
+size = path.stat().st_size
+with zipfile.ZipFile(path) as archive:
+    files = archive.infolist()
+    binary = archive.getinfo("Artery Blood.app/Contents/MacOS/ArteryBlood").compress_size
+    resources = sum(f.compress_size for f in files if "/Contents/Resources/" in f.filename)
+    expanded = sum(f.file_size for f in files)
+print(f"App ZIP {size} bytes, expanded files {expanded} bytes")
+print(f"ZIP breakdown in bytes: executable {binary}, resources {resources}, other {size-binary-resources}")
+if size > 8_000_000:
+    print("Size review suggested above 8 MB. Keep full browser functionality.")
+REPORT
 ditto -x -k Artery-Blood-mac-arm64.zip "$stage/check"
 diff -qr "$app" "$stage/check/$app"
+test -x "$stage/check/$exe"
 codesign --verify --deep --strict "$stage/check/$app"
 shasum -a 256 *.zip "$app/Contents/MacOS/ArteryBlood" >SHA256SUMS
 shasum -a 256 -c SHA256SUMS

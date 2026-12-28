@@ -164,6 +164,8 @@ Version 0.96.0 keeps [sign-in popups](blood-host.md#sign-in-popups) with their o
 
 Version 0.97.0 protects [session recovery](blood-host.md#sign-in-and-restart) during sign-in across workspaces, pins and popups. Follow up with a controlled sign-in that returns to an ordinary page after a redirect. Verify that the final page survives restart and that stale callbacks cannot overwrite it.
 
+Version 0.98.0 makes [8 MB a review threshold](blood-host.md#download-size). Keep every feature and offline asset. Review the size breakdown after each signed build and prefer lossless packaging savings. [Autosave checks](blood-host.md#098-verification) cover a completed sign-in during an older save, sustained title changes and waiting profiles. Measure disk activity and responsiveness under sustained load with 100 tabs before claiming a speed improvement.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

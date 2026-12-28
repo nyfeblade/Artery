@@ -16,6 +16,8 @@ Only the test target substitutes the visible-window check and allows a scripted 
 
 The [restart fixture](../tests/detached_popup.blood.in) sends a synthetic code and state to a loopback page, checks its query and fragment inside WebKit, then writes a checkpoint and simulates an interrupted session. The [server](../tests/detached_webkit.py) checks the request count and compares both saved copies. A second profile tests migration from a legacy mirror.
 
+The [completion test](blood-host.md#098-verification) follows a cross-origin redirect to a local page that replaces its URL before updating the title. Artery waits for a new title to avoid labeling the destination with the callback title. While a previous save is pending, the final page stays live. Restarting loads the editor directly.
+
 The [filter](../core/signin_recovery.blood) checks parameter names in the query and fragment, including one layer of percent escapes. It handles common OAuth, OpenID Connect and SAML fields. It cannot identify every single-use link, bare code on an unfamiliar path, nested URL, custom field or secret embedded in a path. It does not change user-saved bookmarks, WebKit site data, live navigation lists, read-only archives, or preserved damaged files. See [sign-in and restart](blood-host.md#sign-in-and-restart).
 
 ## Passkeys on macOS

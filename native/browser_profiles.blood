@@ -124,9 +124,8 @@ fn NativeWindow.show_profiles(mut b:NativeWindow,directory:ProfileDirectory) {
 
 // There is one channel per worker. Only the window which dispatched a
 // pending job can consume its reply, including during shutdown.
-@derive(Copy)
 pub struct ProfileWorkers {
-    save:u64 = 0
+    saves:SaveQueue = SaveQueue {}
     book:u64 = 0
     package_owner:u64 = 0
 }
@@ -134,19 +133,28 @@ pub struct ProfileWorkers {
 fn ProfileWorkers.save_window(mut owners:ProfileWorkers,mut p:Profile,mut b:NativeWindow,now:u64,quit:bool,
     input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>) -> bool needs { Apple,Archive } {
     if b.temporary { return false }
-    // Non-owners can still close synchronously. They have no reply to drain.
-    if owners.save != 0 && owners.save != b.slot {
-        if !quit { return false }
+    if !owners.saves.turn(b.slot) {
         assert !p.pending
-        return p.checkpoint(mut b,now,true,input,output)
+        // A closing non-owner has no reply to drain.
+        if quit {
+            owners.saves.release(b.slot)
+            return p.checkpoint(mut b,now,true,input,output)
+        }
+        p.observe_edits(mut b,now)
+        if p.save_due(now) || b.books.phase is .Approved { owners.saves.enqueue(b.slot) }
+        return false
     }
     let changed = p.checkpoint(mut b,now,quit,input,output)
-    owners.save = if p.pending { b.slot } else { 0 }
+    if p.pending { owners.saves.started(b.slot) }
+    else {
+        owners.saves.release(b.slot)
+        if !quit && p.save_due(now) { owners.saves.enqueue(b.slot) }
+    }
     changed
 }
 
 fn ProfileWorkers.release_window(mut owners:ProfileWorkers,slot:u64) {
-    if owners.save == slot { owners.save = 0 }
+    owners.saves.release(slot)
     if owners.book == slot { owners.book = 0 }
     if owners.package_owner == slot { owners.package_owner = 0 }
 }

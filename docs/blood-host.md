@@ -1,4 +1,4 @@
-# Artery Blood 0.97.0 for macOS
+# Artery Blood 0.98.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -495,7 +495,7 @@ The Blood host has its own sandbox, `dev.artery.bloodhost`. It does not read the
 - The original profile retains its existing files. The [profile directory](../native/browser_profiles.blood) keeps a mirrored `Profiles/index-v1.json` with display names and stable UUIDs. Other profiles use `Profiles/<uuid>` and a [persistent WebKit store for that identifier](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/init%28foridentifier%3A%29). Renaming keeps the same files and store.
 - Each regular window holds an exclusive lock on its own folder. A second regular instance cannot overwrite the session. The app refuses symlinks, extra hard links, oversized files and special files. Unexpected changes during a session can stop saves. An inaccessible profile can leave changes unsaved.
 
-[Profile handling](../native/profile.blood) checks for changes and coalesces edits for 400 ms. A single Blood worker on multicore systems validates and encodes a snapshot, compares previous contents, and [stages each replacement](../native/files.blood) with owner-only permissions. Quit waits for an outstanding write before saving newer edits. The primary and its mirror are replaced separately. A crash can lose the latest edits or leave an older mirror. The tests simulate process death. Power loss and disk failure remain untested.
+[Profile handling](../native/profile.blood) batches edits until 400 ms of quiet or two seconds after the first change. This sets when a save becomes due. A busy event loop, another profile or a slow disk can delay completion. [Waiting profiles](../core/autosave.blood) take turns in arrival order and capture their latest edits when they get a turn. A single Blood worker on multicore systems validates and encodes a snapshot, compares previous contents, and [stages each replacement](../native/files.blood) with owner-only permissions. Quit waits for an outstanding write before saving newer edits. The primary and its mirror are replaced separately. A crash can lose the latest edits or leave an older mirror. The tests simulate process death. Power loss and disk failure remain untested.
 
 ## How it works
 
@@ -560,9 +560,19 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 
 ## Download size
 
-The [packager](../scripts/blood-alpha.sh) checks the final Apple Silicon app ZIP against a limit of 8,000,000 bytes. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
+The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
-The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The transparent wordmarks, small previews and Dock icon stay unchanged. The browser loads local files through ImageIO. Choosing a background requires no download.
+The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.98 verification
+
+Artery Blood 0.98.0 (build 83) updates [session saving](#what-survives-a-restart) and [download packaging](#download-size).
+
+- [Core checks](results/blood-host/0.98/core.log) exercise the ordinary quiet period, continuous updates, expired timers and profiles waiting for a shared writer.
+- [Windowless WebKit checks](results/blood-host/0.98/detached.log) follow a loopback redirect through a same-document URL replacement. The old title stays out of the new tab. A previous checkpoint finishes late, then 20 title changes arrive at simulated 100 ms intervals. The new page reaches disk before quit and loads once on restart with its exact query and fragment. Two busy profiles save the right preferences and a closing profile leaves the other window’s pending reply alone.
+- [Resource checks](results/blood-host/0.98/resources.log) compare the compact icon, wordmarks, previews and wallpapers with the prior app and exercise the advisory size threshold. [Host linkage](results/blood-host/0.98/linkage.txt) records the local binary.
+
+These checks use synthetic data and a controlled clock. They establish scheduling behavior, without measuring real disk latency, power loss recovery or external account sign-in.
 
 ## 0.97 verification
 
