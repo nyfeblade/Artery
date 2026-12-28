@@ -13,4 +13,4 @@ cp -R core native/*.blood "$root/app/"
 cp tests/checkpoint_input.blood.in "$root/app/main.blood"
 cd "$root"
 blood build artery.main --release --frozen -o bench >&2
-./bench 2>&1
+./bench "$@" 2>&1

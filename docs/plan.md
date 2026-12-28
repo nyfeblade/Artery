@@ -170,6 +170,8 @@ Version 0.99.0 [measures session writes](blood-host.md#099-verification) with 10
 
 Version 0.100.0 [measures a warm command and tab switch during autosave](blood-host.md#0100-verification) with real file writes. The writer reuses unchanged bookmark data under a revision check. Next, measure cold ⌘K opening, the first character after a bookmark edit and task completion in large libraries. Visible frame timing requires an approved foreground run.
 
+Version 0.101.0 [measures the first ⌘K query after import, restore and filing](blood-host.md#0101-verification). A folder move refreshes one matching bookmark row and retires older commands. The windowless comparison covers 100 tabs, 512 visits and 10,000 bookmarks through dispatch.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

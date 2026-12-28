@@ -391,9 +391,21 @@ priv fn check_bookmark_writes(root:str)
     assert sample.history_only && sample.bookmark_revision == first
     assert sample.library is .Some(rows) && rows.saved.is_empty() && rows.history.len() == 1
     assert input.send(move sample) is .Ok(_)
+    show_palette(b.slot,b.handle,0)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.close_palette()
+        assert d.state.saved_cache.revision == first && d.state.saved_cache.rows.len() == 257
+    }
     let url = "https://notes.test/7?open=1#end"
     b.move_bookmark(Request { name:"moveBookmark",id:first,value:std.json.encode(BookmarkMove { url:url.clone(),folder:"Changed\nFolder" }) })
     assert b.library_dirty
+    let moved = std.hot.with_box<Window,u64>(b.handle) { model => model.saved_revision }
+    assert moved != 0 && moved != first
+    std.hot.with_box<Desktop,()>(b.slot) { d =>
+        assert d.state.saved_cache.revision == moved && d.state.saved_cache.rows.len() == 257
+        let item = d.state.saved_cache.rows[249]
+        assert item.folder == "Changed\nFolder" && item.url == url && !item.terms.contains("open=1")
+    }
     let _ = p.checkpoint(mut b,now+1000000000,false,input,output)
     std.sync.Channel.close(input)
     write_loop(input,output)
@@ -401,7 +413,7 @@ priv fn check_bookmark_writes(root:str)
     assert !p.pending && p.links.dirty && p.links.primary.data == std.bytes.of_str(expected)
     let _ = p.checkpoint(mut b,now+1400000000,false,input,output)
     let latest = p.links.bookmarks.revision
-    assert latest != 0 && latest != first && !p.links.dirty
+    assert latest == moved && !p.links.dirty
     std.hot.with_box<Window,()>(b.handle) { model =>
         assert model.library.saved[7].folder == "Changed\nFolder"
         assert p.links.primary.data == std.bytes.of_str(std.json.encode(model.library))
@@ -464,6 +476,7 @@ priv fn check_bookmark_writes(root:str)
     assert check.library.saved.len() == 256 && check.library.saved[7].folder == "Changed\nFolder"
     assert check.library.history.is_empty() && link_index(check.library.saved,"https://notes.test/8?open=1#end").is_none()
     assert Archive.release(again.fd) == 0
+    std.sys.Stdio.eprintln("PASS filing one bookmark refreshed its search row and retired the previous revision during a pending save")
     std.sys.Stdio.eprintln("PASS bookmark reuse stopped on an outside edit and retried with a full snapshot before clearing one site")
     std.sys.Stdio.eprintln("PASS bookmark reuse matched full JSON and kept a pending move, deletion, history clear, import and undo across restart")
 }

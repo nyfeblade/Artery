@@ -34,7 +34,7 @@ pub fn new_bookmark_folder(parent:str,input:str) -> Option<str> {
     .Some(move path)
 }
 
-pub fn Window.move_bookmark(mut w:Window,request:Request) -> bool {
+pub fn Window.move_bookmark(mut w:Window,request:Request,mut cache:SavedRows) -> bool {
     if request.name != "moveBookmark" || request.id == 0 || request.id != w.saved_revision || request.value.len() > 32768 { return false }
     let change = std.json.decode_bytes<BookmarkMove>(std.bytes.of_str(request.value)) catch { std.json.Bad { .. } => { return false } }
     if !valid_bookmark_folder(change.folder) { return false }
@@ -44,11 +44,20 @@ pub fn Window.move_bookmark(mut w:Window,request:Request) -> bool {
     // Reserve the same history headroom as import, including JSON escaping.
     let old = w.library.saved[i].folder.clone()
     w.library.saved[i].folder = move change.folder
-    if w.library.saved.len() > 256 && std.json.encode(w.library.saved).len() > 10485760 {
+    if !bookmarks_fit(w.library.saved) {
         w.library.saved[i].folder = move old
         return false
     }
     w.invalidate_bookmarks()
+    // The palette returned its newest-first rows when it dismissed. A
+    // folder move preserves every index. Only advance a matching snapshot,
+    // and always retire the original token, including for delayed commands.
+    let count = w.library.saved.len()
+    let pos = count-1-i
+    if cache.revision == request.id && cache.rows.len() == count && cache.rows[pos].url == change.url {
+        cache.rows[pos] = link_choice(w.library.saved[i],2)
+        cache.revision = w.bookmark_revision()
+    } else { cache = SavedRows {} }
     true
 }
 

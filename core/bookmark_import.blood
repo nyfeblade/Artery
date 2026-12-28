@@ -18,12 +18,24 @@ pub struct BookmarkPlan {
 }
 
 pub fn folder_label(path: str) -> str {
-    if !path.contains("\n") { return path.clone() }
-    let title = ""
-    for part in path.split("\n") {
-        title = if title.is_empty() { part.clone() } else { "$title › $part" }
+    path.replace("\n"," › ")
+}
+
+// Preserve 6 MiB for history. For short entries a conservative bound
+// avoids allocating a second copy of the entire library. Each input byte
+// adds at most six bytes in JSON (\u0000), plus field names and punctuation.
+// Near the limit always ask the same encoder as the profile writer.
+pub fn bookmarks_fit(rows:Vec<Link>) -> bool {
+    fits_bookmark_budget(rows,10485760)
+}
+
+fn fits_bookmark_budget(rows:Vec<Link>,limit:u64) -> bool {
+    let bound = 2u64
+    for row in rows {
+        bound += 96+6*(row.url.len()+row.title.len()+row.folder.len())
+        if bound > limit { return std.json.encode(rows).len() <= limit }
     }
-    move title
+    bound <= limit
 }
 
 pub fn Library.can_undo_import(lib: Library) -> bool {
@@ -103,7 +115,7 @@ pub fn bookmark_candidate(handle: u64, mut out: [u8]) -> u64 {
         if !w.draft.valid || w.draft.rows.is_empty() { return "" }
         let next = w.library.after_review(w.draft)
         // Leave room for a full 512-entry history under the 16 MiB file limit.
-        if std.json.encode(next.saved).len() > 10485760 { return "" }
+        if !bookmarks_fit(next.saved) { return "" }
         std.json.encode(next)
     }
     write_text(json,mut out)

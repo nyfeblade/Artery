@@ -1,4 +1,4 @@
-# Artery Blood 0.100.0 for macOS
+# Artery Blood 0.101.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -565,6 +565,35 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.101 verification
+
+Artery Blood 0.101.0 (build 86) speeds up the first ⌘K search in a large library. Artery allocates the bookmark rows together and reads each URL only up to its first query or fragment delimiter for display. A second `https://` inside the path now stays visible. Return uses the original saved address. When a title starts with the query, Artery checks for an exact alias and skips lower-scoring partial matches.
+
+After you [move a bookmark](#move-bookmarks), the palette can update one row if the library revision, count and URL at that position all match. It issues a new revision so earlier folder commands expire. A mismatch discards the cache. Imports and folder moves still enforce the 10 MiB bookmark budget. If an upper bound including JSON escaping cannot establish that the entries fit, Artery measures the encoded array.
+
+Run `scripts/bench-checkpoint.sh --search` with the pinned dependencies available. The [windowless harness](../tests/checkpoint_input.blood.in) opens ⌘K, types `p`, commits `roject reference 7531` in one event and presses Return. It checks the winning URL, folder and outgoing action in a Blood UI scene with 100 tabs, 512 visits and 10,000 bookmarks across 40 folders. The first key matches every bookmark title.
+
+Each cell gives **median / p95 / maximum in ms** over 198 trials. The phases are separate. Total measures each complete operation through command dispatch, so adding the phase medians can give a different value.
+
+| Operation | Build | Setup | Open ⌘K | First key | Finish query and Return | Total |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Import | 0.100.0 | 5.777 / 9.460 / 30.087 | 8.049 / 10.309 / 23.526 | 0.770 / 1.160 / 10.919 | 0.881 / 1.426 / 9.890 | 15.487 / 23.321 / 42.322 |
+| Import | 0.101.0 | 5.028 / 13.378 / 28.683 | 2.312 / 2.936 / 15.029 | 0.376 / 0.467 / 1.177 | 0.932 / 1.185 / 2.641 | 8.746 / 17.020 / 32.462 |
+| Restore | 0.100.0 | 4.365 / 6.034 / 13.900 | 8.041 / 9.160 / 14.191 | 0.635 / 0.748 / 15.439 | 0.879 / 1.029 / 16.800 | 13.952 / 18.395 / 42.698 |
+| Restore | 0.101.0 | 4.342 / 7.958 / 16.530 | 2.294 / 2.623 / 13.582 | 0.372 / 0.428 / 1.119 | 0.879 / 0.983 / 2.498 | 7.920 / 11.498 / 30.416 |
+| Move | 0.100.0 | 1.602 / 2.325 / 11.347 | 8.029 / 15.127 / 60.483 | 0.642 / 0.754 / 1.458 | 0.883 / 1.017 / 9.583 | 11.207 / 20.047 / 65.177 |
+| Move | 0.101.0 | 0.074 / 0.090 / 0.171 | 0.432 / 0.604 / 5.455 | 0.348 / 0.423 / 2.094 | 0.859 / 0.977 / 1.242 | 1.723 / 2.082 / 7.238 |
+| Reuse | 0.100.0 | 0.031 / 0.043 / 0.120 | 0.677 / 0.853 / 4.812 | 0.610 / 0.770 / 4.834 | 0.868 / 1.443 / 5.826 | 2.212 / 3.314 / 9.092 |
+| Reuse | 0.101.0 | 0.026 / 0.040 / 1.226 | 0.409 / 0.584 / 5.532 | 0.342 / 0.387 / 1.001 | 0.859 / 1.016 / 9.512 | 1.661 / 2.634 / 10.329 |
+
+Setup includes the initial UI state update. Import starts at approval of a prepared batch and waits for the profile writer. Restore starts with a fresh window model reading that saved profile. Move starts with a folder change on an indexed library, before the next autosave. Reuse repeats the search without changing any bookmark. Open and key times include scene layout. These trials exclude file selection, parsing the import file, physical input, display presentation, WebKit and network activity. A fresh index here does not imply a cold disk or process.
+
+The biggest change was filing and finding a bookmark. Its median through dispatch fell from 11.207 ms to 1.723 ms. All four totals improved at the median and p95. Outliers remain. The slowest repeat took 10.329 ms, up from 9.092 ms, and import and restore setup had higher p95 times. The fixture does not isolate the reason for those stalls.
+
+[Raw samples](results/blood-host/0.101/search.csv) came from an Apple M1 Pro with macOS 27.2.1 and Blood 0.0.25 in release mode. The same fixture ran against [0.100.0](https://github.com/nyfeblade/Artery/commit/8c7830014bf249c1ccb538b606701e89f403a53c) and this build in six groups of six processes. The order alternated between A, B, B, A, A, B and B, A, A, B, B, A. Each process used a new directory per trial, discarded two warmups and recorded eleven trials. Percentiles use nearest ranks.
+
+[Core tests](results/blood-host/0.101/core.log) cover title and alias ranking, Unicode, escaped size limits, stale commands, private isolation and mismatched caches. [Detached checks](results/blood-host/0.101/detached.log) move a bookmark while the writer still has an older revision, then verify the updated row and both saved generations. [Host linkage](results/blood-host/0.101/linkage.txt) records the executable.
 
 ## 0.100 verification
 

@@ -591,3 +591,35 @@ test "practice destinations are separate from submitting and never enter a fuzzy
         }
     }
 }
+
+test "address labels omit only the initial https scheme and the query or fragment" {
+    assert search_detail("") == ""
+    assert search_detail("https://docs.test/記事/https://other.test/例?a?b#c") == "docs.test/記事/https://other.test/例"
+    assert search_detail("http://docs.test/ø#private?x") == "http://docs.test/ø"
+    assert search_detail("https://example.test/%3F/%23") == "example.test/%3F/%23"
+    let url = "https://host.test/ガイド?private=1#more"
+    let row = link_choice(Link { title:"",url:url.clone(),folder:"工作\nÉtude\nThird" },2)
+    assert row.url == url && row.title == "host.test/ガイド"
+    assert row.detail == "工作 › Étude › Third  ·  host.test/ガイド"
+    assert !row.label.contains("private") && !row.terms.contains("private")
+}
+
+test "a title prefix still yields to an exact alias and wins against partial aliases" {
+    let search = Search {}
+    for title in ["Project plans","Project"] {
+        for terms in ["p","project","project draft","top project","notes",""] {
+            search.add(Choice { title:title.clone(),source:2,symbol:"bookmark",command:"visit",boost:9 },terms)
+        }
+    }
+    for q in ["p","pr","project","pro","ject",""] {
+        search.filter(q)
+        let expected:Vec<u64> = []
+        for i in 0..search.rows.len() {
+            let row = search.rows[i]
+            let relevance = std.num.max(fuzzy(row.label,q),alias_score(row,q)*9/10)
+            expected.push((1000-relevance-9)*(search.rows.len()+1)+i)
+        }
+        expected.sort()
+        assert search.order == expected
+    }
+}

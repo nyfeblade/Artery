@@ -57,7 +57,7 @@ test "bookmark folders open with Return, search descendants and unwind through a
     scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
     assert s.outbox.len() == 2 && !s.palette.visible() && s.outbox[0].name == "restoreFocus"
     w.draft = w.library.plan_removal()
-    assert w.move_bookmark(s.outbox[1]) && !w.move_bookmark(s.outbox[1])
+    assert w.move_bookmark(s.outbox[1],mut s.saved_cache) && !w.move_bookmark(s.outbox[1],mut s.saved_cache)
     assert !w.draft.valid && w.saved_revision == 0 && w.library.history.len() == 1
     assert w.library.saved[1].folder == "Studio\nResearch" && w.library.saved[1].url == url
     let undo = w.library.plan_removal()
@@ -75,15 +75,15 @@ test "bookmark folder moves are local to one library revision including remove a
     let change = Request { name:"moveBookmark",id:search.saved.revision,value:std.json.encode(BookmarkMove { url:item.url.clone(),folder:"Design" }) }
     assert search.saved.revision != 0
     other.prepare_index()
-    assert !other.move_bookmark(change) && other.library.saved[0].folder.is_empty()
+    assert !other.move_bookmark(change,mut s.saved_cache) && other.library.saved[0].folder.is_empty()
     w.library.saved.clear()
     w.invalidate_bookmarks()
     assert w.library.bookmark(item.clone())
     w.prepare_index()
-    assert !w.move_bookmark(change) && w.library.saved[0].folder.is_empty()
+    assert !w.move_bookmark(change,mut s.saved_cache) && w.library.saved[0].folder.is_empty()
     change.id = w.saved_revision
     change.value = std.json.encode(BookmarkMove { url:item.url.clone(),folder:"Bad\n\nName" })
-    assert !w.move_bookmark(change)
+    assert !w.move_bookmark(change,mut s.saved_cache)
     for bad in ["", "   ", "A//B", "A / / B", "../B", "A\nB", "A/", "/A"] {
         assert new_bookmark_folder("",bad).is_none()
     }
@@ -120,7 +120,7 @@ test "bookmark folders in the cached index support all levels, root moves and re
     s.palette = move p
     s.close_palette()
     assert s.saved_cache.rows.len() == 300
-    assert w.move_bookmark(req)
+    assert w.move_bookmark(req,mut s.saved_cache)
     let next = w.open_search(mut s,2)
     assert next.saved.revision != req.id && next.order.len() == 2
     assert next.result(0).detail == "299 bookmarks" && next.result(1).title == "Report 299"
@@ -185,4 +185,61 @@ test "bookmark folder queue validates the entire list before allocating a tab" {
     w.session.next = std.u64.MAX/2
     assert w.queue_bookmarks([Link { url:"https://full.test/",title:"Full" }]).is_none()
     assert w.session.tabs.len() == 2 && w.session.active == 1
+}
+
+test "refiling a bookmark replaces only its search row and retires the previous commands" {
+    let w = Window {}
+    let s = Chrome { bookmark_folders:true }
+    for i in 0..257 {
+        w.library.saved.push(Link { url:"https://saved.test/$i?hidden#detail",title:"Paper $i",folder:"Work\nInbox",imported:true })
+    }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    s.close_palette()
+    for i in [0u64,128u64,256u64] {
+        let url = "https://saved.test/$i?hidden#detail"
+        let old = w.saved_revision
+        let folder = "Field\n記録 $i"
+        let request = Request { name:"moveBookmark",id:old,value:std.json.encode(BookmarkMove { url:url.clone(),folder:folder.clone() }) }
+        w.draft = w.library.plan_removal()
+        assert w.move_bookmark(request,mut s.saved_cache)
+        let fresh = w.saved_revision
+        assert fresh != 0 && fresh != old && fresh == s.saved_cache.revision && !w.draft.valid
+        assert s.saved_cache.rows.len() == 257 && s.saved_cache.rows[256-i].url == url
+        assert s.saved_cache.rows[256-i].folder == folder && w.library.saved[i].imported
+        let stale = Request { name:"moveBookmark",id:old,value:std.json.encode(BookmarkMove { url:url.clone(),folder:"Wrong" }) }
+        assert !w.move_bookmark(stale,mut s.saved_cache)
+        assert w.saved_revision == fresh && w.library.saved[i].folder == folder
+        let indexed = w.open_search(mut s,0)
+        let rebuilt = build_search(s,w.library,false,0)
+        for q in ["","f","field","inbox","記録 $i","paper","hidden"] {
+            indexed.filter(q)
+            rebuilt.filter(q)
+            assert indexed.order == rebuilt.order
+            if q == "記録 $i" { assert indexed.result(0).url == url }
+            if q == "hidden" { assert indexed.order.is_empty() }
+        }
+        s.palette = Palette { panel:.Search,search:move indexed }
+        s.close_palette()
+    }
+}
+
+test "mismatched bookmark caches are discarded before another search" {
+    for problem in 0..3 {
+        let w = Window {}
+        let s = Chrome {}
+        for i in 0..256 {
+            w.library.saved.push(Link { url:"https://local.test/$i",title:"Note $i" })
+        }
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        s.close_palette()
+        if problem == 0 { s.saved_cache.revision = std.sync.next_unique_id() }
+        if problem == 1 { let _ = s.saved_cache.rows.try_remove(0) }
+        if problem == 2 { s.saved_cache.rows[255].url = "https://other.test/" }
+        let request = Request { name:"moveBookmark",id:w.saved_revision,
+            value:std.json.encode(BookmarkMove { url:"https://local.test/0",folder:"Work" }) }
+        assert w.move_bookmark(request,mut s.saved_cache)
+        assert w.saved_revision == 0 && s.saved_cache.revision == 0 && s.saved_cache.rows.is_empty()
+        let rebuilt = w.open_search(mut s,0)
+        assert rebuilt.saved.rows[255].url == "https://local.test/0" && rebuilt.saved.rows[255].folder == "Work"
+    }
 }

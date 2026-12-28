@@ -6,7 +6,11 @@ pub fn NativeWindow.move_bookmark(mut b:NativeWindow,r:Request) needs { Apple } 
         b.notify("Finishing bookmark changes")
         return
     }
-    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.move_bookmark(r) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        w.move_bookmark(r,mut d.state.saved_cache)
+    }
+    std.hot.box_put(b.slot,move d)
     if !changed { b.notify("Couldn’t move bookmark. Reopen Bookmarks and try again."); return }
     b.library_dirty = true
     b.library_menu_dirty = true

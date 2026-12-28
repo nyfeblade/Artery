@@ -288,7 +288,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     if search.folders && search.scope == 2 { search.folder_rows(input) }
     if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
-            let label = url.split("?")[0].split("#")[0].clone()
+            let label = address_label(url,0)
             search.rows.push(Choice {
                 source:5, title:label, url:url.clone(), symbol:"globe",
                 command:"go", hint:if search.scope == 12 { "New tab" } else { "Open here" }
@@ -323,7 +323,11 @@ pub fn Search.filter(mut search: Search, value: str) {
         let filling = row.command == "autofillExtension"
         if filling && !fill_query(q,search.scope) { continue }
         let primary = if filling && !q.is_empty() { 640u64 } else { fuzzy(row.label,q) }
-        let secondary = if q.is_empty() { 0 } else { alias_score(row,q)*9/10 }
+        // Only an exact alias (500 × 0.9) can outrank a title prefix
+        // (400). Avoid scanning every URL when many titles share a prefix.
+        let secondary = if q.is_empty() { 0u64 }
+            else if primary >= 400 && row.source != 4 { if row.terms == q { 450u64 } else { 0u64 } }
+            else { alias_score(row,q)*9/10 }
         let relevance = std.num.max(primary,secondary)
         if row.source == 4 && q.len() >= 8 { relevance = std.num.max(relevance,password_match(row,q)) }
         let bonus = if search.scope == 0 || !q.is_empty() { row.boost } else { 0 }
@@ -339,11 +343,15 @@ pub fn Search.index(search: Search, pos: u64) -> u64 {
     search.order[pos] % (search.rows.len()+search.saved.rows.len()+1)
 }
 
+// The delimiters are single-byte ASCII and always fall on UTF-8 boundaries.
+priv fn address_label(url:str,start:u64) -> str {
+    let end = start
+    while end < url.len() && url.byte(end) != 63 && url.byte(end) != 35 { end += 1 }
+    url[start..end].clone()
+}
+
 pub fn search_detail(url: str) -> str {
-    if url.is_empty() { return "" }
-    let path = url.split("?")[0].split("#")[0].clone()
-    if path.starts_with("https://") { return path.split("https://")[1].clone() }
-    path
+    address_label(url,if url.starts_with("https://") { 8 } else { 0 })
 }
 
 // The last used tab is local to this window. A pin can change position,
@@ -413,22 +421,30 @@ priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
     }
 }
 
-priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
+// Index and refile through the same path. Only the display text is
+// searchable. Opening a result always uses the original, unabridged URL.
+fn link_choice(item:Link,source:u64) -> Choice {
     let saved = source == 2
+    let clean = search_detail(item.url)
+    let title = if item.title.is_empty() { clean.clone() } else { item.title.clone() }
+    let detail = if item.folder.is_empty() { move clean } else {
+        let path = folder_label(item.folder)
+        "$path  ·  $clean"
+    }
+    let label = std.text.ascii_lower_str(title)
+    let terms = std.text.ascii_lower_str(detail)
+    Choice {
+        title:move title,label:move label,detail:move detail,terms:move terms,
+        symbol:if saved { "bookmark" } else { "clock" },
+        command:"visit",url:item.url.clone(),source,folder:item.folder.clone(),
+        hint:if saved { "Bookmark" } else { "History" },
+        boost:if saved { 9 } else { 3 }
+    }
+}
+
+priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
     for i in 0..links.len() {
-        let item = links[links.len()-1-i]
-        let clean = search_detail(item.url)
-        let label = if item.folder.is_empty() { clean.clone() } else {
-            let path = folder_label(item.folder)
-            "$path  ·  $clean"
-        }
-        search.add(Choice {
-            title: if item.title.is_empty() { clean.clone() } else { item.title.clone() }
-            symbol: if saved { "bookmark" } else { "clock" }
-            command: "visit", url: item.url.clone(), detail: label.clone(), source, folder:item.folder.clone()
-            hint: if saved { "Bookmark" } else { "History" }
-            boost: if saved { 9 } else { 3 }
-        },label)
+        search.rows.push(link_choice(links[links.len()-1-i],source))
     }
 }
 
@@ -436,7 +452,7 @@ priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
 // titles, visits, recency and commands always come from the live window.
 pub fn Window.prepare_index(mut w: Window) {
     if w.library.saved.len() >= 256 && w.saved_index.is_empty() {
-        let indexed = Search {}
+        let indexed = Search { rows:Vec.with_capacity<Choice>(w.library.saved.len()) }
         add_links(mut indexed,w.library.saved,2)
         w.saved_index = move indexed.rows
     }

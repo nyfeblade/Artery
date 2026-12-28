@@ -12,6 +12,27 @@ priv fn project_bench_tab(b:NativeWindow) needs { ui.WindowHost } {
         PaneState { tint:0,https:true },[])
 }
 
+priv fn input_model(move w:Window) -> NativeWindow needs { Apple } {
+    let state = Chrome { bookmark_folders:true }
+    let slot = std.hot.box_new(Desktop {
+        shell:ui.Window.headless(.Light),scene:ui.Scene.open<Intent>(512,1024.0,640.0),state:move state
+    })
+    let owner = Apple.make(Apple.array())
+    let handle = std.hot.box_new(move w)
+    NativeWindow { slot,handle,window:owner,root:owner,editor:owner,config:owner,themes:owner,
+        target:Apple.array(),keys:[],menu:owner,menus:NativeMenus { browse:owner,library:owner,library_item:owner,tabs:owner,tabs_item:owner },
+        active:100,temporary:false,icon_jobs:owner,files:Transfers { inbox:owner },divider:Divider { view:owner,grip:owner } }
+}
+
+priv fn finish_input(move b:NativeWindow) needs { Apple,ui.WindowHost,objc.BlockRuntime } {
+    b.dormant.clear()
+    assert b.demo_store.close()
+    for page in move b.pages { page.retire() }
+    std.hot.box_drop<Window>(b.handle)
+    close_desktop(b.slot)
+    Apple.release(b.window)
+}
+
 // Measure one key behind a due save. A retained array stands in for native
 // controls. There is no NSWindow, website, event tap or real profile here.
 priv fn bench_input(count:u64,requests:std.sync.Channel<SaveJob>,results:std.sync.Channel<SaveJob>)
@@ -39,16 +60,9 @@ priv fn bench_input(count:u64,requests:std.sync.Channel<SaveJob>,results:std.syn
     }
     for i in 0..512 { w.library.history.push(Link { url:"https://history.test/$i",title:"Article $i" }) }
     assert w.library.valid() && w.session.valid()
-    let state = Chrome { bookmark_folders:true }
-    let slot = std.hot.box_new(Desktop {
-        shell:ui.Window.headless(.Light),scene:ui.Scene.open<Intent>(512,1024.0,640.0),state:move state
-    })
-    let owner = Apple.make(Apple.array())
-    defer Apple.release(owner)
-    let handle = std.hot.box_new(move w)
-    let b = NativeWindow { slot,handle,window:owner,root:owner,editor:owner,config:owner,themes:owner,
-        target:Apple.array(),keys:[],menu:owner,menus:NativeMenus { browse:owner,library:owner,library_item:owner,tabs:owner,tabs_item:owner },
-        active:100,temporary:false,icon_jobs:owner,files:Transfers { inbox:owner },divider:Divider { view:owner,grip:owner } }
+    let b = input_model(move w)
+    let slot = b.slot
+    let handle = b.handle
     let start = Apple.clock(8)
     for n in 0..36 {
         let pool = Apple.pool()
@@ -104,11 +118,7 @@ priv fn bench_input(count:u64,requests:std.sync.Channel<SaveJob>,results:std.syn
     }
     let _ = p.checkpoint(mut b,start+37000000000,true,requests,results)
     assert p.fd < 0 && p.warning.is_empty()
-    b.dormant.clear()
-    assert b.demo_store.close()
-    for page in move b.pages { page.retire() }
-    std.hot.box_drop<Window>(handle)
-    close_desktop(slot)
+    finish_input(move b)
     let check = restore([])
     let again = open_profile("synthetic-$count",mut check)
     assert again.fd >= 0 && again.recovery == 0 && again.links.primary.data == again.links.mirror.data
@@ -121,7 +131,91 @@ priv fn bench_input(count:u64,requests:std.sync.Channel<SaveJob>,results:std.syn
     assert Archive.release(again.fd) == 0
 }
 
-pub fn main() needs { std.sys.Stdio } {
+// Time through scene layout and command dispatch. Use the same query for
+// the first open after import, after restore, after filing and on reuse.
+priv fn measure_search(b:NativeWindow,kind:str,n:u64,start:u64,folder:str)
+    needs { Apple,ui.WindowHost,std.sys.Stdio } {
+    project_bench_tab(b)
+    let a = Apple.clock(8)
+    show_palette(b.slot,b.handle,0)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    let opened = Apple.clock(8)
+    d.scene.input_with(mut d.state,.Commit { text:"p" },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    let key = Apple.clock(8)
+    d.scene.input_with(mut d.state,.Commit { text:"roject reference 7531" },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    let url = "https://saved.test/research/entry-7531"
+    assert d.state.palette.row(0).url == url && d.state.palette.row(0).folder == folder
+    d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    let dispatched = Apple.clock(8)
+    assert !d.state.palette.visible() && d.state.outbox.len() == 2 && d.state.outbox[0].name == "restoreFocus"
+    assert d.state.outbox[1].name == "visit" && d.state.outbox[1].value == url
+    d.state.outbox.clear()
+    std.hot.box_put(b.slot,move d)
+    if n >= 2 {
+        std.sys.Stdio.eprintln("$kind $n ${a-start} ${opened-a} ${key-opened} ${dispatched-key} ${dispatched-start}")
+    }
+}
+
+priv fn bench_search(n:u64,input:std.sync.Channel<SaveJob>,output:std.sync.Channel<SaveJob>)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let pool = Apple.pool()
+    defer Apple.drain(pool)
+    let path = "library-$n"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && !p.links.primary.exists
+    for id in 1..101 {
+        if id > 1 { assert w.session.open(false) == id }
+        assert w.session.update(id,"https://doc$id.test/notes/$id","Document $id")
+    }
+    for i in 0..512 { w.library.history.push(Link { url:"https://history.test/$i",title:"Article $i" }) }
+    let batch = BookmarkBatch {}
+    for i in 0..10000 {
+        let group = i%40
+        batch.links.push(Link { url:"https://saved.test/research/entry-$i",title:"Project reference $i",folder:"Work\nFolder $group" })
+    }
+    w.draft = w.library.plan_import(batch)
+    assert w.draft.valid && w.draft.rows.len() == 10000
+    let b = input_model(move w)
+    b.books.phase = .Approved
+    let approved = Apple.clock(8)
+    let _ = p.checkpoint(mut b,approved,false,input,output)
+    assert p.pending
+    let reply = output.recv() catch { std.sync.ChannelClosed { .. } => { assert false; return } }
+    assert output.send(move reply) is .Ok(_)
+    let _ = p.checkpoint(mut b,Apple.clock(8),false,input,output)
+    assert !p.pending && p.warning.is_empty()
+    measure_search(b,"import",n,approved,"Work\nFolder 11")
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    assert p.fd < 0 && p.warning.is_empty()
+    finish_input(move b)
+
+    let start = Apple.clock(8)
+    let model = restore([])
+    let again = open_profile(path,mut model)
+    assert again.fd >= 0 && again.recovery == 0 && model.session.active == 100
+    assert model.library.saved.len() == 10000 && model.library.history.len() == 512
+    let restored = input_model(move model)
+    measure_search(restored,"restore",n,start,"Work\nFolder 11")
+    let token = std.hot.with_box<Window,u64>(restored.handle) { current => current.saved_revision }
+    let request = Request { name:"moveBookmark",id:token,value:std.json.encode(BookmarkMove {
+        url:"https://saved.test/research/entry-7531",folder:"Filed\nDesign"
+    }) }
+    let edit = Apple.clock(8)
+    restored.move_bookmark(request)
+    assert restored.library_dirty
+    measure_search(restored,"move",n,edit,"Filed\nDesign")
+    measure_search(restored,"reuse",n,Apple.clock(8),"Filed\nDesign")
+    let _ = again.checkpoint(mut restored,Apple.clock(8),true,input,output)
+    assert again.fd < 0 && again.warning.is_empty()
+    finish_input(move restored)
+}
+
+pub fn main() needs { std.sys.Stdio,std.sys.Env } {
+    let mode = std.sys.Env.arg(0) ?? ""
     provide { std.Unsafe } {
         provide { Apple,Archive,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime,std.tasks.PoolTasks } {
             let pool = Apple.pool()
@@ -131,9 +225,14 @@ pub fn main() needs { std.sys.Stdio } {
             let results = std.sync.Channel.new<SaveJob>(1)
             scope {
                 let writer = fork { write_loop(requests,results) }
-                std.sys.Stdio.eprintln("bookmarks sample dispatch_ns key_ready_ns selected_ns acknowledged_ns")
-                bench_input(0,requests,results)
-                bench_input(10000,requests,results)
+                if mode == "--search" {
+                    std.sys.Stdio.eprintln("operation sample setup_ns open_ns first_key_ns remaining_ns total_ns")
+                    for n in 0..13 { bench_search(n,requests,results) }
+                } else {
+                    std.sys.Stdio.eprintln("bookmarks sample dispatch_ns key_ready_ns selected_ns acknowledged_ns")
+                    bench_input(0,requests,results)
+                    bench_input(10000,requests,results)
+                }
                 std.sync.Channel.close(requests)
                 std.tasks.Task.join_ok(move writer)
             }

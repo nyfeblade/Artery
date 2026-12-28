@@ -133,3 +133,17 @@ test "a cached library stays equivalent through query edits, categories and book
     changed.filter("reading group")
     assert changed.order.is_empty()
 }
+
+test "bookmark size guard follows exact JSON at the limit including escaped characters" {
+    let rows:Vec<Link> = []
+    assert !fits_bookmark_budget(rows,1) && fits_bookmark_budget(rows,2)
+    for flag in [true,false] {
+        rows.push(Link { title:"Guide · \"筆記\" \\ \t",url:"https://test.example/path?one=1#end",
+            folder:"Notes\nDesign / \"Links\"",imported:flag })
+        let size = std.json.encode(rows).len()
+        assert fits_bookmark_budget(rows,size) && !fits_bookmark_budget(rows,size-1)
+        assert bookmarks_fit(rows)
+        let syntax = Link { title:"",url:"",folder:"",imported:flag }
+        assert std.json.encode(syntax).len()+1 <= 96
+    }
+}
