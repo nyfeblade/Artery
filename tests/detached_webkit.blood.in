@@ -806,7 +806,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
 }
 
 priv fn check_profiles(root:str)
-    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    needs { Apple,Archive,BookmarkHTML,BookmarkValues,std.Unsafe,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let base = "$root/people"
     let first = restore([])
     let old = open_profile(base,mut first)
@@ -840,7 +840,26 @@ priv fn check_profiles(root:str)
     a.show_profiles(directory)
     b.show_profiles(directory)
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.person == 2 && d.state.profiles[1] == "Studio" }
-    a.library_dirty = true
+    let request = std.hot.with_box_mut<Window,Request>(a.handle) { mut w =>
+        let state = Chrome { bookmark_folders:true }
+        let search = w.open_search(mut state,2)
+        let change = BookmarkMove { url:search.result(0).url.clone(),folder:"Studio & Co.\nResearch" }
+        Request { name:"moveBookmark",id:search.saved.revision,value:std.json.encode(change) }
+    }
+    a.library_menu_dirty = false
+    a.temporary = true
+    a.act(request)
+    a.temporary = false
+    for phase in [BookPhase.Approved,BookPhase.Writing] {
+        a.books.phase = phase
+        a.act(request)
+    }
+    assert !a.library_dirty && !a.library_menu_dirty
+    a.books.phase = .Idle
+    a.act(request)
+    assert a.library_dirty && a.library_menu_dirty && a.notice == "Bookmark moved"
+    b.act(request)
+    assert !b.library_dirty
     b.library_dirty = true
     b.search_engine = 1
     let input = std.sync.Channel.new<SaveJob>(1)
@@ -877,6 +896,12 @@ priv fn check_profiles(root:str)
     assert x.session.tabs[0].pinned && x.session.tabs[0].url == "https://one.test/"
     assert !y.session.tabs[0].pinned && y.session.tabs[0].url == "https://two.test/"
     assert x.library.saved.len() == 1 && x.library.history.is_empty()
+    assert x.library.saved[0].folder == "Studio & Co.\nResearch"
+    let html = render_bookmarks(x.library.saved)
+    let .Some(batch) = parse_bookmarks(std.bytes.of_str(html)) else { assert false; return }
+    assert batch.links.len() == 1 && batch.links[0].folder == x.library.saved[0].folder
+    assert batch.links[0].url == "https://one.test/old" && batch.links[0].title == "Original"
+    std.sys.Stdio.eprintln("PASS bookmark folder moves rejected private, busy and foreign requests and survived profile reopen and HTML round trip")
     assert y.library.saved.is_empty() && y.library.history.len() == 1
     assert Archive.release(p1.fd) == 0 && Archive.release(p2.fd) == 0
     reopened.close()
@@ -1819,7 +1844,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0
     assert root.starts_with("/") && root.ends_with("/rules") && port > 1023 && port <= 65535
     provide { std.Unsafe } {
-        provide { Apple,Archive,LoadCheck,LinkCheck,InputCheck,ImeCheck,PaletteInput,FileReply,Policy,SystemSessions,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
+        provide { Apple,Archive,BookmarkHTML,BookmarkValues,LoadCheck,LinkCheck,InputCheck,ImeCheck,PaletteInput,FileReply,Policy,SystemSessions,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
             let app = Apple.app(Apple.application_class())
@@ -1926,6 +1951,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_quotes(app,loop_ref,local)
             check_keys(app,loop_ref,local)
             check_background_tabs(app,loop_ref,local)
+            check_bookmark_queue(app,loop_ref,local)
             check_links_batch(app,loop_ref,local,list,profiles)
             check_startup(app,loop_ref,local,store,list,profiles)
             if register_extension_target() {

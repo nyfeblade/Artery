@@ -1,0 +1,57 @@
+namespace artery
+extern service BenchClock {
+    fn now(code:u32) -> u64 = "clock_gettime_nsec_np"
+}
+
+fn measure(tabs:u64,groups:u64) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    for i in 0..tabs {
+        let id = if i == 0 { w.session.active } else { w.session.open(false) }
+        assert w.session.update(id,"https://notes.test/$i","Open document $i")
+    }
+    assert w.session.tabs.len() == tabs
+    for i in 0..10000 {
+        let n = i % groups
+        w.library.saved.push(Link { title:"Journal $i",url:"https://doc.test/$i",folder:"Studio $n\nResearch" })
+    }
+    let s = Chrome { bookmark_folders:true,session:w.session.clone() }
+    let open:Vec<u64> = []
+    let query:Vec<u64> = []
+    let filing:Vec<u64> = []
+    let typing:Vec<u64> = []
+    // Five warmups build and exercise the per-library index. Keep the
+    // snapshot in the actual palette so close_palette returns its cache.
+    for k in 0..106 {
+        let start = BenchClock.now(8)
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+        let a = BenchClock.now(8)
+        assert s.palette.count() == groups && s.palette.search.saved.rows.len() == 10000
+        s.palette.search.filter("journal 9999")
+        let b = BenchClock.now(8)
+        assert s.palette.row(0).title == "Journal 9999"
+        s.palette.file_bookmark()
+        let c = BenchClock.now(8)
+        s.palette.search.filter("Studio 3")
+        let d = BenchClock.now(8)
+        assert s.palette.count() > 0 && s.palette.row(0).command == "enterFolder"
+        if k >= 5 {
+            open.push(a-start)
+            query.push(b-a)
+            filing.push(c-b)
+            typing.push(d-c)
+        }
+        s.close_palette()
+    }
+    open.sort()
+    query.sort()
+    filing.sort()
+    typing.sort()
+    std.sys.Stdio.eprintln("$tabs $groups ${open[50]} ${open[95]} ${query[50]} ${query[95]} ${filing[50]} ${filing[95]} ${typing[50]} ${typing[95]}")
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    provide { BenchClock } {
+        measure(100,40)
+        measure(100,10000)
+    }
+}

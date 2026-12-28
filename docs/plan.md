@@ -144,6 +144,8 @@ Version 0.86.0 adds [Clear Browser Cache](blood-host.md#clear-browser-cache) to 
 
 Version 0.87.0 adds [local profiles](blood-host.md#browser-profiles), a sidebar bookmark entry and typed navigation that preserves pins. The [offscreen checks](blood-host.md#087-verification) cover separate stores, bookmark controls, profile saves and the offline login trial. Verify simultaneous profile windows, foreground switching and restart with disposable sites. Keep real accounts out of the [Keychain trial](sign-in.md#data-protection-keychain-trial).
 
+Version 0.88.0 adds [bookmark folders](blood-host.md#bookmark-folders) and queues up to 100 bookmarks without switching away. The [windowless checks](blood-host.md#088-verification) cover navigation, profile persistence, HTML exchange and lazy requests. Verify focus, VoiceOver and the full native menu flow with disposable bookmarks during an approved foreground pass.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

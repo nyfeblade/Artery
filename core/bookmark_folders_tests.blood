@@ -1,0 +1,186 @@
+namespace artery
+
+test "bookmark folders open with Return, search descendants and unwind through actions" {
+    let w = restore([])
+    let url = "https://guide.test/handbook?section=1#intro"
+    assert w.library.bookmark(Link { title:"Home",url:"https://home.test/" })
+    assert w.library.bookmark(Link { title:"Guide",url:url.clone(),folder:"R&D / Notes\n日本語",imported:true })
+    assert w.library.bookmark(Link { title:"Guide outside",url:"https://other.test/",folder:"R&D / Notes 2" })
+    assert w.library.bookmark(Link { title:"Ideas",url:"https://ideas.test/",folder:"R&D / Notes" })
+    assert w.library.record(Link { title:"Guide history",url:"https://history.test/" })
+    let s = Chrome { session:w.session.clone(),bookmark_folders:true,search_engine:.Some(0) }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.count() == 3 && s.palette.row(0).detail == "2 bookmarks"
+    assert s.palette.row(2).title == "Home"
+    s.palette.search.filter("Notes 2")
+    assert s.palette.row(0).command == "enterFolder" && s.palette.row(0).title == "R&D / Notes 2"
+    assert s.palette.count() == 2 && s.palette.row(1).title == "Guide outside"
+    s.palette.search.filter("")
+    s.palette.more()
+    assert s.palette.actions.is_empty() && !s.palette.quick_action(.NewTab)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.search.folder == "R&D / Notes" && s.palette.count() == 2
+    assert s.palette.row(0).title == "日本語"
+    scene.input_with(mut s,.Commit { text:"guide" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).url == url
+    s.palette.more()
+    s.palette.query.set("folder")
+    s.palette.filter_actions()
+    assert s.palette.count() == 1 && s.palette.row(0).command == "fileBookmark"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    assert s.palette.search.scope == 19 && s.palette.search.folder.is_empty()
+    assert s.palette.row(0).command == "moveBookmark" && s.palette.row(0).folder.is_empty()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:2 } },draw_chrome,on_intent)
+    assert s.palette.search.folder == "R&D / Notes 2" && s.outbox.is_empty()
+    for _ in 0..2 { ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Escape },draw_chrome,on_intent) }
+    assert s.palette.search.filing.url.is_empty() && s.palette.search.folder == "R&D / Notes"
+    assert s.palette.query.value == "guide" && s.palette.row(0).url == url && s.outbox.is_empty()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = ui.key("window").child("palette").child("position").child("panel").child("footer").child("file")
+    let .Some(box) = scene.rect_of(key) else { assert false; return }
+    let x = box.x+box.w/2.0
+    let y = box.y+box.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.search.scope == 19
+    scene.input_with(mut s,.Commit { text:"Studio / Research" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).detail == "Studio › Research"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && !s.palette.visible() && s.outbox[0].name == "restoreFocus"
+    w.draft = w.library.plan_removal()
+    assert w.move_bookmark(s.outbox[1]) && !w.move_bookmark(s.outbox[1])
+    assert !w.draft.valid && w.saved_revision == 0 && w.library.history.len() == 1
+    assert w.library.saved[1].folder == "Studio\nResearch" && w.library.saved[1].url == url
+    let undo = w.library.plan_removal()
+    assert undo.rows.len() == 1 && undo.rows[0].title == "Guide" && undo.rows[0].folder == "Studio\nResearch"
+    scene.close()
+}
+
+test "bookmark folder moves are local to one library revision including remove and readd" {
+    let s = Chrome { bookmark_folders:true }
+    let w = Window {}
+    let other = Window {}
+    let item = Link { title:"Doc",url:"https://example.test/" }
+    assert w.library.bookmark(item.clone()) && other.library.bookmark(item.clone())
+    let search = w.open_search(mut s,2)
+    let change = Request { name:"moveBookmark",id:search.saved.revision,value:std.json.encode(BookmarkMove { url:item.url.clone(),folder:"Design" }) }
+    assert search.saved.revision != 0
+    other.prepare_index()
+    assert !other.move_bookmark(change) && other.library.saved[0].folder.is_empty()
+    w.library.saved.clear()
+    w.invalidate_bookmarks()
+    assert w.library.bookmark(item.clone())
+    w.prepare_index()
+    assert !w.move_bookmark(change) && w.library.saved[0].folder.is_empty()
+    change.id = w.saved_revision
+    change.value = std.json.encode(BookmarkMove { url:item.url.clone(),folder:"Bad\n\nName" })
+    assert !w.move_bookmark(change)
+    for bad in ["", "   ", "A//B", "A / / B", "../B", "A\nB", "A/", "/A"] {
+        assert new_bookmark_folder("",bad).is_none()
+    }
+    s.private_mode = true
+    let hidden = w.open_search(mut s,2)
+    assert hidden.order.is_empty() && !hidden.folders && hidden.saved.revision == 0
+}
+
+test "bookmark folders in the cached index support all levels, root moves and repeated searches" {
+    let path = ""
+    for _ in 0..32 { path = folder_prefix(path); path.push("Nested") }
+    assert valid_bookmark_folder(path) && new_bookmark_folder(path,"One more").is_none()
+    let w = Window {}
+    let s = Chrome { bookmark_folders:true }
+    for i in 0..300 { w.library.saved.push(Link { title:"Report $i",url:"https://report.test/$i",folder:path.clone() }) }
+    let p = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    for _ in 0..32 {
+        assert p.count() == 1 && p.row(0).detail == "300 bookmarks"
+        let row = p.row(0)
+        p.descend_to(2,"",row.folder)
+    }
+    assert p.count() == 300 && p.row(0).title == "Report 299"
+    p.file_bookmark()
+    assert p.row(0).folder.is_empty() && p.row(0).command == "moveBookmark"
+    let req = Request { name:"moveBookmark",id:p.search.saved.revision,value:std.json.encode(BookmarkMove { url:p.search.filing.url.clone(),folder:"" }) }
+    for _ in 0..33 { assert p.ascend() }
+    assert p.search.folder.is_empty() && p.parents.is_empty()
+    for query in ["Report 299","", "report 299", "", ""] {
+        p.search.filter(query)
+        assert p.count() == 1
+        if query.is_empty() { assert p.row(0).command == "enterFolder" }
+        else { assert p.row(0).command == "visit" && p.row(0).title == "Report 299" }
+    }
+    s.palette = move p
+    s.close_palette()
+    assert s.saved_cache.rows.len() == 300
+    assert w.move_bookmark(req)
+    let next = w.open_search(mut s,2)
+    assert next.saved.revision != req.id && next.order.len() == 2
+    assert next.result(0).detail == "299 bookmarks" && next.result(1).title == "Report 299"
+}
+
+test "bookmark folder queues require current source, skip open tabs and stop at the batch limit" {
+    let w = restore([])
+    assert w.session.update(1,"https://pinned.test/","Keep")
+    w.session.pin(1)
+    let other = w.session.open(true)
+    assert w.session.update(other,"https://example.test/1","Second")
+    for i in 0..100 {
+        let url = if i == 0 { "https://pinned.test/" } else { "https://example.test/$i" }
+        assert w.library.bookmark(Link { title:"Doc $i",url,folder:if i%2 == 0 { "Work" } else { "Work\nReader" } })
+    }
+    let s = Chrome { bookmark_folders:true,session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert !s.palette.quick_action(.NewTab) && !s.palette.quick_action(.Beside)
+    s.palette.more()
+    assert s.palette.count() == 2 && s.palette.row(1).command == "queueFolder"
+    s.palette.query.set("open")
+    s.palette.filter_actions()
+    assert !s.palette.quick_action(.Background)
+    s.palette.close_actions()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true,shift:true } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "queueFolder"
+    scene.close()
+    let req = s.outbox[1]
+    assert w.folder_batch(other,req).is_empty()
+    assert w.session.select(other) == other && w.folder_batch(other,req).is_empty()
+    assert w.session.select(1) == 1
+    let batch = w.folder_batch(1,req)
+    assert batch.len() == 100 && batch[0].title == "Doc 99"
+    assert w.queue_bookmarks(batch) == .Some(98) && w.queue_bookmarks(batch) == .Some(0)
+    assert w.total_tabs() == 100 && w.session.active == 1 && w.session.tabs[0].pinned
+    assert w.session.tabs[2].title == "Doc 99" && w.session.tabs[99].url == "https://example.test/2"
+    assert w.library.history.is_empty() && w.library.saved.len() == 100
+    assert w.library.bookmark(Link { title:"Extra",url:"https://extra.test/",folder:"Work" })
+    w.invalidate_bookmarks()
+    assert w.folder_batch(1,req).is_empty()
+    let q = w.open_search(mut s,2)
+    assert q.order.len() == 1 && !q.can_queue_folder(q.result(0))
+    let forged = req.clone()
+    forged.id = q.saved.revision
+    assert w.folder_batch(1,forged).is_empty()
+}
+
+test "bookmark folder queue validates the entire list before allocating a tab" {
+    let w = restore([])
+    let page = Link { url:"https://ok.test/page?x=1",title:"A" }
+    let batch:Vec<Link> = [page.clone(),Link { url:"file:///not-a-page",title:"Bad" }]
+    let revision = w.tabs_revision
+    assert w.queue_bookmarks(batch).is_none()
+    assert w.session.tabs.len() == 1 && w.tabs_revision == revision
+    let repeated:Vec<Link> = [page.clone(),page.clone()]
+    assert w.queue_bookmarks(repeated) == .Some(1)
+    w.session.next = std.u64.MAX/2
+    assert w.queue_bookmarks([Link { url:"https://full.test/",title:"Full" }]).is_none()
+    assert w.session.tabs.len() == 2 && w.session.active == 1
+}

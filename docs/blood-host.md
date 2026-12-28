@@ -1,4 +1,4 @@
-# Artery Blood 0.87.0 for macOS
+# Artery Blood 0.88.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Bookmark folders
+
+Click **Bookmarks** or press **⌥⌘B**. Open a folder with Return. Escape returns to the previous list and selection. Typing finds folders at this level and pages anywhere underneath it. At the top level, search covers the whole profile. [See the folder list](results/blood-host/0.88/folders.png).
+
+- **File a page.** Select a bookmark and click **Move…**. You can also find a bookmark in **⌘K**, press **⌘K** again and choose **Move to Folder…**.
+- **Choose a destination.** Enter an existing folder and select **Move here**. Choose **Move here** at the top level to take a page out of its folder. To create a path, type `Studio / Research` and select **Create and move**. [See the move picker](results/blood-host/0.88/move.png).
+- **Queue a project.** Select a folder and press **⇧⌘Return** or choose **Queue Folder**. Artery adds background tabs for its pages and subfolders, skipping matching addresses already open in the current workspace. Your current tab stays active. Select a queued tab to load it. Type `queued` in **⌘K** to see waiting tabs.
+
+Queue Folder is available for folders of up to 100 saved pages including subfolders. For larger collections, open a smaller subfolder or queue individual pages. Folders belong to bookmarks and disappear when the last page leaves. The existing library supports up to 32 levels and 1,024 UTF-8 bytes per folder path. A slash in an imported name remains part of that name. Select that folder directly to file a page there. Moving an imported bookmark keeps it in its [import batch](#move-bookmarks) for undo.
 
 ## Browser profiles
 
@@ -470,6 +480,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.88 verification
+
+Artery Blood 0.88.0 (build 73) adds [bookmark folders](#bookmark-folders) and Queue Folder. The [folder list](results/blood-host/0.88/folders.png) and [move picker](results/blood-host/0.88/move.png) are headless Blood UI renders with synthetic bookmarks. Foreground window focus and VoiceOver still need a separate check.
+
+- [Core checks](results/blood-host/0.88/core.log) cover nested folders, cancellation, moves, stale requests, private windows, imported names, cached results and batch limits. [Host linkage](results/blood-host/0.88/linkage.txt) records the local ad hoc build.
+- [Detached checks](results/blood-host/0.88/detached.log) moved a bookmark, reopened two profiles and round-tripped a folder through HTML. The queue test skipped a pin and staged two tabs. The loopback server recorded one request for the selected page and none for the other page or pin.
+- [Search timings](results/blood-host/0.88/search.txt) measure only the in-memory search model in a release build on an Apple M1 Pro with macOS 27.2.1 and Blood 0.0.25. With 100 synthetic tabs and 10,000 bookmarks under 40 top-level folders, the median warm open took 0.27 ms and a title search took 0.63 ms. With 10,000 top-level folders those medians were 0.70 ms and 1.00 ms. Each case uses five warmups and 101 measurements. Run `scripts/bench-workspace-search.sh --folders` to repeat. These numbers exclude initial indexing, rendering, input dispatch, disk access and WebKit.
 
 ## 0.87 verification
 

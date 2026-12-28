@@ -8,6 +8,7 @@ pub fn scope_name(scope: u64) -> str {
         16 => "Profiles",
         17 => "New Profile",
         18 => "Rename Profile",
+        19 => "Move Bookmark",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -25,6 +26,7 @@ pub struct Choice {
     id: u64 = 0
     url: str = ""
     home_url: str = ""
+    folder: str = ""
     workspace: u64 = 0
     detail: str = ""
     hint: str = ""
@@ -44,6 +46,9 @@ pub struct SavedRows {
 }
 
 pub struct Search {
+    folders:bool = false
+    folder:str = ""
+    filing:BookmarkFiling = BookmarkFiling {}
     profile_names:Vec<str> = []
     person:u64 = 0
     saved: SavedRows = SavedRows {}
@@ -228,13 +233,18 @@ pub fn Search.filter(mut search: Search, value: str) {
     if search.scope >= 16 && search.scope <= 18 { search.filter_profiles(input); return }
     while !search.rows.is_empty() {
         let source = search.rows[search.rows.len()-1].source
-        if source != 5 && source != 7 { break }
+        if source != 5 && source != 7 && source != 9 { break }
         let _ = search.rows.try_remove(search.rows.len()-1)
     }
     search.logins = false
     search.queued = false
     search.showing_closed = false
     search.web = search.scope == 0 && search.engine.is_some() && input.starts_with("?")
+    if search.scope == 19 || (search.folders && search.scope == 2 && input.is_empty()) {
+        search.previous = ""
+        if search.folders { search.folder_rows(input) }
+        return
+    }
     if search.web || search.scope == 14 {
         search.previous = ""
         if search.engine is .Some(id) { search.engines(input,id) }
@@ -255,6 +265,9 @@ pub fn Search.filter(mut search: Search, value: str) {
         return
     }
     let candidates = search.rows.len()+search.saved.rows.len()
+    // Folder hits use the same zero-penalty prefix as direct addresses.
+    // Append after the candidate boundary so they never enter missed[].
+    if search.folders && search.scope == 2 { search.folder_rows(input) }
     if (search.scope == 0 || search.scope == 12) && !q.is_empty() {
         if target(value) is .Address { url } {
             let label = url.split("?")[0].split("#")[0].clone()
@@ -269,6 +282,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     // Extending a query cannot turn a failed substring or subsequence
     // into a match. Always rescore commands because multiword aliases
     // use a different rule, and start over on edits or category changes.
+    let prefix = folder_prefix(search.folder)
     let narrowing = search.previous_scope == search.scope && !search.previous.is_empty() &&
         q.starts_with(search.previous)
     search.previous_scope = search.scope
@@ -283,6 +297,7 @@ pub fn Search.filter(mut search: Search, value: str) {
         if search.scope == 12 {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
+        if search.scope == 2 && !prefix.is_empty() && row.folder != search.folder && !row.folder.starts_with(prefix) { continue }
         if narrowing && row.source != 4 && search.missed[i] { continue }
         // Submitting a form requires the exact command, never a fuzzy match.
         if row.command == "practiceLogin" && q != "demo login" { continue }
@@ -379,7 +394,7 @@ priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
         search.add(Choice {
             title: if item.title.is_empty() { clean.clone() } else { item.title.clone() }
             symbol: if saved { "bookmark" } else { "clock" }
-            command: "visit", url: item.url.clone(), detail: label.clone(), source
+            command: "visit", url: item.url.clone(), detail: label.clone(), source, folder:item.folder.clone()
             hint: if saved { "Bookmark" } else { "History" }
             boost: if saved { 9 } else { 3 }
         },label)
@@ -393,6 +408,9 @@ pub fn Window.prepare_index(mut w: Window) {
         let indexed = Search {}
         add_links(mut indexed,w.library.saved,2)
         w.saved_index = move indexed.rows
+    }
+    // Small libraries also need a token for delayed folder operations.
+    if w.saved_revision == 0 && !w.library.saved.is_empty() {
         w.saved_revision = std.sync.next_unique_id()
         if w.saved_revision == 0 { w.saved_revision = std.sync.next_unique_id() }
     }
@@ -779,6 +797,8 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if lib.can_undo_import() {
             search.command(Choice { title:"Undo Last Bookmark Import…",command:"undoBookmarks",symbol:"arrow.uturn.backward" },"remove imported saved pages")
         }
+        search.folders = s.bookmark_folders && !s.sign_in
+        search.saved.revision = saved.revision
         if saved.rows.is_empty() { add_links(mut search,lib.saved,2) }
         else {
             search.saved_at = search.rows.len()

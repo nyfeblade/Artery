@@ -1,0 +1,175 @@
+namespace artery
+
+// Folder identity is the stored path. Neither a displayed breadcrumb nor
+// a slash in an imported name is a safe way to reconstruct it.
+pub struct BookmarkFiling {
+    url:str = ""
+    title:str = ""
+    origin:str = ""
+}
+
+@derive(std.Json)
+pub struct BookmarkMove {
+    url:str
+    folder:str
+}
+
+pub fn folder_prefix(path:str) -> str {
+    if path.is_empty() { "" } else { "$path\n" }
+}
+
+pub fn new_bookmark_folder(parent:str,input:str) -> Option<str> {
+    if input.is_empty() || input.len() > 1024 { return .None }
+    for c in input.chars() {
+        if c < 32 || c == 127 || (c >= 8232 && c <= 8238) || (c >= 8294 && c <= 8297) { return .None }
+    }
+    let path = parent.clone()
+    for part in input.split("/") {
+        let name = part.trim()
+        if name.is_empty() || name == "." || name == ".." { return .None }
+        if !path.is_empty() { path.push("\n") }
+        path.push(name)
+    }
+    if !valid_bookmark_folder(path) { return .None }
+    .Some(move path)
+}
+
+pub fn Window.move_bookmark(mut w:Window,request:Request) -> bool {
+    if request.name != "moveBookmark" || request.id == 0 || request.id != w.saved_revision || request.value.len() > 32768 { return false }
+    let change = std.json.decode_bytes<BookmarkMove>(std.bytes.of_str(request.value)) catch { std.json.Bad { .. } => { return false } }
+    if !valid_bookmark_folder(change.folder) { return false }
+    let .Some(i) = link_index(w.library.saved,change.url) else { return false }
+    if w.library.saved[i].folder == change.folder { return false }
+    // Keep the original title, exact URL, import membership and ordering.
+    // Reserve the same history headroom as import, including JSON escaping.
+    let old = w.library.saved[i].folder.clone()
+    w.library.saved[i].folder = move change.folder
+    if w.library.saved.len() > 256 && std.json.encode(w.library.saved).len() > 10485760 {
+        w.library.saved[i].folder = move old
+        return false
+    }
+    w.invalidate_bookmarks()
+    true
+}
+
+// Only project the immediate children. A 32-deep import must not expand
+// into 32 copies of every entry. These rows never enter the bookmark cache.
+priv fn Search.folder_row(mut search:Search,move row:Choice) {
+    row.source = 9
+    search.order.push(search.rows.len()+search.saved.rows.len())
+    search.rows.push(move row)
+}
+
+pub fn Search.folder_rows(mut search:Search,input:str) {
+    let moving = search.scope == 19
+    if moving && (search.filing.url.is_empty() || search.saved.revision == 0) { return }
+    let prefix = folder_prefix(search.folder)
+    let positions = Map.new<str,u64>()
+    let names:Vec<str> = []
+    let counts:Vec<u64> = []
+    let pages:Vec<u64> = []
+    let query = std.text.ascii_lower_str(input)
+    for i in 0..search.rows.len()+search.saved.rows.len() {
+        let row = search.item(i)
+        if row.source != 2 { continue }
+        if row.folder == search.folder {
+            if !moving && input.is_empty() { pages.push(i) }
+            continue
+        }
+        if !row.folder.starts_with(prefix) { continue }
+        let end = prefix.len()
+        while end < row.folder.len() && row.folder.byte(end) != 10 { end += 1 }
+        let child = row.folder[prefix.len()..end]
+        if positions.get_cloned(child) is .Some(pos) { counts[pos] += 1; continue }
+        positions.insert(child.clone(),names.len())
+        names.push(child.clone())
+        counts.push(1)
+    }
+    if moving && input.is_empty() && search.folder != search.filing.origin {
+        let target = if search.folder.is_empty() { "Bookmarks" } else { folder_label(search.folder) }
+        search.folder_row(Choice { title:"Move here",detail:target.clone(),symbol:"arrow.turn.down.right",
+            command:"moveBookmark",folder:search.folder.clone() })
+    }
+    let exact = false
+    for i in 0..names.len() {
+        let name = names[i]
+        if !query.is_empty() {
+            let folded = std.text.ascii_lower_str(name)
+            if !folded.contains(query) { continue }
+            if query == folded { exact = true }
+        }
+        let count = counts[i]
+        let path = "$prefix$name"
+        let current = moving && path == search.filing.origin
+        search.folder_row(Choice { title:name.clone(),symbol:"folder",command:"enterFolder",folder:move path,id:count,
+            detail:if count == 1 { "1 bookmark" } else { "$count bookmarks" },hint:if current { "Current" } else { "›" } })
+    }
+    if moving && !exact && new_bookmark_folder(search.folder,input) is .Some(path) && path != search.filing.origin {
+        search.folder_row(Choice { title:"Create and move",detail:folder_label(path),symbol:"folder.badge.plus",
+            command:"moveBookmark",folder:move path })
+    }
+    for i in pages { search.order.push(i) }
+}
+
+pub fn Palette.file_bookmark(mut p:Palette) {
+    if !p.search.folders || p.search.saved.revision == 0 || p.search.cursor >= p.search.order.len() { return }
+    let item = p.search.result(p.search.cursor).to_owned()
+    if item.source != 2 || item.url.is_empty() || p.search.scope == 12 { return }
+    p.close_actions()
+    p.search.filing = BookmarkFiling { url:move item.url,title:move item.title,origin:move item.folder }
+    p.descend(19,"")
+}
+
+// The picker sends a path and a snapshot token. Resolve links only against
+// that same library, in the current workspace, at dispatch time.
+@derive(std.Json)
+pub struct FolderQueue {
+    source:u64
+    folder:str
+}
+
+pub fn folder_queue_limit() -> u64 { 100 }
+
+pub fn Search.can_queue_folder(search:Search,row:Choice) -> bool {
+    search.folders && search.scope == 2 && search.queue_from != 0 && search.saved.revision != 0 &&
+        row.command == "enterFolder" && row.id > 0 && row.id <= folder_queue_limit()
+}
+
+pub fn Window.folder_batch(w:Window,source:u64,request:Request) -> Vec<Link> {
+    if source == 0 || source != w.session.active || request.name != "queueFolder" ||
+        request.id == 0 || w.saved_revision != request.id || request.value.len() > 8192 { return [] }
+    let queue = std.json.decode_bytes<FolderQueue>(std.bytes.of_str(request.value)) catch { std.json.Bad { .. } => { return [] } }
+    if queue.source != source || queue.folder.is_empty() || !valid_bookmark_folder(queue.folder) { return [] }
+    let prefix = folder_prefix(queue.folder)
+    let rows:Vec<Link> = []
+    for i in 0..w.library.saved.len() {
+        let row = w.library.saved[w.library.saved.len()-1-i]
+        if row.folder != queue.folder && !row.folder.starts_with(prefix) { continue }
+        if rows.len() >= folder_queue_limit() { return [] }
+        rows.push(row.clone())
+    }
+    move rows
+}
+
+// Validate and deduplicate canonical addresses before allocating any IDs.
+// Existing tabs stay exactly where they are, including pins and splits.
+pub fn Window.queue_bookmarks(mut w:Window,rows:Vec<Link>) -> Option<u64> {
+    if w.session.active == 0 || rows.is_empty() || rows.len() > folder_queue_limit() { return .None }
+    let seen = Set.new<str>()
+    for tab in w.session.tabs { let _ = seen.insert(tab.url.clone()) }
+    let pending:Vec<Link> = []
+    for row in rows {
+        let .Some(title) = queued_title(row.url,row.title) else { return .None }
+        if seen.insert(row.url.clone()) { pending.push(Link { title,url:row.url.clone() }) }
+    }
+    let n = pending.len()
+    if w.total_tabs()+n > 20000 || w.session.next > std.u64.MAX/2-n { return .None }
+    for row in move pending {
+        let _ = w.session.open(true)
+        let i = w.session.tabs.len()-1
+        w.session.tabs[i].url = move row.url
+        w.session.tabs[i].title = move row.title
+        w.tabs_revision += 1
+    }
+    .Some(n)
+}

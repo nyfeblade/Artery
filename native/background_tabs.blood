@@ -23,14 +23,31 @@ fn NativeWindow.project_live_tabs(mut b:NativeWindow) {
 fn NativeWindow.queue_link(mut b:NativeWindow,source:u64,address:str) -> bool needs { Apple } {
     if !b.running || b.covered || b.recovery != 0 || b.prompt.ticket != 0 || source == 0 ||
         (source != b.active && source != b.split.other(b.active)) || address.len() > 65536 { return false }
-    let link = if b.clean_links { clean_tracking_url(address).url.clone() } else { address.clone() }
-    let .Some(request) = page_request(link) else { return false }
-    let .Some(url) = Apple.url(request) else { return false }
-    let canonical = read_string(Apple.address(url),65536)
+    let .Some(canonical) = b.background_address(address) else { return false }
     let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.queue_link(source,canonical) }
     if id == 0 { return false }
     b.dirty = true
     true
+}
+
+priv fn NativeWindow.background_address(b:NativeWindow,address:str) -> Option<str> needs { Apple } {
+    let link = if b.clean_links { clean_tracking_url(address).url.clone() } else { address.clone() }
+    let .Some(request) = page_request(link) else { return .None }
+    let .Some(url) = Apple.url(request) else { return .None }
+    .Some(read_string(Apple.address(url),65536))
+}
+
+fn NativeWindow.queue_folder(mut b:NativeWindow,r:Request) needs { Apple } {
+    if b.temporary || !b.running || b.covered || b.recovery != 0 || b.prompt.ticket != 0 { return }
+    let rows = std.hot.with_box<Window,Vec<Link>>(b.handle) { w => w.folder_batch(b.active,r) }
+    if rows.is_empty() { b.notify("Choose the folder again"); return }
+    for i in 0..rows.len() {
+        let .Some(url) = b.background_address(rows[i].url) else { b.notify("Couldn’t queue this folder"); return }
+        rows[i].url = move url
+    }
+    let count = std.hot.with_box_mut<Window,Option<u64>>(b.handle) { mut w => w.queue_bookmarks(rows) }
+    let .Some(n) = count else { b.notify("Couldn’t queue this folder"); return }
+    b.notify(if n == 0 { "Already open" } else if n == 1 { "Queued 1 tab" } else { "Queued $n tabs" })
 }
 
 // WebKit can report more than one Command-click during an AppKit poll.

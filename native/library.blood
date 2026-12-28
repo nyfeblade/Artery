@@ -1,5 +1,19 @@
 namespace artery
 
+pub fn NativeWindow.move_bookmark(mut b:NativeWindow,r:Request) needs { Apple } {
+    if b.temporary { return }
+    if b.books.phase is .Approved || b.books.phase is .Writing {
+        b.notify("Finishing bookmark changes")
+        return
+    }
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.move_bookmark(r) }
+    if !changed { b.notify("Couldn’t move bookmark. Reopen Bookmarks and try again."); return }
+    b.library_dirty = true
+    b.library_menu_dirty = true
+    b.notify("Bookmark moved")
+    b.notice_kind = 1
+}
+
 pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) needs { Apple } {
     if b.temporary { return }
     if command != "forget" && (b.books.phase is .Approved || b.books.phase is .Writing) {

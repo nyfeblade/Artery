@@ -10,6 +10,7 @@ pub enum PickerEvent {
     Choose
     Click { position: u64 }
     More
+    FileBookmark
     Quick { destination: TabDestination }
     Escape
     Dismiss
@@ -69,7 +70,12 @@ pub fn Palette.more(mut p: Palette) {
     if p.count() == 0 { return }
     let item = p.row(p.cursor())
     if item.source == 4 || p.search.scope == 12 || p.search.scope == 14 { return }
-    p.build_actions(item)
+    if item.source == 9 {
+        if !p.search.can_queue_folder(item) { return }
+        p.actions.push(Choice { title:"Open Folder",symbol:"folder",command:"enterFolder",source:9,folder:item.folder.clone() })
+        p.actions.push(Choice { title:"Queue Folder",symbol:"clock",command:"queueFolder",source:9,
+            folder:item.folder.clone(),detail:"Skip open tabs and load others on selection",hint:"⇧⌘↵" })
+    } else { p.build_actions(item) }
     if !p.actions.is_empty() { p.descend(p.search.scope,"") }
 }
 
@@ -124,6 +130,10 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
     if item.source == 1 {
         p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
     } else if item.source == 2 {
+        if p.search.folders && p.search.saved.revision != 0 {
+            p.actions.push(Choice { title:"Move to Folder…",symbol:"folder",command:"fileBookmark",
+                detail:if item.folder.is_empty() { "Bookmarks" } else { folder_label(item.folder) } })
+        }
         p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", url:item.url.clone() })
     } else if item.source == 3 {
         p.actions.push(Choice { title:"Remove from History", symbol:"trash", command:"forget", url:item.url.clone() })
@@ -159,6 +169,25 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
     let name = selected.command.clone()
+    if name == "fileBookmark" { s.palette.file_bookmark(); return }
+    if selected.source == 9 {
+        if s.private_mode || !s.palette.search.folders { return }
+        if name == "enterFolder" {
+            s.palette.close_actions()
+            s.palette.descend_to(s.palette.search.scope,"",selected.folder)
+        } else if name == "queueFolder" && s.palette.search.scope == 2 {
+            let id = s.palette.search.saved.revision
+            let value = std.json.encode(FolderQueue { source:s.palette.search.queue_from,folder:move selected.folder })
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(Request { name,id,value:move value })
+        } else if name == "moveBookmark" && s.palette.search.scope == 19 {
+            let id = s.palette.search.saved.revision
+            let value = std.json.encode(BookmarkMove { url:s.palette.search.filing.url.clone(),folder:move selected.folder })
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(Request { name,id,value:move value })
+        }
+        return
+    }
     if s.palette.search.scope == 6 {
         if selected.source == 6 { s.palette.more() }
         else { s.outbox.push(Request { name, id:selected.id }) }
@@ -194,6 +223,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             if !s.palette.ascend() { palette_dismiss(mut s,mut cmds) }
         }
         .More => s.palette.more()
+        .FileBookmark => s.palette.file_bookmark()
         .Type { edit } => {
             if s.palette.query.apply_change(edit) is .Changed {
                 if !s.palette.actions.is_empty() { s.palette.filter_actions() }
@@ -213,7 +243,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Source { reverse } => {
             let scope = s.palette.search.scope
-            if !s.palette.actions.is_empty() || scope == 6 || scope == 12 || scope == 14 || scope >= 16 || s.palette.search.web || s.palette.search.logins || s.palette.search.queued || s.palette.search.showing_closed {
+            if !s.palette.actions.is_empty() || !s.palette.search.folder.is_empty() || scope == 6 || scope == 12 || scope == 14 || scope >= 16 || s.palette.search.web || s.palette.search.logins || s.palette.search.queued || s.palette.search.showing_closed {
                 let n = s.palette.count()
                 if n > 0 {
                     let i = (s.palette.cursor() + if reverse { n-1 } else { 1 }) % n

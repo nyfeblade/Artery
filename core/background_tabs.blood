@@ -29,18 +29,24 @@ pub fn Window.accept_links(mut w:Window,links:Vec<str>,reuse:bool) -> u64 {
     count
 }
 
-priv fn Window.stage_address(mut w:Window,url:str,slot:Option<u64>) -> u64 {
-    if url.len() > 65536 { return 0 }
+pub fn queued_title(url:str,title:str) -> Option<str> {
+    if url.len() > 65536 { return .None }
     let host = visit_host(url)
-    if host.is_empty() || host.len() > 255 { return 0 }
+    if host.is_empty() || host.len() > 255 { return .None }
+    if !title.is_empty() && title.len() <= 512 { return .Some(title.clone()) }
+    let detail = search_detail(url)
+    .Some(if detail.len() > 256 { host.clone() } else { detail.clone() })
+}
+
+priv fn Window.stage_address(mut w:Window,url:str,slot:Option<u64>) -> u64 {
+    let .Some(title) = queued_title(url,"") else { return 0 }
     let i = if slot is .Some(index) { index } else {
         if w.session.tabs.len() >= 20000 || w.session.next >= std.u64.MAX/2 { return 0 }
         let _ = w.session.open(true)
         w.session.tabs.len()-1
     }
-    let detail = search_detail(url)
     w.session.tabs[i].url = url.clone()
-    w.session.tabs[i].title = if detail.len() > 256 { host.clone() } else { detail.clone() }
+    w.session.tabs[i].title = move title
     w.tabs_revision += 1
     w.session.tabs[i].id
 }
@@ -74,6 +80,7 @@ pub fn Chrome.waiting_tab(s:Chrome,tab:Tab) -> bool {
 }
 
 pub fn Search.can_queue(search:Search,row:Choice) -> bool {
+    if row.source == 9 { return search.can_queue_folder(row) }
     if row.source == 8 { return search.showing_closed && row.workspace != 0 && row.id != 0 }
     search.queue_from != 0 && (row.source == 2 || row.source == 3 || row.source == 5 ||
         (row.source == 7 && search.web)) && !row.url.is_empty()

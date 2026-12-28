@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.87.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.88.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -22,7 +22,7 @@ Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [opti
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, [named workspaces](docs/blood-host.md#062-verification) (with optional [per-workspace domain routing](docs/blood-host.md#068-verification) for external links), appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
-Click **Personal** in the sidebar to [create a profile](docs/blood-host.md#browser-profiles) for a separate set of signed-in sites, bookmarks, workspaces and tabs. **⌘D** toggles the bookmark on the current page. Click **Bookmarks** or press **⌥⌘B** to find it again. Entering a different address from a pin opens a regular tab.
+Click **Personal** in the sidebar to [create a profile](docs/blood-host.md#browser-profiles) for a separate set of signed-in sites, bookmarks, workspaces and tabs. **⌘D** toggles the bookmark on the current page. Click **Bookmarks** or press **⌥⌘B** to [organize folders](docs/blood-host.md#bookmark-folders). Select a folder and press **⇧⌘Return** to queue its pages. Artery loads a queued page when you select its tab. Entering a different address from a pin opens a regular tab.
 
 Press **⌘K** to enter a URL, [find a tab across workspaces](docs/blood-host.md#find-a-tab-across-workspaces) or run a command. **⌘L** selects the current address. Press it again while typing to select your draft. If you open ⌘K mid-edit, Escape [restores your selection](docs/blood-host.md#055-verification). Use **Control–Tab** in the Blood app to switch back and forth between your two most recent tabs. **⇧⌘]** and **⇧⌘[** still step through tabs in order. Choose an open tab in ⌘K, press Return and [keep typing in its editor](docs/blood-host.md#switch-and-type). On New Tab, open ⌘K while entering an address and press Escape to return to the draft. See the [100-tab and 10,000-bookmark results](docs/blood-host.md#031-verification).
 
@@ -133,6 +133,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Focus the other pane | `⌥⌘\` |
 | Save or remove the current bookmark | ⌘D |
 | Saved pages or recent history | ⌥⌘B or ⌘Y |
+| Queue a bookmark folder in Artery Blood | Select a folder in ⌥⌘B, then ⇧⌘Return |
 | Downloads | ⌥⌘L |
 | Clear the browser cache | ⌘K, type clear cache, then review the window scope |
 | Review one site’s data | ⌘K, type site data, then Return |

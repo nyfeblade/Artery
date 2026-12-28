@@ -28,7 +28,9 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
     let site = item.detail
     let hint = item.hint
     let approved = (item.command == "showExtension" || item.command == "switchExtension") && !site.is_empty()
-    v.describe_click_label(if item.source == 8 { "Reopen $name, $site" }
+    v.describe_click_label(if item.command == "enterFolder" { "Open folder $name, $site" }
+        else if item.command == "moveBookmark" { "$name, $site" }
+        else if item.source == 8 { "Reopen $name, $site" }
         else if item.command == "anotherAccount" || item.command == "restoreClosed" || item.command == "queueClosed" { "$name, $site" }
         else if item.workspace != 0 { "$name, $site, switch workspace" } else if approved { "$name, $site, $hint" } else if item.source != 7 { name }
         else if item.command == "go" { "Search with $name" }
@@ -45,6 +47,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 19 { "Find a folder or type a new path" }
+        else if p.search.scope == 2 && !p.search.folder.is_empty() { "Search this folder" }
+        else if p.search.scope == 2 && p.search.folders { "Search bookmarks and folders" }
         else if p.search.scope == 2 { "Search bookmarks by title or site" }
         else if p.search.scope == 16 { "Switch profiles" }
         else if p.search.scope == 17 || p.search.scope == 18 { "Enter a profile name" }
@@ -70,9 +75,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Right,ui.Mods { cmd:true },pick(.More))
         v.row("scope",ui.Box { w:.Hug,h:.Fixed(26.0),align:.Center,gap:8.0,style:tint,pad:ui.Insets.xy(9.0,0.0) }) { mut v =>
             v.text("label",if actions { "Actions" } else if p.search.web { "Web" } else if p.search.logins { "Logins" } else if p.search.showing_closed { "Closed" } else if p.search.queued { "Queued" } else { scope_name(p.search.scope) },hint)
-            if !actions && (p.search.scope < 6 || p.search.showing_closed) { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
+            if !actions && p.search.folder.is_empty() && (p.search.scope < 6 || p.search.showing_closed) { v.system_symbol("next","arrow.right.to.line",13.0,10.0,1,.Color(t.tone(0.64))) }
         }
-        if !actions && (p.search.scope < 6 || p.search.showing_closed) {
+        if !actions && p.search.folder.is_empty() && (p.search.scope < 6 || p.search.showing_closed) {
             v.on_click(pick(.Source {}))
             v.describe_click_label(if p.search.web { "Next search engine" } else if p.search.logins { "Next login option" } else if p.search.showing_closed { "Next closed tab" } else if p.search.queued { "Next queued tab" } else { "Change search category" })
         }
@@ -102,11 +107,20 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             if p.search.scope == 6 && !p.site_message.is_empty() && total > 0 {
                 v.text_box("outcome",p.site_message,.Fill,.Fixed(20.0),muted)
                 v.describe_live_polite()
+            } else if p.search.scope == 19 || !p.search.folder.is_empty() {
+                let where = if p.search.folder.is_empty() { "Bookmarks" } else { folder_label(p.search.folder) }
+                let title = p.search.filing.title
+                let path = if p.search.scope == 19 { "$title  →  $where" } else { where.clone() }
+                v.text_box("folder",path,.Fill,.Fixed(18.0),muted)
             } else { v.spacer("space",.Fill,.Fixed(1.0)) }
         }
         if total > 0 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "openProfile" { "Switch" }
+            let verb = if selected.command == "enterFolder" { "Open" }
+                else if selected.command == "queueFolder" { "Queue" }
+                else if selected.command == "fileBookmark" { "Choose folder" }
+                else if selected.command == "moveBookmark" { "Move" }
+                else if selected.command == "openProfile" { "Switch" }
                 else if selected.command == "addProfile" { "Create" } else if selected.command == "nameProfile" { "Rename" }
                 else if selected.command == "newProfile" || selected.command == "renameProfile" { "Continue" }
                 else if selected.command == "queueClosed" { "Queue" } else if selected.command == "restoreClosed" { "Reopen" }
@@ -115,10 +129,16 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
             } }
             if !nested && (p.search.scope < 6 || p.search.showing_closed) {
+                if selected.source == 2 && p.search.scope == 2 && p.search.folders && p.search.saved.revision != 0 {
+                    v.text("file","Move…",muted)
+                    v.on_click(pick(.FileBookmark))
+                    v.describe_click_label("Move bookmark to folder")
+                }
                 if p.search.can_queue(selected) {
-                    v.text("background","Background  ⇧⌘↵",muted)
+                    let folder = p.search.can_queue_folder(selected)
+                    v.text("background",if folder { "Queue Folder  ⇧⌘↵" } else { "Background  ⇧⌘↵" },muted)
                     v.on_click(pick(.Quick { destination:.Background }))
-                    v.describe_click_label("Open in Background Tab")
+                    v.describe_click_label(if folder { "Queue folder in background tabs" } else { "Open in Background Tab" })
                 }
                 if selected.source == 5 || p.search.web {
                     v.text("visit","New Tab  ⌘↵",muted)
@@ -132,7 +152,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             }
             v.text("choose","$verb  ↵",strong)
             v.on_click(pick(.Choose))
-            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 {
+            if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 && (selected.source != 9 || (!nested && p.search.can_queue_folder(selected))) {
                 v.text("more","Actions  ⌘K",muted)
                 v.on_click(pick(.More))
             }
@@ -176,6 +196,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.showing_closed { "No matching closed tabs" }
                         else if p.search.queued && p.search.queued_rows.is_empty() { "⌘-click a link to load it later" }
                         else if p.search.queued { "No matching queued tabs" }
+                        else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
+                        else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
                         else if p.search.scope == 2 && p.query.value.is_empty() { "Press ⌘D on a page to bookmark it" }
                         else if p.search.scope == 2 { "No matching bookmarks" }
                         else if p.search.scope == 17 || p.search.scope == 18 {

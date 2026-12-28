@@ -762,6 +762,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let site = if valid { b.other_site(r.id,r.value) } else { "" }
         if site.is_empty() { b.notify("Site unavailable. Choose the tab again.") }
         else { b.new_private = .Some(move site) }
+    } else if cmd == "moveBookmark" {
+        b.move_bookmark(r)
     } else if cmd == "bookmark" || cmd == "unsave" || cmd == "forget" {
         if !b.temporary && (cmd != "bookmark" || id == b.active) { b.change_library(cmd,r.value) }
     } else if cmd == "pauseHistory" {
@@ -784,6 +786,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if id == b.active { b.retry_page() }
     } else if cmd == "location" {
         b.open_editor = true
+    } else if cmd == "queueFolder" {
+        b.queue_folder(r)
     } else if cmd == "queueLink" {
         if r.id == b.active && b.queue_link(r.id,r.value) { b.notify("Opened in background") }
         else { b.notify("Couldn’t open background tab") }

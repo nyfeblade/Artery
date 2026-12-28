@@ -89,3 +89,38 @@ priv fn check_background_tabs(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS direct selection and a split each woke one queued page and kept the original live")
     close_model(move b)
 }
+
+priv fn check_bookmark_queue(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/keep","Pinned")
+    w.session.pin(1)
+    for name in ["keep","cold","selected"] {
+        let path = if name == "cold" { "Work\nDocs" } else { "Work" }
+        assert w.library.bookmark(Link { title:name.clone(),url:"$base/queued/$name",folder:path.clone() })
+    }
+    let state = Chrome { bookmark_folders:true,session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    state.palette = Palette { panel:.Search,search:w.open_search(mut state,2) }
+    let b = detached_model(std.hot.box_new(move w),false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    ui.dispatch_with(mut scene,mut state,Intent.Pick { event:.Quick { destination:.Background } },draw_chrome,on_intent)
+    assert state.outbox.len() == 2 && state.outbox[1].name == "queueFolder"
+    scene.close()
+    b.act(state.outbox[1])
+    assert b.notice == "Queued 2 tabs" && b.pages.is_empty() && b.active == 1
+    b.act(state.outbox[1])
+    assert b.notice == "Already open" && b.pages.is_empty()
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model =>
+        assert model.session.tabs.len() == 3 && model.session.tabs[0].pinned && model.session.active == 1
+        assert model.session.tabs[1].title == "selected" && model.session.tabs[2].url == "$base/queued/cold"
+        assert model.library.history.is_empty()
+        model.session.select(model.session.tabs[1].id)
+    }
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(b.active,frame)
+    b.wake_tab(b.active,frame)
+    assert b.pages.len() == 1
+    await_title(app,loop_ref,b.pages[0].view,"queued-selected")
+    std.sys.Stdio.eprintln("PASS bookmark folder queued two tabs once and skipped the pin, only selection created a WebKit view")
+    close_model(move b)
+}

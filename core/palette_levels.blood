@@ -5,21 +5,29 @@ namespace artery
 pub struct PickerParent {
     field: ui.TextField
     scope: u64
+    folder: str
     cursor: u64
 }
 
 pub fn Palette.descend(mut p: Palette, scope: u64, initial: str) {
-    // Cycling categories can bring the commands back at any depth.
-    if p.parents.len() >= 8 { let _ = p.parents.try_remove(0) }
+    p.descend_to(scope,initial,"")
+}
+
+pub fn Palette.descend_to(mut p:Palette,scope:u64,initial:str,folder:str) {
+    // Allow both a 32-level source and a 32-level destination. Ordinary
+    // command searches still keep at most eight levels.
+    let bound = if scope == 19 || !folder.is_empty() || !p.search.folder.is_empty() { 74u64 } else { 8u64 }
+    if p.parents.len() >= bound { let _ = p.parents.try_remove(0) }
     let rev = p.query.rev
     let old = move p.query
     p.query = ui.TextField { rev }
     p.query.set(initial)
-    p.parents.push(PickerParent { field:move old,scope:p.search.scope,cursor:p.search.cursor })
+    p.parents.push(PickerParent { field:move old,scope:p.search.scope,folder:p.search.folder.clone(),cursor:p.search.cursor })
     p.first = 0
     p.reveal = true
     if p.actions.is_empty() {
         p.search.scope = scope
+        p.search.folder = folder.clone()
         p.search.filter(p.query.value)
     } else { p.filter_actions() }
 }
@@ -31,7 +39,9 @@ pub fn Palette.ascend(mut p: Palette) -> bool {
     p.query.rev = rev+1
     p.reveal = true
     if p.actions.is_empty() {
+        if p.search.scope == 19 && parent.scope != 19 { p.search.filing = BookmarkFiling {} }
         p.search.scope = parent.scope
+        p.search.folder = move parent.folder
         p.search.filter(p.query.value)
     } else {
         // An action search never edits the underlying result set.
@@ -55,6 +65,7 @@ priv fn action_score(item: Choice, q: str) -> u64 {
         "pairTab" => "split view",
         "pairURL" => "split view",
         "copy" => "copy link address",
+        "fileBookmark" => "organize create new folder",
         "restoreClosed" => "restore tab",
         "queueClosed" => "queue tab",
         "duplicate" => "clone tab",
@@ -125,7 +136,7 @@ pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
     let nested = !p.actions.is_empty()
     if !nested {
         let row = p.search.result(p.search.cursor)
-        if row.source == 8 {
+        if row.source == 8 || p.search.can_queue_folder(row) {
             if !(destination is .Background) { return false }
         } else if row.source == 4 || row.url.is_empty() { return false }
         if (destination is .Background) && !p.search.can_queue(row) { return false }
@@ -138,7 +149,7 @@ pub fn Palette.quick_action(mut p:Palette,destination:TabDestination) -> bool {
     for i in 0..p.count() {
         let action = p.action_at(i).command
         let matches = match destination {
-            .Background => action == "queueLink" || action == "queueClosed",
+            .Background => action == "queueLink" || action == "queueClosed" || action == "queueFolder",
             .Beside => action == "pairTab" || action == "pairURL",
             .NewTab => action == "visit"
         }

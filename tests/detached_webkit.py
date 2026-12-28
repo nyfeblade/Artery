@@ -51,7 +51,7 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
-    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.87 Safari/605.1.15"))
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.88 Safari/605.1.15"))
         throw Error("browser identity");
     const writing = stage === "storage-write";
     const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
@@ -310,7 +310,7 @@ class Fixture(BaseHTTPRequestHandler):
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
             agent = self.headers.get("User-Agent", "")
-            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.87 Safari/605.1.15"):
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.88 Safari/605.1.15"):
                 return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
@@ -530,6 +530,7 @@ def main():
     expected[("reader-article", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
+    expected[("queued", "site", "selected")] = 1
     expected[("queued", "site", "restore")] = 1
     expected.update(("queued", "site", name) for name in ("source", "73", "36"))
     for stage in PAGES:
@@ -574,6 +575,7 @@ def main():
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")
+    print("PASS folder queue fetched the selected page once, with no requests for the pin or the cold bookmark")
     print("PASS 99 queued destinations, 2 selected and fetched once each, 97 never requested")
     if ("signin", "target", "") in expected:
         assert not (root / "Provider.zip").exists()
