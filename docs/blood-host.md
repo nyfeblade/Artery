@@ -1,4 +1,4 @@
-# Artery Blood 0.72.0 for macOS
+# Artery Blood 0.73.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -365,6 +365,36 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.73 verification
+
+Artery Blood 0.73.0 (build 58) improves the two tab organization commands in **Browse** and **⌘K**.
+
+**Close Duplicate Tabs** compares complete, nonempty URLs in the current workspace. Active and pinned tabs take priority. Otherwise the earliest copy stays. Split pairs and Side Trip reading shelves are protected, including parked pairs and queued links. Unloaded duplicates can close without a network request.
+
+Before closing a live copy, Artery checks it in an isolated WebKit world. Only a numeric result leaves the document. The same check now keeps password fields, embedded frames and rich editors open during **Sleep Inactive Tabs**. Changed forms, playing media, capture, file pickers, popups, extensions and uncertain results prevent a live copy from closing. Artery checks the workspace, selection, URL, tab identity and document again before acting. A missing or late reply after 500 ms keeps the page open.
+
+**⌥⌘Z** restores the layout in one step. Closed pages may reload when selected. Save work in custom editors before bulk actions. A website can keep state in JavaScript or a closed shadow tree that the check cannot see. This change covers duplicate cleanup and sleep. Other close commands still follow their existing behavior.
+
+**Sort Tabs by Domain** builds each sort key once, groups by normalized host and full URL, then moves tabs by index. Pins keep their positions. Equal URLs and blank tabs keep their relative order. The active tab, split pairs and live views keep their identities.
+
+### Domain sort timings
+
+Both versions ran together in a release build with Blood 0.0.25 on an Apple M1 Pro with 32 GB of memory. Each column reports the median in milliseconds over six runs, alternating which implementation ran first. The synthetic inputs used distinct hosts in reverse order, a particularly costly case for the previous insertion sort. The timer includes the Blood sort and Rewind snapshot. It excludes tab creation, rendering, WebKit and page loading.
+
+| Tabs | 0.72 A | 0.73 A | 0.72 B | 0.73 B |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.051 | 0.008 | 0.054 | 0.008 |
+| 100 | 5.892 | 0.095 | 5.776 | 0.091 |
+| 1,000 | 593.426 | 0.883 | 578.107 | 0.847 |
+
+See [round A](results/blood-host/0.73/sort-a.csv) and [round B](results/blood-host/0.73/sort-b.csv) for nanosecond samples. In a full Git checkout, run `scripts/bench-domain-sort.sh` to compare the current implementation against commit `6dced48` without opening a window. The fixture checks every resulting tab ID, the active selection and the Rewind entry. The previous implementation comes from Git history, so this comparison requires a clone with that commit.
+
+### Test evidence
+
+- [Core checks](results/blood-host/0.73/core.log) cover stale cleanup plans, workspace changes and stable sorting with 1,000 duplicate URLs in pairs, 500 blank tabs, one pin and a split. Both Blood runners passed 173 checks. The seven Python checks, ad-rule compiler, public C header comparison, host check and lint also passed.
+- [Detached WebKit](results/blood-host/0.73/detached.log) kept an edited form, playing audio, a rich editor, a nested frame and a password page. It closed one clean copy, rejected late and stale callbacks and restored the layout without loading the dormant pages.
+- [Binary inspection](results/blood-host/0.73/linkage.txt) covers arm64, minimum macOS version, ad-hoc signing and framework dependencies. This preview was tested offscreen. Physical shortcuts, menu interaction and third-party editor behavior remain unverified.
 
 ## 0.72 verification
 

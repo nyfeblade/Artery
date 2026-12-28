@@ -165,21 +165,6 @@ priv fn NativeWindow.reorder_tab(mut b:NativeWindow,id:u64,earlier:bool) {
     if moved { b.dirty = true }
 }
 
-pub fn NativeWindow.close_duplicates(mut b:NativeWindow) -> u64 needs { Apple } {
-    let w = std.hot.box_take<Window>(b.handle)
-    let closed = w.close_duplicate_tabs()
-    let active = w.session.active
-    std.hot.box_put(b.handle,move w)
-    if closed.is_empty() { return 0 }
-    let count = closed.len()
-    b.active = active
-    b.retire_ids(closed)
-    b.pair_dirty = true
-    b.dirty = true
-    b.notify(if count == 1 { "Closed 1 duplicate tab" } else { "Closed $count duplicate tabs" })
-    count
-}
-
 pub fn NativeWindow.sort_tabs_domain(mut b:NativeWindow) -> bool needs { Apple } {
     let sorted = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.sort_tabs_by_domain() }
     if !sorted { return false }
@@ -652,7 +637,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "closeOthers" || cmd == "closeBelow" {
         b.close_group(cmd == "closeBelow",id)
     } else if cmd == "closeDuplicates" {
-        let _ = b.close_duplicates()
+        b.close_duplicates()
     } else if cmd == "sortTabsDomain" {
         let _ = b.sort_tabs_domain()
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {

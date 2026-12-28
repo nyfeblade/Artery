@@ -1,8 +1,10 @@
 namespace artery
 
-// Explicit Tab Sleep runs an isolated WebKit world check that returns only a
-// small numeric bitmask (never reading field values, credentials or page text)
-// and fails closed on errors, timeouts or document changes.
+// Sleep and duplicate cleanup share one in-flight check per window. The
+// isolated WebKit world compares fields locally and returns only a bitmask.
+// An uncertain result must never authorize discarding a live document.
+priv const TAB_CHECK_NS: u64 = 500000000
+
 pub struct SleepProbe {
     id:u64 = 0
     view:u64 = 0
@@ -15,11 +17,14 @@ pub struct SleepSweep {
     ticket:u64 = 0
     deadline:u64 = 0
     probes:Vec<SleepProbe> = []
+    duplicates:Option<DuplicatePlan> = .None
 }
 
 priv fn sleep_probe_source() -> str {
     r#"
     if (location.href !== expected) return 4;
+    // A top-level check cannot inspect nested editing contexts reliably.
+    if (document.querySelector('iframe,frame,object,embed,input[type="password"]')) return 4;
     let mask = 0;
     for (const el of document.querySelectorAll('textarea')) {
         if (el.value !== el.defaultValue) { mask |= 1; break; }
@@ -45,7 +50,8 @@ priv fn sleep_probe_source() -> str {
     }
     if ((mask & 1) === 0) {
         const ae = document.activeElement;
-        if (document.designMode === 'on' || (ae && ae.isContentEditable)) mask |= 1;
+        if (document.designMode === 'on' || (ae && ae.isContentEditable) ||
+            document.querySelector('[contenteditable]:not([contenteditable="false" i])')) mask |= 1;
     }
     for (const m of document.querySelectorAll('audio, video')) {
         if (!m.paused && !m.ended) { mask |= 2; break; }
@@ -61,7 +67,8 @@ pub fn clear_sleep_probe(observer:Cocoa) needs { Apple } {
 }
 
 pub fn receive_sleep_result(observer:Cocoa,ticket:u64,value:u64,error:u64) -> bool needs { Apple } {
-    if ticket == 0 || associated_number(observer,Apple.selector(c"arterySleepTicket")) != ticket ||
+    if ticket == 0 || Apple.clock(8) >= ticket+TAB_CHECK_NS ||
+        associated_number(observer,Apple.selector(c"arterySleepTicket")) != ticket ||
         associated_number(observer,Apple.selector(c"arterySleepDone")) == ticket { return false }
     let mask = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
         let raw = Apple.value(Cocoa { raw:value })
@@ -135,11 +142,48 @@ pub fn NativeWindow.clear_sleep(mut b:NativeWindow) needs { Apple } {
 }
 
 pub fn NativeWindow.prepare_sleep(mut b:NativeWindow,now:u64) -> u64 needs { Apple } {
+    b.prepare_tab_check(now,.None)
+}
+
+priv fn NativeWindow.live_page_ids(b:NativeWindow) -> Set<u64> {
+    let ids = Set.new<u64>()
+    for page in b.pages { let _ = ids.insert(page.id) }
+    move ids
+}
+
+pub fn NativeWindow.prepare_duplicates(mut b:NativeWindow,now:u64) -> u64 needs { Apple } {
+    if b.sleep.ticket != 0 { return 0 }
+    let w = std.hot.box_take<Window>(b.handle)
+    let plan = w.plan_duplicates(b.live_page_ids())
+    std.hot.box_put(b.handle,move w)
+    b.prepare_tab_check(now,.Some(move plan))
+}
+
+priv fn NativeWindow.finish_duplicates(mut b:NativeWindow,plan:DuplicatePlan,clean:Vec<u64>) needs { Apple } {
+    let approved = Set.new<u64>()
+    for id in clean { let _ = approved.insert(id) }
+    let w = std.hot.box_take<Window>(b.handle)
+    let closed = w.close_duplicate_tabs(plan,b.live_page_ids(),approved)
+    std.hot.box_put(b.handle,move w)
+    if closed.is_empty() { b.notify("No duplicates safe to close"); return }
+    let count = closed.len()
+    b.retire_ids(closed)
+    b.pair_dirty = true
+    let message = if count == 1 { "Closed 1 duplicate tab" } else { "Closed $count duplicate tabs" }
+    let kept = plan.targets.len()-count
+    b.notify(if kept == 0 { message } else { "$message · Kept $kept" })
+}
+
+priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move duplicates:Option<DuplicatePlan>) -> u64 needs { Apple } {
     if b.sleep.ticket != 0 { return 0 }
     let probes:Vec<SleepProbe> = []
     for i in 0..b.pages.len() {
-        if !can_sleep_tab(b.sleep_candidate(i),false) { continue }
         let page = b.pages[i]
+        if duplicates is .Some(plan) {
+            let .Some(expected) = plan.targets.get_view(page.id) else { continue }
+            if expected != page.address { continue }
+        }
+        if !can_sleep_tab(b.sleep_candidate(i),false) { continue }
         let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
         probes.push(SleepProbe {
             id:page.id,
@@ -150,7 +194,8 @@ pub fn NativeWindow.prepare_sleep(mut b:NativeWindow,now:u64) -> u64 needs { App
         })
     }
     if probes.is_empty() {
-        b.notify(sleep_notice(SleepOutcome {}))
+        if duplicates is .Some(plan) { b.finish_duplicates(plan,[]) }
+        else { b.notify(sleep_notice(SleepOutcome {})) }
         return 0
     }
     let ticket = if now == 0 { 1u64 } else { now }
@@ -163,14 +208,22 @@ pub fn NativeWindow.prepare_sleep(mut b:NativeWindow,now:u64) -> u64 needs { App
     }
     Apple.attach(b.window,Apple.selector(c"arterySleepJobs"),jobs,1)
     Apple.release(jobs)
-    b.sleep = SleepSweep { ticket,deadline:ticket+500000000,probes:move probes }
+    b.sleep = SleepSweep { ticket,deadline:ticket+TAB_CHECK_NS,probes:move probes,duplicates:move duplicates }
     b.dirty = true
     ticket
 }
 
 pub fn NativeWindow.sleep_inactive(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let ticket = b.prepare_sleep(Apple.clock(8))
-    if ticket == 0 { return }
+    if ticket != 0 { b.send_tab_checks(ticket) }
+}
+
+pub fn NativeWindow.close_duplicates(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let ticket = b.prepare_duplicates(Apple.clock(8))
+    if ticket != 0 { b.send_tab_checks(ticket) }
+}
+
+priv fn NativeWindow.send_tab_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
     for probe in b.sleep.probes {
         let tab_id = probe.id
@@ -200,7 +253,9 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
         let .Some(i) = b.index(probe.id) else { continue }
         let page = b.pages[i]
         let rev = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
-        let still_eligible = page.view.raw == probe.view &&
+        let current = if Apple.url(page.view) is .Some(url) { read_string(Apple.address(url),65536) } else { "" }
+        let still_eligible = page.view.raw == probe.view && page.observer.raw == probe.observer.raw &&
+            current == probe.address &&
             rev == probe.revision &&
             page.address == probe.address &&
             can_sleep_tab(b.sleep_candidate(i),false)
@@ -215,8 +270,13 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
             if (mask & 3) == 0 { out.other += 1 }
         }
     }
+    let duplicates = move b.sleep.duplicates
     b.sleep = SleepSweep {}
     Apple.associate(b.window,Apple.selector(c"arterySleepJobs"),.None,1)
+    if duplicates is .Some(plan) {
+        b.finish_duplicates(plan,retire)
+        return .None
+    }
     if !retire.is_empty() { b.retire_ids(retire) }
     b.notify(sleep_notice(out))
     b.dirty = true

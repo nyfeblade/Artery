@@ -1,0 +1,30 @@
+namespace artery
+extern service BenchClock {
+    fn now(code:u32) -> u64 = "clock_gettime_nsec_np"
+}
+fn measure_sort(n:u64,old:bool) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    for i in 0..n {
+        let x = 100000+n-i
+        if i > 0 { let _ = w.session.open(true) }
+        w.session.tabs[i].url = "https://www.site$x.example.test/docs?id=$x"
+    }
+    let t = BenchClock.now(8)
+    let sorted = if old { w.old_sort_tabs_by_domain() } else { w.sort_tabs_by_domain() }
+    let ns = BenchClock.now(8)-t
+    assert sorted && w.rewind_stack.len() == 1 && w.session.active == 1
+    for i in 0..n { assert w.session.tabs[i].id == n-i }
+    std.sys.Stdio.eprintln("$n $old $ns")
+}
+pub fn main() needs { std.sys.Stdio } {
+    provide { std.Unsafe } {
+        provide { BenchClock } {
+            for n in [10u64,100u64,1000u64] {
+                for k in 0..6 {
+                    measure_sort(n,k%2==0)
+                    measure_sort(n,k%2!=0)
+                }
+            }
+        }
+    }
+}

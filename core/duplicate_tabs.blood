@@ -1,0 +1,74 @@
+namespace artery
+
+// URL equality identifies possible copies. It cannot tell us whether two live
+// pages still contain the same work. Bind the command to its original targets
+// while the host checks the documents, then revalidate before one Rewind step.
+pub struct DuplicatePlan {
+    space: u64
+    active: u64
+    revision: u64
+    targets: Map<u64,str>
+    live: Set<u64>
+}
+
+priv fn Session.duplicates(s: Session, linked: Set<u64>) -> Map<u64,str> {
+    let kept = Set.new<str>()
+    for tab in s.tabs {
+        if (tab.pinned || tab.id == s.active) && !tab.url.is_empty() {
+            let _ = kept.insert(tab.url.clone())
+        }
+    }
+    let targets = Map.new<u64,str>()
+    for tab in s.tabs {
+        if tab.pinned || tab.id == s.active || tab.url.is_empty() { continue }
+        if !kept.insert(tab.url.clone()) && !linked.contains(tab.id) {
+            targets.insert(tab.id,tab.url.clone())
+        }
+    }
+    move targets
+}
+
+pub fn Session.duplicate_tab_count(s: Session) -> u64 {
+    s.duplicates(Set.new<u64>()).len()
+}
+
+priv fn Window.duplicate_targets(w: Window) -> Map<u64,str> {
+    let linked = Set.new<u64>()
+    for pair in w.pairs {
+        let _ = linked.insert(pair.left)
+        let _ = linked.insert(pair.right)
+    }
+    for shelf in w.shelves {
+        let _ = linked.insert(shelf.home)
+        for id in shelf.items { let _ = linked.insert(id) }
+    }
+    w.session.duplicates(linked)
+}
+
+pub fn Window.plan_duplicates(w: Window, move live: Set<u64>) -> DuplicatePlan {
+    DuplicatePlan { space:w.space_id,active:w.session.active,revision:w.tabs_revision,
+        targets:w.duplicate_targets(),live:move live }
+}
+
+pub fn Window.close_duplicate_tabs(mut w: Window, plan: DuplicatePlan, live: Set<u64>, clean: Set<u64>) -> Vec<u64> {
+    if plan.space != w.space_id || plan.active != w.session.active ||
+        plan.revision != w.tabs_revision || plan.targets.len() == 0 { return [] }
+    let current = w.duplicate_targets()
+    let removed:Vec<u64> = []
+    let i = w.session.tabs.len()
+    while i > 0 {
+        i -= 1
+        let id = w.session.tabs[i].id
+        let .Some(url) = plan.targets.get_cloned(id) else { continue }
+        if current.get_cloned(id) != .Some(url) || plan.live.contains(id) != live.contains(id) { continue }
+        if live.contains(id) && !clean.contains(id) { continue }
+        if removed.is_empty() { w.record_rewind("close duplicate tabs") }
+        if w.session.tabs.try_remove(i) is .Some(old) {
+            if w.closed.len() >= 25 { let _ = w.closed.try_remove(0) }
+            w.closed.push(move old)
+            removed.push(id)
+        }
+    }
+    if !removed.is_empty() { w.tabs_revision += 1 }
+    move removed
+}

@@ -116,6 +116,8 @@ Version 0.71.0 adds [Custom Blocklist and Expanded Analytics Tracker Protection]
 
 Version 0.72.0 adds [Tab Organization (`Close Duplicate Tabs`, `Sort Tabs by Domain`) and `Copy Markdown Link` (`⌥⌘C`)](blood-host.md#072-verification). Both organization actions protect pinned tabs and live documents (zero reloads) and record Rewind Window snapshots so `⌥⌘Z` restores the exact prior tab set or order in one step; `Copy Markdown Link` strips tracking parameters, sanitizes brackets and encodes URL parentheses. Detached WebKit checks verified deduplication, domain sorting with an intact live editor, two-step Rewind and isolated pasteboard Markdown copy.
 
+Version 0.73.0 [protects live copies during duplicate cleanup and speeds up domain sorting](blood-host.md#073-verification). Test detached WebKit against same-URL pages with different state. Keep the tab and its document alive whenever a check is inconclusive. Further work includes checking custom editors and applying similar safeguards to other bulk actions.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -31,7 +31,8 @@ test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and 
 
     // Duplicates: t2 (matches pin), t3 (matches active t5), t6 (matches earlier t4). Blank t7 stays.
     assert w.session.duplicate_tab_count() == 3
-    let closed = w.close_duplicate_tabs()
+    let plan = w.plan_duplicates(Set.new<u64>())
+    let closed = w.close_duplicate_tabs(plan,Set.new<u64>(),Set.new<u64>())
     assert closed.len() == 3 && w.session.active == t5 && w.session.tabs.len() == 4
     assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
     assert w.session.tabs[1].id == t4 && w.session.tabs[2].id == t5 && w.session.tabs[3].id == t7
@@ -44,7 +45,8 @@ test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and 
     assert r1.label == "close duplicate tabs" && r1.reloaded == 3 && w.session.tabs.len() == 7
 
     // Close duplicates again, add a c.test tab at index 1 to test sorting across www. and blank tabs.
-    let _ = w.close_duplicate_tabs()
+    let again = w.plan_duplicates(Set.new<u64>())
+    let _ = w.close_duplicate_tabs(again,Set.new<u64>(),Set.new<u64>())
     let t8 = w.session.open(false)
     assert w.session.update(t8,"https://alpha.test/","Alpha")
     assert w.session.can_sort_by_domain()
@@ -80,4 +82,89 @@ test "Close Duplicate Tabs and Sort Tabs by Domain protect pins, active tab and 
     assert search.result(0).command == "closeDuplicates" && search.result(0).detail == "1 duplicate tab"
     search.filter("sort tabs")
     assert search.result(0).command == "sortTabsDomain"
+}
+
+test "Duplicate cleanup requires a clean live document and preserves parked pairs and reading shelves" {
+    let w = restore([])
+    let url = "https://example.test/write"
+    assert w.session.update(1,url,"Home")
+    let away = w.start_trip(1)
+    assert w.session.update(away,url,"Side trip")
+    let queued = w.queue_trip_link(1,url)
+    assert queued != 0
+    let active = w.session.open(false)
+    let dirty = w.session.open(true)
+    let clean = w.session.open(true)
+    let cold = w.session.open(true)
+    for id in [active,dirty,clean,cold] { assert w.session.update(id,url,"Copy") }
+    let live = Set.new<u64>()
+    for id in [dirty,clean] { let _ = live.insert(id) }
+    let plan = w.plan_duplicates(live.clone())
+    assert plan.targets.len() == 3
+    let checked = Set.new<u64>()
+    assert w.close_duplicate_tabs(plan,live,checked).len() == 1
+    assert w.session.index(cold).is_none() && w.session.index(dirty).is_some() && w.session.index(clean).is_some()
+    assert w.pairs.len() == 1 && w.shelves[0].items[1] == queued
+    let again = w.plan_duplicates(live.clone())
+    let _ = checked.insert(clean)
+    let removed = w.close_duplicate_tabs(again,live,checked)
+    assert removed.len() == 1 && removed[0] == clean
+    assert w.session.index(dirty).is_some() && w.rewind_stack.len() == 2
+}
+
+test "Duplicate cleanup rejects changed pages, newly live copies and stale workspace plans" {
+    let w = restore([])
+    let url = "https://example.test/a"
+    let id = w.session.open(true)
+    assert w.session.update(1,url,"First") && w.session.update(id,url,"Second")
+    let plan = w.plan_duplicates(Set.new<u64>())
+    let live = Set.new<u64>()
+    let _ = live.insert(id)
+    let none = Set.new<u64>()
+    assert w.close_duplicate_tabs(plan,live,none).is_empty()
+    let check = w.plan_duplicates(live.clone())
+    assert w.close_duplicate_tabs(check,live,none).is_empty()
+    assert w.close_duplicate_tabs(check,none,none).is_empty()
+    assert w.session.update(1,"https://example.test/b","Changed")
+    assert w.session.update(id,"https://example.test/b","Changed")
+    assert w.close_duplicate_tabs(plan,none,none).is_empty()
+    let current = w.plan_duplicates(Set.new<u64>())
+    assert w.pair_with(id)
+    assert w.close_duplicate_tabs(current,none,none).is_empty()
+    assert w.separate(id) == 1
+    assert w.session.select(id) == id
+    assert w.close_duplicate_tabs(current,none,none).is_empty()
+    assert w.session.select(1) == 1 && w.create_space("Next") != 0
+    assert w.close_duplicate_tabs(current,none,none).is_empty()
+    assert w.switch_space(1)
+    assert w.close_duplicate_tabs(current,none,none).is_empty()
+    assert w.rewind_stack.is_empty() && w.closed.is_empty() && w.session.tabs.len() == 2
+}
+
+test "Domain sort stays stable for a thousand tabs, equal URLs, pins, blank drafts and split pairs" {
+    let w = restore([])
+    assert w.session.update(1,"https://z.test/","Pinned")
+    w.session.pin(1)
+    for i in 0..1000 {
+        let group = 2000-i/2
+        let _ = w.session.open(true)
+        w.session.tabs[w.session.tabs.len()-1].url = "https://www.site$group.test/path"
+        if i%2 == 0 { let _ = w.session.open(true) }
+    }
+    assert w.session.select(2) == 2 && w.pair_with(4)
+    assert w.session.can_sort_by_domain() && w.sort_tabs_by_domain()
+    assert w.session.tabs[0].pinned && w.session.tabs[0].id == 1
+    assert w.session.active == 2 && w.visible_split().other(2) == 4
+    assert !w.session.can_sort_by_domain() && !w.sort_tabs_by_domain()
+    assert w.rewind_stack.len() == 1
+    for i in 0..500 {
+        let left = w.session.tabs[1+i*2]
+        let right = w.session.tabs[2+i*2]
+        let expected = 1501+i
+        assert left.url == "https://www.site$expected.test/path"
+        assert left.url == right.url && left.id+2 == right.id
+        assert w.session.tabs[1001+i].id == 3+3*i
+    }
+    assert w.rewind(Set.new<u64>()).is_some()
+    for i in 0..1501 { assert w.session.tabs[i].id == i+1 }
 }
