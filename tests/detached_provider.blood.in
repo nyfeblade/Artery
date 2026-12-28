@@ -33,6 +33,70 @@ priv fn provider_reply(app:Cocoa,loop_ref:Cocoa,b:NativeWindow,stage:str) needs 
     await_title(app,loop_ref,b.pages[0].view,stage)
 }
 
+// The site owns the step transition. No credential, field value or real
+// page data crosses the isolated test script boundary.
+priv fn provider_step(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,stage:str) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let web = b.pages[0].view
+    let owner = b.pages[0].observer
+    let prior = b.pages[0].extension_document()
+    let ticket = b.fill.ticket
+    let revision = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    let .Some(addon) = b.pages[0].addon else { assert false; return 0 }
+    let pending = Apple.selector(c"arteryPopupDocument")
+    let deadline = Apple.selector(c"arteryDeadline")
+    set_associated_number(addon.target,pending,prior)
+    set_associated_number(addon.target,deadline,Apple.clock(8)+10000000000)
+    assert probe_reader_dom(app,loop_ref,web,owner,"document.querySelector('#change-step').click(); return 1") == 1
+    await_title(app,loop_ref,web,stage)
+    // Both actions are already stale before the next host refresh.
+    assert !b.matches_extension(b.active,prior,true) && !b.matches_fill(ticket)
+    assert addon.update(true) == "clear"
+    assert associated_number(addon.target,deadline) == 0 && Apple.attached(addon.target,pending).is_none()
+    let current = provider_document(mut b)
+    assert current != prior && b.fill.ticket != ticket && b.matches_fill(b.fill.ticket)
+    assert associated_number(owner,Apple.selector(c"arteryFileDocument")) == revision
+    let route = b.pages[0].extension_route
+    let next = b.fill.ticket
+    await_title(app,loop_ref,web,"$stage-seen")
+    // A title change and another poll cannot invalidate the new gesture.
+    assert provider_document(mut b) == current && b.pages[0].extension_route == route
+    assert next == b.fill.ticket && b.matches_fill(next)
+    current
+}
+
+priv fn provider_handoff(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let view = b.pages[0].view
+    let observer = b.pages[0].observer
+    let .Some(addon) = b.pages[0].addon else { assert false; return }
+    let obj = addon.target
+    let context = addon.context
+    let active = b.active
+    let old = b.pages[0].extension_document()
+    let ticket = b.fill.ticket
+    assert LoadCheck.provider_url(obj,context).is_some()
+    assert probe_reader_dom(app,loop_ref,view,observer,
+        "history.replaceState(null,'','/signin?code=example&state=fixture'); document.title='ready-handoff'; return 1") == 1
+    await_title(app,loop_ref,view,"handoff")
+    assert LoadCheck.provider_url(obj,context).is_none()
+    assert !b.matches_extension(active,old,true) && !b.matches_fill(ticket)
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    b.project_fill()
+    b.offer_extensions()
+    assert login_handoff(b.pages[0].address) && b.pages[0].extension_document() == 0 && b.fill.ticket == 0
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.extension_tabs.is_empty() && d.state.fill_ticket == 0
+    }
+    assert probe_reader_dom(app,loop_ref,view,observer,
+        "history.replaceState(null,'','/signin'); document.title='ready-clean'; return 1") == 1
+    await_title(app,loop_ref,view,"clean")
+    assert provider_document(mut b) != old && b.fill.ticket != ticket && b.matches_fill(b.fill.ticket)
+    assert LoadCheck.provider_url(obj,context).is_some()
+    std.sys.Stdio.eprintln("PASS sign-in handoff withheld the host tab URL, login choice and fill until a clean address returned")
+}
+
 priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     // A nonpersistent store is a private web view. Keep private access
@@ -86,6 +150,25 @@ priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert revised != original && !b.matches_extension(b.active,original,true)
     assert b.fill.ticket != ticket && !b.request_fill(ticket)
     std.sys.Stdio.eprintln("PASS reload invalidated the login choice and fill ticket, background fill refused")
+    let _ = provider_step(app,loop_ref,mut b,"email")
+    provider_reply(app,loop_ref,b,"identified")
+    let _ = provider_step(app,loop_ref,mut b,"password")
+    provider_reply(app,loop_ref,b,"confirmed")
+    let retry = provider_step(app,loop_ref,mut b,"retry")
+    std.sys.Stdio.eprintln("PASS provider saw both in-page steps and a same-URL retry, each required a fresh fill without reloading")
+    let previous = b.fill.ticket
+    let active = b.active
+    assert active != 1
+    b.active = 1
+    b.record_selection()
+    b.active = active
+    b.record_selection()
+    assert !b.matches_fill(previous) && b.matches_extension(active,retry,true)
+    b.project_fill()
+    assert b.fill.ticket != previous && b.matches_fill(b.fill.ticket) && !b.request_fill(b.fill.ticket)
+    std.sys.Stdio.eprintln("PASS returning to the same tab retired a queued fill while preserving the approved extension")
+    provider_reply(app,loop_ref,b,"confirmed")
+    provider_handoff(app,loop_ref,mut b)
     let .Some(request) = page_request("$base/signin?locked") else { assert false; return }
     assert Apple.navigate(web,request).is_some()
     await_title(app,loop_ref,web,"existing")

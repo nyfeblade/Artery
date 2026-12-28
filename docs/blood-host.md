@@ -1,4 +1,4 @@
-# Artery Blood 0.102.0 for macOS
+# Artery Blood 0.103.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -338,7 +338,7 @@ The card accepts no destination. Each regular window starts with both samples. T
 
 In ⌘K, type `logins` to see approved site extensions in this window. The current document comes first, then tabs matching its scheme, host and port, then other sites. Within each group, recently visited tabs come first. The Mac Passwords app, extension setup, offline Artery Logins preview and links to the two public practice sites appear below the sites when available. The practice links only open pages.
 
-Type `logins example.org` to filter by host, or include a port as in `logins example.org:8443`. Exact matches take priority over partial matches. Check the full site and tab number before pressing Return. **Tab** and **Shift-Tab** cycle through results. **Return** opens the selected extension action. Use [autofill](#autofill-with-a-site-extension) separately. A reload, closed tab or changed selection can invalidate the choice.
+Type `logins example.org` to filter by host, or include a port as in `logins example.org:8443`. Exact matches take priority over partial matches. Check the full site and tab number before pressing Return. **Tab** and **Shift-Tab** cycle through results. **Return** opens the selected extension action. Use [autofill](#autofill-with-a-site-extension) separately. A reload, in-page URL change, closed tab or changed selection can invalidate the choice.
 
 The [local filter](../core/extension_access.blood) reads a small list of approved origins. It does not search page titles, paths, forms, passwords or usernames. It omits abbreviated origins, entries still loading and private extension results. Use **⌥⌘P** to open Apple Passwords directly. Artery receives no account or passkey data from that command.
 
@@ -349,6 +349,10 @@ In a regular window, [approve a trusted test extension](#extensions-for-one-site
 - Click the **key** beside the address. The puzzle piece still opens the extension.
 - Press **⇧⌘L**, or choose **Browse → Autofill Login with Extension**.
 - Open **⌘K**, type **autofill**, check the site and press Return. **Password manager** still opens the provider picker or popup.
+
+When a site asks for your email first, advance to the next step and use the key again for the password. If the URL changes, Artery closes an outdated provider popup and retires previous ⌘K login choices. Switching away from the tab cancels a queued fill even if you switch straight back. A new address never triggers the autofill command by itself.
+
+Artery withholds the key, site-specific login choices and the tab URL it supplies to the extension on [recognized sign-in callbacks](#sign-in-and-restart). They can return when the site moves to a clean address. An extension with permission to run its own scripts can still see that page. Only grant access to providers you trust.
 
 The key appears when the active extension advertises the `autofill_login` command. This is the identifier we found in the Bitwarden packages. It is not proof of the extension’s identity or ability to fill. Any extension can declare it. The shortcut follows [Bitwarden’s keyboard convention](https://bitwarden.com/help/keyboard-shortcuts/). On a site with multiple accounts, the extension decides whether to pick one, show a choice or cycle through matches. To choose an account yourself, try its popup with **⇧⌘E** first.
 
@@ -573,6 +577,21 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.103 verification
+
+Artery Blood 0.103.0 (build 88) tracks changes of address inside [approved extension tabs](#extensions-for-one-site). A site can replace a form and change the URL without loading another document. The [event handler](../native/events.blood) counts each URL change before merging refreshes. The [extension](../native/extensions.blood) reports the final eligible address through WebKit’s [tab properties API](https://developer.apple.com/documentation/webkit/wkwebextensioncontroller/didchangetabproperties%28_%3Afor%3A%29). The [autofill command](../native/autofill.blood) also checks the current tab selection before dispatch.
+
+The [detached test](../tests/detached_provider.blood.in) uses a [loopback page](../tests/detached_webkit.py) and a [synthetic provider](../tests/extensions/fixture/background.js) in an isolated store. It checks each step before the next host refresh.
+
+| Sequence | Expected result |
+| --- | --- |
+| Email, then password in the same document | The provider acknowledges each URL change. The form remains empty until a separate test command. Old login choices, fill requests and pending popup state expire. |
+| Leave the password URL and return before refresh | The old fill request expires even though the final address is identical. A title change leaves the fresh action valid. |
+| Switch tabs and return | A queued fill expires. The approved extension stays available. |
+| Enter a recognized callback and return to a clean address | The host’s tab URL delegate returns no URL during the callback. The site choice and key disappear and return with new actions. |
+
+[Windowless results](results/blood-host/0.103/detached.log) include the locked provider, private isolation and request counts. The host refuses a real fill on a detached view, so the test invokes the synthetic provider separately. No form was submitted. URL tracking cannot detect a form replacement that leaves the address unchanged. The provider owns field checks, account selection and filling. Real vaults, passkeys and foreground interaction remain unverified. See [core results](results/blood-host/0.103/core.log) and [linked frameworks](results/blood-host/0.103/linkage.txt).
 
 ## 0.102 verification
 

@@ -65,6 +65,8 @@ Artery Blood 0.42.0 adds [Autofill Login with Extension](blood-host.md#autofill-
 
 Artery Blood 0.50.0 adds [⌘K → logins](blood-host.md#find-an-approved-site). Search the approved sites in this window by hostname or port. Choosing a result invokes the site extension. Filling still requires a separate action. The [detached test](blood-host.md#050-verification) covers two sample accounts, a locked response, private isolation and stale choices on reload. The helper sends the synthetic provider command separately because the app rejects a background fill request.
 
+Artery Blood 0.103.0 [tracks in-page URL changes](blood-host.md#0103-verification) for approved providers. An email step, password step and retry in a single WebKit document each received a fresh action in the synthetic test. The host drops stale choices and suppresses login suggestions on recognized callback URLs. Provider scripts still have access to the approved site. A two-step form with a fixed URL relies on the provider to recognize the change.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.

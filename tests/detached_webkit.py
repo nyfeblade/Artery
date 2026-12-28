@@ -229,6 +229,41 @@ form.addEventListener('fixture-fill', () => {
 form.addEventListener('fixture-locked', () => {
     document.title = !submitted && empty() && !fills ? 'ready-locked' : 'unexpected-fill'
 })
+// Change steps inside one document. Only the test driver can start the flow.
+const steps = document.createElement('button')
+steps.id = 'change-step'
+steps.type = 'button'
+document.body.append(steps)
+steps.onclick = () => {
+    if (submitted || location.search) return
+    if (!location.hash) {
+        history.pushState(null, '', '#email')
+        form.innerHTML = '<input name=username autocomplete=off>'
+        document.title = 'ready-email'
+    } else if (location.hash === '#email' && fields.username.value === 'art@example.invalid') {
+        form.innerHTML = '<input type=password name=password autocomplete=off>'
+        history.replaceState(null, '', '#password')
+        document.title = 'ready-password'
+    } else if (location.hash === '#password' && fields.password.value === 'demo-art') {
+        form.innerHTML = '<input type=password name=password autocomplete=off>'
+        history.replaceState(null, '', '#retry')
+        history.replaceState(null, '', '#password')
+        document.title = 'ready-retry'
+    }
+}
+form.addEventListener('fixture-route', () => {
+    const step = document.title
+    if (!submitted && fields.length === 1 && !fields[0].value &&
+        ['ready-email', 'ready-password', 'ready-retry'].includes(step))
+        document.title = step + '-seen'
+})
+form.addEventListener('fixture-step', () => {
+    if (submitted || fields.length !== 1) return
+    if (location.hash === '#email' && fields.username.value === 'art@example.invalid')
+        document.title = 'ready-identified'
+    if (location.hash === '#password' && fields.password.value === 'demo-art')
+        document.title = 'ready-confirmed'
+})
 document.title = 'waiting-for-provider'
 if (location.search === '?private') {
     setTimeout(() => {

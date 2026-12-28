@@ -23,6 +23,13 @@ pub fn within_grant(target:Cocoa,url:Cocoa) -> bool needs { Apple } {
     !current.is_empty() && current == read_string(origin,320)
 }
 
+// A sign-in callback is still navigable within a grant. Do not offer
+// login actions on it or supply it through Artery's tab URL delegate.
+// An approved content script has its own access to the live page.
+fn extension_action_url(target:Cocoa,url:Cocoa) -> bool needs { Apple } {
+    within_grant(target,url) && !login_handoff(read_string(Apple.address(url),65536))
+}
+
 fn remove_archive(url:Cocoa) needs { Apple } {
     let _ = Apple.delete_file(Apple.manager(Apple.files_class()),url,.None)
 }
@@ -199,9 +206,8 @@ pub fn NativeWindow.show_extension(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     let .Some(addon) = b.pages[i].addon else { return }
     let view = b.pages[i].view
-    let .Some(url) = Apple.url(view) else { return }
     if b.temporary || b.covered || Apple.sheet(b.window).is_some() ||
-        Apple.loading(view) || !within_grant(addon.target,url) { return }
+        Apple.hidden(view) || b.pages[i].extension_document() == 0 { return }
     // A command can dismiss the palette and switch tabs in one pass.
     // Restore controller focus before WebKit asks for the current tab.
     let _ = addon.update(true)
@@ -240,12 +246,29 @@ fn Surface.extension_document(p:Surface) -> u64 needs { Apple } {
     let .Some(addon) = p.addon else { return 0 }
     if !p.committed || p.provisional || p.failed || p.leaving || Apple.loading(p.view) { return 0 }
     let .Some(url) = Apple.url(p.view) else { return 0 }
-    if !within_grant(addon.target,url) { return 0 }
+    if !extension_action_url(addon.target,url) { return 0 }
     popup_document(addon.target)
 }
 
-// Snapshot only when opening search. The tab ID belongs to this window
-// and a same-address reload still changes the document revision.
+// WebKit providers use tabs.onUpdated to refresh suggestions when a
+// single-page app changes steps. Deliver only the final approved URL in
+// a batch. Never publish an intermediate route or an OAuth handoff.
+fn Surface.update_extension_route(mut page:Surface) needs { Apple } {
+    let .Some(addon) = page.addon else { return }
+    let route = associated_number(page.observer,Apple.selector(c"arteryExtensionRoute"))
+    if route == page.extension_route || !page.committed || page.failed || page.provisional ||
+        page.leaving || Apple.loading(page.view) { return }
+    let .Some(url) = Apple.url(page.view) else { return }
+    if !within_grant(addon.target,url) || read_string(Apple.address(url),65536) != page.address { return }
+    page.extension_route = route
+    if !login_handoff(page.address) {
+        // WKWebExtensionTabChangedPropertiesURL
+        Apple.changed_tab(addon.controller,256,addon.target)
+    }
+}
+
+// Snapshot only when opening search. Reloads and in-page URL changes
+// invalidate the choice, even after returning to the original address.
 pub fn NativeWindow.offer_extensions(b:NativeWindow) needs { Apple } {
     if b.temporary || !b.extension_supported { return }
     let current = ""

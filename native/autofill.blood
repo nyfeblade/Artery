@@ -7,6 +7,7 @@ pub const FIRST_FILL_TICKET:u64 = 65536
 pub struct FillTarget {
     ticket:u64 = 0
     tab:u64 = 0
+    selection:u64 = 0
     document:u64 = 0
     address:str = ""
 }
@@ -42,16 +43,18 @@ priv fn NativeWindow.fill_target(b:NativeWindow) -> FillTarget needs { Apple } {
     let .Some(addon) = page.addon else { return FillTarget {} }
     let document = if addon.can_fill { page.fill_document() } else { 0u64 }
     if document == 0 { return FillTarget {} }
-    if b.fill.tab == page.id && b.fill.document == document && b.fill.address == page.address {
-        return FillTarget { ticket:b.fill.ticket,tab:page.id,document,address:page.address.clone() }
+    let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    if b.fill.tab == page.id && b.fill.selection == selection && b.fill.document == document && b.fill.address == page.address {
+        return FillTarget { ticket:b.fill.ticket,tab:page.id,selection,document,address:page.address.clone() }
     }
     // Menu events and regular Browse item indices share a FIFO. Reserve
     // the small integers for Browse and snapshot this ticket at key-down.
-    FillTarget { ticket:FIRST_FILL_TICKET+Apple.clock(8),tab:page.id,document,address:page.address.clone() }
+    FillTarget { ticket:FIRST_FILL_TICKET+Apple.clock(8),tab:page.id,selection,document,address:page.address.clone() }
 }
 
 pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
     if b.fill.ticket == 0 && !b.has_extension() { return }
+    b.record_selection()
     let target = b.fill_target()
     let ticket = target.ticket
     if ticket == b.fill.ticket { return }
@@ -63,9 +66,17 @@ pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
     }
 }
 
-pub fn NativeWindow.request_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
+fn NativeWindow.matches_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
     if ticket == 0 || ticket != b.fill.ticket || b.active != b.fill.tab || b.temporary || b.covered ||
-        !b.running || b.recovery != 0 || b.prompt.ticket != 0 || !foreground_window(b.window) { return false }
+        !b.running || b.files.closing || b.recovery != 0 || b.prompt.ticket != 0 ||
+        associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.fill.selection { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    page.address == b.fill.address && b.fill.document != 0 && page.fill_document() == b.fill.document
+}
+
+pub fn NativeWindow.request_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
+    if !b.matches_fill(ticket) || !foreground_window(b.window) { return false }
     if Apple.responder(b.window) is .Some(field) {
         if field.raw == b.editor.raw { return false }
     }
@@ -73,8 +84,8 @@ pub fn NativeWindow.request_fill(b:NativeWindow,ticket:u64) -> bool needs { Appl
     let page = b.pages[i]
     let .Some(addon) = page.addon else { return false }
     let obj = addon.target
-    if !addon.can_fill || page.address != b.fill.address || page.fill_document() != b.fill.document ||
-        associated_number(obj,Apple.selector(c"arterySelected")) != 1 ||
+    let .Some(owner) = Apple.event_window(page.view) else { return false }
+    if owner.raw != b.window.raw || !addon.can_fill || associated_number(obj,Apple.selector(c"arterySelected")) != 1 ||
         associated_number(obj,Apple.selector(c"arteryDeadline")) != 0 { return false }
     if Apple.attached(obj,Apple.selector(c"arteryPopover")) is .Some(popover) {
         if Apple.shown(popover) { return false }

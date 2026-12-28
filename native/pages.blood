@@ -9,6 +9,7 @@ pub struct Surface {
     addon: Option<Extension> = .None
     leaving: bool = false
     extension_state: str = ""
+    extension_route: u64 = 0
     opener: u64 = 0
     open_child: bool = false
     trip_pending: bool = false
@@ -102,7 +103,9 @@ pub fn Surface.visible_address(page:Surface) -> str {
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
     for name in ["title","URL","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
         let key = apple_string(name)
-        let context = if name == "title" { Apple.selector(c"title").raw } else { 0u64 }
+        let context = if name == "title" { Apple.selector(c"title").raw }
+            else if name == "URL" && page.addon.is_some() { Apple.selector(c"URL").raw }
+            else { 0u64 }
         if start { Apple.observe(page.view,page.observer,key,0,context) }
         else { Apple.unobserve(page.view,page.observer,key,context) }
         Apple.release(key)
@@ -249,6 +252,7 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Appl
         page.address = if valid { address.clone() } else { "" }
         page.title = if valid && safe_title { title.clone() } else { "" }
     }
+    if page.addon.is_some() { page.update_extension_route() }
     if page.id != 0 && page.committed && !page.provisional && !page.failed && (changed || !page.stored) {
         std.hot.with_box_mut<Window,()>(session) { mut w =>
             let _ = w.update_tab_anywhere(page.id,page.address,page.title)
