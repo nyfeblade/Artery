@@ -90,3 +90,34 @@ test "command search can find the demo without indexing offline account names" {
         for i in 0..search.order.len() { assert search.result(i).command != "previewLogins" }
     }
 }
+
+test "login errors keep the chooser reachable and require a new account gesture" {
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let card = ui.key("window").child("logins").child("position").child("card")
+    let s = Chrome {}
+    let _ = s.session.open(false)
+    for issue in [LoginIssue.Store,LoginIssue.Rejected,LoginIssue.Changed,LoginIssue.Timeout,LoginIssue.Unavailable] {
+        assert !issue.message().is_empty() && !issue.message().contains("@")
+        for i in 0..3 {
+            s.look = Look { dark:i == 1,contrast:i == 2 }
+            s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:94,issue } }
+            scene.invalidate()
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(note) = scene.rect_of(card.child("issue")) else { assert false;return }
+            let .Some(first) = scene.rect_of(card.index(1)) else { assert false;return }
+            let .Some(last) = scene.rect_of(card.child("cancel")) else { assert false;return }
+            assert note.y >= 0.0 && note.w >= 320.0 && note.y+note.h < first.y && last.y+last.h <= 440.0
+            ui.dispatch_with(mut scene,mut s,Intent.Login { ticket:93,event:.Select { index:1 } },draw_chrome,on_intent)
+            assert s.login_decision(94,.Choose) == .Waiting
+            if i == 1 { scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent) }
+            if i == 2 { scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent) }
+            scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+            let expected = if i == 0 { LoginDecision.Cancel } else if i == 1 { LoginDecision.Personal } else { LoginDecision.Studio }
+            assert s.login_decision(94,.Choose) == expected && s.outbox.is_empty()
+        }
+    }
+    scene.close()
+}

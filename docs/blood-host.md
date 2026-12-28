@@ -1,4 +1,4 @@
-# Artery Blood 0.79.0 for macOS
+# Artery Blood 0.80.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -180,7 +180,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
-The [Blood implementation](../native/practice.blood) reads a [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the active window, selected tab, document and exact site before filling. Leaving while the lookup is pending cancels that attempt. A request already sent to a site cannot be recalled.
+The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control with an identical copy invalidates the click. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
 
 Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
@@ -192,6 +192,8 @@ Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood U
 - **Studio** enters the username first. Once the page accepts it, Artery retrieves the matching test password and submits it on the next form. Choose **Approve Studio sign-in** to complete the simulated second factor. No code, device or authenticator is involved.
 
 Use Tab or the arrow keys to move and Return or Space to choose. Cancel has focus by default. Escape or a click outside the card cancels. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
+
+If the demo Keychain is unavailable, the password is rejected, the form changes or the attempt times out, the picker explains what happened. Choose an account again to start from scratch. No retry runs automatically. Studio still requires a separate approval.
 
 The card accepts no destination. Each lookup uses a temporary macOS Keychain with synthetic records and removes the store before passing the result to a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
 
@@ -399,6 +401,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.80 verification
+
+Artery Blood 0.80.0 (build 65) adds [offline sign-in recovery](#artery-logins-preview) and binds each [practice login](#one-click-demo-login) to the original form and controls.
+
+- Both [core runners](results/blood-host/0.80/core.log) passed 193 tests each. Light, dark and increased contrast checks covered retry messages, keyboard choices, cancellation and stale input.
+- [Detached WebKit](results/blood-host/0.80/detached.log) exercised both accounts with an unavailable test store, a rejected synthetic password, an expired request and a changed form. The unavailable result was simulated at the test worker boundary. Neither site’s form accepted a reused ticket, a cloned form or a replaced field or button.
+- A [separate live run](results/blood-host/0.80/practice.log) reached the protected page on both HTTPS practice sites and verified a logout control again after reload. The test drove one click through the Blood scene and used the resulting ticket with the WebKit form checks. It exercised the foreground guard separately by confirming the windowless request was refused. Physical clicks in an active window and VoiceOver remain unverified.
+- The [Apple Silicon app](results/blood-host/0.80/linkage.txt) passed local signature checks. All checks ran offscreen. Only disposable fixtures and the two published practice accounts were used. The local build still lacks managed browser passkey access.
 
 ## 0.79 verification
 

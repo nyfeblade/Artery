@@ -1,7 +1,7 @@
 namespace artery
 
 @derive(Copy)
-pub enum AccessPhase { Idle, Choosing, Loading, Approving, Authorizing, Reading, Practice }
+pub enum AccessPhase { Idle, Choosing, Loading, Approving, Authorizing, Checking, Reading, Practice }
 
 pub struct AccountAccess {
     phase:AccessPhase = .Idle
@@ -33,7 +33,7 @@ fn accept_account_reply(window:Cocoa,ticket:u64,result:u64) -> bool needs { Appl
 fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
     // A canceled lookup never reached WebKit. Re-enable the same form
     // with a fresh gesture, without reviving a ticket after dispatch.
-    if b.accounts.phase is .Reading {
+    if b.accounts.before_practice() {
         let target = b.accounts.target
         if b.index(target.tab) is .Some(i) && b.pages[i].view.raw == target.view &&
             b.pages[i].practice_used == target.document { b.pages[i].practice_used = 0 }
@@ -51,7 +51,7 @@ fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
 }
 
 fn NativeWindow.begin_account_action(mut b:NativeWindow,phase:AccessPhase) -> u64 needs { Apple } {
-    let ticket = std.num.max(1u64,Apple.clock(8))
+    let ticket = std.num.max(b.accounts.ticket+1,Apple.clock(8))
     b.accounts = AccountAccess { phase,tab:b.active,ticket }
     set_associated_number(b.window,Apple.selector(c"arteryAccountTicket"),ticket)
     set_associated_number(b.window,Apple.selector(c"arteryAccountReply"),0)
@@ -89,15 +89,15 @@ fn NativeWindow.begin_demo_card(mut b:NativeWindow) needs { Apple } {
         b.accounts.view = b.pages[i].view.raw
         b.accounts.document = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
     }
-    b.show_demo_card(.Choose)
+    b.show_demo_card(.Choose,.None)
 }
 
-priv fn NativeWindow.show_demo_card(mut b:NativeWindow,step:LoginStep) needs { Apple } {
+priv fn NativeWindow.show_demo_card(mut b:NativeWindow,step:LoginStep,issue:LoginIssue) needs { Apple } {
     let ticket = std.num.max(b.accounts.ticket+1,Apple.clock(8))
     b.accounts.ticket = ticket
     b.accounts.phase = match step { .Choose => .Choosing, .Working => .Loading, .Approve => .Approving }
     b.accounts.deadline = ticket + if step is .Working { 10000000000u64 } else { 60000000000u64 }
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.show_login_card(ticket,step) }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.show_login_card(ticket,step,issue) }
     b.dirty = true
 }
 
@@ -125,7 +125,6 @@ priv fn NativeWindow.dismiss_demo_card(mut b:NativeWindow) needs { Apple } {
 // The browser tab never receives a form, a demo name or a Keychain value.
 fn NativeWindow.demo_context(b:NativeWindow) -> bool needs { Apple } {
     if !b.accounts.offline() || b.accounts.ticket == 0 || !b.covered || b.prompt.ticket != 0 ||
-        Apple.clock(8) >= b.accounts.deadline ||
         b.temporary || b.recovery != 0 || !b.running || b.files.closing || b.has_commands() ||
         b.active != b.accounts.tab || associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.accounts.selection {
         return false
@@ -136,6 +135,15 @@ fn NativeWindow.demo_context(b:NativeWindow) -> bool needs { Apple } {
         associated_number(p.observer,Apple.selector(c"arteryFileDocument")) == b.accounts.document
 }
 
+// Discard the entire attempt before offering another choice. Neither the
+// old approval nor a late callback can make the new card submit.
+priv fn NativeWindow.retry_demo(mut b:NativeWindow,issue:LoginIssue) needs { Apple } {
+    let old = move b.accounts.demo
+    b.accounts.demo = .None
+    if old is .Some(flow) { flow.retire() }
+    b.show_demo_card(.Choose,issue)
+}
+
 fn NativeWindow.advance_demo_card(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     if !b.demo_context() { b.clear_accounts(); return }
     let step = if b.accounts.phase is .Choosing { LoginStep.Choose }
@@ -143,12 +151,16 @@ fn NativeWindow.advance_demo_card(mut b:NativeWindow) needs { Apple,objc.BlockRu
     let ticket = b.accounts.ticket
     let decision = std.hot.with_box<Desktop,LoginDecision>(b.slot) { d => d.state.login_decision(ticket,step) }
     if decision is .Cancel { b.clear_accounts(); return }
+    if Apple.clock(8) >= b.accounts.deadline {
+        if step is .Working { b.retry_demo(.Timeout) } else { b.clear_accounts() }
+        return
+    }
     if step is .Choose {
         if decision is .Waiting { return }
         let choice = if decision is .Personal { 1u64 } else if decision is .Studio { 2u64 } else { 0u64 }
-        let .Some(flow) = start_demo(choice) else { b.clear_accounts(); b.notify("Couldn’t open the demo"); return }
+        let .Some(flow) = start_demo(choice) else { b.retry_demo(.Unavailable); return }
         b.accounts.demo = .Some(move flow)
-        b.show_demo_card(.Working)
+        b.show_demo_card(.Working,.None)
         return
     }
     if step is .Approve && decision is .Waiting { return }
@@ -157,12 +169,14 @@ fn NativeWindow.advance_demo_card(mut b:NativeWindow) needs { Apple,objc.BlockRu
     let .Some(flow) = pending else { b.clear_accounts(); return }
     flow.advance(decision is .Approve)
     let stage = flow.stage
+    let issue = flow.issue
     b.accounts.demo = .Some(move flow)
-    if stage is .Complete || stage is .Failed {
+    if stage is .Failed { b.retry_demo(issue) }
+    else if stage is .Complete {
         b.clear_accounts()
-        b.notify(if stage is .Complete { "Demo signed in" } else { "Demo sign-in failed" })
-    } else if stage is .Approval { b.show_demo_card(.Approve) }
-    else if step is .Approve { b.show_demo_card(.Working) }
+        b.notify("Demo signed in")
+    } else if stage is .Approval { b.show_demo_card(.Approve,.None) }
+    else if step is .Approve { b.show_demo_card(.Working,.None) }
 }
 
 fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
@@ -178,7 +192,8 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         // Only the site can confirm authentication. Ignore completions
         // after navigation, including the expected successful redirect.
         let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
-        if !b.accounts.target.matches(b.pages[i]) { b.clear_accounts(); return }
+        if b.accounts.target.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) ||
+            !b.accounts.target.matches(b.pages[i]) { b.clear_accounts(); return }
         if result == 0 && now < b.accounts.deadline { return }
         b.clear_accounts()
         if result == 2 {
@@ -189,12 +204,12 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         } else if result != 1 { b.notify("Check the site before trying again") }
         return
     }
-    if b.accounts.deadline != 0 && now >= b.accounts.deadline {
+    if b.accounts.deadline != 0 && now >= b.accounts.deadline && !(b.accounts.phase is .Loading) {
         b.clear_accounts()
         b.notify("Sign-in request timed out")
         return
     }
-    if b.accounts.phase is .Reading { b.poll_practice_lookup(); return }
+    if b.accounts.before_practice() { b.poll_practice_lookup(); return }
     if b.accounts.phase is .Authorizing {
         let .Some(manager) = Apple.attached(b.window,Apple.selector(c"arteryPasskeyManager")) else { b.clear_accounts(); return }
         let answer = associated_number(manager,Apple.selector(c"arteryAuthorization"))

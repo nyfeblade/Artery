@@ -144,6 +144,27 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
     assert !accept_account_reply(b.window,ticket,1)
     b.project_practice()
     assert b.practice.ticket != 0 && b.practice.ticket != canceled && b.take_practice(canceled).is_none()
+    // A read-only refusal is recoverable without a reload. The rejected
+    // callback and click must remain spent, including after a tab round trip.
+    let refused = b.practice.ticket
+    let .Some(preflight) = b.take_practice(refused) else { return false }
+    let check = b.begin_account_action(.Checking)
+    b.accounts.target = preflight
+    b.accounts.deadline = check+10000000000
+    assert accept_account_reply(b.window,check,2)
+    b.practice_checked()
+    assert b.accounts.ticket == 0 && b.accounts.lookup.is_none() && b.pages[0].practice_used == 0
+    assert !accept_account_reply(b.window,check,1)
+    b.project_practice()
+    assert b.practice.ticket != 0 && b.practice.ticket != refused && b.take_practice(refused).is_none()
+    let returned = b.practice.ticket
+    b.active = 2
+    b.record_selection()
+    b.active = 1
+    b.record_selection()
+    assert b.take_practice(returned).is_none()
+    b.project_practice()
+    assert b.practice.ticket != 0 && b.practice.ticket != returned && b.pages[0].practice_document() == doc
     let clicked = practice_click(b.practice.ticket,login,origin)
     let .Some(current) = b.take_practice(clicked) else { return false }
     assert b.take_practice(clicked).is_none() && b.practice.ticket == 0
@@ -160,14 +181,32 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
             Apple.value(Cocoa { raw:value }) == 1
         set_associated_number(app,callback,if sent { 1 } else { 2 })
     })
-    let job = start_lookup(site.demo_account())
+    // The first WebKit call is read-only. Only use its successful reply
+    // to start the matching test lookup, and invalidate the old callback.
+    let probe_ticket = b.begin_account_action(.Checking)
+    b.accounts.target = current
+    b.accounts.deadline = probe_ticket+10000000000
+    assert !stale.reserve(b.pages[0],reply) && current.reserve(b.pages[0],reply)
+    let checked = Apple.clock(8)+8000000000
+    while associated_number(app,callback) == 0 && Apple.clock(8) < checked { tick(loop_ref,app) }
+    assert associated_number(app,callback) == 1
+    assert b.accounts.lookup.is_none() && accept_account_reply(b.window,probe_ticket,1)
+    b.practice_checked()
+    assert b.accounts.phase is .Reading && b.accounts.ticket != probe_ticket
+    assert !accept_account_reply(b.window,probe_ticket,1)
+    set_associated_number(app,callback,0)
+    let .Some(job) = move b.accounts.lookup else { assert false;return false }
+    b.accounts.lookup = .None
     defer job.retire()
     let wait = Apple.clock(8)+8000000000
     while !job.ready() && Apple.clock(8) < wait { tick(loop_ref,app) }
     assert job.ready() && !stale.submit(b.pages[0],job,reply)
     assert job.take(wrong.site.demo_account()).is_none()
+    assert b.pages[0].practice_document() == doc && b.accounts.target.ticket == clicked
     let prior = b.pages[0].commits
     let dispatched = current.submit(b.pages[0],job,reply)
+    if dispatched { b.accounts.phase = .Practice }
+    b.clear_accounts()
     assert !current.submit(b.pages[0],job,reply)
     objc.block_release(move reply)
     if !dispatched { std.sys.Stdio.eprintln("FAIL $origin refused dispatch"); return false }
@@ -187,7 +226,7 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
         std.sys.Stdio.eprintln("FAIL $origin session did not survive reload")
         return false
     }
-    std.sys.Stdio.eprintln("PASS $origin one Blood UI click, exact HTTPS form, protected redirect and logout control after reload")
+    std.sys.Stdio.eprintln("PASS $origin one Blood UI click, bound HTTPS form, protected redirect and logout control after reload")
     true
 }
 
@@ -247,6 +286,22 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         let guard = practice_guard()
         let probe = "const expected = '$origin'; $guard return 1;"
         assert probe_reader_dom(app,loop_ref,view,observer,probe) == 1
+        let first = practice_reserve()
+        let again = practice_recheck()
+        let pre = "const expected='$origin',attempt='1'; $first"
+        let use = "const expected='$origin',attempt='1'; $again return true;"
+        let old = "const expected='$origin',attempt='0'; $again return true;"
+        assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $old })() === false)") == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,use) == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
+        for changed in ["f","f.elements[0]","f.elements[1]","f.elements[2]"] {
+            assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+            let replace = "const f=document.forms[0],el=$changed;el.replaceWith(el.cloneNode(true));return 1"
+            assert probe_reader_dom(app,loop_ref,view,observer,replace) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,probe) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
+        }
         for change in ["f.action='https://other.invalid/authenticate'", "f.method='get'", "f.target='_blank'",
                        "c.setAttribute('formaction','/other')", "c.disabled=true", "b.type='text'",
                        "a.value='draft'", "b.value='draft'", "b.readOnly=true", "b.hidden=true",
@@ -260,5 +315,6 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         Apple.release(view)
         Apple.release(config)
     }
+    std.sys.Stdio.eprintln("PASS both practice profiles rejected old tickets, replay and identical replacements of form, username, password and button")
     std.sys.Stdio.eprintln("PASS both practice profiles refused lookalike URLs, missing TLS trust and 14 altered forms each")
 }

@@ -154,3 +154,87 @@ priv fn check_demo_cards(app:Cocoa,loop_ref:Cocoa)
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Blood login card completed both demos, canceled on background, timeout, tab round trip, prompt or decline, ignored stale approval and preserved replacement prompts")
 }
+
+// Model the worker's unavailable result or a wrong synthetic test item.
+// No fault-injection API is compiled into Artery and no real store is locked.
+priv fn replace_demo_lookup(mut flow:DemoSignIn,unavailable:bool) needs { Apple } {
+    let old = move flow.lookup
+    flow.lookup = .None
+    let .Some(job) = old else { assert false;return }
+    let scope = job.scope.clone()
+    job.retire()
+    let queue = Apple.make(Apple.operation_queue())
+    let key = Apple.selector(c"arteryDemoResult")
+    if unavailable { Apple.attach(queue,key,Apple.number(Apple.number_class(),0),769) }
+    else {
+        let wrong = apple_string("incorrect-fixture")
+        Apple.attach(queue,key,wrong,769)
+        Apple.release(wrong)
+    }
+    flow.lookup = .Some(DemoLookup { scope,queue })
+}
+
+priv fn check_login_recovery(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    for choice in [1u64,2u64] {
+        for problem in [LoginIssue.Store,LoginIssue.Rejected,LoginIssue.Timeout,LoginIssue.Changed] {
+            b.covered = true
+            b.notice = ""
+            b.begin_demo_card()
+            let original = b.accounts.ticket
+            card_choice(b.slot,original,choice)
+            b.advance_demo_card()
+            let working = b.accounts.ticket
+            let pending = move b.accounts.demo
+            b.accounts.demo = .None
+            let .Some(flow) = pending else { assert false;return }
+            await_stage(app,loop_ref,mut flow,.Reading)
+            let web = Apple.retain(flow.preview.web)
+            defer Apple.release(web)
+            if problem == .Store || problem == .Rejected { replace_demo_lookup(mut flow,problem == .Store) }
+            else if problem == .Timeout { b.accounts.deadline = 1 }
+            else {
+                assert probe_reader_dom(app,loop_ref,web,app,"document.forms[0].action='/changed';return 1") == 1
+            }
+            b.accounts.demo = .Some(move flow)
+            await_card(app,loop_ref,mut b)
+            let retry = b.accounts.ticket
+            assert b.accounts.phase is .Choosing && b.covered && retry != working && retry != original
+            assert b.accounts.demo.is_none() && b.accounts.lookup.is_none() && b.notice.is_empty()
+            let fresh = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                d.state.palette.logins.issue == problem && d.state.login_decision(retry,.Choose) == .Waiting &&
+                    d.state.palette.control == 0 && d.state.outbox.is_empty()
+            }
+            assert fresh
+            let clean = "const f=document.forms[0]; return +(!f.dataset.accepted && Array.from(f.elements).every(e=>!e.value))"
+            assert probe_reader_dom(app,loop_ref,web,app,clean) == 1
+            card_choice(b.slot,original,1)
+            card_choice(b.slot,working,2)
+            for _ in 0..3 { tick(loop_ref,app); b.advance_demo_card() }
+            assert b.accounts.ticket == retry && b.accounts.demo.is_none()
+            // Cancel, switch tabs, or start a fresh choice. The Studio retry
+            // still needs another approval even after an earlier failure.
+            if problem == .Changed { b.active = 2; b.advance_demo_card(); b.active = 1 }
+            else {
+                card_choice(b.slot,retry,if problem == .Timeout { 0 } else { choice })
+                b.advance_demo_card()
+                await_card(app,loop_ref,mut b)
+                if choice == 2 && problem != .Timeout {
+                    assert b.accounts.phase is .Approving
+                    card_choice(b.slot,retry,1)
+                    b.advance_demo_card()
+                    assert b.accounts.phase is .Approving
+                    card_choice(b.slot,b.accounts.ticket,1)
+                    b.advance_demo_card()
+                    await_card(app,loop_ref,mut b)
+                }
+            }
+            assert !b.covered && b.accounts.ticket == 0 && b.accounts.demo.is_none()
+            if problem == .Store || problem == .Rejected { assert b.notice == "Demo signed in" }
+            else { assert b.notice.is_empty() }
+        }
+    }
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS login recovery for both accounts after unavailable store and rejected password, no retry on timeout, cancel, tab change or stale input")
+}

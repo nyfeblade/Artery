@@ -8,16 +8,33 @@ pub enum LoginStep { Choose, Working, Approve }
 @derive(Copy, Eq)
 pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve }
 
+// Only these local messages may reach the card. Never display a script
+// reply, an account identifier, or a system error from the store.
+@derive(Copy, Eq)
+pub enum LoginIssue { None, Store, Rejected, Changed, Timeout, Unavailable }
+
+fn LoginIssue.message(issue:LoginIssue) -> str {
+    match issue {
+        .None => "",
+        .Store => "Couldn’t read the demo Keychain.",
+        .Rejected => "The demo rejected the password.",
+        .Changed => "The sign-in form changed.",
+        .Timeout => "The sign-in attempt timed out.",
+        .Unavailable => "Couldn’t open the demo."
+    }
+}
+
 @derive(Copy)
 pub struct LoginCard {
+    issue:LoginIssue = .None
     ticket:u64 = 0
     step:LoginStep = .Choose
     decision:LoginDecision = .Waiting
 }
 
-pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep) {
+pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep, issue:LoginIssue) {
     d.state.close_palette()
-    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step } }
+    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step,issue } }
     ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
     d.scene.invalidate()
 }
@@ -82,7 +99,8 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
         shadow_blur:34.0,shadow_alpha:0.19,shadow_dy:12.0 })
     let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
     let note = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(13.0,1) })
-    let heading = if step is .Choose { "Choose an account" } else if step is .Approve { "Verify demo sign-in" } else { "Signing in…" }
+    let retry = step is .Choose && p.logins.issue != .None
+    let heading = if retry { "Choose again" } else if step is .Choose { "Choose an account" } else if step is .Approve { "Verify demo sign-in" } else { "Signing in…" }
     v.stack("logins",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
         v.on_click(.Login { ticket,event:.Close })
@@ -104,6 +122,11 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
                     v.text("scope","Offline demo",note)
                 }
                 v.text("site","login.artery.invalid",note)
+                if retry {
+                    let warning = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+                    v.text_box("issue",p.logins.issue.message(),.Fill,.Fixed(19.0),warning)
+                    v.describe_live_polite()
+                }
                 if step is .Choose {
                     login_option(mut v,t,p,1,"person","Personal","One-click sign-in")
                     login_option(mut v,t,p,2,"briefcase","Studio","Password and simulated approval")

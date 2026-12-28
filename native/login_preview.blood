@@ -19,6 +19,7 @@ priv fn offline_form() -> str {
         const accepted = user === 'alex@example.invalid' && secret === 'synthetic-personal';
         form.reset();
         if (accepted) form.dataset.accepted = 'yes';
+        else form.dataset.rejected = 'yes';
       }, {once:true});
       document.title = 'ready-login-preview';
     </script>"#
@@ -74,7 +75,7 @@ priv fn submit_preview_script() -> str {
     const [user, pass, send] = form.elements;
     if (document.readyState !== 'complete' || form.noValidate || form.enctype !== 'application/x-www-form-urlencoded' ||
         form.elements.length !== 3 || form.method !== 'post' || form.target ||
-        form.action !== location.origin + '/session' || form.dataset.accepted ||
+        form.action !== location.origin + '/session' || form.dataset.accepted || form.dataset.rejected ||
         !(user instanceof HTMLInputElement) || user.type !== 'email' || user.autocomplete !== 'username' ||
         !(pass instanceof HTMLInputElement) || pass.type !== 'password' || pass.autocomplete !== 'current-password' ||
         !(send instanceof HTMLButtonElement) || send.type !== 'submit' ||
@@ -96,6 +97,7 @@ priv fn submit_preview_script() -> str {
         pass.value = secret;
         if (!form.checkValidity()) return false;
         form.requestSubmit(send);
+        if (form.dataset.rejected === 'yes') return 2;
         return form.dataset.accepted === 'yes';
     } finally {
         user.value = pass.value = '';

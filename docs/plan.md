@@ -130,6 +130,8 @@ Version 0.78.0 adds [Keep Tab Live](blood-host.md#keep-tab-live) for pages with 
 
 Version 0.79.0 adds a [Blood UI account picker and simulated second factor](blood-host.md#079-verification). Keep testing account selection and changed forms with disposable records. The [review requirements](sign-in.md#artery-logins-review) still apply to storage, real site support and passkeys.
 
+Version 0.80.0 adds [retry after an offline sign-in failure](blood-host.md#080-verification). Both public practice sites passed a separate HTTPS test after binding each click to the original form and controls. Continue to test real foreground interaction and assistive technology with synthetic data before relying on those paths.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

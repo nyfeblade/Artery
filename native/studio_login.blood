@@ -27,7 +27,7 @@ fn studio_form() -> str {
                 event.preventDefault();
                 const ok = new FormData(password).get('password') === 'synthetic-studio';
                 password.reset();
-                if (!ok) return;
+                if (!ok) { password.dataset.rejected = 'yes'; return; }
                 const verify = document.createElement('form');
                 verify.method = 'post';
                 verify.action = '/verify';
@@ -58,7 +58,7 @@ priv fn studio_script() -> str {
     function controls(stage) {
         if (document.forms.length !== 1) return null;
         const form = document.forms[0], fields = Array.from(form.elements);
-        if (form.target || form.noValidate || form.method !== 'post' || form.dataset.accepted ||
+        if (form.target || form.noValidate || form.method !== 'post' || form.dataset.accepted || form.dataset.rejected ||
             form.action !== location.origin + '/' + stage || form.enctype !== 'application/x-www-form-urlencoded' ||
             fields.length !== (stage === 'verify' ? 1 : 2) ||
             (stage === 'identify' ? form.hasAttribute('data-account') : form.dataset.account !== account)) return null;
@@ -103,6 +103,7 @@ priv fn studio_script() -> str {
         if (!form.checkValidity()) return false;
         form.requestSubmit(send);
     } finally { input.value = ''; }
+    if (form.isConnected && step === 'password' && form.dataset.rejected === 'yes') return 2;
     if (form.isConnected) return false;
     const next = controls(step === 'identify' ? 'password' : 'verify');
     if (!next) return false;
@@ -118,6 +119,7 @@ pub struct DemoSignIn {
     preview:LoginPreview
     choice:u64
     stage:DemoStage = .Loading
+    issue:LoginIssue = .Changed
     lookup:Option<DemoLookup> = .None
     mailbox:Cocoa
 }
@@ -166,9 +168,10 @@ priv fn DemoSignIn.send_step(mut flow:DemoSignIn,next:DemoStage) -> bool needs {
     let key = next.key()
     let owner = Apple.retain(flow.mailbox)
     let reply = Apple.object_error_handler({ value,error =>
-        let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
-            Apple.value(Cocoa { raw:value }) == 1
-        set_associated_number(owner,key,if ok { 1 } else { 2 })
+        let answer = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+            Apple.value(Cocoa { raw:value })
+        } else { 0u64 }
+        set_associated_number(owner,key,if answer == 1 { 1 } else if answer == 2 { 2 } else { 3 })
         Apple.release(owner)
     })
     defer objc.block_release(move reply)
@@ -178,7 +181,8 @@ priv fn DemoSignIn.send_step(mut flow:DemoSignIn,next:DemoStage) -> bool needs {
         flow.lookup = .None
         if read is .Some(job) {
             defer job.retire()
-            if flow.choice == 1 { started = flow.preview.submit(1,job,reply) }
+            if !job.available() { flow.issue = .Store }
+            else if flow.choice == 1 { started = flow.preview.submit(1,job,reply) }
             else if flow.choice == 2 && job.take(.Studio) is .Some(value) {
                 defer Apple.release(value)
                 let args = login_arguments(demo_name(2),value)
@@ -218,7 +222,11 @@ fn DemoSignIn.advance(mut flow:DemoSignIn,approve:bool) needs { Apple,objc.Block
     if !(flow.stage is .Loading) {
         let result = associated_number(flow.mailbox,flow.stage.key())
         if result == 0 { return }
-        if result != 1 { flow.stage = .Failed; return }
+        if result != 1 {
+            if result == 2 && flow.stage is .Signing { flow.issue = .Rejected }
+            flow.stage = .Failed
+            return
+        }
         if flow.stage is .Signing {
             flow.stage = if flow.choice == 2 { .Approval } else { .Complete }
             return
