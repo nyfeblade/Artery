@@ -79,6 +79,7 @@ pub struct NativeWindow {
     peer_busy:bool = false
     peer_tint:u64 = 0
     extension_supported:bool = false
+    passkey_build:bool = false
     files:Transfers
     pending:ExtensionImport = ExtensionImport {}
     accounts:AccountAccess = AccountAccess {}
@@ -122,7 +123,8 @@ fn configure_web_config(config:Cocoa,temporary:bool) needs { Apple } {
     if temporary { Apple.use_store(config,Apple.ephemeral(Apple.store_class())) }
 }
 
-pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple } {
+pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple,std.Unsafe } {
+    let passkey_build = !temporary && passkey_entitled()
     std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
         d.state.art.available = true
         d.state.quick_switch = true
@@ -131,6 +133,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         d.state.tab_folders = !d.state.little
         d.state.app_extensions = true
         d.state.mac_passwords = true
+        d.state.passkey_build = passkey_build
         d.state.memory_saver = .Some(false)
         d.state.ad_block = .Some(false)
         d.state.search_engine = .Some(0)
@@ -151,7 +154,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     Apple.attach(window,Apple.selector(c"makeFirstResponder:"),editor,1)
     let _ = Apple.focus(window,editor)
     let themes = appearance_names()
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider() }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {

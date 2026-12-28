@@ -83,6 +83,11 @@ priv fn grant_string(task:Cocoa,name:str) -> str needs { Apple } {
 fn login_identity() -> LoginBacking needs { Apple } {
     let .Some(task) = Apple.current_task(0) else { return .Denied }
     defer Apple.dispose(task)
+    signed_app_identity(task)
+}
+
+// Shared app identity only. Each feature checks its own permissions.
+fn signed_app_identity(task:Cocoa) -> LoginBacking needs { Apple } {
     let .Some(sandbox) = grant(task,"com.apple.security.app-sandbox") else { return .Denied }
     defer Apple.dispose(sandbox)
     let bundle = Apple.bundle(Apple.bundle_class())

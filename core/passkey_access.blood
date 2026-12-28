@@ -1,0 +1,41 @@
+namespace artery
+
+// ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationState.
+// Only an explicit command in the NotDetermined state may ask. Never infer
+// permission from an unknown SDK value or from a website's WebAuthn probe.
+@derive(Copy,Eq)
+pub enum PasskeyAccess { Allowed, Denied, Undecided, Unavailable, Changed }
+
+pub fn passkey_state(raw:i64) -> PasskeyAccess {
+    if raw == 0 { .Allowed }
+    else if raw == 1 { .Denied }
+    else if raw == 2 { .Undecided }
+    else { .Unavailable }
+}
+
+// Zero is reserved for a completion that has not arrived. Keep the value
+// passed across threads bounded even if a future SDK adds more states.
+pub fn PasskeyAccess.reply(state:PasskeyAccess) -> u64 {
+    match state {
+        .Allowed => 1
+        .Denied => 2
+        .Undecided => 3
+        _ => 4
+    }
+}
+
+pub fn PasskeyAccess.resolve(current:PasskeyAccess,reply:u64) -> PasskeyAccess {
+    if current == .Denied || current == .Unavailable { return current }
+    if reply == 0 || reply > 3 { return .Unavailable }
+    if current == .Undecided || current.reply() == reply { current } else { .Changed }
+}
+
+pub fn PasskeyAccess.message(state:PasskeyAccess) -> str {
+    match state {
+        .Allowed => "Browser passkey access allowed"
+        .Denied => "Browser passkey access denied by macOS"
+        .Undecided => "Passkey access still undecided"
+        .Changed => "Passkey permission changed. Check again"
+        .Unavailable => "Browser passkey access unavailable"
+    }
+}

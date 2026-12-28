@@ -80,18 +80,7 @@ fn NativeWindow.begin_account_action(mut b:NativeWindow,phase:AccessPhase) -> u6
 fn NativeWindow.open_accounts(mut b:NativeWindow,passkeys:bool) needs { Apple,objc.BlockRuntime } {
     if !b.running || b.temporary || b.covered || b.recovery != 0 || b.files.closing ||
         b.prompt.ticket != 0 || b.accounts.ticket != 0 || !foreground_window(b.window) { return }
-    if passkeys {
-        if !passkey_entitled() { b.notify("Browser passkeys need an Apple-approved build"); return }
-        let manager = Apple.make(Apple.passkey_class())
-        defer Apple.release(manager)
-        let state = Apple.passkey_state(manager)
-        if state != 2 { b.notify(passkey_message(state)); return }
-        let ticket = b.begin_account_action(.Authorizing)
-        b.accounts.deadline = ticket+120000000000
-        Apple.attach(b.window,Apple.selector(c"arteryPasskeyManager"),manager,1)
-        request_passkeys(manager)
-        return
-    }
+    if passkeys { b.check_passkeys(); return }
     b.overlay(true)
     b.begin_demo_card()
 }
@@ -281,6 +270,7 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         return
     }
     let now = Apple.clock(8)
+    if b.accounts.phase is .Authorizing { b.poll_passkeys(now); return }
     let result = associated_number(b.window,Apple.selector(c"arteryAccountReply"))
     if b.accounts.phase is .Practice {
         // Only the site can confirm authentication. Ignore completions
@@ -304,14 +294,6 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         return
     }
     if b.accounts.before_practice() { b.poll_practice_lookup(); return }
-    if b.accounts.phase is .Authorizing {
-        let .Some(manager) = Apple.attached(b.window,Apple.selector(c"arteryPasskeyManager")) else { b.clear_accounts(); return }
-        let answer = associated_number(manager,Apple.selector(c"arteryAuthorization"))
-        if answer == 0 { return }
-        b.clear_accounts()
-        b.notify(passkey_message(if answer == 1 { 0 } else if answer == 2 { 1 } else { 2 }))
-        return
-    }
     if b.accounts.offline() {
         if !foreground_window(b.window) { b.clear_accounts(); return }
         b.advance_demo_card()

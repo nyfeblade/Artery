@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.116.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.117.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -72,7 +72,7 @@ Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular
 
 For the [offline demo](docs/blood-host.md#artery-logins-preview), choose **⌘K → Try Artery Logins**. Click **Personal** for a one-click sign-in or **Studio** to try a separate password step and simulated approval. Both accounts are fictional. [Switching windows](docs/blood-host.md#0111-verification) cancels a pending demo choice, even if you return immediately. Choose **Manage logins → Personal → Try a new password** to [update a sample](docs/blood-host.md#0112-verification) after a successful sign-in. Choose **Not now** to keep the previous one. You can also remove a sample and try saving it again. Each window starts with both samples.
 
-Personal logins, imports and actual passkey authentication remain unverified. See [what's needed for passkeys](docs/sign-in.md#passkeys-on-macos).
+**⌘K → [Browser Passkey Access](docs/blood-host.md#browser-passkey-access)** shows whether this build can ask macOS for permission. The local preview lacks the [Apple approval and signing](docs/sign-in.md#passkeys-on-macos) needed for that request. Personal logins, imports and actual passkey authentication remain unverified.
 
 Press **⌥⌘P** or type **passwords** in ⌘K to [open Apple Passwords](docs/blood-host.md#open-passwords). Artery sends no page address or search term to the app. Unlocking and browsing saved accounts happen in Passwords.
 

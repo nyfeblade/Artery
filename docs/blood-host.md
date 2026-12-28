@@ -1,4 +1,4 @@
-# Artery Blood 0.116.0 for macOS
+# Artery Blood 0.117.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -384,7 +384,15 @@ If the demo Keychain is unavailable, the password is rejected, the form changes 
 
 The card accepts no destination. Each regular window starts with both samples. The management card identifies the storage used after the first action. This local preview uses a temporary macOS Keychain. A separately provisioned test build can try the [Data Protection adapter](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#data-protection-keychain-trial). Closing the window drains pending work and attempts to delete the samples. A crash or a cleanup failure can leave synthetic files behind. The demo runs in a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
 
-**⌘K → Browser Passkey Access** checks the app signature. The ad-hoc build reports that Apple approval is required for browser access. On an entitled build the command can check or request user permission through AuthenticationServices. Website WebAuthn challenges stay with WebKit. Permission alone does not establish that a passkey works.
+## Browser Passkey Access
+
+In a regular window, press **⌘K** and type **Browser Passkey Access**. The local preview shows **Requires an Apple-approved build** before you select the command. It never opens the system permission prompt.
+
+In a provisioned build, choose the command to check the current decision. Artery asks macOS for permission only if you have yet to decide. A denial or an unknown response never triggers another prompt. After a reply, Artery checks the current permission again before reporting approval.
+
+If you switch tabs or close the window, Artery discards the pending result. After two minutes it stops waiting. You can check again from ⌘K. Discarding the result in Artery leaves the system decision alone.
+
+The command never lists credentials. Website authentication stays with WebKit. Permission alone cannot confirm a successful sign-in.
 
 ## Find an approved site
 
@@ -2193,3 +2201,12 @@ Run `scripts/bench-checkpoint.sh --library-switch` to repeat this [offscreen ben
 | No other tab | 0.103 ms | 0.804 ms | 0.875 ms | 0.941 ms |
 
 The table uses trials 1–60 for each destination and nearest-rank p95. Actions includes building the menu and advancing the Blood scene. Total runs from opening ⌘K through creation of the outgoing request. These numbers exclude hardware input, WebKit, network and display time.
+
+## 0.117 verification
+
+Artery Blood 0.117.0 (build 102) adds [Browser Passkey Access](#browser-passkey-access) status to ⌘K. The [Blood host](../native/passkeys.blood) checks build eligibility once per regular window. It reads current permission when you choose the command and again after a reply. It does not query macOS on each keystroke or while waiting for a reply.
+
+- [Core checks](results/blood-host/0.117/core.log) passed with Blood 0.0.26, 309 tests per runner, 17 Python helper tests and the public C interface check. Lint retained the two existing copy-size advisories.
+- [379 detached checks](results/blood-host/0.117/detached.log) include a [test manager](../tests/detached_passkeys.blood.in) that invokes the production completion block on a worker queue. Of 16 combinations of simulated replies and current states, only the case where both were approved produced an allowed message. A denial took precedence over stale approval. A reply at the deadline timed out.
+- Switching tabs, closing, entering recovery or private mode, and retrying discarded stale results. A late reply after window teardown had no window to update.
+- [Executable details](results/blood-host/0.117/linkage.txt) cover the local Apple Silicon build. The ad hoc signature lacks the managed browser entitlement. No system permission was requested, no personal account was used and no registration or authentication was attempted with a passkey.

@@ -1,0 +1,35 @@
+namespace artery
+
+test "browser passkey access distinguishes an undecided request from an unsupported state" {
+    assert passkey_state(0) == .Allowed
+    assert passkey_state(1) == .Denied
+    assert passkey_state(2) == .Undecided
+    for raw in [-1i64,3i64,256i64,9223372036854775807i64] {
+        let state = passkey_state(raw)
+        assert state == .Unavailable && state.reply() == 4
+    }
+}
+
+test "browser passkey approval requires both a positive reply and current permission" {
+    for raw in [-1i64,0i64,1i64,2i64,3i64] {
+        let state = passkey_state(raw)
+        for reply in 0..6 {
+            let result = state.resolve(reply)
+            assert (result == .Allowed) == (raw == 0 && reply == 1)
+            if raw == 1 { assert result == .Denied }
+            if raw == 2 && reply > 0 && reply < 4 { assert result == .Undecided }
+        }
+    }
+    assert passkey_state(0).resolve(passkey_state(1).reply()) == .Changed
+}
+
+test "the browser passkey command previews build support before selection" {
+    for supported in [true,false] {
+        let s = Chrome { mac_passwords:true,passkey_build:supported }
+        let search = build_search(s,Library {},false,0)
+        search.filter("browser passkey access")
+        let row = search.result(0)
+        assert row.command == "browserPasskeys" && row.id == 0 && row.url.is_empty()
+        assert row.detail == (if supported { "Check or request macOS permission" } else { "Requires an Apple-approved build" })
+    }
+}

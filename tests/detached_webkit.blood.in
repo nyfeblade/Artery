@@ -1915,7 +1915,6 @@ priv fn check_account_callbacks() needs { Apple,objc.BlockRuntime,ui.WindowHost,
 
 priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
-    assert !passkey_entitled()
     let .Some(vault) = demo_vault() else { std.sys.Stdio.eprintln("FAIL demo keychain unavailable"); assert false; return }
     let invalid = vault.password(0).is_none() && vault.password(3).is_none()
     let first = vault.password(1)
@@ -2033,6 +2032,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 else {
                     let keys = login_keys()
                     assert login_identity() is .Temporary && keys.yes_value.raw != keys.no_value.raw
+                    check_passkey_build(keys)
                     check_protected(app,loop_ref,keys)
                     check_preview(app,loop_ref)
                     check_studio(app,loop_ref)
@@ -2135,6 +2135,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             assert installed_ads(Apple.configuration(web)).is_none()
             read_fixture(app,loop_ref,web,local,"after")
             check_account_callbacks()
+            provide { PasskeyCheck } { check_passkey_access() }
             check_account_history(app,loop_ref,local)
             check_storage(app,loop_ref,local)
             other_view(app,loop_ref,config,local,"webauthn")

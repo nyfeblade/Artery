@@ -202,6 +202,8 @@ Version 0.115.0 adds [Rename Bookmark](blood-host.md#rename-a-bookmark) to the a
 
 Version 0.116.0 adds [Switch to Open Tab](blood-host.md#switch-to-an-open-page) for bookmarks and history. [Windowless checks](blood-host.md#0116-verification) cover live and waiting tabs, exact URL matching, stale requests, duplicate addresses and profile isolation. Verify physical key timing and VoiceOver with permission.
 
+Version 0.117.0 adds [passkey build status](blood-host.md#browser-passkey-access) to ⌘K and rechecks authorization before showing approval. [Simulated replies](blood-host.md#0117-verification) cover revocation, cancellation and delayed callbacks. Apple provisioning and a controlled website test remain open.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

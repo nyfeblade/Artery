@@ -1,32 +1,68 @@
 namespace artery
 
-// Arbitrary relying parties require a browser entitlement. Check the
-// running signature, never an Info.plist flag or a page's feature probe.
-fn passkey_entitled() -> bool needs { Apple } {
+// Check the running task once when a regular window opens. Only an exact
+// CFBoolean true counts. The signed app identity and embedded profile are
+// prerequisites, never a substitute for Apple's managed entitlement.
+// No Keychain operation, credential query or permission UI runs here.
+fn passkey_entitled() -> bool needs { Apple,std.Unsafe } {
     let .Some(task) = Apple.current_task(0) else { return false }
     defer Apple.dispose(task)
     let key = apple_string("com.apple.developer.web-browser.public-key-credential")
     defer Apple.release(key)
     let .Some(value) = Apple.entitlement(task,key,0) else { return false }
     defer Apple.dispose(value)
-    Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
+    passkey_grant(value,signed_app_identity(task))
 }
 
-fn passkey_message(state:i64) -> str {
-    if state == 0 { "Browser passkey access allowed" }
-    else if state == 1 { "Browser passkey access denied" }
-    else { "Browser passkey access unavailable" }
+fn passkey_grant(value:Cocoa,identity:LoginBacking) -> bool needs { Apple,std.Unsafe } {
+    value.raw == Apple.yes_value().read().raw && identity is .Protected
+}
+
+fn NativeWindow.check_passkeys(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if !b.passkey_build { b.notify("Browser passkeys need an Apple-approved build"); return }
+    let manager = Apple.make(Apple.passkey_class())
+    defer Apple.release(manager)
+    b.begin_passkeys(manager)
+}
+
+fn NativeWindow.begin_passkeys(mut b:NativeWindow,manager:Cocoa) needs { Apple,objc.BlockRuntime } {
+    if b.accounts.ticket != 0 { return }
+    let state = passkey_state(Apple.passkey_state(manager))
+    if state != .Undecided { b.notify(state.message()); return }
+    let ticket = b.begin_account_action(.Authorizing)
+    b.accounts.deadline = ticket+120000000000
+    Apple.attach(b.window,Apple.selector(c"arteryPasskeyManager"),manager,1)
+    request_passkeys(manager)
+}
+
+fn NativeWindow.poll_passkeys(mut b:NativeWindow,now:u64) needs { Apple } {
+    if now >= b.accounts.deadline {
+        b.clear_accounts()
+        b.notify("Passkey permission request timed out")
+        return
+    }
+    let .Some(manager) = Apple.attached(b.window,Apple.selector(c"arteryPasskeyManager")) else {
+        b.clear_accounts()
+        return
+    }
+    let answer = associated_number(manager,Apple.selector(c"arteryAuthorization"))
+    if answer == 0 { return }
+    // Revocation can race the callback. Read once on the main thread,
+    // before removing the window's last reference to the manager.
+    let result = passkey_state(Apple.passkey_state(manager)).resolve(answer)
+    b.clear_accounts()
+    b.notify(result.message())
 }
 
 // This requests permission only. The site still initiates WebAuthn in
 // WebKit. Artery never enumerates credentials or copies private keys.
-fn request_passkeys(manager:Cocoa) needs { Apple,objc.BlockRuntime } {
+priv fn request_passkeys(manager:Cocoa) needs { Apple,objc.BlockRuntime } {
     // A completion can arrive off the AppKit thread or after the window
     // closes. Publish only an atomic number on this one request's manager.
     let target = Apple.retain(manager)
     let key = Apple.selector(c"arteryAuthorization")
     let reply = Apple.sheet_handler({ state =>
-        let value = if state == 0 { 1u64 } else if state == 1 { 2u64 } else { 3u64 }
+        let value = passkey_state(state).reply()
         Apple.attach(target,key,Apple.number(Apple.number_class(),value),769)
         Apple.release(target)
     })

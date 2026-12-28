@@ -1,0 +1,176 @@
+namespace artery
+
+priv fn check_passkey_build(keys:LoginKeys) needs { Apple,std.Unsafe,std.sys.Stdio } {
+    assert !passkey_entitled()
+    let test_id = login_backing("dev.artery.bloodhost",true,"TESTTEAM12","PREFIX1234.dev.artery.bloodhost")
+    assert passkey_grant(keys.yes_value,test_id)
+    assert !passkey_grant(keys.no_value,test_id)
+    assert !passkey_grant(Apple.number(Apple.number_class(),1),test_id)
+    assert !passkey_grant(keys.yes_value,.Temporary) && !passkey_grant(keys.yes_value,.Denied)
+    std.sys.Stdio.eprintln("PASS browser passkey entitlement required a true Boolean and matching app identity, ad hoc test bundle refused")
+}
+
+// The fixture implements the two AuthenticationServices selectors on an
+// NSObject subclass. Copy the real Blood completion block and invoke it
+// once on an isolated queue. No browser permission request leaves the test.
+extern service PasskeyCheck {
+    @c_symbol("artery_test_access_state") fn state() -> std.ffi.CFn<fn(u64,u64) -> i64>
+    fn getter(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64) -> i64>,types:std.ffi.CStr) -> bool = "class_addMethod"
+    @c_symbol("artery_test_access_request") fn ask() -> std.ffi.CFn<fn(u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    fn request(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>,types:std.ffi.CStr) -> bool = "class_addMethod"
+}
+
+@c_fn("artery_test_access_state")
+pub fn access_state(receiver:u64,_sel:u64) -> i64 {
+    provide { Apple } {
+        let manager = Cocoa { raw:receiver }
+        let reads = Apple.selector(c"testAccessReads")
+        set_associated_number(manager,reads,associated_number(manager,reads)+1)
+        associated_number(manager,Apple.selector(c"testAccessState")).to_i64()
+    }
+}
+
+@c_fn("artery_test_access_request")
+pub fn access_request(receiver:u64,_sel:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple } {
+            let manager = Cocoa { raw:receiver }
+            let key = Apple.selector(c"testAccessBlock")
+            assert Apple.attached(manager,key).is_none()
+            set_associated_number(manager,Apple.selector(c"testAccessInvoke"),reply.read().invoke.raw())
+            Apple.attach(manager,key,Cocoa { raw:reply.raw() },3)
+        }
+    }
+}
+
+priv fn access_reply(manager:Cocoa,state:i64) needs { Apple,Policy,objc.BlockRuntime } {
+    let key = Apple.selector(c"testAccessBlock")
+    let .Some(block) = Apple.attached(manager,key) else { assert false; return }
+    let invoke = associated_number(manager,Apple.selector(c"testAccessInvoke"))
+    let keep = Apple.retain(block)
+    defer Apple.release(keep)
+    Apple.associate(manager,key,.None,1)
+    let queue = Apple.make(Apple.operation_queue())
+    defer Apple.release(queue)
+    let work = Apple.void_handler(|| -> () {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        Policy.decide(invoke,keep.raw,state)
+    })
+    Apple.enqueue(queue,work)
+    objc.block_release(move work)
+    Apple.drain_operations(queue)
+}
+
+priv fn access_wait(mut b:NativeWindow,manager:Cocoa) needs { Apple,objc.BlockRuntime } {
+    set_associated_number(manager,Apple.selector(c"testAccessState"),2)
+    b.begin_passkeys(manager)
+    let ticket = b.accounts.ticket
+    assert ticket != 0 && b.accounts.phase is .Authorizing
+    assert b.accounts.deadline == ticket+120000000000
+    assert Apple.attached(manager,Apple.selector(c"testAccessBlock")).is_some()
+    b.begin_passkeys(manager)
+    b.poll_accounts()
+    assert b.accounts.ticket == ticket && b.notice.is_empty()
+    assert associated_number(manager,Apple.selector(c"testAccessReads")) == 1
+}
+
+priv fn access_idle(b:NativeWindow) needs { Apple } {
+    assert b.accounts.ticket == 0 && b.accounts.phase is .Idle
+    assert Apple.attached(b.window,Apple.selector(c"arteryPasskeyManager")).is_none()
+    assert associated_number(b.window,Apple.selector(c"arteryAccountTicket")) == 0
+}
+
+priv fn check_passkey_access() needs { Apple,PasskeyCheck,Policy,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let cls = Apple.subclass(Apple.base(),c"ArteryTestPasskeyManager",0)
+    assert PasskeyCheck.getter(cls,Apple.selector(c"authorizationStateForPlatformCredentials"),PasskeyCheck.state(),c"q@:")
+    assert PasskeyCheck.request(cls,Apple.selector(c"requestAuthorizationForPublicKeyCredentials:"),PasskeyCheck.ask(),c"v@:@?")
+    Apple.register(cls)
+    let b = detached_model(std.hot.box_new(Window {}),false)
+    b.check_passkeys()
+    access_idle(b)
+    assert b.notice == "Browser passkeys need an Apple-approved build"
+    let state = Apple.selector(c"testAccessState")
+    for raw in [0u64,1u64,7u64] {
+        let manager = Apple.make(cls)
+        defer Apple.release(manager)
+        set_associated_number(manager,state,raw)
+        b.begin_passkeys(manager)
+        access_idle(b)
+        assert b.notice == passkey_state(raw.to_i64()).message()
+        assert Apple.attached(manager,Apple.selector(c"testAccessBlock")).is_none()
+    }
+    std.sys.Stdio.eprintln("PASS browser passkey build gate, existing approval, denial and unknown state never requested permission")
+    for reply in [0i64,1i64,2i64,77i64] {
+        for live in [0u64,1u64,2u64,77u64] {
+            b.notice = ""
+            let manager = Apple.make(cls)
+            defer Apple.release(manager)
+            access_wait(mut b,manager)
+            access_reply(manager,reply)
+            assert b.notice.is_empty()
+            set_associated_number(manager,state,live)
+            b.poll_accounts()
+            access_idle(b)
+            assert associated_number(manager,Apple.selector(c"testAccessReads")) == 2
+            assert (b.notice == "Browser passkey access allowed") == (live == 0 && reply == 0)
+            if live == 1 { assert b.notice == "Browser passkey access denied by macOS" }
+            if live == 2 && reply == 2 { assert b.notice == "Passkey access still undecided" }
+            if live == 0 && reply == 1 { assert b.notice == "Passkey permission changed. Check again" }
+        }
+    }
+    std.sys.Stdio.eprintln("PASS 16 browser passkey replies on a worker queue, pending polls, permission rechecks and revocation")
+    // A deadline wins even over a reply already waiting for the next poll.
+    let expired = Apple.make(cls)
+    defer Apple.release(expired)
+    b.notice = ""
+    access_wait(mut b,expired)
+    set_associated_number(expired,state,0)
+    access_reply(expired,0)
+    let deadline = b.accounts.deadline
+    b.poll_passkeys(deadline)
+    access_idle(b)
+    assert b.notice == "Passkey permission request timed out"
+    assert associated_number(expired,Apple.selector(c"testAccessReads")) == 1
+    for mode in 0..6 {
+        b.notice = ""
+        let old = Apple.make(cls)
+        defer Apple.release(old)
+        access_wait(mut b,old)
+        if mode == 0 { b.accounts.deadline = 1 }
+        if mode == 1 { b.active += 1 }
+        if mode == 2 { b.files.closing = true }
+        if mode == 3 { b.temporary = true }
+        if mode == 4 { b.recovery = 1 }
+        if mode == 5 { b.running = false }
+        b.poll_accounts()
+        access_idle(b)
+        if mode == 0 { assert b.notice == "Passkey permission request timed out" }
+        else { assert b.notice.is_empty() }
+        b.files.closing = false
+        b.temporary = false
+        b.recovery = 0
+        b.running = true
+        b.notice = ""
+        let other = Apple.make(cls)
+        defer Apple.release(other)
+        access_wait(mut b,other)
+        let ticket = b.accounts.ticket
+        access_reply(old,0)
+        b.poll_accounts()
+        assert b.accounts.ticket == ticket && b.notice.is_empty()
+        set_associated_number(other,state,1)
+        access_reply(other,1)
+        b.poll_accounts()
+        access_idle(b)
+        assert b.notice == "Browser passkey access denied by macOS"
+    }
+    b.notice = ""
+    let final_manager = Apple.make(cls)
+    defer Apple.release(final_manager)
+    access_wait(mut b,final_manager)
+    b.clear_accounts()
+    close_model(move b)
+    access_reply(final_manager,0)
+    std.sys.Stdio.eprintln("PASS browser passkey timeout, tab switch, close, private and recovery cancellation, late replies after retry and teardown")
+}
