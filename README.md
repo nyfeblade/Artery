@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.78.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.79.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
@@ -54,7 +54,9 @@ Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.m
 
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
 
-Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. Use disposable data only. For a completely offline example choose **⌘K → Try Artery Logins**.
+Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. Use disposable data only.
+
+For the [offline demo](docs/blood-host.md#artery-logins-preview), choose **⌘K → Try Artery Logins**. Click **Personal** for a one-click sign-in or **Studio** to try a separate password step and simulated approval. Both accounts are fictional.
 
 Personal logins, imports and actual passkey authentication remain unverified. See [what's needed for passkeys](docs/sign-in.md#passkeys-on-macos).
 

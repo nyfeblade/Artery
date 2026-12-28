@@ -1,0 +1,125 @@
+namespace artery
+
+// This panel is only for Artery's local fixtures. A decision stays on
+// the current card. It never becomes a URL, indexed row or host command.
+@derive(Copy, Eq)
+pub enum LoginStep { Choose, Working, Approve }
+
+@derive(Copy, Eq)
+pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve }
+
+@derive(Copy)
+pub struct LoginCard {
+    ticket:u64 = 0
+    step:LoginStep = .Choose
+    decision:LoginDecision = .Waiting
+}
+
+pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep) {
+    d.state.close_palette()
+    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step } }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+    d.scene.invalidate()
+}
+
+pub fn Chrome.login_decision(s:Chrome,ticket:u64,step:LoginStep) -> LoginDecision {
+    let card = s.palette.logins
+    if !(s.palette.panel is .Logins) || ticket == 0 || ticket != card.ticket || card.step != step ||
+        s.private_mode || s.recovery != 0 || s.sign_in { return .Cancel }
+    card.decision
+}
+
+fn Chrome.login_event(mut s:Chrome,ticket:u64,event:ControlEvent) {
+    let step = s.palette.logins.step
+    if s.login_decision(ticket,step) != .Waiting { return }
+    let count = if step is .Choose { 3u64 } else if step is .Approve { 2u64 } else { 1u64 }
+    let index = match event {
+        .Move { delta } => {
+            s.palette.key_focus = true
+            s.palette.control = (s.palette.control+delta)%count
+            return
+        }
+        .Select { index } => index
+        .Apply => s.palette.control
+        .Close => 0u64
+    }
+    if index >= count { return }
+    s.palette.logins.decision = if index == 0 { .Cancel } else if step is .Approve { .Approve }
+        else if index == 1 { .Personal } else { .Studio }
+}
+
+priv fn login_option(mut v:ui.View<Intent>, t:Look, p:Palette, i:u64, icon:str, label:str, detail:str) {
+    let focus = p.key_focus && p.control == i
+    let ticket = p.logins.ticket
+    let row = v.style(ui.Style {
+        bg:.Some(t.tone(if focus { 0.09 } else { 0.045 })),hover_bg:.Some(t.tone(0.09)),
+        pressed_bg:.Some(t.tone(0.14)),radius:11.0,
+        border:if focus { .Some(blood_red(1.0)) } else { .None },border_w:if focus { 2.0 } else { 0.0 }
+    })
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let note = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(12.5,0) })
+    v.row_ix(i,ui.Box { w:.Fill,h:.Fixed(60.0),align:.Center,gap:12.0,pad:ui.Insets.xy(14.0,0.0),style:row }) { mut v =>
+        v.system_symbol("account",icon,22.0,17.0,1,.Color(t.ink()))
+        v.col("description",ui.Box { w:.Fill,h:.Hug,gap:3.0 }) { mut v =>
+            v.text_box("name",label,.Fill,.Fixed(18.0),title)
+            v.text_box("note",detail,.Fill,.Fixed(17.0),note)
+        }
+        v.system_symbol("next","chevron.right",14.0,11.0,2,.Color(t.tone(0.6)))
+    }
+    v.on_click(.Login { ticket,event:.Select { index:i } })
+    v.describe_click_label("$label, $detail")
+    if focus { v.describe_live_polite() }
+}
+
+pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let p = s.palette
+    let step = p.logins.step
+    let ticket = p.logins.ticket
+    let back = if step is .Choose { 2u64 } else if step is .Approve { 1u64 } else { 0u64 }
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.14)),border_w:1.0,radius:19.0,
+        shadow_blur:34.0,shadow_alpha:0.19,shadow_dy:12.0 })
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
+    let note = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(13.0,1) })
+    let heading = if step is .Choose { "Choose an account" } else if step is .Approve { "Verify demo sign-in" } else { "Signing in…" }
+    v.stack("logins",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(.Login { ticket,event:.Close })
+        v.decorative()
+        v.key(.Escape,ui.Mods {},.Login { ticket,event:.Close })
+        v.key(.Enter,ui.Mods {},.Login { ticket,event:.Apply })
+        v.key(.Space,ui.Mods {},.Login { ticket,event:.Apply })
+        v.key(.Down,ui.Mods {},.Login { ticket,event:.Move { delta:1 } })
+        v.key(.Up,ui.Mods {},.Login { ticket,event:.Move { delta:back } })
+        v.key(.Tab,ui.Mods {},.Login { ticket,event:.Move { delta:1 } })
+        v.key(.Tab,ui.Mods { shift:true },.Login { ticket,event:.Move { delta:back } })
+        v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("card",ui.Box { w:.Fixed(414.0),h:.Hug,pad:ui.Insets.all(19.0),gap:12.0,style:card }) { mut v =>
+                v.describe_pane_title(heading)
+                v.row("top",ui.Box { h:.Fixed(24.0),align:.Center,gap:8.0 }) { mut v =>
+                    v.system_symbol("key","key.fill",20.0,15.0,1,.Color(blood_red(1.0)))
+                    v.text("heading",heading,title)
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                    v.text("scope","Offline demo",note)
+                }
+                v.text("site","login.artery.invalid",note)
+                if step is .Choose {
+                    login_option(mut v,t,p,1,"person","Personal","One-click sign-in")
+                    login_option(mut v,t,p,2,"briefcase","Studio","Password and simulated approval")
+                } else if step is .Approve {
+                    login_option(mut v,t,p,1,"checkmark.circle","Approve Studio sign-in","Simulated second factor")
+                }
+                let focus = p.control == 0 && p.key_focus
+                let cancel = v.style(ui.Style { bg:.Some(t.tone(0.05)),hover_bg:.Some(t.tone(0.10)),radius:9.0,
+                    border:if focus { .Some(blood_red(1.0)) } else { .None },border_w:if focus { 2.0 } else { 0.0 } })
+                v.row("cancel",ui.Box { w:.Fill,h:.Fixed(34.0),align:.Center,justify:.Center,style:cancel }) { mut v =>
+                    v.text("label","Cancel",note)
+                }
+                v.on_click(.Login { ticket,event:.Close })
+                v.describe_click_label("Cancel demo sign-in")
+                if focus { v.describe_live_polite() }
+            }
+        }
+    }
+}

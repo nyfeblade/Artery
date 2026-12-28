@@ -20,7 +20,7 @@ tree=$(git write-tree)
 echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/toolchain.sh scripts/check-ad-rules.sh tests/content_rules.blood.in \
-    scripts/check-webkit.sh scripts/check-passkeys.py tests/detached_webkit.blood.in tests/detached_startup.blood.in tests/detached_provider.blood.in tests/detached_background.blood.in tests/detached_links.blood.in tests/detached_keys.blood.in tests/detached_quotes.blood.in tests/detached_ime.blood.in tests/detached_practice.blood.in tests/detached_webkit.py tests/fixture_provider.py \
+    scripts/check-webkit.sh scripts/check-passkeys.py tests/detached_webkit.blood.in tests/detached_startup.blood.in tests/detached_provider.blood.in tests/detached_background.blood.in tests/detached_links.blood.in tests/detached_keys.blood.in tests/detached_quotes.blood.in tests/detached_ime.blood.in tests/detached_practice.blood.in tests/detached_logins.blood.in tests/detached_webkit.py tests/fixture_provider.py \
     tests/fixture_server.py tests/test_fixture_server.py tests/test_passkey_profile.py \
     tests/window_frames.py tests/test_window_frames.py tests/window_marker.m \
     tests/blood_host.py tests/family.py tests/blood_profile.py tests/blood_files.py tests/blood_media.py tests/blood_sites.py tests/blood_bookmarks.py \

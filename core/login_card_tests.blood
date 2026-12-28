@@ -1,0 +1,92 @@
+namespace artery
+
+test "the login card has two separate hit targets above cancel in both appearances" {
+    let s = Chrome {}
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let card = ui.key("window").child("logins").child("position").child("card")
+    for dark in [false,true] {
+        s.look = Look { dark }
+        for i in 0..4 {
+            s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:12 } }
+            scene.invalidate()
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(rect) = scene.rect_of(card) else { assert false;return }
+            let .Some(first) = scene.rect_of(card.index(1)) else { assert false;return }
+            let .Some(second) = scene.rect_of(card.index(2)) else { assert false;return }
+            let .Some(cancel) = scene.rect_of(card.child("cancel")) else { assert false;return }
+            assert rect.x >= 0.0 && rect.x+rect.w <= 720.0 && rect.y >= 0.0 && rect.y+rect.h <= 440.0
+            assert first.h >= 44.0 && first.y+first.h < second.y && second.y+second.h < cancel.y
+            let target = if i == 1 { first } else if i == 2 { second } else { cancel }
+            let x = if i == 3 { 4.0 } else { target.x+target.w/2.0 }
+            let y = target.y+target.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            let expected = if i == 1 { LoginDecision.Personal } else if i == 2 { LoginDecision.Studio } else { LoginDecision.Cancel }
+            assert s.login_decision(12,.Choose) == expected && s.outbox.is_empty()
+        }
+    }
+    scene.close()
+}
+
+test "keyboard login decisions default to Cancel and approval needs fresh input" {
+    let s = Chrome {}
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for i in 0..7 {
+        let step = if i == 6 { LoginStep.Working } else if i >= 3 { LoginStep.Approve } else { LoginStep.Choose }
+        s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:12,step } }
+        scene.invalidate()
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if i == 1 || i >= 4 { scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent) }
+        if i == 2 { scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent) }
+        assert s.login_decision(12,step) == .Waiting
+        if i == 5 { scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent) }
+        else if i == 4 { scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent) }
+        else { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+        let expected = match i {
+            1 => LoginDecision.Personal, 2 => LoginDecision.Studio, 4 => LoginDecision.Approve, _ => LoginDecision.Cancel
+        }
+        assert s.login_decision(12,step) == expected && s.outbox.is_empty()
+    }
+    scene.close()
+}
+
+test "login intent cannot cross a card, phase, private window or recovery boundary" {
+    let s = Chrome {}
+    for i in 0..5 {
+        s.palette = Palette { panel:.Logins,logins:LoginCard { ticket:19,step:.Approve } }
+        s.private_mode = i == 1
+        s.recovery = if i == 2 { 1 } else { 0 }
+        s.sign_in = i == 3
+        if i == 4 { s.close_palette() }
+        s.login_event(18,.Select { index:1 })
+        s.login_event(19,.Select { index:2 })
+        assert s.palette.logins.decision == .Waiting
+        assert s.login_decision(19,.Choose) == .Cancel && s.login_decision(0,.Approve) == .Cancel
+        s.login_event(19,.Select { index:1 })
+        s.login_event(19,.Close)
+        assert s.login_decision(19,.Approve) == (if i == 0 { LoginDecision.Approve } else { LoginDecision.Cancel })
+        if i > 0 { assert s.palette.logins.decision == .Waiting }
+    }
+    assert s.outbox.is_empty()
+}
+
+test "command search can find the demo without indexing offline account names" {
+    let s = Chrome { mac_passwords:true }
+    let search = build_search(s,Library {},false,0)
+    for term in ["two step approval","verification"] {
+        search.filter(term)
+        assert !search.order.is_empty() && search.result(0).command == "previewLogins"
+    }
+    for term in ["studio","personal","example.invalid","login.artery.invalid"] {
+        search.filter(term)
+        for i in 0..search.order.len() { assert search.result(i).command != "previewLogins" }
+    }
+}

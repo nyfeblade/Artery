@@ -1490,14 +1490,13 @@ priv fn check_account_callbacks() needs { Apple,objc.BlockRuntime,ui.WindowHost,
         assert b.accounts.ticket == 0 && b.notice.is_empty()
     }
     let tag = Apple.selector(c"arteryAccountTicket")
-    for phase in [AccessPhase.Choosing,AccessPhase.Submitting] {
-        b.accounts = AccountAccess { phase,ticket:2,tab:b.active,choice:1 }
+    for switched in [false,true] {
+        b.accounts = AccountAccess { phase:.Practice,ticket:2,tab:b.active }
         set_associated_number(b.window,tag,2)
         assert !accept_account_reply(b.window,1,1)
-        let result = if phase is .Choosing { 3u64 } else { 1u64 }
-        assert accept_account_reply(b.window,2,result)
+        assert accept_account_reply(b.window,2,1)
         assert !accept_account_reply(b.window,2,1)
-        if phase is .Submitting { b.active += 1 }
+        if switched { b.active += 1 }
         b.poll_accounts()
         assert b.accounts.ticket == 0 && b.notice.is_empty()
         assert !accept_account_reply(b.window,2,1)
@@ -1536,11 +1535,11 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
     Apple.release(item)
     other.retire()
     std.sys.Stdio.eprintln("PASS background Keychain cancellation, concurrent account isolation and one-time consumption")
-    for scenario in 0..9 {
+    for scenario in 0..12 {
         let choice = if scenario > 2 { 1u64 } else { scenario }
         let job = start_lookup(preview_account(choice) ?? DemoAccount.Personal)
         defer job.retire()
-        let .Some(preview) = new_preview() else { assert false; return }
+        let .Some(preview) = preview_form(false) else { assert false; return }
         let deadline = Apple.clock(8)+8000000000
         while (!preview.ready() || !job.ready()) && Apple.clock(8) < deadline { tick(loop_ref,app) }
         assert preview.ready() && job.ready()
@@ -1551,6 +1550,9 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
             6 => "document.body.append(document.createElement('form'))",
             7 => "document.forms[0].elements[1].hidden=true",
             8 => "document.forms[0].elements[1].autocomplete='new-password'",
+            9 => "document.forms[0].elements[2].formAction='/changed'",
+            10 => "document.forms[0].elements[1].name='other'",
+            11 => "document.forms[0].style.opacity=0",
             _ => ""
         }
         if !mutation.is_empty() {
@@ -1566,7 +1568,7 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
         let started = preview.submit(choice,job,reply)
         if choice != 0 { assert !preview.submit(choice,job,reply) }
         objc.block_release(move reply)
-        assert started == (choice != 0)
+        assert started == (choice == 1)
         if started {
             while associated_number(app,key) == 0 && Apple.clock(8) < deadline { tick(loop_ref,app) }
             assert associated_number(app,key) == (if scenario > 2 { 2u64 } else { 1u64 })
@@ -1576,7 +1578,7 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
         assert probe_reader_dom(app,loop_ref,preview.web,app,verify) == 1
         preview.retire()
     }
-    std.sys.Stdio.eprintln("PASS offline login cancellation, two Keychain account choices, one submission per choice")
+    std.sys.Stdio.eprintln("PASS offline login cancellation, Personal only, one submission per attempt")
     std.sys.Stdio.eprintln("PASS demo refused changed action, wrong type, previous input, extra form, hidden and new-password fields")
 }
 
@@ -1593,6 +1595,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
                 else {
                     check_preview(app,loop_ref)
+                    check_studio(app,loop_ref)
+                    check_demo_cards(app,loop_ref)
                     check_practice_guards(app,loop_ref)
                 }
             }

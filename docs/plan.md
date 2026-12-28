@@ -128,6 +128,8 @@ Version 0.77.0 extends [draft protection](blood-host.md#077-verification) to all
 
 Version 0.78.0 adds [Keep Tab Live](blood-host.md#keep-tab-live) for pages with in-memory work, preserves draft fields across workspace switches and [fixes Rewind after moving a tab](blood-host.md#078-verification). Check third-party editors, tab visibility and accessibility on a separate test account before claiming daily-use reliability.
 
+Version 0.79.0 adds a [Blood UI account picker and simulated second factor](blood-host.md#079-verification). Keep testing account selection and changed forms with disposable records. The [review requirements](sign-in.md#artery-logins-review) still apply to storage, real site support and passkeys.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -1,0 +1,156 @@
+namespace artery
+
+// Every form in these checks is a fixed, in-memory page in an unattached
+// WebKit instance. The test bundle never activates or uses a real account.
+priv fn await_stage(app:Cocoa,loop_ref:Cocoa,mut flow:DemoSignIn,stage:DemoStage)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let end = Apple.clock(8)+8000000000
+    while flow.stage != stage && flow.stage != .Failed && flow.stage != .Complete && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        flow.advance(false)
+    }
+    assert flow.stage == stage
+}
+
+priv fn check_studio(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    assert start_demo(0).is_none() && start_demo(3).is_none()
+    let .Some(early) = start_demo(2) else { assert false;return }
+    early.advance(true)
+    assert early.stage == .Failed && early.lookup.is_none()
+    early.retire()
+    // Stop advancing immediately after identification. WebKit has accepted
+    // the name but has received no password. Change one thing at a time.
+    for mutation in [
+        "f.dataset.account='other@example.invalid'", "f.replaceWith(f.cloneNode(true))",
+        "e.replaceWith(e.cloneNode(true))", "e.value='typed'", "e.hidden=true", "e.readOnly=true",
+        "f.action='https://other.invalid/'", "e.autocomplete='new-password'",
+        "f.elements[1].formTarget='_blank'", "f.style.opacity='0'", "e.disabled=true"
+    ] {
+        let .Some(flow) = start_demo(2) else { assert false;return }
+        defer flow.retire()
+        await_stage(app,loop_ref,mut flow,.Reading)
+        assert flow.lookup.is_some()
+        let change = "const f=document.forms[0],e=f.elements[0];$mutation;return 1"
+        assert probe_reader_dom(app,loop_ref,flow.preview.web,app,change) == 1
+        await_stage(app,loop_ref,mut flow,.Failed)
+        let expected = if mutation == "e.value='typed'" { "typed" } else { "" }
+        let review = "const f=document.forms[0];return +(!f.dataset.accepted && f.elements[0].type==='password' && f.elements[0].value==='$expected')"
+        assert probe_reader_dom(app,loop_ref,flow.preview.web,app,review) == 1
+    }
+    std.sys.Stdio.eprintln("PASS Studio refused 11 changed password forms after identification and preserved typed input")
+    for mutation in ["f.dataset.account='other@example.invalid'","f.replaceWith(f.cloneNode(true))","f.action='/other'",""] {
+        let .Some(flow) = start_demo(2) else { assert false;return }
+        defer flow.retire()
+        await_stage(app,loop_ref,mut flow,.Approval)
+        assert flow.lookup.is_none()
+        let change = "const f=document.forms[0];$mutation;return +(!f.dataset.accepted && !document.querySelector('input'))"
+        assert probe_reader_dom(app,loop_ref,flow.preview.web,app,change) == 1
+        flow.advance(false)
+        assert flow.stage == .Approval
+        flow.advance(true)
+        assert flow.stage == .Verifying
+        await_stage(app,loop_ref,mut flow,if mutation.is_empty() { .Complete } else { .Failed })
+        let accepted = "return +(document.forms[0].dataset.accepted==='yes')"
+        assert probe_reader_dom(app,loop_ref,flow.preview.web,app,accepted) == (if mutation.is_empty() { 1u64 } else { 0u64 })
+    }
+    let .Some(aborted) = start_demo(2) else { assert false;return }
+    await_stage(app,loop_ref,mut aborted,.Identifying)
+    aborted.retire()
+    let .Some(retry) = start_demo(1) else { assert false;return }
+    await_stage(app,loop_ref,mut retry,.Complete)
+    retry.retire()
+    std.sys.Stdio.eprintln("PASS Studio requires explicit simulated approval, rechecks account, form and action, isolates late callbacks")
+}
+
+priv fn card_choice(slot:u64,ticket:u64,index:u64) {
+    std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Login { ticket,event:.Select { index } },draw_chrome,on_intent)
+    }
+}
+
+priv fn await_card(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow) needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let end = Apple.clock(8)+8000000000
+    while b.accounts.phase is .Loading && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.advance_demo_card()
+    }
+    assert !(b.accounts.phase is .Loading)
+}
+
+priv fn check_demo_cards(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let _ = native_class()
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    for i in 0..8 {
+        b.covered = true
+        b.notice = ""
+        b.begin_demo_card()
+        let first = b.accounts.ticket
+        assert b.accounts.phase is .Choosing && b.demo_context()
+        if i == 0 { b.poll_accounts() } // Background window must never proceed.
+        else if i == 1 { b.accounts.deadline = 1; b.poll_accounts() }
+        else {
+            card_choice(b.slot,first,if i == 2 { 0 } else if i == 5 { 1 } else { 2 })
+            b.advance_demo_card()
+            if i > 2 {
+                let working = b.accounts.ticket
+                assert working != first && b.accounts.phase is .Loading
+                if i == 3 { b.active = 2; b.record_selection(); b.active = 1; b.record_selection() }
+                if i == 4 { b.prompt.ticket = 1 }
+                await_card(app,loop_ref,mut b)
+                b.prompt.ticket = 0
+                if i >= 6 {
+                    assert b.accounts.phase is .Approving && b.accounts.ticket != working
+                    card_choice(b.slot,first,1)
+                    card_choice(b.slot,working,1)
+                    b.advance_demo_card()
+                    assert b.accounts.phase is .Approving && b.notice.is_empty()
+                    card_choice(b.slot,b.accounts.ticket,if i == 6 { 0 } else { 1 })
+                    b.advance_demo_card()
+                    await_card(app,loop_ref,mut b)
+                }
+            }
+        }
+        assert !b.covered && b.accounts.ticket == 0 && b.accounts.demo.is_none()
+        let clear = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.palette.panel is .Closed && d.state.outbox.is_empty() && d.state.palette.logins.ticket == 0
+        }
+        assert clear && b.active == 1
+        if i == 5 || i == 7 { assert b.notice == "Demo signed in" }
+        else if i == 1 { assert b.notice == "Sign-in request timed out" }
+        else { assert b.notice.is_empty() }
+    }
+    // The live tab never hosts the synthetic form. Changing its document
+    // still cancels the pending choice even if the tab ID stays the same.
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },b.config)
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer }
+    page.watch(true)
+    b.pages.push(move page)
+    for scenario in 0..4 {
+        b.covered = true
+        b.notice = ""
+        b.begin_demo_card()
+        assert b.demo_context()
+        card_choice(b.slot,b.accounts.ticket,1)
+        if scenario == 0 {
+            let key = Apple.selector(c"arteryFileDocument")
+            set_associated_number(b.pages[0].observer,key,b.accounts.document+1)
+        } else if scenario == 1 {
+            b.pages[0].provisional = true
+        } else {
+            std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+                d.state.close_palette()
+                if scenario == 3 { d.state.palette.panel = .Permission }
+            }
+        }
+        b.advance_demo_card()
+        assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.notice.is_empty()
+        assert b.covered == (scenario == 3)
+        b.pages[0].provisional = false
+    }
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Blood login card completed both demos, canceled on background, timeout, tab round trip, prompt or decline, ignored stale approval and preserved replacement prompts")
+}

@@ -1,0 +1,231 @@
+namespace artery
+
+// Fixed, network-disabled relying party for the Studio test account.
+// Each step replaces the form, keeping the same isolated document.
+fn studio_form() -> str {
+    r#"<!doctype html><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+    <form method="post" action="/identify" autocomplete="off">
+      <input name="username" type="email" autocomplete="username" required>
+      <button type="submit">Continue</button>
+    </form>
+    <script>
+    (() => {
+        const initial = document.forms[0];
+        initial.addEventListener('submit', event => {
+            event.preventDefault();
+            const account = new FormData(initial).get('username');
+            initial.reset();
+            if (account !== 'studio@example.invalid') return;
+            const password = document.createElement('form');
+            password.method = 'post';
+            password.action = '/password';
+            password.dataset.account = account;
+            password.innerHTML = '<input type="password" name="password" autocomplete="current-password" required><button type="submit">Sign in</button>';
+            initial.replaceWith(password);
+            password.addEventListener('submit', event => {
+                event.preventDefault();
+                const ok = new FormData(password).get('password') === 'synthetic-studio';
+                password.reset();
+                if (!ok) return;
+                const verify = document.createElement('form');
+                verify.method = 'post';
+                verify.action = '/verify';
+                verify.dataset.account = account;
+                verify.innerHTML = '<button type="submit">Approve demo</button>';
+                password.replaceWith(verify);
+                verify.addEventListener('submit', event => {
+                    event.preventDefault();
+                    verify.replaceChildren();
+                    verify.dataset.accepted = 'yes';
+                }, {once:true});
+            }, {once:true});
+        }, {once:true});
+        document.title = 'ready-login-preview';
+    })();
+    </script>"#
+}
+
+// This code is only evaluated inside the dedicated local preview. Never
+// accept a continuation on a different document, account or replacement
+// form. Only the password step gets a value from the temporary Keychain.
+priv fn studio_script() -> str {
+    r#"
+    if (self !== top || location.href !== 'https://login.artery.invalid/sign-in' ||
+        location.origin !== 'https://login.artery.invalid' || document.readyState !== 'complete' ||
+        document.querySelector('iframe,frame,object,embed,base,[contenteditable]') ||
+        !['identify','password','verify'].includes(step) || account !== 'studio@example.invalid') return false;
+    function controls(stage) {
+        if (document.forms.length !== 1) return null;
+        const form = document.forms[0], fields = Array.from(form.elements);
+        if (form.target || form.noValidate || form.method !== 'post' || form.dataset.accepted ||
+            form.action !== location.origin + '/' + stage || form.enctype !== 'application/x-www-form-urlencoded' ||
+            fields.length !== (stage === 'verify' ? 1 : 2) ||
+            (stage === 'identify' ? form.hasAttribute('data-account') : form.dataset.account !== account)) return null;
+        const send = fields[fields.length-1];
+        if (!(send instanceof HTMLButtonElement) || send.type !== 'submit' || send.formNoValidate ||
+            ['formtarget','formaction','formmethod','formenctype'].some(k => send.hasAttribute(k))) return null;
+        if (stage !== 'verify') {
+            const input = fields[0], first = stage === 'identify';
+            if (!(input instanceof HTMLInputElement) || !input.required ||
+                input.type !== (first ? 'email' : 'password') || input.name !== (first ? 'username' : 'password') ||
+                input.autocomplete !== (first ? 'username' : 'current-password')) return null;
+        }
+        for (const el of fields) {
+            if (el.form !== form || !form.contains(el) || el.value || el.readOnly ||
+                el.matches(':disabled') || el.closest('[hidden],[inert],[aria-hidden=true]')) return null;
+            const r = el.getBoundingClientRect();
+            if (r.width < 8 || r.height < 8 || !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return null;
+            for (let p = el; p; p = p.parentElement) {
+                const style = getComputedStyle(p);
+                if (style.visibility !== 'visible' || Number(style.opacity) < 0.5) return null;
+            }
+        }
+        return {form, fields, send, stage};
+    }
+    const current = controls(step);
+    if (!current) return false;
+    const last = globalThis.__arteryStep;
+    if (step === 'identify') {
+        if (last || typeof secret !== 'undefined') return false;
+    } else if (!last || last.stage !== step || last.form !== current.form ||
+        last.fields.some((el, i) => el !== current.fields[i])) return false;
+    globalThis.__arteryStep = {stage:'used'};
+    const {form, fields, send} = current;
+    if (step === 'verify') {
+        if (typeof secret !== 'undefined') return false;
+        form.requestSubmit(send);
+        return form.isConnected && form.dataset.accepted === 'yes' && form.elements.length === 0;
+    }
+    const input = fields[0];
+    try {
+        input.value = step === 'identify' ? account : secret;
+        if (!form.checkValidity()) return false;
+        form.requestSubmit(send);
+    } finally { input.value = ''; }
+    if (form.isConnected) return false;
+    const next = controls(step === 'identify' ? 'password' : 'verify');
+    if (!next) return false;
+    globalThis.__arteryStep = next;
+    return true;
+    "#
+}
+
+@derive(Copy, Eq)
+pub enum DemoStage { Loading, Identifying, Reading, Signing, Approval, Verifying, Complete, Failed }
+
+pub struct DemoSignIn {
+    preview:LoginPreview
+    choice:u64
+    stage:DemoStage = .Loading
+    lookup:Option<DemoLookup> = .None
+    mailbox:Cocoa
+}
+
+fn start_demo(choice:u64) -> Option<DemoSignIn> needs { Apple } {
+    if preview_account(choice).is_none() { return .None }
+    let .Some(preview) = preview_form(choice == 2) else { return .None }
+    .Some(DemoSignIn { preview:move preview,choice,mailbox:Apple.make(Apple.array()) })
+}
+
+fn DemoSignIn.retire(move flow:DemoSignIn) needs { Apple } {
+    if (move flow.lookup) is .Some(job) { job.retire() }
+    flow.preview.retire()
+    Apple.release(flow.mailbox)
+}
+
+// Each stage writes only a Boolean to its own mailbox slot. Retiring a
+// preview detaches every late callback from the next account choice.
+priv fn DemoStage.key(stage:DemoStage) -> Cocoa needs { Apple } {
+    if stage is .Identifying { Apple.selector(c"arteryDemoIdentified") }
+    else if stage is .Signing { Apple.selector(c"arteryDemoPassword") }
+    else { Apple.selector(c"arteryDemoVerified") }
+}
+
+priv fn DemoSignIn.studio(flow:DemoSignIn,step:str,args:Cocoa,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
+    if flow.choice != 2 || !flow.preview.current() { return false }
+    let key = apple_string("step")
+    let label = apple_string(step)
+    let user = apple_string("account")
+    let account = apple_string(demo_name(2))
+    let name = apple_string("dev.artery.studio-preview")
+    let body = apple_string(studio_script())
+    defer Apple.release(key)
+    defer Apple.release(label)
+    defer Apple.release(user)
+    defer Apple.release(account)
+    defer Apple.release(name)
+    defer Apple.release(body)
+    Apple.argument(args,label,key)
+    Apple.argument(args,account,user)
+    Apple.call_script(flow.preview.web,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+    true
+}
+
+priv fn DemoSignIn.send_step(mut flow:DemoSignIn,next:DemoStage) -> bool needs { Apple,objc.BlockRuntime } {
+    let key = next.key()
+    let owner = Apple.retain(flow.mailbox)
+    let reply = Apple.object_error_handler({ value,error =>
+        let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
+            Apple.value(Cocoa { raw:value }) == 1
+        set_associated_number(owner,key,if ok { 1 } else { 2 })
+        Apple.release(owner)
+    })
+    defer objc.block_release(move reply)
+    let started = false
+    if next is .Signing {
+        let read = move flow.lookup
+        flow.lookup = .None
+        if read is .Some(job) {
+            defer job.retire()
+            if flow.choice == 1 { started = flow.preview.submit(1,job,reply) }
+            else if flow.choice == 2 && job.take(.Studio) is .Some(value) {
+                defer Apple.release(value)
+                let args = login_arguments(demo_name(2),value)
+                defer Apple.release(args)
+                started = flow.studio("password",args,reply)
+            }
+        }
+    } else {
+        let args = Apple.make(Apple.argument_class())
+        defer Apple.release(args)
+        started = flow.studio(if next is .Identifying { "identify" } else { "verify" },args,reply)
+    }
+    if !started { Apple.release(owner); return false }
+    flow.stage = next
+    true
+}
+
+fn DemoSignIn.advance(mut flow:DemoSignIn,approve:bool) needs { Apple,objc.BlockRuntime } {
+    if flow.stage is .Failed || flow.stage is .Complete { return }
+    if approve && !(flow.stage is .Approval) { flow.stage = .Failed; return }
+    if flow.stage is .Loading {
+        if !flow.preview.ready() { return }
+        if flow.choice == 2 {
+            if !flow.send_step(.Identifying) { flow.stage = .Failed }
+            return
+        }
+    } else if !flow.preview.current() { flow.stage = .Failed; return }
+    if flow.stage is .Approval {
+        if approve && !flow.send_step(.Verifying) { flow.stage = .Failed }
+        return
+    }
+    if flow.stage is .Reading {
+        if flow.lookup is .Some(job) && !job.ready() { return }
+        if !flow.send_step(.Signing) { flow.stage = .Failed }
+        return
+    }
+    if !(flow.stage is .Loading) {
+        let result = associated_number(flow.mailbox,flow.stage.key())
+        if result == 0 { return }
+        if result != 1 { flow.stage = .Failed; return }
+        if flow.stage is .Signing {
+            flow.stage = if flow.choice == 2 { .Approval } else { .Complete }
+            return
+        }
+        if flow.stage is .Verifying { flow.stage = .Complete; return }
+    }
+    let .Some(account) = preview_account(flow.choice) else { flow.stage = .Failed; return }
+    flow.lookup = .Some(start_lookup(account))
+    flow.stage = .Reading
+}

@@ -25,6 +25,7 @@ cp tests/detached_background.blood.in "$root/app/background.blood"
 cp tests/detached_links.blood.in "$root/app/links.blood"
 cp tests/detached_keys.blood.in "$root/app/keys.blood"
 cp tests/detached_quotes.blood.in "$root/app/quotes.blood"
+cp tests/detached_logins.blood.in "$root/app/login_checks.blood"
 cp tests/detached_practice.blood.in "$root/app/examples.blood"
 cp tests/detached_ime.blood.in "$root/app/ime.blood"
 sed '/"@indirect"/a\

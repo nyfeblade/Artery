@@ -1,6 +1,6 @@
 namespace artery
 
-// The only login document we can create. No address parameter, no network
+// Our offline login documents are fixed. No address parameter, no network
 // subresources, no external form action and no shared website data store.
 priv fn offline_form() -> str {
     r#"<!doctype html><meta charset="utf-8">
@@ -16,8 +16,7 @@ priv fn offline_form() -> str {
         event.preventDefault();
         const fields = new FormData(form);
         const user = fields.get('username'), secret = fields.get('password');
-        const accepted = (user === 'alex@example.invalid' && secret === 'synthetic-personal') ||
-                         (user === 'studio@example.invalid' && secret === 'synthetic-studio');
+        const accepted = user === 'alex@example.invalid' && secret === 'synthetic-personal';
         form.reset();
         if (accepted) form.dataset.accepted = 'yes';
       }, {once:true});
@@ -31,7 +30,7 @@ pub struct LoginPreview {
     priv origin:str
 }
 
-fn new_preview() -> Option<LoginPreview> needs { Apple } {
+fn preview_form(studio:bool) -> Option<LoginPreview> needs { Apple } {
     let origin = "https://login.artery.invalid/sign-in"
     let text = apple_string(origin)
     defer Apple.release(text)
@@ -40,7 +39,7 @@ fn new_preview() -> Option<LoginPreview> needs { Apple } {
     defer Apple.release(config)
     configure_browser_config(config,true)
     let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:420.0,h:300.0 },config)
-    let html = apple_string(offline_form())
+    let html = apple_string(if studio { studio_form() } else { offline_form() })
     defer Apple.release(html)
     if Apple.load_form(web,html,url).is_none() { Apple.release(web); return .None }
     .Some(LoginPreview { web,origin })
@@ -52,8 +51,12 @@ fn LoginPreview.retire(move preview:LoginPreview) needs { Apple } {
 }
 
 fn LoginPreview.ready(preview:LoginPreview) -> bool needs { Apple } {
+    !preview.submitted && preview.current()
+}
+
+fn LoginPreview.current(preview:LoginPreview) -> bool needs { Apple } {
     let web = preview.web
-    if preview.submitted || Apple.loading(web) || Apple.event_window(web).is_some() ||
+    if Apple.loading(web) || Apple.event_window(web).is_some() ||
         Apple.persistent(Apple.store(Apple.configuration(web))) { return false }
     let .Some(url) = Apple.url(web) else { return false }
     let .Some(title) = Apple.title(web) else { return false }
@@ -66,19 +69,27 @@ priv fn submit_preview_script() -> str {
     r#"
     if (window !== top || location.href !== 'https://login.artery.invalid/sign-in' ||
         location.origin !== 'https://login.artery.invalid' || document.forms.length !== 1 ||
-        document.querySelector('iframe,frame,base')) return false;
+        document.querySelector('iframe,frame,object,embed,base,[contenteditable]')) return false;
     const form = document.forms[0];
     const [user, pass, send] = form.elements;
-    if (form.elements.length !== 3 || form.method !== 'post' || form.target ||
+    if (document.readyState !== 'complete' || form.noValidate || form.enctype !== 'application/x-www-form-urlencoded' ||
+        form.elements.length !== 3 || form.method !== 'post' || form.target ||
         form.action !== location.origin + '/session' || form.dataset.accepted ||
         !(user instanceof HTMLInputElement) || user.type !== 'email' || user.autocomplete !== 'username' ||
         !(pass instanceof HTMLInputElement) || pass.type !== 'password' || pass.autocomplete !== 'current-password' ||
         !(send instanceof HTMLButtonElement) || send.type !== 'submit' ||
-        send.hasAttribute('formaction') || send.hasAttribute('formmethod') || send.hasAttribute('formtarget')) return false;
+        !user.required || !pass.required || user.name !== 'username' || pass.name !== 'password' || send.formNoValidate ||
+        send.hasAttribute('formenctype') || send.hasAttribute('formaction') ||
+        send.hasAttribute('formmethod') || send.hasAttribute('formtarget')) return false;
     for (const field of [user, pass, send]) {
-        const style = getComputedStyle(field);
-        if (field.value || field.readOnly || field.matches(':disabled') || field.closest('[inert],[hidden]') ||
-            field.getClientRects().length === 0 || style.visibility !== 'visible' || style.opacity === '0') return false;
+        if (field.form !== form || !form.contains(field) || field.value || field.readOnly ||
+            field.matches(':disabled') || field.closest('[inert],[hidden],[aria-hidden=true]')) return false;
+        const r = field.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || !field.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return false;
+        for (let el = field; el; el = el.parentElement) {
+            const style = getComputedStyle(el);
+            if (style.visibility !== 'visible' || Number(style.opacity) < 0.5) return false;
+        }
     }
     try {
         user.value = account;
@@ -93,7 +104,7 @@ priv fn submit_preview_script() -> str {
 
 fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,job:DemoLookup,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) -> bool needs { Apple } {
     let name = demo_name(choice)
-    if name.is_empty() || !preview.ready() { return false }
+    if choice != 1 || name.is_empty() || !preview.ready() { return false }
     let .Some(account) = preview_account(choice) else { return false }
     let .Some(value) = job.take(account) else { return false }
     defer Apple.release(value)

@@ -1,4 +1,4 @@
-# Artery Blood 0.78.0 for macOS
+# Artery Blood 0.79.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -186,9 +186,14 @@ Artery uses the site's published test pair. A click sends that public pair to th
 
 ## Artery Logins preview
 
-In a regular window, press **⌘K** and choose **Try Artery Logins**. Check the test address, then click either example account to sign in once. Cancel is the default. The result appears as a brief notification. The preview never asks you to type or import a password. It is unavailable in private, recovery and system sign-in windows.
+Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood UI card shows the reserved address `login.artery.invalid` and two fictional accounts.
 
-This is an offline demo. The account picker belongs to Artery. It cannot accept a destination from a page or a command. Selecting an account creates two synthetic records in a temporary macOS Keychain, reads the selected record by its item reference and deletes the store before passing the result to WebKit. A separate, nonpersistent view runs a fixed form at the reserved address `https://login.artery.invalid/sign-in`. It checks the account pair locally and cancels network submission. No tab receives the credentials. Real sites, imports and persistent account storage remain outside this preview.
+- **Personal** signs in with one click. The local form checks the username and password together.
+- **Studio** enters the username first. Once the page accepts it, Artery retrieves the matching test password and submits it on the next form. Choose **Approve Studio sign-in** to complete the simulated second factor. No code, device or authenticator is involved.
+
+Use Tab or the arrow keys to move and Return or Space to choose. Cancel has focus by default. Escape or a click outside the card cancels. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
+
+The card accepts no destination. Each lookup uses a temporary macOS Keychain with synthetic records and removes the store before passing the result to a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
 
 **⌘K → Browser Passkey Access** checks the app signature. The ad-hoc build reports that Apple approval is required for browser access. On an entitled build the command can check or request user permission through AuthenticationServices. Website WebAuthn challenges stay with WebKit. Permission alone does not establish that a passkey works.
 
@@ -394,6 +399,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.79 verification
+
+Artery Blood 0.79.0 (build 64) moves the [offline account picker](#artery-logins-preview) into Blood UI. Personal and Studio now exercise different sign-in flows. The live practice sites still have a separate action.
+
+- Both [core runners](results/blood-host/0.79/core.log) passed 192 tests each. Checks exercised the light and dark layouts, mouse targets, keyboard choices, cancellation and repeated input. The public C interface stayed the same.
+- [Detached WebKit](results/blood-host/0.79/detached.log) completed both demos with disposable Keychain items. Studio refused 11 changes at the password step and three at approval. The window model checked stale choices, tab and document changes, timeout, cancellation and competing prompts.
+- The [Apple Silicon app](results/blood-host/0.79/linkage.txt) passed local signature checks. This run used no browser windows or external login services. Foreground interaction, VoiceOver, persistent passwords, real second factors and passkeys still need independent checks.
 
 ## 0.78 verification
 

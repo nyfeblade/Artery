@@ -1,21 +1,23 @@
 namespace artery
 
 @derive(Copy)
-pub enum AccessPhase { Idle, Choosing, Loading, Submitting, Authorizing, Reading, Practice }
+pub enum AccessPhase { Idle, Choosing, Loading, Approving, Authorizing, Reading, Practice }
 
 pub struct AccountAccess {
     phase:AccessPhase = .Idle
     ticket:u64 = 0
     tab:u64 = 0
-    choice:u64 = 0
+    selection:u64 = 0
+    view:u64 = 0
+    document:u64 = 0
     target:PracticeTarget = PracticeTarget {}
     deadline:u64 = 0
     lookup:Option<DemoLookup> = .None
-    preview:Option<LoginPreview> = .None
+    demo:Option<DemoSignIn> = .None
 }
 
 // No page, extension, URL or search text can supply an account selection.
-// A response belongs to one sheet on one incarnation of a browser window.
+// A practice-site reply belongs to one attempt in one browser window.
 fn account_reply(number:u64,ticket:u64,result:u64) needs { Apple } {
     let .Some(window) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
     if accept_account_reply(window,ticket,result) { wake_app() }
@@ -36,13 +38,14 @@ fn NativeWindow.clear_accounts(mut b:NativeWindow) needs { Apple } {
         if b.index(target.tab) is .Some(i) && b.pages[i].view.raw == target.view &&
             b.pages[i].practice_used == target.document { b.pages[i].practice_used = 0 }
     }
+    if b.accounts.offline() { b.dismiss_demo_card() }
     let job = move b.accounts.lookup
-    let preview = move b.accounts.preview
+    let preview = move b.accounts.demo
     b.accounts = AccountAccess {}
     b.dirty = true
     if job is .Some(read) { read.retire() }
     if preview is .Some(form) { form.retire() }
-    for key in [c"arteryAccountTicket",c"arteryAccountReply",c"arteryAccountSheet",c"arteryPasskeyManager"] {
+    for key in [c"arteryAccountTicket",c"arteryAccountReply",c"arteryPasskeyManager"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
 }
@@ -70,33 +73,96 @@ fn NativeWindow.open_accounts(mut b:NativeWindow,passkeys:bool) needs { Apple,ob
         request_passkeys(manager)
         return
     }
-    let ticket = b.begin_account_action(.Choosing)
-    let number = Apple.window_number(b.window)
-    let alert = Apple.make(Apple.alert_class())
-    defer Apple.release(alert)
-    let heading = apple_string("Try Artery Logins")
-    let body = apple_string("Sign in to login.artery.invalid with a demo account. This offline test uses a temporary Keychain.")
-    defer Apple.release(heading)
-    defer Apple.release(body)
-    Apple.alert_heading(alert,heading)
-    Apple.alert_body(alert,body)
-    for label in ["Cancel",demo_name(1),demo_name(2)] {
-        let title = apple_string(label)
-        let button = Apple.alert_button(alert,title)
-        let key = apple_string(if label == "Cancel" { "\r" } else { "" })
-        Apple.set_key(button,key)
-        Apple.release(key)
-        Apple.release(title)
+    b.overlay(true)
+    b.begin_demo_card()
+}
+
+fn AccountAccess.offline(a:AccountAccess) -> bool {
+    a.phase is .Choosing || a.phase is .Loading || a.phase is .Approving
+}
+
+fn NativeWindow.begin_demo_card(mut b:NativeWindow) needs { Apple } {
+    b.record_selection()
+    b.accounts = AccountAccess { phase:.Choosing,tab:b.active,
+        selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    if b.index(b.active) is .Some(i) {
+        b.accounts.view = b.pages[i].view.raw
+        b.accounts.document = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
     }
-    if Apple.event_window(alert) is .Some(sheet) {
-        Apple.default_button(sheet,Apple.cell(Apple.at_index(Apple.buttons(alert),0)))
+    b.show_demo_card(.Choose)
+}
+
+priv fn NativeWindow.show_demo_card(mut b:NativeWindow,step:LoginStep) needs { Apple } {
+    let ticket = std.num.max(b.accounts.ticket+1,Apple.clock(8))
+    b.accounts.ticket = ticket
+    b.accounts.phase = match step { .Choose => .Choosing, .Working => .Loading, .Approve => .Approving }
+    b.accounts.deadline = ticket + if step is .Working { 10000000000u64 } else { 60000000000u64 }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.show_login_card(ticket,step) }
+    b.dirty = true
+}
+
+priv fn NativeWindow.dismiss_demo_card(mut b:NativeWindow) needs { Apple } {
+    let dismissed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        if d.state.palette.panel is .Logins {
+            d.state.close_palette()
+            if d.state.editing || !d.state.page {
+                ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusHome,draw_chrome,on_intent)
+            }
+            d.scene.invalidate()
+        }
+        !d.state.palette.visible()
     }
-    Apple.attach(b.window,Apple.selector(c"arteryAccountSheet"),alert,1)
-    let reply = Apple.sheet_handler({ code =>
-        account_reply(number,ticket,if code == 1001 { 1 } else if code == 1002 { 2 } else { 3 })
-    })
-    Apple.present_sheet(alert,b.window,reply)
-    objc.block_release(move reply)
+    if dismissed && b.covered {
+        b.covered = false
+        if b.running && !b.files.closing && foreground_window(b.window) {
+            let editing = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
+            if editing { let _ = Apple.focus(b.window,b.editor) } else { b.focus_page() }
+        }
+    }
+}
+
+// Recheck the owner before every transition, including the second factor.
+// The browser tab never receives a form, a demo name or a Keychain value.
+fn NativeWindow.demo_context(b:NativeWindow) -> bool needs { Apple } {
+    if !b.accounts.offline() || b.accounts.ticket == 0 || !b.covered || b.prompt.ticket != 0 ||
+        Apple.clock(8) >= b.accounts.deadline ||
+        b.temporary || b.recovery != 0 || !b.running || b.files.closing || b.has_commands() ||
+        b.active != b.accounts.tab || associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.accounts.selection {
+        return false
+    }
+    let .Some(i) = b.index(b.active) else { return b.accounts.view == 0 }
+    let p = b.pages[i]
+    p.view.raw == b.accounts.view && !p.leaving && !p.provisional &&
+        associated_number(p.observer,Apple.selector(c"arteryFileDocument")) == b.accounts.document
+}
+
+fn NativeWindow.advance_demo_card(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if !b.demo_context() { b.clear_accounts(); return }
+    let step = if b.accounts.phase is .Choosing { LoginStep.Choose }
+        else if b.accounts.phase is .Approving { LoginStep.Approve } else { LoginStep.Working }
+    let ticket = b.accounts.ticket
+    let decision = std.hot.with_box<Desktop,LoginDecision>(b.slot) { d => d.state.login_decision(ticket,step) }
+    if decision is .Cancel { b.clear_accounts(); return }
+    if step is .Choose {
+        if decision is .Waiting { return }
+        let choice = if decision is .Personal { 1u64 } else if decision is .Studio { 2u64 } else { 0u64 }
+        let .Some(flow) = start_demo(choice) else { b.clear_accounts(); b.notify("Couldn’t open the demo"); return }
+        b.accounts.demo = .Some(move flow)
+        b.show_demo_card(.Working)
+        return
+    }
+    if step is .Approve && decision is .Waiting { return }
+    let pending = move b.accounts.demo
+    b.accounts.demo = .None
+    let .Some(flow) = pending else { b.clear_accounts(); return }
+    flow.advance(decision is .Approve)
+    let stage = flow.stage
+    b.accounts.demo = .Some(move flow)
+    if stage is .Complete || stage is .Failed {
+        b.clear_accounts()
+        b.notify(if stage is .Complete { "Demo signed in" } else { "Demo sign-in failed" })
+    } else if stage is .Approval { b.show_demo_card(.Approve) }
+    else if step is .Approve { b.show_demo_card(.Working) }
 }
 
 fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
@@ -137,61 +203,8 @@ fn NativeWindow.poll_accounts(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         b.notify(passkey_message(if answer == 1 { 0 } else if answer == 2 { 1 } else { 2 }))
         return
     }
-    if b.accounts.phase is .Choosing {
-        if result == 0 { return }
-        if result > 2 || !foreground_window(b.window) { b.clear_accounts(); return }
-        let .Some(account) = preview_account(result) else { b.clear_accounts(); return }
-        let .Some(form) = new_preview() else {
-            b.clear_accounts()
-            b.notify("Couldn’t open the demo")
-            return
-        }
-        // A late or repeated button callback cannot be mistaken for the
-        // WebKit completion, even if the window number is reused.
-        b.accounts.ticket = std.num.max(ticket+1,now)
-        set_associated_number(b.window,Apple.selector(c"arteryAccountTicket"),b.accounts.ticket)
-        b.accounts.choice = result
-        b.accounts.phase = .Loading
-        b.accounts.deadline = now+10000000000
-        b.accounts.preview = .Some(move form)
-        b.accounts.lookup = .Some(start_lookup(account))
-        Apple.associate(b.window,Apple.selector(c"arteryAccountSheet"),.None,1)
-        set_associated_number(b.window,Apple.selector(c"arteryAccountReply"),0)
-        return
-    }
-    if b.accounts.phase is .Loading {
-        if !foreground_window(b.window) || b.covered { b.clear_accounts(); return }
-        let .Some(form) = move b.accounts.preview else { b.accounts.preview = .None; b.clear_accounts(); return }
-        let .Some(job) = move b.accounts.lookup else {
-            b.accounts.lookup = .None
-            b.accounts.preview = .Some(move form)
-            b.clear_accounts()
-            return
-        }
-        if !job.ready() || !form.ready() {
-            b.accounts.lookup = .Some(move job)
-            b.accounts.preview = .Some(move form)
-            return
-        }
-        b.accounts.lookup = .None
-        defer job.retire()
-        let number = Apple.window_number(b.window)
-        let reply = Apple.object_error_handler({ value,error =>
-            let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
-                Apple.value(Cocoa { raw:value }) == 1
-            account_reply(number,ticket,if ok { 1 } else { 2 })
-        })
-        let sent = form.submit(b.accounts.choice,job,reply)
-        objc.block_release(move reply)
-        b.accounts.preview = .Some(move form)
-        b.accounts.phase = .Submitting
-        if !sent { b.clear_accounts(); b.notify("Demo sign-in unavailable") }
-        return
-    }
-    if b.accounts.phase is .Submitting && result != 0 {
-        let name = demo_name(b.accounts.choice)
-        b.clear_accounts()
-        if result == 1 { b.notify("Demo signed in · $name") }
-        else { b.notify("Demo sign-in failed") }
+    if b.accounts.offline() {
+        if !foreground_window(b.window) { b.clear_accounts(); return }
+        b.advance_demo_card()
     }
 }
