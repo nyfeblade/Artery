@@ -43,7 +43,10 @@ fn NativeWindow.project_address(mut b:NativeWindow) needs { Apple } {
             b.pages[i].address_document = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
         }
         d.state.address_epoch = b.pages[i].address_epoch
-        if b.pages[i].address_draft is .Some(draft) { d.state.draft_ticket = draft.ticket }
+        if b.pages[i].address_draft is .Some(draft) {
+            d.state.draft_ticket = draft.ticket
+            b.draft_selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+        }
     }
     std.hot.box_put(b.slot,move d)
 }
@@ -52,7 +55,16 @@ fn NativeWindow.resume_address(mut b:NativeWindow,ticket:u64) -> bool needs { Ap
     if ticket == 0 || !b.running || b.open_editor || b.recovery != 0 || b.prompt.ticket != 0 { return false }
     let .Some(i) = b.index(b.active) else { return false }
     let .Some(saved) = b.pages[i].address_draft else { return false }
-    if saved.ticket != ticket { return false }
+    // A tab can lose and regain selection between drawing the command
+    // and processing Return. The document and tab IDs alone miss that case.
+    if saved.ticket != ticket || b.draft_selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) ||
+        b.has_commands() || !Apple.key(b.window) || Apple.sheet(b.window).is_some() ||
+        Apple.modal(Apple.app(Apple.application_class())).is_some() ||
+        Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_some() { return false }
+    if b.covered {
+        let .Some(focus) = Apple.responder(b.window) else { return false }
+        if focus.raw != b.editor.raw { return false }
+    }
     let d = std.hot.box_take<Desktop>(b.slot)
     let ok = d.state.session.active == b.active && d.state.offers_address_draft() && d.state.draft_ticket == ticket &&
         b.pages[i].address_matches(d.state.address_epoch,d.state.url)

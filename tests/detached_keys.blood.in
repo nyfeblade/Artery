@@ -368,7 +368,7 @@ priv fn check_closed_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
 }
 
 priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,root:str)
-    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    needs { Apple,LoadCheck,ImeCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = keyboard_model(cls,1)
     let original = b.root
     defer Apple.release(original)
@@ -822,7 +822,7 @@ priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
 // Use a disposable named store. Hold the first request behind the real ad
 // rules gate so the synthetic HTTPS host is never contacted.
 priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str,rect:Rect,root:str,cls:ObjcClass)
-    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    needs { Apple,LoadCheck,ImeCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let uuid = Apple.new_uuid(Apple.uuid_class())
     let pool = Apple.pool()
     let key = read_string(Apple.uuid_text(uuid),64)
@@ -951,7 +951,7 @@ priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str
 // Keep the source page and its companion alive while a different profile
 // sends a site. The receiving profile must never expose the interrupted text.
 priv fn check_profile_edit(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,key:str,site:str,rect:Rect,root:str)
-    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    needs { Apple,LoadCheck,ImeCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = keyboard_model(cls,2)
     b.temporary = false
     b.person = 2
@@ -1047,23 +1047,77 @@ priv fn check_profile_edit(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,key:str,site:s
         d.state.companion_site = "notes.test"
         d.state.companion_https = true
     }
-    b.act(Request { name:"commands" })
-    render_desktop(b.slot)
+    let client = ImeCheck.view(Apple.alloc(Apple.class_named(c"UiMetalView")),rect)
+    defer Apple.release(client)
+    assert Apple.event_window(client).is_none()
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
-        d.scene.input_with(mut d.state,.Commit { text:"resume address" },draw_chrome,on_intent)
-        assert d.state.palette.row(0).command == "resumeAddressDraft"
+        d.events = Vec.filled<ui.engine.HostEvent>(512,ui.engine.HostEvent { kind:0,mods:0,a:0,b:0,t_ns:0 })
+        ImeCheck.attach(client,d.shell.host_handle())
     }
-    render_desktop(b.slot)
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
-        assert d.shell.screenshot("$root/../draft.png")
-        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    for scenario in ["other-pane","round-trip","pending","queued","resigned","resume"] {
+        b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+        b.record_selection()
+        b.project_address()
+        project_external_tab(b,"https://notes.test/live/1")
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.draft_ticket == ticket }
+        b.act(Request { name:"commands" })
+        render_desktop(b.slot)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.scene.input_with(mut d.state,.Commit { text:"resume address" },draw_chrome,on_intent)
+            assert d.state.palette.row(0).command == "resumeAddressDraft"
+        }
+        render_desktop(b.slot)
+        b.palette_choice()
+        assert Apple.attached(b.window,Apple.selector(c"arteryPaletteChoice")).is_none()
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            if scenario == "resume" { assert d.shell.screenshot("$root/../draft.png") }
+            assert d.shell.post_event(ui.engine.EV_KEY,0,13,36)
+            assert d.shell.post_event(ui.engine.EV_KEY,ui.engine.MOD_REPEAT,13,36)
+            // A key can land before Return is released.
+            for c in " abc".chars() { assert d.shell.post_event(ui.engine.EV_TEXT,0,0,c.to_i32()) }
+            assert d.shell.post_event(ui.engine.EV_KEY_UP,0,13,36)
+        }
+        ime_mark(client,"とう",0,2)
+        ime_commit(client,if scenario == "resume" { "🗼" } else { "stale" })
+        if scenario == "other-pane" || scenario == "round-trip" {
+            b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(2) }
+            b.record_selection()
+            if scenario == "round-trip" {
+                b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+                b.record_selection()
+            }
+        }
+        let pending = Apple.selector(c"arteryPendingKeys")
+        if scenario == "pending" {
+            let batch = Apple.make(Apple.array())
+            Apple.attach(b.window,pending,batch,1)
+            Apple.release(batch)
+        }
+        if scenario == "resigned" { set_associated_number(b.window,Apple.selector(c"isKeyWindow"),0) }
+        if scenario == "queued" {
+            let .Some(queue) = Apple.attached(b.window,Apple.selector(c"arteryCommand:")) else { assert false;return }
+            Apple.push(queue,Apple.number(Apple.number_class(),3))
+        }
+        b.dirty = false
+        assert b.poll_chrome(0)
+        if scenario == "queued" { assert next_event(b.window) == 3 }
+        if scenario == "pending" { Apple.associate(b.window,pending,.None,1) }
+        if scenario == "resigned" { set_associated_number(b.window,Apple.selector(c"isKeyWindow"),1) }
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.outbox.is_empty() }
+        b.dirty = false
+        b.commands()
+        assert !b.covered && Apple.attached(b.window,pending).is_none()
+        if scenario != "resume" {
+            assert b.pages[0].address_draft.is_some() && b.pages[1].address_draft.is_none()
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                !d.state.editing && d.state.field.value.is_empty() && !d.state.palette.visible()
+            }
+        }
     }
-    b.dirty = false
-    b.commands()
     assert !b.covered && !b.resume_address(ticket)
     render_desktop(b.slot)
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }
-    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.field.value == "local edit 東京" }
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.field.value == "local edit 東京 abc🗼" }
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.draft_ticket == 0 }
     assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.scene.eph.focus == address_id(d.state) }
     b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(2) }
@@ -1074,6 +1128,23 @@ priv fn check_profile_edit(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,key:str,site:s
     project_external_tab(b,"https://notes.test/live/1")
     let next = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.draft_ticket }
     assert next > ticket && !b.resume_address(ticket)
+    std.sys.Stdio.eprintln("PASS Resume accepted immediate text and one IME commit, ignored held Return and refused a pane switch, round trip, queued command, pending shortcut and focus loss")
+    // A click without trailing text still uses the regular command drain.
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Action { name:"resumeAddressDraft",id:next },draw_chrome,on_intent)
+    }
+    b.dirty = false
+    b.commands()
+    render_desktop(b.slot)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing && d.state.field.value == "local edit 東京 abc🗼" }
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(2) }
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/2")
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(1) }
+    b.project_address()
+    project_external_tab(b,"https://notes.test/live/1")
+    let last = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.draft_ticket }
+    assert last > next && !b.resume_address(next)
     let address = apple_string("https://notes.test/live/1")
     let html = apple_string("<title>ready-replaced</title>")
     let .Some(url) = Apple.parse(Apple.url_class(),address) else { assert false;return }
@@ -1081,7 +1152,7 @@ priv fn check_profile_edit(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,key:str,site:s
     Apple.release(address)
     Apple.release(html)
     await_title(app,loop_ref,b.pages[0].view,"replaced")
-    assert !b.resume_address(next)
+    assert !b.resume_address(last)
     b.pages[0].read_events()
     assert b.pages[0].address_draft.is_none()
     Apple.associate(b.window,Apple.selector(c"firstResponder"),.None,1)

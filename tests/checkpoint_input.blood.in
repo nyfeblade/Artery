@@ -313,7 +313,13 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let results = std.sync.Channel.new<SaveJob>(1)
             scope {
                 let writer = fork { write_loop(requests,results) }
-                if mode == "--profiles" {
+                if mode == "--typing" {
+                    std.sys.Stdio.eprintln("tabs bookmarks sample open_ns query_ns resume_text_ns total_ns")
+                    for tabs in [1u64,10u64,100u64] {
+                        bench_resume(tabs,0)
+                        bench_resume(tabs,10000)
+                    }
+                } else if mode == "--profiles" {
                     std.sys.Stdio.eprintln("bookmarks sample picker_ns filter_ns confirmation_ns")
                     bench_profile_picker(0)
                     bench_profile_picker(10000)
@@ -379,6 +385,70 @@ priv fn bench_profile_picker(count:u64) needs { Apple,ui.WindowHost,objc.BlockRu
         d.state.outbox.clear()
         std.hot.box_put(b.slot,move d)
         if n >= 5 { std.sys.Stdio.eprintln("$count $n ${opened-start} ${filtered-opened} ${sent-filtered}") }
+    }
+    finish_input(move b)
+}
+
+// Time real Blood UI routing without a window or website. Keep the
+// native document gate outside the timer. The detached suite checks it
+// against WebKit and also exercises the platform input method queue.
+priv fn bench_resume(tabs:u64,bookmarks:u64) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    for id in 1..tabs+1 {
+        if id > 1 { assert w.session.open(false) == id }
+        assert w.session.update(id,"https://doc$id.test/path","Document $id")
+    }
+    for i in 0..bookmarks { w.library.saved.push(Link { url:"https://saved.test/$i",title:"Saved $i" }) }
+    let b = input_model(move w)
+    b.active = tabs
+    project_bench_tab(b)
+    let query = "resume address"
+    let suffix = " abc"
+    for n in 0..36 {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let field = ui.TextField {}
+        field.set("local edit 東京")
+        let before = std.hot.box_take<Desktop>(b.slot)
+        before.scene.prefer(.Instant)
+        before.state.editing = false
+        before.state.field.set("")
+        before.state.address_epoch = 1
+        before.state.draft_ticket = n+1
+        before.events.clear()
+        let ts = Apple.clock(8)
+        for c in query.chars() {
+            before.events.push(ui.engine.HostEvent { kind:ui.engine.EV_TEXT,mods:0,a:0,b:c.to_i32(),t_ns:ts })
+        }
+        before.events.push(ui.engine.HostEvent { kind:ui.engine.EV_KEY,mods:0,a:13,b:36,t_ns:ts })
+        before.events.push(ui.engine.HostEvent { kind:ui.engine.EV_KEY_UP,mods:0,a:13,b:36,t_ns:ts })
+        for c in suffix.chars() {
+            before.events.push(ui.engine.HostEvent { kind:ui.engine.EV_TEXT,mods:0,a:0,b:c.to_i32(),t_ns:ts })
+        }
+        std.hot.box_put(b.slot,move before)
+        let start = Apple.clock(8)
+        show_palette(b.slot,b.handle,0)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let opened = Apple.clock(8)
+        assert d.state.palette.search.saved.rows.len() == bookmarks
+        let count = d.events.len()
+        assert d.route_browser_batch(0,query.len(),true) == .Some(query.len())
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let filtered = Apple.clock(8)
+        assert d.state.palette.row(0).command == "resumeAddressDraft"
+        let .Some(next) = d.route_browser_batch(query.len(),count,true) else { assert false;return }
+        assert next == query.len()+1 && d.state.resume_request() == n+1
+        d.state.outbox.clear()
+        d.resume_address(move field)
+        assert d.route_browser_batch(next,count,false) == .Some(count)
+        d.retain_selection()
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let done = Apple.clock(8)
+        assert d.state.field.value == "local edit 東京 abc" && d.scene.eph.focus == address_id(d.state)
+        assert d.state.outbox.is_empty() && d.state.session.active == tabs && !d.state.palette.visible()
+        std.hot.box_put(b.slot,move d)
+        if n >= 5 { std.sys.Stdio.eprintln("$tabs $bookmarks $n ${opened-start} ${filtered-opened} ${done-filtered} ${done-start}") }
     }
     finish_input(move b)
 }

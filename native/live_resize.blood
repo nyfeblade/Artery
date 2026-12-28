@@ -76,7 +76,7 @@ pub fn live_resize(target:u64,ev:ui.engine.HostEvent,caller:u64) -> u64 {
 
 // No scene borrow may cross poll_live. Keep the ordinary event buffer
 // available to quit_requested and route ordinary input only after tracking.
-fn poll_browser(slot:u64,wait:u64) -> bool needs { Apple,ui.WindowHost } {
+priv fn read_browser_batch(slot:u64,wait:u64) -> (Vec<ui.engine.HostEvent>,u64) needs { Apple,ui.WindowHost } {
     let d = std.hot.box_take<Desktop>(slot)
     let delay = if d.scene.wants_frame() { std.num.min(16u64,wait) } else { wait }
     let host = d.shell.host_handle()
@@ -84,15 +84,56 @@ fn poll_browser(slot:u64,wait:u64) -> bool needs { Apple,ui.WindowHost } {
     d.events = []
     std.hot.box_put(slot,move d)
     let count = ui.poll_live(host,delay,mut events,Apple.resize_callback(),slot)
-    let current = std.hot.box_take<Desktop>(slot)
-    current.events = move events
-    let alive = for i in 0..count {
-        let event = current.events[i]
-        if !ui.engine.route_event_step_with(mut current.shell,event,mut current.scene,mut current.state,draw_chrome,on_intent) {
-            break false
+    (move events,count)
+}
+
+// Route the original host events in order. A text commit carries a payload
+// in Blood UI's FIFO. Never turn it into characters or repost it to AppKit.
+fn Desktop.route_browser_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool) -> Option<u64>
+    needs { ui.WindowHost } {
+    for i in start..count {
+        let event = d.events[i]
+        // Holding Return to choose Resume must not submit the restored URL.
+        if event.kind == ui.engine.EV_KEY && event.a == 13 && (event.mods & ui.engine.MOD_REPEAT) != 0 &&
+            (d.state.editing || d.state.draft_ticket != 0) { continue }
+        let before = d.state.outbox.len()
+        if !ui.engine.route_event_step_with(mut d.shell,event,mut d.scene,mut d.state,draw_chrome,on_intent) {
+            return .None
         }
-    } else { true }
-    current.retain_selection()
-    std.hot.box_put(slot,move current)
+        if interrupt && i+1 < count && before == 0 && d.state.draft_ticket != 0 &&
+            d.state.resume_request() != 0 { return .Some(i+1) }
+    }
+    .Some(count)
+}
+
+fn poll_browser(slot:u64,wait:u64) -> bool needs { Apple,ui.WindowHost } {
+    let (events,count) = read_browser_batch(slot,wait)
+    let d = std.hot.box_take<Desktop>(slot)
+    d.events = move events
+    let alive = d.route_browser_batch(0,count,false).is_some()
+    d.retain_selection()
+    std.hot.box_put(slot,move d)
     alive
+}
+
+// Normal browser commands wait for the end of the poll. Resume changes
+// which field receives the very next event, even within a single poll.
+fn NativeWindow.poll_chrome(mut b:NativeWindow,wait:u64) -> bool needs { Apple,ui.WindowHost,objc.BlockRuntime } {
+    let (events,count) = read_browser_batch(b.slot,wait)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.events = move events
+    let result = d.route_browser_batch(0,count,true)
+    if result is .Some(next) && next < count {
+        let ticket = d.state.resume_request()
+        d.state.outbox.clear()
+        std.hot.box_put(b.slot,move d)
+        // The view and document are checked synchronously. Do not drain
+        // unrelated commands or pump WebKit between two input events.
+        b.act(Request { name:"resumeAddressDraft",id:ticket })
+        d = std.hot.box_take<Desktop>(b.slot)
+        result = d.route_browser_batch(next,count,false)
+    }
+    d.retain_selection()
+    std.hot.box_put(b.slot,move d)
+    result.is_some()
 }

@@ -121,3 +121,13 @@ pub fn Desktop.resume_address(mut d:Desktop,move field:ui.TextField) {
     ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainLocation,draw_chrome,on_intent)
     d.scene.invalidate()
 }
+
+// Only break an input batch for the pencil or a completed palette choice.
+// Never execute an edit ahead of an older tab or navigation command.
+pub fn Chrome.resume_request(s:Chrome) -> u64 {
+    let n = s.outbox.len()
+    if n != 1 && (n != 2 || s.outbox[0].name != "restoreFocus") { return 0 }
+    let last = s.outbox[n-1]
+    if last.name != "resumeAddressDraft" || last.id != s.draft_ticket { return 0 }
+    last.id
+}

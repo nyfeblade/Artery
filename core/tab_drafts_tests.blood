@@ -389,3 +389,21 @@ test "address draft pencil targets only the current page in all three layouts" {
         }
     }
 }
+
+test "draft input can only interrupt a batch for its own pencil or palette choice" {
+    let s = Chrome { draft_ticket:77 }
+    assert s.resume_request() == 0
+    s.outbox.push(Request { name:"resumeAddressDraft",id:77 })
+    assert s.resume_request() == 77
+    s.outbox[0].id = 78
+    assert s.resume_request() == 0
+    s.outbox[0] = Request { name:"restoreFocus" }
+    s.outbox.push(Request { name:"resumeAddressDraft",id:77 })
+    assert s.resume_request() == 77
+    s.outbox[0] = Request { name:"select",id:2 }
+    assert s.resume_request() == 0
+    s.outbox.push(Request { name:"resumeAddressDraft",id:77 })
+    assert s.resume_request() == 0
+    s.outbox = [Request { name:"location",id:77 }]
+    assert s.resume_request() == 0
+}

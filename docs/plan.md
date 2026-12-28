@@ -188,6 +188,8 @@ Version 0.108.0 adds [Open Site in Profile](blood-host.md#0108-verification). Th
 
 Version 0.109.0 adds [Resume Address Draft](blood-host.md#resume-an-address-draft). [Offscreen checks](blood-host.md#0109-verification) cover an interrupted split, a restored profile and a same-address reload. With permission, check native focus and input methods while switching between windows.
 
+Version 0.110.0 [keeps the first keystrokes after resuming a draft](blood-host.md#0110-verification). The new input benchmark covers 1, 10 and 100 tab records. Visible latency and live input methods still require a foreground test with permission.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -1,4 +1,4 @@
-# Artery Blood 0.109.0 for macOS
+# Artery Blood 0.110.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -10,13 +10,13 @@ Click the bookmark icon beside the address or press **⌘D** to save or remove t
 
 ## Resume an address draft
 
-On a loaded webpage, press **⌘L**, type part of a search or address and switch tabs before pressing Return. When you come back, the bar shows the site you’re actually on. Click the pencil or press **⌘K** and choose **Resume Address Draft**. The selection and Undo history come back with the text. Press Escape to discard a resumed edit. **⌘L** still selects the actual URL when the field is closed.
+On a loaded webpage, press **⌘L**, type part of a search or address and switch tabs before pressing Return. When you come back, the bar shows the site you’re actually on. Click the pencil or press **⌘K** and choose **Resume Address Draft**. The selection and Undo history come back with the text. You can start typing immediately after Return. Holding Return won’t submit the draft. Press Escape to discard a resumed edit. **⌘L** still selects the actual URL when the field is closed.
 
 Each live page holds one interrupted edit in memory. Switching to a different split pane, workspace or a tab opened by another profile works the same way. If a pane is too narrow for the pencil, use ⌘K. Sleeping and bulk tab cleanup skip pages holding a draft. Reloading, navigating to a different address, explicitly closing the page or quitting clears it. Reopening a closed tab only restores the site.
 
 Artery skips empty or unchanged text, recognized sign-in callbacks and edits made on loading or failed pages. The draft stays out of session files and command search. New Tab keeps its existing behavior and shows your text directly when you return.
 
-[Command preview](results/blood-host/0.109/draft.png) · [Verification](#0109-verification)
+[Command preview](results/blood-host/0.109/draft.png) · [Draft checks](#0109-verification) · [Typing checks](#0110-verification)
 
 ## Wake a sleeping tab
 
@@ -2031,3 +2031,26 @@ Run `scripts/bench-checkpoint.sh` with the pinned toolchain. The [raw data](resu
 | 10,000 | Query ready | 0.160 ms | 0.257 ms | 0.439 ms |
 | 10,000 | Selection ready | 0.302 ms | 0.469 ms | 0.588 ms |
 | 10,000 | Save acknowledged | 2.766 ms | 9.348 ms | 10.626 ms |
+
+## 0.110 verification
+
+Artery Blood 0.110.0 (build 95) fixes lost characters after **Resume Address Draft**. In 0.109, a single poll containing Return and the first characters could leave the original draft unchanged. The [event loop](../native/live_resize.blood) now pauses the batch at a standalone pencil action or completed palette choice. The [original page](../native/address_draft.blood) must still own that edit and the window must still have focus. The remaining events go through Blood UI in order. This keeps the platform’s text composition intact.
+
+The [offscreen fixture](../tests/detached_keys.blood.in) exercised a split view backed by two WebKit pages, original Blood host events and the macOS text client. It tested letters arriving before Return was released, a held Return, Japanese preedit and an emoji commit. A pane switch, switching away and back, a queued command, a pending keyboard shortcut and a window losing key status each left the draft parked. The next successful edit received only its own text. The [detached log](results/blood-host/0.110/detached.log) includes the same-URL reload and replay checks. These focus tests use a window stand-in. Native window activation and a live input source still need foreground verification.
+
+[Both Blood 0.0.26 test runners](results/blood-host/0.110/core.log) passed 287 tests each. The 17 helper tests passed, and the shared C interface matched its fixture. The two existing size advisories concern the test login worker. The [standalone binary](results/blood-host/0.110/linkage.txt) uses system WebKit.
+
+### Typing immediately after Return
+
+Run `scripts/bench-checkpoint.sh --typing` with the pinned compiler. The [release benchmark](../tests/checkpoint_input.blood.in) starts with opening ⌘K. It routes all 14 characters of `resume address` separately, then sends Return, its release and four more characters in a single batch. It checks the final field, tab, focus and absence of any submission. Each phase includes a Blood UI layout step. The [186 samples](results/blood-host/0.110/typing.csv) use five warmups followed by 31 trials per condition.
+
+All times are in milliseconds. The three phase columns are medians. Total percentiles use the measured duration of each complete trial. The tab counts refer to synthetic session records. The timer excludes macOS event collection, validation against WebKit, network traffic, page rendering and screen presentation.
+
+| Tabs | Bookmarks | Open | Query | Resume and type | Total median | Total p95 | Total maximum |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 0.085 | 0.337 | 0.069 | 0.492 | 0.574 | 0.669 |
+| 1 | 10,000 | 0.274 | 0.830 | 0.075 | 1.184 | 1.347 | 1.539 |
+| 10 | 0 | 0.104 | 0.397 | 0.095 | 0.597 | 0.720 | 0.849 |
+| 10 | 10,000 | 0.271 | 0.845 | 0.094 | 1.215 | 1.478 | 1.521 |
+| 100 | 0 | 0.128 | 0.456 | 0.125 | 0.709 | 0.713 | 0.713 |
+| 100 | 10,000 | 0.286 | 0.909 | 0.125 | 1.320 | 1.335 | 1.340 |
