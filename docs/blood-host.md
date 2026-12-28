@@ -1,4 +1,4 @@
-# Artery Blood 0.82.0 for macOS
+# Artery Blood 0.83.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -203,11 +203,17 @@ Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood U
 - **Personal** signs in with one click. The local form checks the username and password together.
 - **Studio** enters the username first. Once the page accepts it, Artery retrieves the matching test password and submits it on the next form. Choose **Approve Studio sign-in** to complete the simulated second factor. No code, device or authenticator is involved.
 
-Use Tab or the arrow keys to move and Return or Space to choose. Cancel has focus by default. Escape or a click outside the card cancels. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
+Choose [Manage logins](results/blood-host/0.83/manage.png) to change which accounts appear in this window.
+
+1. Choose **Remove Personal** or **Remove Studio**. On the [confirmation](results/blood-host/0.83/remove.png), choose **Remove login**. Cancel returns to the list without changing the account.
+2. Choose **Done** to return to the picker. Removed accounts stay hidden when you reopen it. If you remove both, **Manage logins** is still available.
+3. To bring one back, choose **Restore Personal** or **Restore Studio**. Restoring a sample never signs you in. Return to the picker and choose the account when you’re ready.
+
+Use Tab or the arrow keys to move and Return or Space to choose. Return defaults to Cancel on the picker and confirmation, and Done on the list. Escape or a click outside closes the card. Closing it after confirming a change lets that change finish. Each choice expires after a minute. A background window, a changed tab or document, or a competing permission request cancels the attempt. The preview is unavailable in private, recovery and system sign-in windows.
 
 If the demo Keychain is unavailable, the password is rejected, the form changes or the attempt times out, the picker explains what happened. Choose an account again to start from scratch. No retry runs automatically. Studio still requires a separate approval.
 
-The card accepts no destination. Each lookup uses a temporary macOS Keychain with synthetic records and removes the store before passing the result to a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
+The card accepts no destination. Each regular window starts with both samples. The first read or change creates its temporary macOS Keychain. On normal window close, Artery finishes pending work and deletes the store. A crash or a cleanup failure can leave synthetic files behind. The demo runs in a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
 
 **⌘K → Browser Passkey Access** checks the app signature. The ad-hoc build reports that Apple approval is required for browser access. On an entitled build the command can check or request user permission through AuthenticationServices. Website WebAuthn challenges stay with WebKit. Permission alone does not establish that a passkey works.
 
@@ -413,6 +419,14 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.83 verification
+
+Artery Blood 0.83.0 (build 68) adds [Manage logins](#artery-logins-preview) for the two fictional offline accounts in each regular window.
+
+- Both [core runners](results/blood-host/0.83/core.log) passed 200 tests each. The [Blood UI tests](../core/login_card_tests.blood) checked every combination of saved accounts, keyboard navigation, pointer targets, stale selections and the default Cancel action.
+- The [offscreen tests](results/blood-host/0.83/detached.log) used disposable Keychains and detached WebKit views. A competing prompt stopped removal. Confirmed changes survived reopening the card without affecting a second window. Restoring Personal left Studio unavailable and required a new click to sign in. Closing with an edit in progress drained the queue and removed the test store.
+- The [Apple Silicon app](results/blood-host/0.83/linkage.txt) is signed locally. The [management list](results/blood-host/0.83/manage.png) and [confirmation](results/blood-host/0.83/remove.png) are offscreen Blood UI renders. These checks did not open a browser window, test a personal vault, contact a login site or authenticate a passkey.
 
 ## 0.82 verification
 

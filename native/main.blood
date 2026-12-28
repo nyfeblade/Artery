@@ -236,10 +236,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 if old.pending.ticket != 0 { old.poll_import(copies,copied,true) }
                                 if !(old.books.phase is .Idle) { old.poll_books(books_in,books_out,true) }
                                 if !old.temporary { let _ = profile.checkpoint(mut old,Apple.clock(8),true,input,output) }
-                                let model = old.handle
                                 old.finish()
-                                destroy(model)
-                                end_desktop(current)
                             }
                         }
                     }
@@ -278,6 +275,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         }
                     }
                 }
+                // The loop exits with an empty list. Consume the linear
+                // container so every window has a teardown path.
+                for old in move windows { old.finish() }
                 std.sync.Channel.close(input)
                 std.sync.Channel.close(copies)
                 std.sync.Channel.close(books_in)

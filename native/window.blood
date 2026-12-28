@@ -71,6 +71,7 @@ pub struct NativeWindow {
     files:Transfers
     pending:ExtensionImport = ExtensionImport {}
     accounts:AccountAccess = AccountAccess {}
+    demo_store:DemoStore = DemoStore {}
     practice:PracticeTarget = PracticeTarget {}
     fill:FillTarget = FillTarget {}
     open_editor:bool = false
@@ -127,7 +128,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
-pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy } {
+pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
     for key in [c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
         c"arteryTripView",c"arteryLinkPeer",c"arteryTripEscape",c"arteryTripHome",c"arteryTripReturn",c"arteryTripPress",
         c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
@@ -148,6 +149,9 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy }
     Apple.release(b.divider.view)
     Apple.release(b.themes)
     Apple.release(b.config)
+    if !b.demo_store.close() { std.sys.Stdio.eprintln("Could not remove the offline demo Keychain.") }
+    std.hot.box_drop<Window>(b.handle)
+    close_desktop(b.slot)
 }
 
 pub fn NativeWindow.index(b:NativeWindow, id:u64) -> Option<u64> {

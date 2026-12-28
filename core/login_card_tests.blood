@@ -45,7 +45,7 @@ test "keyboard login decisions default to Cancel and approval needs fresh input"
         ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         if i == 1 || i >= 4 { scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent) }
-        if i == 2 { scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent) }
+        if i == 2 { for _ in 0..2 { scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent) } }
         assert s.login_decision(12,step) == .Waiting
         if i == 5 { scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent) }
         else if i == 4 { scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent) }
@@ -113,11 +113,84 @@ test "login errors keep the chooser reachable and require a new account gesture"
             ui.dispatch_with(mut scene,mut s,Intent.Login { ticket:93,event:.Select { index:1 } },draw_chrome,on_intent)
             assert s.login_decision(94,.Choose) == .Waiting
             if i == 1 { scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent) }
-            if i == 2 { scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent) }
+            if i == 2 { for _ in 0..2 { scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent) } }
             scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
             let expected = if i == 0 { LoginDecision.Cancel } else if i == 1 { LoginDecision.Personal } else { LoginDecision.Studio }
             assert s.login_decision(94,.Choose) == expected && s.outbox.is_empty()
         }
     }
     scene.close()
+}
+
+test "the login picker skips missing accounts and always offers Manage logins" {
+    let s = Chrome {}
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let card = ui.key("window").child("logins").child("position").child("card")
+    for saved in [0u64,1u64,2u64,3u64] {
+        for dark in [false,true] {
+            s.look = Look { dark,contrast:dark }
+            s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:33,saved } }
+            scene.invalidate()
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.rect_of(card.child("empty")).is_some() == (saved == 0)
+            for n in [1u64,2u64] {
+                if (saved & n) == 0 {
+                    assert scene.rect_of(card.index(n)).is_none()
+                    s.login_event(33,.Select { index:n })
+                    assert s.login_decision(33,.Choose) == .Waiting
+                } else {
+                    assert scene.rect_of(card.index(n)).is_some()
+                    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+                    assert s.palette.control == n
+                }
+            }
+            scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+            assert s.palette.control == 3
+            scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+            assert s.palette.control == 0
+            if dark {
+                scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent)
+                scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+            } else {
+                let .Some(button) = scene.rect_of(card.child("manage")) else { assert false;return }
+                let x = button.x+button.w/2.0
+                let y = button.y+button.h/2.0
+                scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+                scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            }
+            assert s.login_decision(33,.Choose) == .Manage && s.outbox.is_empty()
+        }
+    }
+    scene.close()
+}
+
+test "login removal defaults to Cancel and requires a fresh confirmation" {
+    let s = Chrome {}
+    for saved in [0u64,1u64,2u64,3u64] {
+        s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:35,saved,step:.Manage } }
+        s.login_event(35,.Apply)
+        assert s.login_decision(35,.Manage) == .Back
+        for n in [1u64,2u64] {
+            s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:36,saved,step:.Manage } }
+            s.login_event(36,.Select { index:n })
+            assert s.login_decision(36,.Manage) == (if n == 1 { LoginDecision.Personal } else { LoginDecision.Studio })
+        }
+    }
+    for confirm in [false,true] {
+        s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:37,step:.Remove,selected:2 } }
+        s.login_event(36,.Select { index:1 })
+        s.login_event(37,.Select { index:2 })
+        assert s.login_decision(37,.Remove) == .Waiting
+        if confirm { s.login_event(37,.Move { delta:1 }) }
+        s.login_event(37,.Apply)
+        assert s.login_decision(37,.Remove) == (if confirm { LoginDecision.Confirm } else { LoginDecision.Back })
+    }
+    s.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket:38,step:.Saving } }
+    s.login_event(38,.Select { index:1 })
+    s.login_event(38,.Apply)
+    assert s.login_decision(38,.Saving) == .Cancel && s.outbox.is_empty()
 }

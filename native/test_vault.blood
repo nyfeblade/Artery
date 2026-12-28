@@ -1,7 +1,7 @@
 namespace artery
 
-// Only the offline preview and the two public practice pages use this store. Records are
-// synthetic and accessible exclusively by their original item references.
+// The offline preview has a disposable store per window. Practice pages
+// have separate, single-use stores. Only original item references are read.
 // Never point this file-based test adapter at a user's login keychain.
 pub linear struct DemoVault {
     priv chain: Cocoa
@@ -105,6 +105,120 @@ fn practice_password(site:PracticeSite) -> Option<Cocoa> needs { Apple } {
     value
 }
 
+// A window owns one serial queue. Only that queue touches its private
+// Keychain references until shutdown has drained the outstanding work.
+// There is no lookup by name or URL, and no fallback to a default store.
+pub linear struct DemoStore {
+    priv worker:Option<Cocoa> = .None
+    priv edit:Option<Cocoa> = .None
+    // Each bit represents one reserved item. Personal is 1, Studio is 2.
+    saved:u64 = 3
+}
+
+priv fn item_key(choice:u64) -> Cocoa needs { Apple } {
+    Apple.selector(if choice == 1 { c"arteryDemoPersonal" } else { c"arteryDemoStudio" })
+}
+
+fn DemoStore.open(mut store:DemoStore) -> Cocoa needs { Apple } {
+    if store.worker is .Some(queue) { return queue }
+    let queue = Apple.make(Apple.operation_queue())
+    Apple.serial(queue,1)
+    store.worker = .Some(queue)
+    queue
+}
+
+// Preserve the +1 Core Foundation references from the temporary chain.
+// The queue holds opaque handles only. Never put an item value on it.
+priv fn ensure_fixtures(queue:Cocoa) -> bool needs { Apple } {
+    if Apple.main_thread() != 0 { return false }
+    let key = Apple.selector(c"arteryDemoChain")
+    if associated_number(queue,key) != 0 { return true }
+    let .Some(vault) = demo_vault() else { return false }
+    let DemoVault { chain,personal,studio } = vault
+    set_associated_number(queue,key,chain.raw)
+    set_associated_number(queue,item_key(1),personal.raw)
+    set_associated_number(queue,item_key(2),studio.raw)
+    true
+}
+
+priv fn stored_fixture(queue:Cocoa,account:DemoAccount) -> Option<Cocoa> needs { Apple } {
+    let choice = match account { .Personal => 1u64, .Studio => 2u64, _ => 0u64 }
+    if choice == 0 || !ensure_fixtures(queue) { return .None }
+    let raw = associated_number(queue,item_key(choice))
+    if raw == 0 { return .None }
+    fixture_value(Cocoa { raw })
+}
+
+// An explicit operation can only remove one of the original fixture
+// items or recreate its fixed sample. Replays cannot toggle the state.
+priv fn edit_fixture(queue:Cocoa,choice:u64,restore:bool) -> bool needs { Apple } {
+    if (choice != 1 && choice != 2) || !ensure_fixtures(queue) { return false }
+    let key = item_key(choice)
+    let raw = associated_number(queue,key)
+    if restore {
+        if raw != 0 { return false }
+        let chain = Cocoa { raw:associated_number(queue,Apple.selector(c"arteryDemoChain")) }
+        let .Some(item) = fixture_item(chain,choice) else { return false }
+        set_associated_number(queue,key,item.raw)
+    } else {
+        if raw == 0 { return false }
+        let item = Cocoa { raw }
+        if Apple.remove_demo_item(item) != 0 { return false }
+        Apple.dispose(item)
+        Apple.associate(queue,key,.None,1)
+    }
+    true
+}
+
+fn DemoStore.busy(store:DemoStore) -> bool { store.edit.is_some() }
+
+fn DemoStore.change(mut store:DemoStore,choice:u64,restore:bool) -> bool needs { Apple,objc.BlockRuntime } {
+    if store.busy() || (choice != 1 && choice != 2) || ((store.saved & choice) != 0) == restore { return false }
+    let worker = store.open()
+    let reply = Apple.make(Apple.base())
+    store.edit = .Some(reply)
+    let next = store.saved ^ choice
+    let work = Apple.void_handler(|| -> () {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let status = if edit_fixture(worker,choice,restore) { next+1 } else { 0u64 }
+        Apple.attach(reply,Apple.selector(c"arteryDemoEdit"),Apple.number(Apple.number_class(),status),769)
+    })
+    Apple.enqueue(worker,work)
+    objc.block_release(move work)
+    true
+}
+
+// The acknowledgement belongs to the window even when the card has been
+// dismissed. It can change the inventory but can never start a sign-in.
+fn DemoStore.finish_change(mut store:DemoStore) -> Option<bool> needs { Apple } {
+    let .Some(reply) = store.edit else { return .None }
+    let .Some(status) = Apple.attached(reply,Apple.selector(c"arteryDemoEdit")) else { return .None }
+    let value = Apple.value(status)
+    Apple.release(reply)
+    store.edit = .None
+    if value == 0 || value > 4 { return .Some(false) }
+    store.saved = value-1
+    .Some(true)
+}
+
+fn DemoStore.close(move store:DemoStore) -> bool needs { Apple } {
+    let DemoStore { worker,edit,saved:_ } = store
+    let .Some(queue) = worker else { return true }
+    // Queue workers never wait for the main thread. Finish before releasing
+    // the worker, including when the window was closed during a deletion.
+    Apple.drain_operations(queue)
+    defer Apple.release(queue)
+    if edit is .Some(reply) { Apple.release(reply) }
+    let chain = associated_number(queue,Apple.selector(c"arteryDemoChain"))
+    if chain == 0 { return true }
+    for i in [1u64,2u64] {
+        let item = associated_number(queue,item_key(i))
+        if item != 0 { Apple.dispose(Cocoa { raw:item }) }
+    }
+    discard_chain(Cocoa { raw:chain })
+}
+
 // A lookup is bound to one of four fixtures at the moment of the gesture.
 // The worker never sees a window, a WebKit object or a page-supplied value.
 @derive(Copy)
@@ -148,23 +262,27 @@ pub struct DemoLookup {
 }
 
 fn start_lookup(account:DemoAccount) -> DemoLookup needs { Apple,objc.BlockRuntime } {
-    let queue = Apple.make(Apple.operation_queue())
-    // The one-shot queue doubles as the mailbox. Cancellation drops the
-    // consumer's reference. The worker can always finish its cleanup.
+    lookup_on(account,.None)
+}
+
+fn lookup_on(account:DemoAccount,worker:Option<Cocoa>) -> DemoLookup needs { Apple,objc.BlockRuntime } {
+    // Each read has its own mailbox. Canceling releases only the
+    // consumer's reference, so the worker can always finish cleanup.
+    let queue = Apple.make(if worker.is_some() { Apple.base() } else { Apple.operation_queue() })
     let owner = Apple.retain(queue)
     let work = Apple.void_handler(|| -> () {
         let pool = Apple.pool()
         defer Apple.drain(pool)
         defer Apple.release(owner)
         let key = Apple.selector(c"arteryDemoResult")
-        // Publish only after deletion. Atomic retain makes the immutable
-        // value safe to read on the UI thread. A number signals failure.
-        if account.read() is .Some(value) {
+        // Publish an immutable result. A number signals failure.
+        let result = if worker is .Some(store) { stored_fixture(store,account) } else { account.read() }
+        if result is .Some(value) {
             Apple.attach(owner,key,value,769)
             Apple.release(value)
         } else { Apple.attach(owner,key,Apple.number(Apple.number_class(),0),769) }
     })
-    Apple.enqueue(queue,work)
+    Apple.enqueue(worker ?? queue,work)
     objc.block_release(move work)
     DemoLookup { scope:account.scope(),queue }
 }

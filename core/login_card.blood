@@ -3,19 +3,20 @@ namespace artery
 // This panel is only for Artery's local fixtures. A decision stays on
 // the current card. It never becomes a URL, indexed row or host command.
 @derive(Copy, Eq)
-pub enum LoginStep { Choose, Working, Approve }
+pub enum LoginStep { Choose, Working, Approve, Manage, Remove, Saving }
 
 @derive(Copy, Eq)
-pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve }
+pub enum LoginDecision { Waiting, Cancel, Personal, Studio, Approve, Manage, Back, Confirm }
 
 // Only these local messages may reach the card. Never display a script
 // reply, an account identifier, or a system error from the store.
 @derive(Copy, Eq)
-pub enum LoginIssue { None, Store, Rejected, Changed, Timeout, Unavailable }
+pub enum LoginIssue { None, Store, Rejected, Changed, Timeout, Unavailable, Edit }
 
 fn LoginIssue.message(issue:LoginIssue) -> str {
     match issue {
         .None => "",
+        .Edit => "Couldn’t update the demo Keychain.",
         .Store => "Couldn’t read the demo Keychain.",
         .Rejected => "The demo rejected the password.",
         .Changed => "The sign-in form changed.",
@@ -26,15 +27,18 @@ fn LoginIssue.message(issue:LoginIssue) -> str {
 
 @derive(Copy)
 pub struct LoginCard {
+    // Only the availability bits reach the picker.
+    saved:u64 = 3
+    selected:u64 = 0
     issue:LoginIssue = .None
     ticket:u64 = 0
     step:LoginStep = .Choose
     decision:LoginDecision = .Waiting
 }
 
-pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep, issue:LoginIssue) {
+pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep, issue:LoginIssue, saved:u64, selected:u64) {
     d.state.close_palette()
-    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step,issue } }
+    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step,issue,saved,selected } }
     ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
     d.scene.invalidate()
 }
@@ -46,22 +50,42 @@ pub fn Chrome.login_decision(s:Chrome,ticket:u64,step:LoginStep) -> LoginDecisio
     card.decision
 }
 
+fn LoginCard.last(card:LoginCard) -> u64 {
+    match card.step {
+        .Choose => 3, .Manage => 2, .Approve | .Remove => 1, .Working | .Saving => 0
+    }
+}
+
+fn LoginCard.enabled(card:LoginCard,index:u64) -> bool {
+    if index > card.last() { return false }
+    if index == 0 || index == 3 || !(card.step is .Choose) { return true }
+    (card.saved & index) != 0
+}
+
 fn Chrome.login_event(mut s:Chrome,ticket:u64,event:ControlEvent) {
     let step = s.palette.logins.step
     if s.login_decision(ticket,step) != .Waiting { return }
-    let count = if step is .Choose { 3u64 } else if step is .Approve { 2u64 } else { 1u64 }
+    let card = s.palette.logins
+    let count = card.last()+1
     let index = match event {
         .Move { delta } => {
             s.palette.key_focus = true
-            s.palette.control = (s.palette.control+delta)%count
+            for _ in 0..count {
+                s.palette.control = (s.palette.control+delta)%count
+                if card.enabled(s.palette.control) { break }
+            }
             return
         }
         .Select { index } => index
         .Apply => s.palette.control
-        .Close => 0u64
+        .Close => { s.palette.logins.decision = .Cancel; return }
     }
-    if index >= count { return }
-    s.palette.logins.decision = if index == 0 { .Cancel } else if step is .Approve { .Approve }
+    if !card.enabled(index) { return }
+    s.palette.logins.decision = if index == 0 {
+        if (step is .Manage) || (step is .Remove) { .Back } else { .Cancel }
+    } else if step is .Approve { .Approve }
+        else if step is .Remove { .Confirm }
+        else if index == 3 { .Manage }
         else if index == 1 { .Personal } else { .Studio }
 }
 
@@ -93,14 +117,19 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
     let p = s.palette
     let step = p.logins.step
     let ticket = p.logins.ticket
-    let back = if step is .Choose { 2u64 } else if step is .Approve { 1u64 } else { 0u64 }
+    let back = p.logins.last()
     let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
     let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.14)),border_w:1.0,radius:19.0,
         shadow_blur:34.0,shadow_alpha:0.19,shadow_dy:12.0 })
     let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
     let note = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(13.0,1) })
-    let retry = step is .Choose && p.logins.issue != .None
-    let heading = if retry { "Choose again" } else if step is .Choose { "Choose an account" } else if step is .Approve { "Verify demo sign-in" } else { "Signing in…" }
+    let retry = p.logins.issue != .None
+    let account = if p.logins.selected == 1 { "Personal" } else { "Studio" }
+    let heading = match step {
+        .Choose => if retry { "Choose again" } else if p.logins.saved == 0 { "No saved logins" } else { "Choose an account" },
+        .Approve => "Verify demo sign-in", .Working => "Signing in…",
+        .Manage => "Manage logins", .Remove => "Remove $account?", .Saving => "Updating logins…"
+    }
     v.stack("logins",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("backdrop",ui.Box { w:.Fill,h:.Fill })
         v.on_click(.Login { ticket,event:.Close })
@@ -128,19 +157,41 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
                     v.describe_live_polite()
                 }
                 if step is .Choose {
-                    login_option(mut v,t,p,1,"person","Personal","One-click sign-in")
-                    login_option(mut v,t,p,2,"briefcase","Studio","Password and simulated approval")
+                    if p.logins.enabled(1) { login_option(mut v,t,p,1,"person","Personal","One-click sign-in") }
+                    if p.logins.enabled(2) { login_option(mut v,t,p,2,"briefcase","Studio","Password and simulated approval") }
+                    if p.logins.saved == 0 { v.text("empty","You can restore either sample account.",note) }
+                    let selected = p.control == 3 && p.key_focus
+                    let manage = v.style(ui.Style { hover_bg:.Some(t.tone(0.06)),radius:8.0,
+                        border:if selected { .Some(blood_red(1.0)) } else { .None },border_w:if selected { 2.0 } else { 0.0 } })
+                    v.row("manage",ui.Box { w:.Fill,h:.Fixed(32.0),align:.Center,justify:.Center,style:manage }) { mut v =>
+                        v.text("label","Manage logins",note)
+                    }
+                    v.on_click(.Login { ticket,event:.Select { index:3 } })
+                    v.describe_click_label("Manage demo logins")
+                    if selected { v.describe_live_polite() }
+                } else if step is .Manage {
+                    for n in [1u64,2u64] {
+                        let saved = (p.logins.saved & n) != 0
+                        let name = if n == 1 { "Personal" } else { "Studio" }
+                        login_option(mut v,t,p,n,if saved { "minus.circle" } else { "plus.circle" },
+                            if saved { "Remove $name" } else { "Restore $name" },
+                            if saved { "Saved in this window" } else { "Add the sample account back" })
+                    }
+                } else if step is .Remove {
+                    v.text("help","You can restore this sample account later.",note)
+                    login_option(mut v,t,p,1,"trash","Remove login","From this window’s demo Keychain")
                 } else if step is .Approve {
                     login_option(mut v,t,p,1,"checkmark.circle","Approve Studio sign-in","Simulated second factor")
                 }
+                let label = match step { .Manage => "Done", .Saving => "Close", _ => "Cancel" }
                 let focus = p.control == 0 && p.key_focus
                 let cancel = v.style(ui.Style { bg:.Some(t.tone(0.05)),hover_bg:.Some(t.tone(0.10)),radius:9.0,
                     border:if focus { .Some(blood_red(1.0)) } else { .None },border_w:if focus { 2.0 } else { 0.0 } })
                 v.row("cancel",ui.Box { w:.Fill,h:.Fixed(34.0),align:.Center,justify:.Center,style:cancel }) { mut v =>
-                    v.text("label","Cancel",note)
+                    v.text("label",label,note)
                 }
-                v.on_click(.Login { ticket,event:.Close })
-                v.describe_click_label("Cancel demo sign-in")
+                v.on_click(.Login { ticket,event:.Select { index:0 } })
+                v.describe_click_label(label)
                 if focus { v.describe_live_polite() }
             }
         }

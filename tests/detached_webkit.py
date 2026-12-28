@@ -223,6 +223,17 @@ def helper(source, root, port):
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        # WebKit can drop a speculative socket before sending a request.
+        # Treat only that reset as EOF. Failures during a request still surface.
+        self.raw_requestline = None
+        try:
+            super().handle_one_request()
+        except ConnectionResetError:
+            if self.raw_requestline is not None:
+                raise
+            self.close_connection = True
+
     def do_POST(self):
         with self.server.lock:
             self.server.hits[("unexpected", "submit", "")] += 1

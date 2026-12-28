@@ -3,7 +3,27 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from detached_webkit import Fixture
 from fixture_server import fixture_server, unused_container
+
+
+class TestDetachedConnection(unittest.TestCase):
+    def test_reset_before_request_closes_idle_socket(self):
+        request = object.__new__(Fixture)
+        request.close_connection = False
+        request.raw_requestline = b"GET /previous HTTP/1.1\r\n"
+        request.rfile = Mock()
+        request.rfile.readline.side_effect = ConnectionResetError
+        request.handle_one_request()
+        self.assertTrue(request.close_connection)
+
+    def test_reset_during_request_still_surfaces(self):
+        request = object.__new__(Fixture)
+        request.rfile = Mock()
+        request.rfile.readline.return_value = b"GET /now HTTP/1.1\r\n"
+        request.parse_request = Mock(side_effect=ConnectionResetError)
+        with self.assertRaises(ConnectionResetError):
+            request.handle_one_request()
 
 
 class TestFixtureServer(unittest.TestCase):

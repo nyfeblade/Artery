@@ -132,6 +132,10 @@ Version 0.79.0 adds a [Blood UI account picker and simulated second factor](bloo
 
 Version 0.80.0 adds [retry after an offline sign-in failure](blood-host.md#080-verification). Both public practice sites passed a separate HTTPS test after binding each click to the original form and controls. Continue to test real foreground interaction and assistive technology with synthetic data before relying on those paths.
 
+Versions 0.81.0 and 0.82.0 added [workspace tab search](blood-host.md#081-verification) and [keyboard handoff](blood-host.md#082-verification) when switching destinations. Verify the first typed characters in a foreground editor with permission.
+
+Version 0.83.0 adds [removal and restoration of offline sample logins](blood-host.md#083-verification). Keep these disposable stores separate from any future app-scoped production Keychain. The [review requirements](sign-in.md#artery-logins-review) remain in force.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
