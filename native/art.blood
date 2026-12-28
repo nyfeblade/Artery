@@ -2,23 +2,23 @@ namespace artery
 
 // Only fixed names in the signed bundle can reach ImageIO. Keep the
 // rendering buffer alive until Core Graphics has released its context.
-priv fn load_png(mut shell:ui.Window,name:str,small:bool) -> Picture needs { Apple,ui.WindowHost } {
+priv fn load_picture(mut shell:ui.Window,name:str,small:bool) -> Picture needs { Apple,ui.WindowHost } {
     let file = apple_string(name)
-    let ext = apple_string("png")
+    let word = name == "Artery Dark" || name == "Artery Light"
+    let ext = apple_string(if small || word { "png" } else { "heic" })
     let folder = apple_string(if small { "Art/Small" } else { "Art" })
     defer Apple.release(file)
     defer Apple.release(ext)
     defer Apple.release(folder)
     let bundle = Apple.bundle(Apple.bundle_class())
     let .Some(url) = Apple.resource_file(bundle,file,ext,folder) else { return Picture {} }
-    let .Some(source) = Apple.png_source(url,.None) else { return Picture {} }
+    let .Some(source) = Apple.image_source(url,.None) else { return Picture {} }
     defer Apple.dispose(source)
-    let .Some(image) = Apple.png_image(source,0,.None) else { return Picture {} }
+    let .Some(image) = Apple.source_image(source,0,.None) else { return Picture {} }
     defer Apple.dispose(image)
     let x = Apple.image_w(image)
     let y = Apple.image_h(image)
     if x == 0 || y == 0 || x > 4096 || y > 2160 { return Picture {} }
-    let word = name == "Artery Dark" || name == "Artery Light"
     let width = if word { 780u64 } else { x }
     let height = if word { 130u64 } else { y }
     let pixels = Vec.filled<u8>(width*height*4,0)
@@ -56,18 +56,18 @@ pub fn NativeWindow.prepare_art(b:NativeWindow) needs { Apple,ui.WindowHost } {
     if d.state.palette.panel is .Design && d.state.art.thumbnails.is_empty() {
         d.state.art.thumbnails.push(Picture {})
         for i in 1..6 {
-            let item = load_png(mut d.shell,art_file(i,dark),true)
+            let item = load_picture(mut d.shell,art_file(i,dark),true)
             d.state.art.thumbnails.push(item)
         }
     }
     if !d.state.page && d.state.recovery == 0 {
         if choice > 0 && d.state.art.wallpaper.image.is_none() {
-            d.state.art.wallpaper = load_png(mut d.shell,art_file(choice,dark),false)
+            d.state.art.wallpaper = load_picture(mut d.shell,art_file(choice,dark),false)
         }
         let white = dark || (choice >= 4 && !d.state.art.wallpaper.image.is_none())
         if white != d.state.art.white || d.state.art.word.image.is_none() {
             d.shell.release_image(d.state.art.word.image)
-            d.state.art.word = load_png(mut d.shell,art_file(0,white),false)
+            d.state.art.word = load_picture(mut d.shell,art_file(0,white),false)
             d.state.art.white = white
         }
     }

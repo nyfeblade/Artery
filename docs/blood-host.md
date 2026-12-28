@@ -1,4 +1,4 @@
-# Artery Blood 0.93.0 for macOS
+# Artery Blood 0.94.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -9,6 +9,16 @@ Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
 
 ## Tab folders
+
+### Group several tabs
+
+Open **Browse → Group Tabs…** or type **Group Tabs** in **⌘K**. The command appears with at least two unpinned tabs in this workspace. Search by title, site or folder. This picker matches the displayed text literally so selecting all matches is predictable.
+
+- **Return** or a click toggles the highlighted tab. **⇧Return** selects all matches, or deselects them if all are already selected. Change the search to add more tabs without losing your choices.
+- **⌘Return** opens the destination list. Choose a folder or type a new name and press Return. Escape takes you back with your selections intact. Leaving the picker discards them.
+- Existing folder members stay first. New members follow in sidebar order. The active page and sleeping tabs stay where you left them. One **Rewind Window** undoes the whole move.
+
+### Organize one tab
 
 1. Hover over an unpinned tab and click the folder icon, or choose **Move Tab to Folder…** from **Browse** or **⌘K**. Type a name and select **Create**. Pick an existing folder to move the tab there instead.
 2. Drag another tab onto the heading. The folder opens to show the new member. The active tab stays selected. Click a heading to collapse or expand it. The number shows how many tabs it contains. A red folder marks a collapsed group containing the active tab.
@@ -519,6 +529,20 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## Download size
+
+The [packager](../scripts/blood-alpha.sh) checks the final Apple Silicon app ZIP against a limit of 8,000,000 bytes. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
+
+The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The transparent wordmarks, small previews and Dock icon stay unchanged. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.94 verification
+
+Artery Blood 0.94.0 (build 79) adds [Group Tabs](#group-several-tabs) and checks the [download budget](#download-size).
+
+- [Core checks](results/blood-host/0.94/core.log) cover selection across filters with 100 tabs, folded groups, private windows, workspace boundaries, stale destinations, duplicate IDs and one-step rewind. Escape from a folder picker opened through Actions returns to the filtered actions, then to the original search.
+- [Windowless checks](results/blood-host/0.94/detached.log) load every wallpaper, wordmark and thumbnail from a signed test bundle. Keyboard filing checks that the next character replaces the selected part of an unfinished address. A headless window does not exercise the physical screen, GPU texture upload or real menu input.
+- [Host linkage](results/blood-host/0.94/linkage.txt) records the local executable. The [search benchmark](results/blood-host/0.94/search.txt) includes choosing Group Tabs, selecting half of the open tabs, filing them in a new folder and recording undo. Run `scripts/bench-workspace-search.sh` for 101 samples after five warmups. These times measure the local model only. They exclude UI drawing, keyboard event delivery, WebKit and page loads.
 
 ## 0.93 verification
 

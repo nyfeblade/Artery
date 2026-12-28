@@ -90,6 +90,51 @@ fn time_closed(tabs:u64,fill:bool) needs { BenchClock,std.sys.Stdio } {
     }
 }
 
+// Time the complete model transaction. Keep one layout snapshot and
+// rebuild the model outside the measured interval before each sample.
+fn time_group(n:u64) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    for i in 1..n+1 {
+        if i != 1 { let _ = w.session.open(false) }
+        let title = if i%2 == 0 { "Sprint" } else { "Inbox" }
+        assert w.session.update(i,"https://docs.test/$i","$title $i")
+    }
+    let s = Chrome { tab_folders:true,session:w.session.clone() }
+    let selected = Vec.new<u64>()
+    let moved = Vec.new<u64>()
+    let total = Vec.new<u64>()
+    for k in 0..106 {
+        let start = BenchClock.now(8)
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        s.palette.search.filter("group tabs")
+        assert s.palette.row(0).command == "chooseGroup"
+        s.palette.descend(23,"")
+        s.palette.search.filter("sprint")
+        s.palette.search.toggle_group(true)
+        assert s.palette.search.group.count == n/2
+        let middle = BenchClock.now(8)
+        s.group_destination()
+        s.palette.search.filter("Launch")
+        let .Some(req) = s.palette.search.group_request(s.palette.row(0)) else { assert false; return }
+        s.close_palette()
+        assert w.group_tabs(req)
+        let end = BenchClock.now(8)
+        assert w.session.active == n && w.session.valid() && w.rewind_stack.len() == 1
+        for tab in w.session.tabs { assert (tab.tab_folder == "Launch") == (tab.id%2 == 0) }
+        if k >= 5 {
+            selected.push(middle-start)
+            moved.push(end-middle)
+            total.push(end-start)
+        }
+        w.rewind_stack.clear()
+        w.session = s.session.clone()
+    }
+    selected.sort()
+    moved.sort()
+    total.sort()
+    std.sys.Stdio.eprintln("$n ${selected[95]} ${moved[95]} ${total[50]} ${total[95]} ${total[100]}")
+}
+
 pub fn main() needs { std.sys.Stdio } {
     provide { std.Unsafe } {
         provide { BenchClock } {
@@ -99,6 +144,8 @@ pub fn main() needs { std.sys.Stdio } {
                 time_closed(tabs,false)
                 time_closed(tabs,true)
             }
+            std.sys.Stdio.eprintln("group_tabs select_p95_ns move_p95_ns total_p50_ns total_p95_ns max_ns")
+            for n in [10u64,100u64,1000u64] { time_group(n) }
         }
     }
 }

@@ -26,6 +26,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Previous Workspace",command:"prevSpace",key:"[",mods:1310720 },
         Shortcut { title:"Close Workspace",command:"closeSpace" },
         Shortcut { title:"Move Tab to Folder…",command:"tabFolderPicker" },
+        Shortcut { title:"Group Tabs…",command:"chooseGroup" },
         Shortcut { title:"Pin or Unpin Tab",command:"pinCurrent" },
         Shortcut { title:"Return Pin to Home",command:"pinHome" },
         Shortcut { title:"Set Pin Home Here",command:"setPinHome" },
@@ -324,6 +325,12 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 } else if cmd == "exportSettings" || cmd == "importSettings" {
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != b.temporary { Apple.hide(item,b.temporary) }
+                } else if cmd == "chooseGroup" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.covered || b.recovery != 0 || b.little_only || std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                        d.state.sign_in || !d.state.tab_folders || !d.state.session.can_group_tabs()
+                    }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "tabFolderPicker" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.recovery != 0 || b.little_only || std.hot.with_box<Desktop,bool>(b.slot) { d =>

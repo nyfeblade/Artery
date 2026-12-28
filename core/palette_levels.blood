@@ -7,6 +7,8 @@ pub struct PickerParent {
     scope: u64
     folder: str
     cursor: u64
+    actions: Vec<Choice> = []
+    action_cursor: u64 = 0
 }
 
 pub fn Palette.descend(mut p: Palette, scope: u64, initial: str) {
@@ -32,6 +34,22 @@ pub fn Palette.descend_to(mut p:Palette,scope:u64,initial:str,folder:str) {
     } else { p.filter_actions() }
 }
 
+// Opening a destination from Actions leaves two levels to return to.
+// Keep the short action list and both fields. Rebuild the parent results
+// from the original query only when the user actually goes back.
+fn Palette.open_destination(mut p:Palette,scope:u64,folder:str) {
+    let actions = std.mem.replace(mut p.actions,[])
+    let cursor = p.action_cursor
+    p.action_order.clear()
+    p.action_cursor = 0
+    p.descend_to(scope,"",folder)
+    if !actions.is_empty() {
+        let at = p.parents.len()-1
+        p.parents[at].actions = move actions
+        p.parents[at].action_cursor = cursor
+    }
+}
+
 pub fn Palette.ascend(mut p: Palette) -> bool {
     let parent = p.parents.pop() catch { std.NotFound { .. } => { return false } }
     let rev = p.query.rev
@@ -40,8 +58,21 @@ pub fn Palette.ascend(mut p: Palette) -> bool {
     p.reveal = true
     if p.actions.is_empty() {
         if p.search.scope == 19 && parent.scope != 19 { p.search.filing = BookmarkFiling {} }
+        if p.search.scope == 23 { p.search.group.clear() }
+        if p.search.scope == 20 || (p.search.scope == 21 && parent.scope != 20 && parent.scope != 22) {
+            p.search.filing_tab = TabFiling {}
+        }
         p.search.scope = parent.scope
         p.search.folder = move parent.folder
+        if !parent.actions.is_empty() && !p.parents.is_empty() {
+            let original = p.parents[p.parents.len()-1].field.value.clone()
+            p.search.filter(original)
+            p.select(parent.cursor)
+            p.actions = move parent.actions
+            p.filter_actions()
+            p.select(parent.action_cursor)
+            return true
+        }
         p.search.filter(p.query.value)
     } else {
         // An action search never edits the underlying result set.

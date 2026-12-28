@@ -1,0 +1,156 @@
+namespace artery
+
+// Only the palette owns these marks. Order changes while filtering, but
+// local tab rows occupy stable indices before the saved-page block.
+pub struct GroupSelection {
+    revision:u64 = 0
+    end:u64 = 0
+    space:u64 = 0
+    marks:Vec<bool> = []
+    count:u64 = 0
+    visible:u64 = 0
+}
+
+pub fn Session.can_group_tabs(s:Session) -> bool {
+    let n = 0u64
+    for tab in s.tabs {
+        if !tab.pinned { n += 1; if n == 2 { return true } }
+    }
+    false
+}
+
+fn GroupSelection.clear(mut g:GroupSelection) {
+    g.marks.clear()
+    g.count = 0
+    g.visible = 0
+}
+
+// Select Matches is a bulk operation. Match visible text literally,
+// without the command aliases or subsequence matches used by normal ⌘K.
+fn Search.group_rows(mut q:Search,input:str) {
+    if !q.can_file_tabs { return }
+    if q.group.marks.is_empty() { q.group.marks = Vec.filled<bool>(q.group.end,false) }
+    q.group.visible = 0
+    let needle = std.text.ascii_lower_str(input)
+    for i in q.closed_count..q.group.end {
+        let row = q.rows[i]
+        if row.source != 1 || row.workspace != 0 || row.pinned { continue }
+        if !needle.is_empty() && !row.label.contains(needle) && !std.text.ascii_lower_str(row.detail).contains(needle) { continue }
+        if q.group.marks[i] { q.group.visible += 1 }
+        q.order.push(i)
+    }
+}
+
+fn Search.marked(q:Search,pos:u64) -> bool {
+    let i = q.index(pos)
+    i < q.group.marks.len() && q.group.marks[i]
+}
+
+fn Search.toggle_group(mut q:Search,all:bool) {
+    if q.scope != 23 || !q.can_file_tabs || q.cursor >= q.order.len() { return }
+    let first = if all { 0u64 } else { q.cursor }
+    let end = if all { q.order.len() } else { q.cursor+1 }
+    let add = if all { q.group.visible < end } else { !q.marked(first) }
+    for pos in first..end {
+        let i = q.index(pos)
+        if q.group.marks[i] == add { continue }
+        q.group.marks[i] = add
+        if add { q.group.count += 1; q.group.visible += 1 }
+        else { q.group.count -= 1; q.group.visible -= 1 }
+    }
+}
+
+fn Chrome.group_destination(mut s:Chrome) {
+    if s.palette.search.scope != 23 || s.palette.search.group.count == 0 { return }
+    let first = 0u64
+    let same = true
+    let previous = ""
+    for i in 0..s.palette.search.group.marks.len() {
+        if !s.palette.search.group.marks[i] { continue }
+        let row = s.palette.search.rows[i]
+        if first == 0 { first = row.id; previous = row.folder.clone() }
+        else if previous != row.folder { same = false }
+    }
+    let .Some(filing) = s.tab_filing(first) else { return }
+    let n = s.palette.search.group.count
+    filing.title = if n == 1 { "1 tab" } else { "$n tabs" }
+    filing.previous = if same { move previous } else { "" }
+    filing.batch = true
+    s.palette.search.filing_tab = move filing
+    s.palette.descend(20,"")
+}
+
+// Serialize IDs once on confirmation, never once per destination row.
+// No title, address, page content or parked workspace crosses this boundary.
+@derive(std.Json)
+pub struct TabGroupMove {
+    space:u64
+    ids:Vec<u64>
+    folder:str
+    anchor:u64
+}
+
+fn Search.group_request(q:Search,selected:Choice) -> Option<Request> {
+    if q.scope != 20 || !q.filing_tab.batch || q.group.count == 0 || q.group.revision == 0 { return .None }
+    let ids:Vec<u64> = []
+    for i in 0..q.group.marks.len() {
+        if q.group.marks[i] { ids.push(q.rows[i].id) }
+    }
+    let group = TabGroupMove { space:q.group.space,ids:move ids,folder:selected.folder.clone(),anchor:selected.id }
+    .Some(Request { name:"groupTabs",id:q.group.revision,value:std.json.encode(group) })
+}
+
+// Validate the whole snapshot before moving anything. Preserve the order of
+// tabs already in the destination, then append the others in sidebar order.
+// New folders follow the first affected run, never splitting a source folder.
+pub fn Window.group_tabs(mut w:Window,r:Request) -> bool {
+    if r.name != "groupTabs" || r.id != w.tabs_revision || r.id == 0 || r.value.len() > 524288 { return false }
+    let change = std.json.decode_bytes<TabGroupMove>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return false } }
+    if change.space != w.space_id || change.ids.is_empty() || change.ids.len() > w.session.tabs.len() ||
+        !valid_tab_folder(change.folder) { return false }
+    let chosen = Set.new<u64>()
+    for id in change.ids { if !chosen.insert(id) { return false } }
+    let first = w.session.tabs.len()
+    let seen = 0u64
+    let dest = 0u64
+    let update = false
+    let key = std.text.ascii_lower_str(change.folder)
+    for i in 0..w.session.tabs.len() {
+        let tab = w.session.tabs[i]
+        if !tab.tab_folder.is_empty() && (i == 0 || w.session.tabs[i-1].tab_folder != tab.tab_folder) &&
+            std.text.ascii_lower_str(tab.tab_folder) == key {
+            if change.anchor == 0 || change.anchor != tab.id || change.folder != tab.tab_folder { return false }
+            dest = w.session.folder_end(i)
+        }
+        if !chosen.contains(tab.id) { continue }
+        if tab.pinned { return false }
+        if seen == 0 { first = i }
+        seen += 1
+        if tab.tab_folder != change.folder { update = true }
+    }
+    if seen != chosen.len() || !update || (change.anchor != 0 && dest == 0) { return false }
+    if dest == 0 {
+        dest = if w.session.tabs[first].tab_folder.is_empty() { first+1 } else { w.session.folder_end(first) }
+    }
+    w.record_rewind("group tabs")
+    let old = std.mem.replace(mut w.session.tabs,[])
+    let moved:Vec<Tab> = []
+    let tail:Vec<Tab> = []
+    let pos = 0u64
+    for tab in move old {
+        if tab.tab_folder == change.folder { tab.folded = false }
+        else if chosen.contains(tab.id) {
+            tab.tab_folder = change.folder.clone()
+            tab.folded = false
+            moved.push(move tab)
+            pos += 1
+            continue
+        }
+        if pos < dest { w.session.tabs.push(move tab) } else { tail.push(move tab) }
+        pos += 1
+    }
+    for tab in move moved { w.session.tabs.push(move tab) }
+    for tab in move tail { w.session.tabs.push(move tab) }
+    w.tabs_revision += 1
+    true
+}

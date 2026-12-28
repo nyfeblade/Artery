@@ -1843,6 +1843,33 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
     std.sys.Stdio.eprintln("PASS demo refused changed action, wrong type, previous input, extra form, hidden and new-password fields")
 }
 
+// Exercise the real signed bundle lookup and the ImageIO drawing path
+// without a native window. A headless shell has no GPU texture handle.
+priv fn check_bundled_art() needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    for dark in [true,false] {
+        b.look.dark = dark
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette.panel = .Design }
+        for i in 0..6 {
+            b.look.backdrop = i
+            b.prepare_art()
+            std.hot.with_box<Desktop,()>(b.slot) { d =>
+                let art = d.state.art
+                assert art.available && art.word.width == 780 && art.word.height == 130
+                assert art.thumbnails.len() == 6 && art.selected == i && art.theme == dark
+                if i != 0 {
+                    assert art.thumbnails[i].width > 0 && art.thumbnails[i].height > 0
+                    let expected = if i >= 4 { 3840u64 } else if dark && i != 1 { 1585u64 } else { 1586u64 }
+                    assert art.wallpaper.width == expected
+                    assert art.wallpaper.height == (if i >= 4 { 2160 } else { 992 })
+                }
+            }
+        }
+    }
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS all eight offline wallpapers at original size, both wordmarks and every theme thumbnail decoded via ImageIO")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     if root == "--login-preview" || root == "--practice-logins" {
@@ -1861,6 +1888,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     check_preview(app,loop_ref)
                     check_studio(app,loop_ref)
                     check_demo_cards(app,loop_ref)
+                    check_bundled_art()
                     check_login_edits(app,loop_ref)
                     check_login_recovery(app,loop_ref)
                     check_practice_guards(app,loop_ref)
@@ -2041,9 +2069,9 @@ priv fn check_pin_pixels(data:Cocoa,root:str) needs { Apple,ImeCheck,ui.WindowHo
     let file = apple_string(path)
     defer Apple.release(file)
     let url = Apple.file_url(Apple.url_class(),file)
-    let .Some(source) = Apple.png_source(url,.None) else { assert false; return }
+    let .Some(source) = Apple.image_source(url,.None) else { assert false; return }
     defer Apple.dispose(source)
-    let .Some(image) = Apple.png_image(source,0,.None) else { assert false; return }
+    let .Some(image) = Apple.source_image(source,0,.None) else { assert false; return }
     defer Apple.dispose(image)
     let width = Apple.image_w(image)
     let height = Apple.image_h(image)

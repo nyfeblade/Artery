@@ -28,7 +28,10 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
     let site = item.detail
     let hint = item.hint
     let approved = (item.command == "showExtension" || item.command == "switchExtension") && !site.is_empty()
-    v.describe_click_label(if item.command == "enterFolder" { "Open folder $name, $site" }
+    v.describe_click_label(if item.command == "markTab" {
+            if item.symbol == "circle" { "Select $name, $site" } else { "Selected, deselect $name, $site" }
+        }
+        else if item.command == "enterFolder" { "Open folder $name, $site" }
         else if item.command == "moveBookmark" { "$name, $site" }
         else if item.source == 8 { "Reopen $name, $site" }
         else if item.command == "anotherAccount" || item.command == "restoreClosed" || item.command == "queueClosed" { "$name, $site" }
@@ -47,6 +50,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 23 { "Filter tabs by title, site or folder" }
         else if p.search.scope == 20 { "Find a folder or type a new name" }
         else if p.search.scope == 22 { "Filter folder actions" }
         else if p.search.scope == 21 { "Enter a new folder name" }
@@ -65,6 +69,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         else { "Filter results" }
         v.text_field("query",placeholder,p.query,spec) { move edit => pick(.Type { edit:move edit }) }
         v.on_key(.Enter,ui.Mods {},pick(.Choose))
+        v.on_key(.Enter,ui.Mods { shift:true },pick(.ToggleMatches))
         v.on_key(.Enter,ui.Mods { cmd:true },pick(.Quick { destination:.NewTab }))
         v.on_key(.Enter,ui.Mods { cmd:true,shift:true },pick(.Quick { destination:.Background }))
         v.on_key(.Enter,ui.Mods { opt:true },pick(.Quick { destination:.Beside }))
@@ -94,7 +99,24 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if nested {
+        if p.search.scope == 23 {
+            let n = p.search.group.count
+            v.text_box("count","$n selected",.Fill,.Fixed(18.0),muted)
+            v.describe_live_polite()
+            if total > 0 {
+                v.text("one",if p.search.marked(p.cursor()) { "Deselect  ↵" } else { "Select  ↵" },muted)
+                v.on_click(pick(.Choose))
+                let all = p.search.group.visible == total
+                v.text("matches",if all { "Deselect $total  ⇧↵" } else { "Select $total  ⇧↵" },muted)
+                v.on_click(pick(.ToggleMatches))
+                v.describe_click_label(if all { "Deselect matching tabs" } else { "Select matching tabs" })
+            }
+            if n > 0 {
+                v.text("next","Choose Folder  ⌘↵",strong)
+                v.on_click(pick(.GroupDestination))
+                v.describe_click_label("Choose a folder for selected tabs")
+            }
+        } else if nested {
             let parent = p.search.result(p.search.cursor)
             v.text_box("target",parent.title,.Fill,.Fixed(16.0),muted)
         } else {
@@ -120,12 +142,13 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.text_box("folder",path,.Fill,.Fixed(18.0),muted)
             } else { v.spacer("space",.Fill,.Fixed(1.0)) }
         }
-        if total > 0 {
+        if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
             let verb = if selected.command == "enterFolder" { "Open" }
                 else if selected.command == "queueFolder" { "Queue" }
                 else if selected.command == "tabFolderPicker" || selected.command == "renameTabFolder" { "Continue" }
-                else if selected.command == "fileTab" { "Move" }
+                else if selected.command == "fileTab" || selected.command == "groupTabs" { "Move" }
+                else if selected.command == "chooseGroup" { "Continue" }
                 else if selected.command == "renameFolder" { "Rename" }
                 else if selected.command == "fileBookmark" { "Choose folder" }
                 else if selected.command == "moveBookmark" { "Move" }
@@ -207,6 +230,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.queued { "No matching queued tabs" }
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
+                        else if p.search.scope == 23 { "No matching tabs in this workspace" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
                         else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
                         else if p.search.scope == 2 && p.query.value.is_empty() { "Press ⌘D on a page to bookmark it" }

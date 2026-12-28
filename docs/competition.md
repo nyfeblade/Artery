@@ -2,6 +2,12 @@
 
 Start with a testable Mac alpha. Measure head-to-head on the same hardware. Never compare a headless Linux run with a foreground Mac window. Current Artery evidence concerns local WebKit workloads only. No competitor has been beaten on the evidence here.
 
+## Search
+
+[Search](https://github.com/driceroland/Search/tree/v1.0.31) is the primary comparison for a small, quiet Mac WebKit browser. The Apple Silicon `Search.zip` in the [1.0.31 release](https://github.com/driceroland/Search/releases/tag/v1.0.31) measures 10,566,553 bytes in [GitHub’s asset metadata](https://api.github.com/repos/driceroland/Search/releases/tags/v1.0.31). Compare app ZIP to app ZIP. [Artery’s budget](blood-host.md#download-size) is 8,000,000 bytes.
+
+Search’s [sleep policy](https://github.com/driceroland/Search/blob/v1.0.31/Sources/Search/Sleep.swift) and [site icon cache](https://github.com/driceroland/Search/blob/v1.0.31/Sources/Search/Icons.swift) suggest two everyday tests. Return to a long article after idle time and check scroll, history and time to interaction. Reopen a workspace offline and count recognizable pins before loading any pages. Include startup, keyboard response with 100 tabs, memory, form edits and protected media in the same comparison. Keep profiles synthetic, power conditions equal and report missed input and reloads. Package size alone cannot establish a speed win.
+
 ## Hemoglobin
 
 [Hemoglobin](https://github.com/G-man3207/Hemoglobin) is a serious independent browser. Its [Blood workspace](https://github.com/G-man3207/Hemoglobin/blob/main/workspace.blood) separates the browser, [rendering engine](https://github.com/G-man3207/Hemoglobin/blob/main/engine/package.blood) and [Mac window integration](https://github.com/G-man3207/Hemoglobin/blob/main/window/cocoa.blood). Its [page protocol](https://github.com/G-man3207/Hemoglobin/blob/main/engine/page/protocol.blood) makes the boundary explicit. The repository describes a custom rendering and scripting stack. I reviewed source and the [benchmark harness](https://github.com/G-man3207/Hemoglobin/blob/main/bench/browsers.mjs), without running its binaries or importing its code.

@@ -9,6 +9,7 @@ pub struct TabFolderTarget {
 
 pub struct TabFiling {
     id:u64 = 0
+    batch:bool = false
     previous:str = ""
     title:str = ""
     folders:Vec<TabFolderTarget> = []
@@ -41,6 +42,15 @@ fn Chrome.tab_filing(s:Chrome,id:u64) -> Option<TabFiling> {
 }
 
 priv fn Search.tab_destination(mut search:Search,move row:Choice,after:str,anchor:u64) {
+    if search.filing_tab.batch {
+        row.source = 10
+        row.id = anchor
+        row.command = "groupTabs"
+        row.folder = after.clone()
+        search.order.push(search.rows.len()+search.saved.rows.len())
+        search.rows.push(move row)
+        return
+    }
     let change = TabFolderEdit { before:search.filing_tab.previous.clone(),after:after.clone(),anchor }
     search.order.push(search.rows.len()+search.saved.rows.len())
     row.source = 10
@@ -81,7 +91,7 @@ fn Search.tab_folder_rows(mut search:Search,input:str) {
         if !before.is_empty() && input != before && !exact && valid_tab_folder(input) {
             search.tab_destination(Choice { title:"Rename to “$input”",command:"renameFolder",symbol:"pencil",hint:"" },input,0)
         }
-    } else if input.is_empty() && !before.is_empty() {
+    } else if input.is_empty() && !before.is_empty() && !search.filing_tab.batch {
         search.tab_destination(Choice { title:"New Tab in $before",command:"newInFolder",symbol:"plus",hint:"" },"",0)
         search.tab_destination(Choice { title:"Rename Folder…",command:"renameTabFolder",symbol:"pencil",hint:"" },"",0)
         search.tab_destination(Choice { title:"Remove Tab from Folder",command:"fileTab",symbol:"folder.badge.minus",hint:"" },"",0)

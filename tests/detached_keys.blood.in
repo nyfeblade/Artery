@@ -528,6 +528,64 @@ priv fn check_cache_review(cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS cache command and ticket handling rejected background, cancel, changed store, privacy mismatch, closing, conflicting prompt, timeout, late and duplicate replies")
 }
 
+priv fn check_filing_keys(cls:ObjcClass)
+    needs { Apple,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    for group in [false,true] {
+        let b = keyboard_model(cls,100)
+        b.project_live_tabs()
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.tab_folders = true
+            d.state.editing = true
+            d.state.field.set("Unfinished 東京")
+            d.state.field.select(0,10)
+        }
+        b.act(Request { name:if group { "chooseGroup" } else { "commands" } })
+        assert b.covered
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            if group {
+                d.scene.input_with(mut d.state,.Commit { text:"draft 9" },draw_chrome,on_intent)
+                d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+                assert d.state.palette.search.group.count == 11
+                d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+            } else {
+                d.scene.input_with(mut d.state,.Commit { text:"draft 97 f" },draw_chrome,on_intent)
+                assert d.state.palette.row(0).id == 97
+                ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.More },draw_chrome,on_intent)
+                d.scene.input_with(mut d.state,.Commit { text:"folder" },draw_chrome,on_intent)
+                assert d.state.palette.row(0).command == "tabFolderPicker"
+                d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+                assert d.state.palette.search.scope == 20
+                d.scene.input_with(mut d.state,.Key { key:.Escape },draw_chrome,on_intent)
+                assert d.state.palette.query.value == "folder" && d.state.palette.row(0).id == 97
+                d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+            }
+            assert d.state.palette.search.scope == 20
+            d.scene.input_with(mut d.state,.Commit { text:"Ideas" },draw_chrome,on_intent)
+            d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+            assert d.state.outbox.len() == 2 && d.state.outbox[0].name == "restoreFocus"
+        }
+        b.dirty = false
+        b.commands()
+        assert !b.covered && b.active == 100 && b.pages.is_empty() && !b.defer_keys
+        assert std.hot.with_box<Window,bool>(b.handle) { w =>
+            let moved = 0u64
+            for tab in w.session.tabs { if tab.tab_folder == "Ideas" { moved += 1 } }
+            let .Some(pos) = w.session.index(97) else { return false }
+            moved == (if group { 11 } else { 1 }) && w.session.active == 100 &&
+                w.session.valid() && w.session.tabs[pos].tab_folder == "Ideas"
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            assert d.scene.eph.focus == address_id(d.state) && d.state.field.selected() == "Unfinished"
+            d.scene.input_with(mut d.state,.Commit { text:"Continue" },draw_chrome,on_intent)
+            assert d.state.field.value == "Continue 東京"
+        }
+        close_keyboard(move b)
+    }
+    std.sys.Stdio.eprintln("PASS keyboard filing kept the selected address draft, moved one and eleven background tabs and woke none")
+}
+
 priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
@@ -539,6 +597,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
     check_closed_keys(app,loop_ref,base,cls)
     check_other_account(app,loop_ref,cls)
     check_cache_review(cls)
+    check_filing_keys(cls)
     for remote in [true,false] {
         for scenario in ["direct","actions","late"] { check_switch_keys(app,cls,menu,remote,scenario) }
     }

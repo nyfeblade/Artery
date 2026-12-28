@@ -12,6 +12,7 @@ pub fn scope_name(scope: u64) -> str {
         20 => "Tab Folders",
         21 => "Rename Tab Folder",
         22 => "Tab Folder",
+        23 => "Group Tabs",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -53,6 +54,7 @@ pub struct Search {
     folders:bool = false
     can_file_tabs:bool = false
     filing_tab:TabFiling = TabFiling {}
+    group:GroupSelection = GroupSelection {}
     folder:str = ""
     filing:BookmarkFiling = BookmarkFiling {}
     profile_names:Vec<str> = []
@@ -261,6 +263,11 @@ pub fn Search.filter(mut search: Search, value: str) {
         if search.engine is .Some(id) { search.engines(input,id) }
         return
     }
+    if search.scope == 23 {
+        search.previous = ""
+        search.group_rows(input)
+        return
+    }
     let q = std.text.ascii_lower_str(input)
     if search.closed_enabled && search.match_closed(q) { return }
     if search.queue_from != 0 && (search.scope == 0 || search.scope == 1) && (q == "queued" || q.starts_with("queued ")) {
@@ -376,7 +383,7 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
     }
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
-        source: 1, command: "select", hint,
+        source: 1, command: "select", hint, folder:tab.tab_folder.clone(),
         id: tab.id, live, pin_trips, url: tab.url.clone(), home_url: tab.home_url.clone(), detail: move clean, pinned: tab.pinned, boost },
         terms)
 }
@@ -443,7 +450,12 @@ pub fn Window.prepare_index(mut w: Window) {
 pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
     let saved = move s.saved_cache
     s.saved_cache = SavedRows {}
-    if s.private_mode { return build_search(s,w.library,w.can_reopen(),scope) }
+    if s.private_mode {
+        let private_search = build_search(s,w.library,w.can_reopen(),scope)
+        private_search.group.revision = w.tabs_revision
+        private_search.group.space = w.space_id
+        return move private_search
+    }
     // An import can prebuild rows on the window before the first search.
     // Later openings reuse the editor's rows only for this exact revision.
     if w.saved_revision == 0 || saved.revision != w.saved_revision || saved.rows.is_empty() {
@@ -451,7 +463,10 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
         saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
         w.saved_index = []
     }
-    build_indexed_search(s,w.library,w.can_reopen(),scope,move saved,w.parked_spaces,w.closed,w.space_id,w.space_name)
+    let search = build_indexed_search(s,w.library,w.can_reopen(),scope,move saved,w.parked_spaces,w.closed,w.space_id,w.space_name)
+    search.group.revision = w.tabs_revision
+    search.group.space = w.space_id
+    move search
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
@@ -463,7 +478,7 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>,
     closed:Vec<ClosedTab>,space:u64,space_name:str) -> Search {
     let search = Search { scope,engine:s.search_engine,custom_engines:s.custom_engines.clone(),beside:if s.page { s.session.active } else { 0 } }
-    search.can_file_tabs = s.tab_folders && !s.sign_in && s.recovery == 0
+    search.can_file_tabs = s.tab_folders && !s.little && !s.sign_in && s.recovery == 0
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     if search.queue_from != 0 && !s.sign_in { search.account_space = space }
     if space != 0 && search.queue_from != 0 && !s.private_mode && !s.sign_in {
@@ -487,6 +502,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.index(s.session.active) is .Some(i) {
         add_tab(mut search,s,i,10,false)
     }
+    search.group.end = search.rows.len()
     if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
     if s.recovery != 0 {
@@ -647,6 +663,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             search.command(Choice { title:"Browser Passkey Access",command:"browserPasskeys",symbol:"person.badge.key",detail:"Check macOS permission" },
                 "browser passkeys webauthn")
         }
+    }
+    if search.can_file_tabs && s.session.can_group_tabs() {
+        search.command(Choice { title:"Group Tabs…",command:"chooseGroup",symbol:"folder.badge.plus",
+            detail:"Select tabs in this workspace and move them to a folder" },"group tabs select multiple file organize bulk move")
     }
     let pinned = false
     let drifted = false

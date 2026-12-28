@@ -1,0 +1,131 @@
+namespace artery
+
+priv fn batch_for(w:Window,ids:Vec<u64>,folder:str,anchor:u64) -> Request {
+    Request { name:"groupTabs",id:w.tabs_revision,value:std.json.encode(TabGroupMove {
+        space:w.space_id,ids:ids.clone(),folder:folder.clone(),anchor
+    }) }
+}
+
+test "group tabs applies one stable move across folded folders and rewinds it once" {
+    let w = restore([])
+    for _ in 1..9 { let _ = w.session.open(false) }
+    w.session.pin(1)
+    for i in 1..4 { w.session.tabs[i].tab_folder = "Old"; w.session.tabs[i].folded = true }
+    for i in 5..7 { w.session.tabs[i].tab_folder = "Design"; w.session.tabs[i].folded = true }
+    assert w.session.valid()
+    let r = batch_for(w,[9,6,3,5],"Design",6)
+    assert w.group_tabs(r) && !w.group_tabs(r)
+    assert w.session.valid() && w.session.active == 9 && w.rewind_stack.len() == 1
+    let order = [1u64,2,4,6,7,3,5,9,8]
+    for i in 0..order.len() {
+        let tab = w.session.tabs[i]
+        assert tab.id == order[i]
+        if i == 1 || i == 2 { assert tab.tab_folder == "Old" && tab.folded }
+        else if i >= 3 && i <= 7 { assert tab.tab_folder == "Design" && !tab.folded }
+        else { assert tab.tab_folder.is_empty() }
+    }
+    assert w.rewind(Set.new<u64>()).is_some() && w.rewind_stack.is_empty() && w.session.valid()
+    for i in 0..9 { assert w.session.tabs[i].id == i+1 }
+    assert w.session.tabs[2].folded && w.session.tabs[6].folded
+    assert w.group_tabs(batch_for(w,[8,2,3],"Sketches",0))
+    assert w.session.tabs[1].id == 4 && w.session.tabs[1].folded && w.session.tabs[2].id == 2
+    assert w.session.tabs[4].id == 8 && w.session.tabs[4].tab_folder == "Sketches" && w.session.valid()
+}
+
+test "group tabs rejects partial, duplicate, pinned and stale requests before recording undo" {
+    let w = restore([])
+    for _ in 1..5 { let _ = w.session.open(false) }
+    w.session.pin(1)
+    w.session.tabs[2].tab_folder = "Work"
+    let revision = w.tabs_revision
+    for bad in [
+        batch_for(w,[2,2],"Test",0),batch_for(w,[2,1],"Test",0),batch_for(w,[2,6],"Test",0),
+        batch_for(w,[2,3],"work",0),batch_for(w,[3],"Work",3),batch_for(w,[2],"Work",4),
+        batch_for(w,[2],"Work",0),batch_for(w,[2],"New",3),batch_for(w,[2],"",0),
+        batch_for(w,[],"New",0),batch_for(w,[2],"Bad\nName",0)
+    ] { assert !w.group_tabs(bad) }
+    let request = batch_for(w,[2,4],"Try",0)
+    assert w.session.valid() && w.rewind_stack.is_empty() && w.tabs_revision == revision
+    w.space_id += 1
+    assert !w.group_tabs(request)
+    w.space_id -= 1
+    w.tabs_revision += 1
+    assert !w.group_tabs(request) && w.rewind_stack.is_empty()
+    assert w.session.tabs[1].id == 2 && w.session.tabs[1].tab_folder.is_empty()
+}
+
+test "group tabs across filters and return through the destination to the same 100 tab selection" {
+    for private_mode in [false,true] {
+        let w = restore([])
+        for i in 1..101 {
+            if i != 1 { let _ = w.session.open(false) }
+            let title = if i%2 == 0 { "Sprint" } else { "Ideas" }
+            assert w.session.update(i,"https://notes.test/$i","$title $i")
+            if i >= 5 && i < 25 { w.session.tabs[i-1].tab_folder = "Old"; w.session.tabs[i-1].folded = true }
+        }
+        w.session.pin(1)
+        if !private_mode {
+            assert w.library.bookmark(Link { title:"Sprint",url:"https://saved.test/" })
+            assert w.create_space("Elsewhere") != 0
+            assert w.session.update(w.session.active,"https://elsewhere.test/","Sprint")
+            assert w.switch_space(1)
+        }
+        let s = Chrome { private_mode,session:w.session.clone(),tab_folders:true,page:true,editing:true,
+            live_tabs:.Some(Map.new<u64,LiveTab>()) }
+        s.field.set("unfinished 東京")
+        s.field.select(0,10)
+        s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"group tabs" },draw_chrome,on_intent)
+        assert s.palette.row(0).command == "chooseGroup"
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.count() == 99 && s.palette.search.scope == 23
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+        assert s.palette.search.scope == 23
+        scene.input_with(mut s,.Commit { text:"sprint" },draw_chrome,on_intent)
+        assert s.palette.count() == 50
+        for n in [50u64,0,50] {
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+            assert s.palette.search.group.count == n && s.palette.search.group.visible == n
+        }
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Char { ch:'a' },mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+        scene.input_with(mut s,.Commit { text:"ideas" },draw_chrome,on_intent)
+        assert s.palette.count() == 49 && s.palette.search.group.visible == 0
+        scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+        let id = s.palette.row(1).id
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.search.group.count == 51 && s.palette.row(1).symbol == "checkmark.circle.fill"
+        assert s.palette.row(1).command == "markTab"
+        for i in 0..2 {
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+            assert s.palette.search.scope == 20 && s.palette.search.filing_tab.title == "51 tabs"
+            scene.input_with(mut s,.Commit { text:"Design" },draw_chrome,on_intent)
+            assert s.palette.count() == 1 && s.palette.row(0).command == "groupTabs"
+            if i == 0 {
+                scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+                assert s.palette.query.value == "ideas" && s.palette.cursor() == 1 && s.palette.row(1).id == id
+                assert s.palette.search.group.count == 51 && s.palette.search.group.visible == 1
+            }
+        }
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        assert !s.outbox[1].value.contains("https") && !s.outbox[1].value.contains("Sprint")
+        assert w.group_tabs(s.outbox[1]) && w.session.active == 100 && w.session.valid()
+        for tab in w.session.tabs {
+            assert (tab.tab_folder == "Design") == (tab.id%2 == 0 || tab.id == id)
+        }
+        assert s.field.value == "unfinished 東京" && s.field.selected() == "unfinished"
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.eph.focus == address_id(s)
+        scene.input_with(mut s,.Commit { text:"resumed" },draw_chrome,on_intent)
+        assert s.field.value == "resumed 東京" && s.outbox.len() == 2
+        if !private_mode { assert w.parked_spaces[0].session.tabs[0].tab_folder.is_empty() }
+        scene.close()
+    }
+}

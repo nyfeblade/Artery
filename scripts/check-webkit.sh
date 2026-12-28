@@ -54,6 +54,7 @@ cat > "$login/Contents/Info.plist" <<'PLIST'
 <key>LSBackgroundOnly</key><true/>
 </dict></plist>
 PLIST
+scripts/pack-art.sh "$login/Contents/Resources/Art"
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
 if [[ "${1:-}" == "--practice-logins" ]]; then
     "$login/Contents/MacOS/ArteryLoginCheck" --practice-logins

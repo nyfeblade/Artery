@@ -156,6 +156,8 @@ Version 0.92.0 adds [persistent home icons](blood-host.md#site-icons) and live r
 
 Version 0.93.0 matches site icons to 16-point tab and pin slots. The [Retina checks](blood-host.md#093-verification) exercise SVG priority, real bitmap dimensions, legacy thumbnails and the rendered sidebar. Verify multiple display scales in an approved foreground run.
 
+Version 0.94.0 adds [Group Tabs](blood-host.md#group-several-tabs), reversible folder actions and an [8 MB app ZIP budget](blood-host.md#download-size). Keep the full feature set and all backgrounds offline. Compare [Search](competition.md#search) on the same Mac before drawing performance conclusions. Validate the picker with keyboard, pointer and VoiceOver on the next approved foreground run.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -11,6 +11,8 @@ pub enum PickerEvent {
     Click { position: u64 }
     More
     FileBookmark
+    ToggleMatches
+    GroupDestination
     Quick { destination: TabDestination }
     Escape
     Dismiss
@@ -49,7 +51,13 @@ pub fn Palette.action_at(p: Palette, i: u64) -> view Choice from { p } {
     p.actions[p.action_order[i] % (p.actions.len()+1)]
 }
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
-    if p.actions.is_empty() { p.search.result(i).to_owned() } else { p.action_at(i).to_owned() }
+    if !p.actions.is_empty() { return p.action_at(i).to_owned() }
+    let item = p.search.result(i).to_owned()
+    if p.search.scope == 23 {
+        item.command = "markTab"
+        item.symbol = if p.search.marked(i) { "checkmark.circle.fill" } else { "circle" }
+    }
+    move item
 }
 
 pub fn Palette.select(mut p: Palette, position: u64) {
@@ -67,7 +75,7 @@ pub fn Palette.more(mut p: Palette) {
         p.close_actions()
         return
     }
-    if p.count() == 0 { return }
+    if p.count() == 0 || p.search.scope == 23 { return }
     let item = p.row(p.cursor())
     if item.source == 4 || item.source == 10 || p.search.scope == 12 || p.search.scope == 14 { return }
     if item.source == 9 {
@@ -173,19 +181,31 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
     let name = selected.command.clone()
+    if s.palette.search.scope == 23 {
+        s.palette.search.toggle_group(false)
+        return
+    }
+    if name == "chooseGroup" {
+        if s.palette.search.can_file_tabs { s.palette.descend(23,"") }
+        return
+    }
+    if name == "groupTabs" {
+        let .Some(request) = s.palette.search.group_request(selected) else { return }
+        palette_dismiss(mut s,mut cmds)
+        s.outbox.push(move request)
+        return
+    }
     if name == "tabFolderPicker" || name == "renameTabFolder" {
         let .Some(filing) = s.tab_filing(selected.id) else { return }
-        s.palette.close_actions()
         s.palette.search.filing_tab = move filing
-        s.palette.descend(if name == "renameTabFolder" { 21 } else { 20 },"")
+        s.palette.open_destination(if name == "renameTabFolder" { 21 } else { 20 },"")
         return
     }
     if name == "fileBookmark" { s.palette.file_bookmark(); return }
     if selected.source == 9 {
         if s.private_mode || !s.palette.search.folders { return }
         if name == "enterFolder" {
-            s.palette.close_actions()
-            s.palette.descend_to(s.palette.search.scope,"",selected.folder)
+            s.palette.open_destination(s.palette.search.scope,selected.folder)
         } else if name == "queueFolder" && s.palette.search.scope == 2 {
             let id = s.palette.search.saved.revision
             let value = std.json.encode(FolderQueue { source:s.palette.search.queue_from,folder:move selected.folder })
@@ -235,6 +255,8 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .More => s.palette.more()
         .FileBookmark => s.palette.file_bookmark()
+        .ToggleMatches => s.palette.search.toggle_group(true)
+        .GroupDestination => s.group_destination()
         .Type { edit } => {
             if s.palette.query.apply_change(edit) is .Changed {
                 if !s.palette.actions.is_empty() { s.palette.filter_actions() }
@@ -272,8 +294,12 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
-            if !s.palette.quick_action(destination) { return }
-            choose(mut s,mut cmds)
+            if s.palette.search.scope == 23 && (destination is .NewTab) {
+                s.group_destination()
+            } else {
+                if !s.palette.quick_action(destination) { return }
+                choose(mut s,mut cmds)
+            }
         }
         .Choose => choose(mut s,mut cmds)
         .Click { position } => {

@@ -562,6 +562,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
+    if cmd == "chooseGroup" {
+        if !b.covered && !b.little_only && b.recovery == 0 && (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.tab_folders && !d.state.sign_in && d.state.session.can_group_tabs()
+        }) {
+            b.overlay(true)
+            show_palette(b.slot,b.handle,23)
+        }
+        return
+    }
     if cmd == "tabFolderPicker" || cmd == "tabFolderOptions" {
         if !b.covered && b.recovery == 0 && show_tab_folder_picker(b.slot,id,cmd == "tabFolderOptions") { b.overlay(true) }
         return
@@ -599,7 +608,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.overlay(false)
             return
         }
-        b.uncover(cmd == "location" || cmd == "anotherAccount" || cmd == "clearBrowserCache")
+        b.uncover(cmd == "location" || cmd == "anotherAccount" || cmd == "clearBrowserCache" || files_tabs(cmd))
     }
     if cmd == "addProfile" || cmd == "openProfile" || cmd == "nameProfile" {
         if !b.temporary && b.profile_request.is_none() && !b.files.closing && r.id != 0 {
@@ -728,6 +737,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
+    } else if cmd == "groupTabs" {
+        if b.recovery != 0 || b.little_only { return }
+        if (std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.group_tabs(r) }) {
+            b.dirty = true
+        } else { b.notify("Tabs changed. Select them again.") }
     } else if cmd == "fileTab" || cmd == "collapseFolder" || cmd == "expandFolder" ||
         cmd == "newInFolder" || cmd == "renameFolder" || cmd == "ungroupTabs" {
         if b.recovery != 0 || b.little_only { return }
@@ -882,6 +896,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     b.dirty = true
 }
 
+// Folder changes operate on the highlighted target. Keep the address
+// editor active and avoid a redundant page refresh between both requests.
+priv fn files_tabs(cmd:str) -> bool {
+    cmd == "groupTabs" || cmd == "fileTab" || cmd == "renameFolder" || cmd == "ungroupTabs"
+}
+
 priv fn switches_tab(cmd:str) -> bool {
     cmd == "select" || cmd == "selectSpaceTab" || cmd == "new" || cmd == "next" || cmd == "previous"
 }
@@ -922,7 +942,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     for i in 0..items.len() {
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
-            (switches_tab(items[i+1].name) || items[i+1].name == "switchExtension" ||
+            (switches_tab(items[i+1].name) || files_tabs(items[i+1].name) || items[i+1].name == "switchExtension" ||
                 items[i+1].name == "anotherAccount" || items[i+1].name == "clearBrowserCache" ||
                 items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }
         b.dispatch(items[i])
