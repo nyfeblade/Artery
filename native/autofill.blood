@@ -14,6 +14,33 @@ pub struct FillTarget {
     address:str = ""
 }
 
+// Preserve only the identity behind the displayed pair of commands.
+// A load can clear the live ticket for several turns of the event loop.
+@derive(Copy)
+pub struct LoginPicker {
+    tab:u64 = 0
+    selection:u64 = 0
+    grant:u64 = 0
+    ticket:u64 = 0
+    document:u64 = 0
+    fields:u64 = 0
+}
+
+fn FillTarget.picker(t:FillTarget) -> LoginPicker {
+    LoginPicker { tab:t.tab,selection:t.selection,grant:t.grant,ticket:t.ticket,document:t.document,fields:t.fields }
+}
+
+priv fn LoginPicker.replacement(p:LoginPicker,t:FillTarget) -> LoginRefresh {
+    if p.ticket == 0 || p.ticket == t.ticket { return LoginRefresh {} }
+    // fill_document has already checked the full approved origin and
+    // withheld provisional loads, uncommitted views and sign-in callbacks.
+    let allowed = t.ticket != 0 && p.grant == t.grant && p.tab == t.tab && p.selection == t.selection &&
+        t.document > p.document && t.fields >= p.fields
+    let changed = allowed && t.document-p.document > t.fields-p.fields
+    LoginRefresh { tab:p.tab,document:p.document,previous:p.ticket,
+        ticket:if allowed { t.ticket } else { 0 },page_changed:changed }
+}
+
 // A provider may declare any command. Forward only the exact login action,
 // regardless of its localized label or its choice of keyboard shortcut.
 fn login_command(context:Cocoa) -> Option<Cocoa> needs { Apple } {
@@ -62,17 +89,14 @@ pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
     let target = b.fill_target()
     let ticket = target.ticket
     if ticket == b.fill.ticket { return }
-    // The document counter includes field, route and navigation changes.
-    // Only one field expiry on this exact grant may offer an in-place retry.
-    let retry = if b.covered && b.login_picker == target.tab && ticket != 0 && b.fill.ticket != 0 &&
-        target.grant == b.fill.grant && target.tab == b.fill.tab && target.selection == b.fill.selection &&
-        target.address == b.fill.address && target.fields == b.fill.fields+1 && target.document == b.fill.document+1 {
-        LoginRefresh { tab:target.tab,document:b.fill.document,previous:b.fill.ticket,ticket }
-    } else { LoginRefresh {} }
+    let retry = b.login_picker.replacement(target)
+    if retry.previous != 0 && b.index(b.login_picker.tab) is .Some(i) && b.pages[i].addon is .Some(addon) {
+        end_login_choice(addon.target,false)
+    }
     b.fill = move target
     set_associated_number(b.window,Apple.selector(c"arteryFillTicket"),ticket)
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
-        if d.state.palette.panel is .Search { d.state.palette.login_refresh = retry }
+        if retry.previous != 0 && d.state.palette.panel is .Search { d.state.palette.login_refresh = retry }
         d.state.fill_ticket = ticket
         d.scene.invalidate()
     }
@@ -96,7 +120,8 @@ fn NativeWindow.matches_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } 
 // Refresh never uncovers the page, calls a provider or replays the old
 // command. A subsequent choice follows the regular foreground checks.
 fn NativeWindow.refresh_login_picker(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
-    if !b.covered || b.login_picker != b.active || !b.live_fill(ticket) { return }
+    if !b.covered || b.login_picker.tab != b.active || !b.live_fill(ticket) ||
+        b.login_picker.replacement(b.fill).ticket != ticket { return }
     let document = b.fill.document
     let renewed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
         if !d.state.refresh_login(ticket,document) { return false }

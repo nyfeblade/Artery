@@ -413,17 +413,23 @@ pub fn Trial.exercise_extensions(mut t:Trial,mut b:NativeWindow) -> bool needs {
                 row.command == "autofillExtension" && row.id == token && row.detail == base && row.url.is_empty()
             }
             advance_document(b.pages[1].observer)
-            assert !b.request_fill(token)
+            b.project_fill()
+            assert !b.request_fill(token) && b.fill.ticket != token
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.row(0).command == "refreshLogin" }
             press(b.window,"\r",36,0)
         }
         33 => {
-            if b.covered || b.notice != "Autofill unavailable" { return false }
+            if !b.covered || b.login_picker.ticket != b.fill.ticket { return false }
             assert ready(b,"Filled 1")
+            assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                let p = d.state.palette
+                p.query.value == "autofill" && p.row(0).command == "autofillExtension" &&
+                    p.row(0).id == b.fill.ticket && d.scene.eph.focus == palette_id()
+            }
             std.sys.Stdio.eprintln("PASS the stale autofill result could not act on a replacement document")
-            press(b.window,"k",40,1048576)
         }
         34 => {
-            if !b.covered || !t.submit(b,"autofill",true) { return false }
+            press(b.window,"\r",36,0)
         }
         35 => {
             if !ready(b,"Filled 2") { return false }

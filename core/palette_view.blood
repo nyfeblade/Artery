@@ -3,16 +3,17 @@ namespace artery
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
 priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, t: Look) {
+    let inactive = item.command == "loginUnavailable"
     let style = v.style(ui.Style {
         bg: if current { .Some(t.tone(0.073)) } else { .None }
-        hover_bg: .Some(t.tone(0.048)), radius: 10.0, clip_children:true
+        hover_bg: if inactive { .None } else { .Some(t.tone(0.048)) }, radius: 10.0, clip_children:true
     })
-    let primary = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,if current { 2 } else { 1 }) })
+    let primary = v.style(ui.Style { color:.Some(if inactive { t.tone(0.68) } else { t.ink() }),font:ui.Font.sized(14.0,if current { 2 } else { 1 }) })
     let tone = if item.command == "autofillExtension" || item.command == "switchExtension" { 0.87 }
         else if t.dark { 0.68 } else { 0.84 }
     let secondary = v.style(ui.Style { color:.Some(t.tone(tone)),font:ui.Font.sized(12.0,0) })
     v.row_ix(position+1,ui.Box { h:.Fixed(48.0),gap:12.0,align:.Center,pad:ui.Insets.xy(12.0,0.0),style }) { mut v =>
-        v.system_symbol("icon",item.symbol,21.0,15.0,1,.Color(if current { blood_red(1.0) } else { t.tone(0.78) }))
+        v.system_symbol("icon",item.symbol,21.0,15.0,1,.Color(if current && !inactive { blood_red(1.0) } else { t.tone(0.78) }))
         v.col("label",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
             v.text_box("name",item.title,.Fill,.Fixed(19.0),primary)
             if !item.detail.is_empty() && item.detail != item.title {
@@ -22,6 +23,10 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         if !item.hint.is_empty() && !(scope == item.source && (scope == 2 || scope == 3)) {
             v.text("hint",item.hint,secondary)
         }
+    }
+    if inactive {
+        if current { v.describe_live_polite() }
+        return
     }
     v.on_click(pick(.Click { position }))
     let name = item.title
@@ -191,8 +196,10 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     v.describe_click_label("Open Beside Current Tab")
                 }
             }
-            v.text("choose","$verb  ↵",strong)
-            v.on_click(pick(.Choose))
+            if selected.command != "loginUnavailable" {
+                v.text("choose","$verb  ↵",strong)
+                v.on_click(pick(.Choose))
+            }
             if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 && selected.source != 10 && (selected.source != 9 || (!nested && p.search.can_queue_folder(selected))) {
                 v.text("more","Actions  ⌘K",muted)
                 v.on_click(pick(.More))

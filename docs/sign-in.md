@@ -69,7 +69,9 @@ Artery Blood 0.103.0 [tracks in-page URL changes](blood-host.md#0103-verificatio
 
 Artery Blood 0.104.0 [expires pending choices when an existing field changes](blood-host.md#0104-verification). In the active approved autofill tab, opening ⌘K or a provider popup starts a temporary check in the main frame. It reads no field values. It stops when the choice closes, a tracked control changes or the one-minute limit expires. The two public practice sites use a separate check only after a demo login click. These safeguards cannot undo an action already sent to the provider.
 
-Artery Blood 0.105.0 adds [refresh in ⌘K](blood-host.md#0105-verification). An expired choice on the same site can show **Refresh Autofill** or **Refresh Extension**. Refresh keeps your search open. Check the current step and choose the command again to let the provider act. A changed address, navigation or tab switch requires a fresh search.
+Artery Blood 0.105.0 adds [refresh in ⌘K](blood-host.md#0105-verification). An expired choice on the same site can show **Refresh Autofill** or **Refresh Extension**. Refresh keeps your search open. Check the current step and choose the command again to let the provider act. In that version a changed address, navigation or tab switch required a fresh search.
+
+Artery Blood 0.106.0 [keeps your query through a reload or step change](blood-host.md#0106-verification). The selected action is unavailable while the page loads or processes a sign-in callback. Refresh becomes available once the original approved site is ready. A tab switch still requires a new search. An outside site gets a clean view without the grant.
 
 ## What happens in the desktop alpha
 

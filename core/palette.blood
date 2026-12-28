@@ -56,10 +56,15 @@ pub fn Palette.action_at(p: Palette, i: u64) -> view Choice from { p } {
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
     if !p.actions.is_empty() { return p.action_at(i).to_owned() }
     let item = p.search.result(i).to_owned()
-    if p.login_refresh.ticket != 0 && p.login_refresh.matches(item) {
+    if p.login_refresh.previous != 0 && p.login_refresh.matches(item) {
+        if p.login_refresh.ticket == 0 {
+            return Choice { command:"loginUnavailable",symbol:"key.slash",
+                title:if item.command == "autofillExtension" { "Autofill unavailable" } else { "Extension unavailable" },
+                detail:"The sign-in page changed" }
+        }
         return Choice { command:"refreshLogin",id:p.login_refresh.ticket,symbol:"arrow.clockwise",
             title:if item.command == "autofillExtension" { "Refresh Autofill" } else { "Refresh Extension" },
-            detail:item.detail.clone(),hint:"Choice expired" }
+            detail:item.detail.clone(),hint:if p.login_refresh.page_changed { "Page changed" } else { "Choice expired" } }
     }
     if p.search.scope == 23 {
         item.command = "markTab"
@@ -193,6 +198,7 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         s.palette.search.toggle_group(false)
         return
     }
+    if name == "loginUnavailable" { return }
     if name == "refreshLogin" {
         s.outbox.push(Request { name,id:selected.id })
         return

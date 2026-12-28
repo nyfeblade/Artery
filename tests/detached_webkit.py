@@ -265,10 +265,10 @@ form.addEventListener('fixture-step', () => {
         document.title = 'ready-confirmed'
 })
 document.title = 'waiting-for-provider'
-if (location.search === '?private') {
+if (['?private', '?departed'].includes(location.search)) {
     setTimeout(() => {
         const clean = !document.documentElement.dataset.arteryExtension && empty() && !submitted
-        document.title = clean ? 'ready-signin?private' : 'unexpected-provider'
+        document.title = clean ? 'ready-signin' + location.search : 'unexpected-provider'
     }, 400)
 }
 const poll = setInterval(() => {
@@ -389,7 +389,7 @@ class Fixture(BaseHTTPRequestHandler):
             stage = "route-work"
         elif stage.startswith("route-work") and not name:
             return self.send_error(400)
-        if stage not in PAGES + TRIP + ZOOMS + UNSENT + STORAGE + ("storage-asset", "webauthn", "passage", "queued", "signin", "signin?locked", "signin?private"):
+        if stage not in PAGES + TRIP + ZOOMS + UNSENT + STORAGE + ("storage-asset", "webauthn", "passage", "queued", "signin", "signin?locked", "signin?private", "signin?departed"):
             return self.send_error(404)
         with self.server.lock:
             self.server.hits[(stage, "target" if host == ads else "site", name)] += 1
@@ -424,7 +424,7 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 data = f"window.assetGeneration={generation};".encode()
                 mime = "application/javascript"
-        elif stage.startswith("signin") and host == ads and not name:
+        elif stage.startswith("signin") and not name and (host == origin) == (stage == "signin?departed"):
             data = SIGNIN
         elif stage == "passage" and host == origin and name in QUOTES:
             data = EDITOR if name == "draft" else ARTICLE
@@ -744,7 +744,8 @@ def main():
         profiles(root, server.server_port)
         binary = helper(Path(sys.argv[1]).resolve(), root, server.server_port)
         if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
-            expected["signin", "target", ""] = 2
+            expected["signin", "target", ""] = 3
+            expected["signin?departed", "site", ""] = 1
             expected["signin?locked", "target", ""] = 1
             expected["signin?private", "target", ""] = 1
         server.lock = threading.Lock()

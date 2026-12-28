@@ -472,7 +472,7 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
 // Focusing WebKit even briefly would cause the next projection to clear it.
 priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
     b.covered = false
-    if b.login_picker != 0 { b.end_login_picker() }
+    if b.login_picker.tab != 0 { b.end_login_picker() }
     b.files.visible = false
     b.dismiss_sites()
     let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
@@ -610,7 +610,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let scope:u64 = match cmd { "commands" => 0, "tabs" => 1, "saved" => 2, "history" => 3, "options" => 9, "chooseSplit" => 12, "chooseEngine" => 14, _ => 5 }
         b.files.visible = false
         b.overlay(true)
-        if scope <= 4 {
+        // A second ⌘K opens Actions on the original search snapshot.
+        // Don't rebind a stale login to a different step under that menu.
+        let actions = scope == 0 && std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            (d.state.palette.panel is .Search) && d.state.palette.search.scope != 6
+        }
+        if scope <= 4 && !actions {
             b.offer_extensions()
             if scope == 0 { b.begin_login_picker() }
             b.offer_tab_history()

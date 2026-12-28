@@ -370,6 +370,55 @@ test "refreshing an expired sign-in keeps the query, position and other grants, 
     }
 }
 
+test "a changing login page holds the result in place until the new step is reviewed" {
+    let s = draft_window(3)
+    s.app_extensions = true
+    s.addon_active = true
+    s.fill_ticket = 80001
+    s.access = Access { origin:"https://studio.example",label:"Provider" }
+    s.extension_tabs = [
+        ExtensionShortcut { id:3,document:34,origin:"https://studio.example",same_origin:true },
+        ExtensionShortcut { id:2,document:15,origin:"https://studio.example",same_origin:true }
+    ]
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"logins studio" },draw_chrome,on_intent)
+    assert s.palette.count() == 2 && s.palette.row(0).command == "showExtension"
+    s.loading = true
+    s.fill_ticket = 0
+    s.palette.login_refresh = LoginRefresh { tab:3,document:34,previous:80001 }
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let quiet = s.palette.row(0)
+    assert quiet.command == "loginUnavailable" && quiet.id == 0 && quiet.url.is_empty() && quiet.hint.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent)
+    assert s.palette.count() == 2 && s.outbox.is_empty() && s.palette.cursor() == 0
+    let loading = build_search(s,Library {},false,0)
+    for row in loading.rows { assert row.command != "showExtension" && row.command != "autofillExtension" }
+    s.loading = false
+    s.extension_tabs[0].document = 0
+    let withheld = build_search(s,Library {},false,0)
+    for row in withheld.rows { assert row.command != "showExtension" }
+    s.extension_tabs[0].document = 34
+    s.fill_ticket = 80003
+    s.palette.login_refresh.ticket = 80003
+    s.palette.login_refresh.page_changed = true
+    assert !s.refresh_login(80002,35) && !s.refresh_login(80003,34)
+    assert s.palette.row(0).hint == "Page changed"
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.cursor() == 1
+    assert s.refresh_login(80003,36) && s.palette.cursor() == 1 && s.palette.row(1).id == 2
+    assert s.palette.row(0).url == "36" && s.palette.row(1).url == "15"
+    assert scene.eph.focus == palette_id() && s.palette.query.value == "logins studio"
+    assert s.outbox.is_empty()
+    scene.close()
+}
+
 test "account commands reach the host once through the palette without credentials or a URL" {
     let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
     scene.prefer(.Instant)

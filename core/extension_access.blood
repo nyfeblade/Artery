@@ -9,27 +9,28 @@ pub struct ExtensionShortcut {
     same_origin:bool = false
 }
 
-// A form change can retire both current-site actions without changing
-// the site. Keep matching against the original commands while the user
-// types. Only a separate refresh gesture can replace their identifiers.
+// Keep the original rows in place while a page changes. A nonzero
+// previous ticket identifies the expired pair. A replacement ticket
+// makes refresh available, never the action itself.
 @derive(Copy)
 pub struct LoginRefresh {
     tab:u64 = 0
     document:u64 = 0
     previous:u64 = 0
     ticket:u64 = 0
+    page_changed:bool = false
 }
 
 fn LoginRefresh.matches(r:LoginRefresh,row:Choice) -> bool {
-    if r.ticket == 0 || row.source != 4 { return false }
+    if r.previous == 0 || row.source != 4 { return false }
     if row.command == "autofillExtension" { return row.id == r.previous }
     row.command == "showExtension" && row.id == r.tab && row.url == "${r.document}"
 }
 
 fn Chrome.refresh_login(mut s:Chrome,ticket:u64,document:u64) -> bool {
     let r = s.palette.login_refresh
-    if ticket == 0 || ticket != r.ticket || ticket != s.fill_ticket || !s.can_fill() ||
-        !(s.palette.panel is .Search) || r.tab != s.session.active || document == 0 { return false }
+    if ticket == 0 || ticket == r.previous || ticket != r.ticket || ticket != s.fill_ticket || !s.can_fill() ||
+        !(s.palette.panel is .Search) || r.tab != s.session.active || document <= r.document { return false }
     let updated = false
     for i in 0..s.palette.search.rows.len() {
         if !r.matches(s.palette.search.rows[i]) { continue }
@@ -104,6 +105,9 @@ fn Search.active_extension(mut search:Search,s:Chrome) {
             return
         }
     }
+    // Only the comparison host lacks document-bound extension results.
+    // Never create an unbound command while the Blood host is loading.
+    if s.app_extensions { return }
     search.command(Choice { title:"Show Extension",command:"showExtension",symbol:"puzzlepiece.extension.fill",hint:"⇧⌘E" },"password manager popup")
 }
 

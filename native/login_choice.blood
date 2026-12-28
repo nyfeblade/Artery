@@ -146,18 +146,32 @@ fn Surface.watch_login_choice(page:Surface,popup:bool) needs { Apple,objc.BlockR
 // Ordinary tabs do no script work. Use the live fill offer to avoid a
 // second pass over the tab list when opening or dismissing command search.
 fn NativeWindow.begin_login_picker(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
-    if b.login_picker != 0 { b.end_login_picker() }
+    if b.login_picker.tab != 0 { b.end_login_picker() }
     if !b.covered || b.temporary || !b.extension_supported || b.recovery != 0 || !b.running ||
         b.files.closing || b.fill.ticket == 0 || b.fill.tab != b.active || b.prompt.ticket != 0 { return }
     let .Some(i) = b.index(b.active) else { return }
-    b.login_picker = b.active
+    b.login_picker = b.fill.picker()
     set_associated_number(b.window,Apple.selector(c"arteryLoginPicker"),b.active)
     b.pages[i].watch_login_choice(false)
 }
 
+// Keep the old row inert when the grant ends, including while a load
+// has already cleared the current ticket. Never retain a retired grant.
+fn NativeWindow.withdraw_login_picker(mut b:NativeWindow) needs { Apple } {
+    let old = b.login_picker
+    if old.ticket == 0 { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.palette.panel is .Search {
+            d.state.palette.login_refresh = LoginRefresh { previous:old.ticket,tab:old.tab,document:old.document }
+            d.scene.invalidate()
+        }
+    }
+    b.end_login_picker()
+}
+
 fn NativeWindow.end_login_picker(mut b:NativeWindow) needs { Apple } {
-    let tab = b.login_picker
-    b.login_picker = 0
+    let tab = b.login_picker.tab
+    b.login_picker = LoginPicker {}
     Apple.associate(b.window,Apple.selector(c"arteryLoginPicker"),.None,1)
     if tab != 0 && b.index(tab) is .Some(i) && b.pages[i].addon is .Some(addon) {
         end_login_choice(addon.target,false)

@@ -27,7 +27,11 @@ pub fn within_grant(target:Cocoa,url:Cocoa) -> bool needs { Apple } {
 // login actions on it or supply it through Artery's tab URL delegate.
 // An approved content script has its own access to the live page.
 fn extension_action_url(target:Cocoa,url:Cocoa) -> bool needs { Apple } {
-    within_grant(target,url) && !login_handoff(read_string(Apple.address(url),65536))
+    // Policy may already have accepted a departure before the next
+    // host poll retires this view. Its URL can still name the old site.
+    let .Some(observer) = Apple.attached(target,Apple.selector(c"arteryPopupObserver")) else { return false }
+    Apple.attached(observer,Apple.selector(c"arteryDeparture")).is_none() &&
+        within_grant(target,url) && !login_handoff(read_string(Apple.address(url),65536))
 }
 
 fn remove_archive(url:Cocoa) needs { Apple } {
@@ -340,7 +344,12 @@ pub fn leave_site(owner:Cocoa,url:Cocoa) needs { Apple } {
 pub fn NativeWindow.leave_extension(mut b:NativeWindow,i:u64,id:u64,observer:Cocoa) needs { Apple } {
     let .Some(url) = Apple.attached(observer,Apple.selector(c"arteryDeparture")) else { return }
     let address = read_string(Apple.address(url),65536)
-    let .Some(request) = page_request(address) else { b.pages[i].leaving = false; return }
+    let .Some(request) = page_request(address) else {
+        Apple.associate(observer,Apple.selector(c"arteryDeparture"),.None,1)
+        b.pages[i].leaving = false
+        return
+    }
+    if b.login_picker.tab == id { b.withdraw_login_picker() }
     if b.pages[i].capture.devices != 0 { b.devices_dirty = true }
     if b.pages.try_remove(i) is .Some(old) { old.retire() }
     let index = b.create_view(id)

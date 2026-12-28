@@ -1,4 +1,4 @@
-# Artery Blood 0.105.0 for macOS
+# Artery Blood 0.106.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -352,7 +352,9 @@ In a regular window, [approve a trusted test extension](#extensions-for-one-site
 
 When a site asks for your email first, advance to the next step and use the key again for the password. If the URL changes, Artery closes an outdated provider popup and retires previous ⌘K login choices. Switching away from the tab cancels a queued fill even if you switch straight back. A new address never triggers the autofill command by itself.
 
-If **Choice expired** appears in ⌘K, choose **Refresh Autofill** or **Refresh Extension**. Your query and selection stay in place. Refreshing leaves the page alone. Check the site and sign-in step before pressing Return again to ask the extension to act. If you switched tabs, the address changed, or a provider popup closed, reopen the picker or extension.
+Keep ⌘K open if a site reloads or advances to the password step. While the page is loading or handling a sign-in callback, the old result stays in place and Return does nothing. Once the same approved site is ready, **Page changed** or **Choice expired** appears beside **Refresh Autofill** or **Refresh Extension**. Choose Refresh to review the updated result. Check the site and sign-in step before pressing Return again to ask the extension to act.
+
+Switching tabs requires a new search. Leaving the approved origin ends access, even if the new site uses the same tab. If the provider popup closes, open it again on an approved page.
 
 Artery checks existing sign-in controls in the selected tab while command search or a provider popup is open. This check requires an approved extension with an autofill action. It expires after one minute and never reads what you type.
 
@@ -581,6 +583,14 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.106 verification
+
+Artery Blood 0.106.0 (build 91) keeps the [selected login result](../core/palette.blood) in its original position while a site changes steps. The [host](../native/autofill.blood) tracks the choice separately from the current page. A revision can offer refresh only in the same tab, selection and grant. Opening Actions with ⌘K preserves the original choice. A pending cross-site departure immediately withholds the old tab URL from the provider’s URL delegate.
+
+In the [windowless WebKit check](../tests/detached_provider.blood.in), a real reload at the same address interrupted a queued refresh. The old request was rejected both before and after the host updated its state. The new command required an explicit refresh and another Return. A separate case kept the extension action inactive through a sign-in callback. The last case navigated between two local origins. The server saw one destination request and the destination saw no provider.
+
+The [Blood UI test](../core/palette_levels_tests.blood) checked keyboard and click handling with a second approved tab on the same site. [Core results](results/blood-host/0.106/core.log), [detached results](results/blood-host/0.106/detached.log) and [linked frameworks](results/blood-host/0.106/linkage.txt) cover this local preview. The provider used dummy accounts. Foreground focus, VoiceOver, production providers and passkeys remain unverified.
 
 ## 0.105 verification
 
