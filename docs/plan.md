@@ -184,6 +184,8 @@ Version 0.106.0 [preserves login search during navigation](blood-host.md#0106-ve
 
 Version 0.107.0 moves both builds to [Blood 0.0.26](toolchain.md) and [refreshes background login results](blood-host.md#0107-verification) without losing a draft. Check switching and focus in a visible window when approved.
 
+Version 0.108.0 adds [Open Site in Profile](blood-host.md#0108-verification). The detached checks exercise the destination store and preserve drafts. With permission, verify window activation, a cold profile launch, returning to Personal and sign-in using synthetic accounts.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

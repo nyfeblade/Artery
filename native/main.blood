@@ -348,11 +348,11 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
         profile = open_profile(support_folder(),mut w)
         if profile.fd >= 0 && directory.lock < 0 { directory = profile_directory(profile.folder) }
     }
-    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,previous,move w)
+    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,previous,"",move w)
 }
 
 priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,
-    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,previous:Option<Cocoa>,move w:Window)
+    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,previous:Option<Cocoa>,site:str,move w:Window)
     -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let handle = std.hot.box_new(move w)
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
@@ -378,8 +378,16 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
         browser.recovery = profile.recovery
         // A link launch should load only its destination. Leave restored
         // pages dormant, just as if the user selected a different tab.
-        let incoming = Apple.count(links) != 0 && browser.deliver_links(links,true,previous)
-        if !incoming && Apple.count(links) == 0 && browser.recovery == 0 { browser.resume_page() }
+        if !site.is_empty() {
+            if !browser.accept_profile_site(person,directory.index.keys[person-1],site) {
+                browser.notify("Couldn’t open site. Check this profile and try again.")
+            }
+            // At capacity, show the normal profile instead of a blank page.
+            if browser.recovery == 0 { browser.resume_page() }
+        } else {
+            let incoming = Apple.count(links) != 0 && browser.deliver_links(links,true,previous)
+            if !incoming && Apple.count(links) == 0 && browser.recovery == 0 { browser.resume_page() }
+        }
     }
     browser.update_menu()
     browser.refresh()
@@ -396,7 +404,11 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
         directory.lock < 0 || Apple.sheet(windows[from_index].window).is_some() { return }
     let source = windows[from_index].person
     let person = request.id
-    if request.name != "openProfile" {
+    let site = ""
+    if request.name == "openProfileSite" {
+        site = windows[from_index].resolve_profile_site(request,directory.index)
+        if site.is_empty() { windows[from_index].notify("Site or profile changed. Choose again."); return }
+    } else if request.name != "openProfile" {
         person = directory.edit(source,request)
         if person == 0 { windows[from_index].notify("Couldn’t save profile"); return }
         while profiles.len() < directory.index.names.len() { profiles.push(Profile {}) }
@@ -404,11 +416,20 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
         if request.name == "nameProfile" { windows[from_index].notify("Profile renamed"); return }
     }
     if person == 0 || person > directory.index.names.len() || person > profiles.len() { return }
-    for w in windows {
-        if !w.temporary && w.person == person {
-            if w.running && !w.files.closing { Apple.front(w.window,.None) }
-            return
+    for i in 0..windows.len() {
+        if windows[i].temporary || windows[i].person != person { continue }
+        if !site.is_empty() {
+            if Apple.sheet(windows[i].window).is_some() ||
+                !windows[i].accept_profile_site(person,directory.index.keys[person-1],site) {
+                windows[from_index].notify("Profile busy. Try again when it’s ready.")
+                return
+            }
+            if windows[i].find_owner != 0 { windows[i].end_find(false) }
+            windows[i].resume_page()
+            windows[i].refresh()
         }
+        if windows[i].running && !windows[i].files.closing { Apple.front(windows[i].window,.None) }
+        return
     }
     let store:Option<Cocoa> = .None
     if person != 1 {
@@ -428,7 +449,7 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
     // A profile switch never consumes URLs delivered to the default window.
     let links = Apple.make(Apple.array())
     defer Apple.release(links)
-    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,.None,move w)
+    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,.None,site,move w)
     Apple.front(browser.window,.None)
     windows.push(move browser)
 }

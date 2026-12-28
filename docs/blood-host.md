@@ -1,4 +1,4 @@
-# Artery Blood 0.107.0 for macOS
+# Artery Blood 0.108.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -67,6 +67,16 @@ Click **Personal** at the foot of the sidebar or choose **Library → Profiles�
 - A profile has its own tabs, pins, history, bookmarks, preferences and persistent WebKit site data. Use a workspace inside a profile to group tabs while staying signed in to the same sites. Private windows still have disposable stores and hide the profile picker and library.
 - The preview supports eight local profiles, including the original. Names have a 48-byte UTF-8 limit. You can rename a profile. Deletion and sync are unavailable. All profiles share one macOS account and sandbox. Anyone with access to the app can switch profiles.
 - Links from other Mac apps and nonprivate system sign-in requests use the default profile. The profile picker does not change the system password provider or transfer credentials. Use test accounts only.
+
+## Open Site in Profile
+
+With at least two profiles, open an HTTPS page and choose **Browse → Open Site in Profile…** or type **Open Site in Profile** in **⌘K**. Filter by profile name, check the address below the list and press Return. Artery opens a fresh tab in the other profile’s current workspace. That profile uses its own cookies and may ask you to sign in.
+
+To start from a different tab, find it in **⌘K**, press **⌘K** again and choose **Open Site in Profile…**. A parked pin can stay asleep. Escape returns to the previous search with its filter and selection intact.
+
+For example, `https://mail.example.com:8443/inbox?view=unread#today` opens `https://mail.example.com:8443/`. The path, search, fragment and opener stay behind. A busy profile or a changed site can prevent the action. Finish any pending prompt and choose again. For a temporary session, use [Use Another Account](#use-another-account).
+
+[Light picker](results/blood-host/0.108/profile-light.png) · [Dark picker](results/blood-host/0.108/profile-dark.png) · [Test results](#0108-verification)
 
 ## Use Another Account
 
@@ -583,6 +593,25 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.108 verification
+
+Artery Blood 0.108.0 (build 93) opens a site in a different existing profile. The [picker](../core/profile_site.blood) shows the site once in the footer and includes it in each accessibility label. The [host](../native/profile_site.blood) rechecks the source tab, workspace, origin, destination slot and displayed profile name. It compares the destination window’s WebKit store with the selected profile before staging a fresh tab. The [window dispatcher](../native/main.blood) mounts a new profile window if needed.
+
+Both Blood 0.0.26 runners passed 283 tests each. The [core checks](results/blood-host/0.108/core.log) include keyboard input, Unicode filtering, click dispatch and returning through a parked pin’s actions with the saved-page index intact. Two size advisories remain in the demo login worker. The [executable](results/blood-host/0.108/linkage.txt) links to system WebKit.
+
+The [detached tests](results/blood-host/0.108/detached.log) used a synthetic HTTPS document and disposable named store. Both the Browse command and command search staged only the origin, including a nondefault port, with no opener. The first load stayed behind the ad rule gate. The source address draft and destination New Tab draft survived. The test also checked busy windows, renamed profiles, a provisional page, an incorrect store and private windows. The [fixture](../tests/detached_keys.blood.in) rendered both picker images offscreen. Actual window activation, returning to the default store, assistive technology, and live account selection still need foreground testing with permission. No account was used for this check.
+
+Run `scripts/bench-checkpoint.sh --profiles` with the pinned compiler. The [raw timings](results/blood-host/0.108/profile-picker.csv) use eight profiles, 100 tabs with 24 pins, five warmups and 31 measured iterations per condition. The timer starts with Return on the highlighted command. It counts a Blood UI layout step when opening and when filtering by `off`. Confirmation ends at the UI request. The timings exclude the initial command lookup, drawing to the display, changing windows and loading a page.
+
+| Bookmarks | Operation | Median | 95th percentile | Maximum |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | Show profiles | 0.083 ms | 0.135 ms | 0.138 ms |
+| 0 | Filter to Office | 0.070 ms | 0.089 ms | 0.099 ms |
+| 0 | Confirm | 0.017 ms | 0.022 ms | 0.023 ms |
+| 10,000 | Show profiles | 0.096 ms | 0.162 ms | 0.472 ms |
+| 10,000 | Filter to Office | 0.079 ms | 0.139 ms | 0.938 ms |
+| 10,000 | Confirm | 0.022 ms | 0.057 ms | 0.065 ms |
 
 ## 0.107 verification
 

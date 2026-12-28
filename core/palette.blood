@@ -200,6 +200,21 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         return
     }
     if name == "loginUnavailable" { return }
+    if name == "chooseProfileSite" {
+        if s.can_visit_profile() && s.person == s.palette.search.person {
+            s.palette.search.profile_names = s.profiles.clone()
+            s.palette.search.profile_site = ProfileSite { tab:selected.id,space:selected.workspace,
+                origin:move selected.url,source:s.person }
+            s.palette.open_destination(24,"")
+        }
+        return
+    }
+    if name == "openProfileSite" {
+        let .Some(request) = s.profile_site_request(selected) else { return }
+        palette_dismiss(mut s,mut cmds)
+        s.outbox.push(move request)
+        return
+    }
     if name == "refreshLoginTab" {
         s.outbox.push(Request { name,id:selected.id,value:selected.url.clone() })
         return

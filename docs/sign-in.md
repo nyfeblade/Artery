@@ -4,6 +4,8 @@
 
 ## Two sessions on one site
 
+For an existing test session, choose **⌘K → [Open Site in Profile…](blood-host.md#open-site-in-profile)**. The other profile uses its own cookies and site storage. It may still need a sign-in. The picker shows only local profile names and the site root. It has no access to saved account details.
+
 Use [Use Another Account](blood-host.md#use-another-account) for a second test session. The private window starts at the same HTTPS origin in a fresh WebKit data store. It gets no login from the first window. The site can redirect or ask you to sign in. This does not import a vault, select a saved account or grant passkey access.
 
 ## Popup compatibility

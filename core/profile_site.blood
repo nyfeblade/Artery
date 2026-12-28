@@ -1,0 +1,72 @@
+namespace artery
+
+// A profile visit goes to the origin shown in the picker. Never carry the
+// original URL, the page title, or a WebKit store identifier between windows.
+@derive(std.Json)
+pub struct ProfileSite {
+    source:u64 = 0
+    tab:u64 = 0
+    space:u64 = 0
+    origin:str = ""
+    destination:str = ""
+}
+
+pub fn Chrome.can_visit_profile(s:Chrome) -> bool {
+    s.has_profiles() && s.profiles.len() > 1 && !s.little && s.recovery == 0
+}
+
+fn profile_site_terms() -> str {
+    "open in another profile open site in profile switch account separate login"
+}
+
+fn profile_site_choice(account:Choice) -> Choice {
+    Choice { title:"Open Site in Profile…",symbol:"person.crop.circle",command:"chooseProfileSite",
+        id:account.id,workspace:account.workspace,url:account.url.clone(),detail:"${account.url}/" }
+}
+
+// Source 10 is a temporary destination. Search removes these rows before
+// filtering again, preserving the original tabs and cached bookmark index.
+fn Search.profile_site_rows(mut search:Search,input:str) {
+    let visit = search.profile_site
+    if visit.tab == 0 || visit.space == 0 || visit.origin.is_empty() ||
+        search.person == 0 || search.person != visit.source || search.person > search.profile_names.len() { return }
+    let q = std.text.ascii_lower_str(input)
+    for i in 0..search.profile_names.len() {
+        if i+1 == search.person { continue }
+        let name = search.profile_names[i]
+        if !q.is_empty() && !std.text.ascii_lower_str(name).contains(q) { continue }
+        search.order.push(search.rows.len()+search.saved.rows.len())
+        search.rows.push(Choice { title:name.clone(),symbol:"person.crop.circle",id:i+1,source:10,
+            command:"openProfileSite",detail:"${visit.origin}/" })
+    }
+}
+
+fn Chrome.profile_site_request(s:Chrome,row:Choice) -> Option<Request> {
+    let search = s.palette.search
+    if !s.can_visit_profile() || search.scope != 24 || search.profile_site.source != s.person ||
+        row.id == 0 || row.id == s.person || row.id > search.profile_names.len() ||
+        row.title != search.profile_names[row.id-1] { return .None }
+    let visit = search.profile_site.clone()
+    visit.destination = row.title.clone()
+    .Some(Request { name:"openProfileSite",id:row.id,value:std.json.encode(visit) })
+}
+
+// The Browse menu starts at the same destination picker without constructing
+// a full command search or forcing a WebKit page to load.
+pub fn show_profile_site_picker(slot:u64,tab:u64,space:u64,site:str) -> bool {
+    let d = std.hot.box_take<Desktop>(slot)
+    if !d.state.can_visit_profile() || tab == 0 || space == 0 || site.is_empty() ||
+        account_site(site) != site || d.state.session.active != tab {
+        std.hot.box_put(slot,move d)
+        return false
+    }
+    d.state.close_palette()
+    let search = Search { scope:24,person:d.state.person,profile_names:d.state.profiles.clone(),
+        profile_site:ProfileSite { source:d.state.person,tab,space,origin:site.clone() } }
+    search.filter("")
+    d.state.palette = Palette { panel:.Search,search:move search }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    true
+}

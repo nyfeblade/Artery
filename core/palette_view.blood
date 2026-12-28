@@ -16,7 +16,7 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         v.system_symbol("icon",item.symbol,21.0,15.0,1,.Color(if current && !inactive { blood_red(1.0) } else { t.tone(0.78) }))
         v.col("label",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
             v.text_box("name",item.title,.Fill,.Fixed(19.0),primary)
-            if !item.detail.is_empty() && item.detail != item.title {
+            if scope != 24 && !item.detail.is_empty() && item.detail != item.title {
                 v.text_box("domain",item.detail,.Fill,.Fixed(16.0),secondary)
             }
         }
@@ -40,6 +40,8 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         else if item.command == "enterFolder" { "Open folder $name, $site" }
         else if item.command == "moveBookmark" { "$name, $site" }
         else if item.source == 8 { "Reopen $name, $site" }
+        else if item.command == "openProfileSite" { "Open $site in $name in a new tab" }
+        else if item.command == "chooseProfileSite" { "$name, $site" }
         else if item.command == "anotherAccount" || item.command == "restoreClosed" || item.command == "queueClosed" { "$name, $site" }
         else if item.workspace != 0 { "$name, $site, switch workspace" } else if approved { "$name, $site, $hint" } else if item.source != 7 { name }
         else if item.command == "go" { "Search with $name" }
@@ -64,6 +66,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         else if p.search.scope == 2 && !p.search.folder.is_empty() { "Search this folder" }
         else if p.search.scope == 2 && p.search.folders { "Search bookmarks and folders" }
         else if p.search.scope == 2 { "Search bookmarks by title or site" }
+        else if p.search.scope == 24 { "Filter profiles" }
         else if p.search.scope == 16 { "Switch profiles" }
         else if p.search.scope == 17 || p.search.scope == 18 { "Enter a profile name" }
         else if p.search.scope == 6 { "Filter sites" }
@@ -131,7 +134,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.text("undoBookmark","Undo removal",strong)
                 v.on_click(pick(.RestoreBookmark { ticket:undo }))
                 v.describe_click_label("Restore removed bookmark")
-            } else { v.text("count","$at / $total",muted) }
+            } else if p.search.scope != 24 || total > 6 { v.text("count","$at / $total",muted) }
             if total > 6 {
                 v.system_symbol("previous","chevron.up",18.0,10.0,2,.Color(t.tone(0.68)))
                 v.on_click(pick(.Step { next:false }))
@@ -143,6 +146,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             if p.search.scope == 6 && !p.site_message.is_empty() && total > 0 {
                 v.text_box("outcome",p.site_message,.Fill,.Fixed(20.0),muted)
                 v.describe_live_polite()
+            } else if p.search.scope == 24 {
+                v.system_symbol("originIcon","globe",15.0,12.0,0,.Color(t.tone(0.78)))
+                v.text_box("origin","${p.search.profile_site.origin}/",.Fill,.Fixed(18.0),muted)
             } else if p.search.scope >= 20 && p.search.scope <= 22 {
                 let subject = if p.search.scope == 20 { p.search.filing_tab.title.clone() } else { p.search.filing_tab.previous.clone() }
                 v.text_box("subject",subject,.Fill,.Fixed(18.0),muted)
@@ -166,6 +172,8 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 else if selected.command == "restoreBookmark" { "Restore" }
                 else if selected.command == "fileBookmark" { "Choose folder" }
                 else if selected.command == "moveBookmark" { "Move" }
+                else if selected.command == "chooseProfileSite" { "Choose" }
+                else if selected.command == "openProfileSite" { "Open in New Tab" }
                 else if selected.command == "openProfile" { "Switch" }
                 else if selected.command == "addProfile" { "Create" } else if selected.command == "nameProfile" { "Rename" }
                 else if selected.command == "newProfile" || selected.command == "renameProfile" { "Continue" }
@@ -247,6 +255,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
+                        else if p.search.scope == 24 { "No matching profiles" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
                         else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
                         else if p.search.scope == 2 && p.query.value.is_empty() && !p.search.folder.is_empty() { "No bookmarks left in this folder" }

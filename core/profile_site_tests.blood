@@ -1,0 +1,112 @@
+namespace artery
+
+test "profile site picker is local to regular standalone windows with another profile" {
+    let w = restore([])
+    assert w.session.update(1,"https://mail.test/inbox?code=secret","Mail")
+    for mode in 0..8 {
+        let s = Chrome { page:true,session:w.session.clone(),profiles:["Office","Personal"],person:2,
+            private_mode:mode == 1,sign_in:mode == 2,little:mode == 3 }
+        if mode == 4 { s.recovery = 1 }
+        if mode == 5 { s.person = 1; s.profiles = ["Only"] }
+        if mode == 6 { s.person = 0 }
+        if mode != 7 { s.live_tabs = .Some(Map.new<u64,LiveTab>()) }
+        let search = w.open_search(mut s,0)
+        let found = false
+        for row in search.rows {
+            if row.command == "chooseProfileSite" {
+                found = true
+                assert row.id == 1 && row.workspace == 1 && row.detail == "https://mail.test/"
+                assert !row.url.contains("secret") && !row.terms.contains("secret")
+            }
+        }
+        assert found == (mode == 0)
+        if mode != 0 { assert search.profile_names.is_empty() }
+        search.filter("Mail")
+        let p = Palette { panel:.Search,search:move search }
+        p.more()
+        for action in p.actions {
+            if action.command == "chooseProfileSite" { assert mode == 0 }
+        }
+    }
+}
+
+test "open site in profile filters local destinations and keeps the profile name out of web search" {
+    let w = restore([])
+    assert w.session.update(1,"https://MAIL.test:8443/draft/2?token=sample#snippet","Private title")
+    assert w.library.bookmark(Link { title:"Keep this",url:"https://book.test/" })
+    let s = Chrome { page:true,session:w.session.clone(),profiles:["Office","Personal","Studio 東京"],person:2,
+        live_tabs:.Some(Map.new<u64,LiveTab>()),search_engine:.Some(0) }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    let scene = ui.Scene.open<Intent>(512,860.0,580.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"open site in profile" },draw_chrome,on_intent)
+    assert s.palette.row(0).command == "chooseProfileSite"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.count() == 2 && s.palette.search.scope == 24 && s.outbox.is_empty()
+    assert s.palette.row(0).title == "Office" && s.palette.row(1).title == "Studio 東京"
+    assert s.palette.row(1).detail == "https://mail.test:8443/" && s.palette.row(1).url.is_empty()
+    for q in ["? Office","personal","https://example.test","empty"] {
+        s.palette.search.filter(q)
+        assert s.palette.count() == 0 && !s.palette.search.web
+    }
+    s.palette.search.filter("")
+    scene.input_with(mut s,.Commit { text:"東京" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).id == 3
+    assert !s.palette.quick_action(.Beside) && !s.palette.quick_action(.NewTab) && !s.palette.quick_action(.Background)
+    s.palette.more()
+    assert s.palette.actions.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+    let request = s.outbox[1]
+    assert request.name == "openProfileSite" && request.id == 3
+    assert request.value == std.json.encode(ProfileSite { source:2,tab:1,space:1,origin:"https://mail.test:8443",destination:"Studio 東京" })
+    assert w.session.active == 1 && w.session.tabs.len() == 1
+    scene.close()
+}
+
+test "parked pin profile action backs out through both filters without disturbing the saved index" {
+    let w = restore([])
+    assert w.session.update(1,"https://notes.test/private","Notebook")
+    w.session.pin(1)
+    assert w.library.bookmark(Link { url:"https://keep.test/",title:"Archived reference" })
+    assert w.create_space("Writer") == 2
+    let s = Chrome { session:w.session.clone(),profiles:["Personal","Studio"],person:1,live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    let scene = ui.Scene.open<Intent>(512,860.0,580.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"notebook" },draw_chrome,on_intent)
+    assert s.palette.row(0).id == 1 && s.palette.row(0).workspace == 1
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"open in another profile" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "chooseProfileSite"
+    for attempt in 0..2 {
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.count() == 1 && s.palette.row(0).id == 2 && s.palette.search.profile_site.space == 1
+        if attempt == 0 {
+            scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+            assert s.palette.query.value == "open in another profile" && s.palette.row(0).command == "chooseProfileSite"
+            scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+            assert s.palette.query.value == "notebook" && s.palette.row(0).id == 1 && s.outbox.is_empty()
+            s.palette.search.filter("archived reference")
+            assert s.palette.row(0).source == 2
+            s.palette.search.filter("notebook")
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Commit { text:"open in another profile" },draw_chrome,on_intent)
+        }
+    }
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].value == std.json.encode(ProfileSite {
+        source:1,tab:1,space:1,origin:"https://notes.test",destination:"Studio" })
+    assert w.space_id == 2 && w.session.active == 2 && w.parked_spaces[0].session.tabs[0].pinned
+    scene.close()
+}

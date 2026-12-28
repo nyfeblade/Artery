@@ -1,0 +1,50 @@
+namespace artery
+
+fn NativeWindow.offers_profile_site(b:NativeWindow) -> bool {
+    !b.temporary && !b.little_only && b.recovery == 0 && std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.can_visit_profile() && d.state.person == b.person
+    }
+}
+
+// Resolve the selected slot after polling, including any intervening rename.
+// The string from the picker is only a comparison value. Derive the actual
+// destination again from the bound source tab and its current WebKit origin.
+fn NativeWindow.resolve_profile_site(b:NativeWindow,request:Request,index:ProfileIndex) -> str needs { Apple } {
+    if request.name != "openProfileSite" || request.value.len() > 2048 || !b.offers_profile_site() ||
+        b.person == 0 || b.person > index.names.len() || request.id == 0 || request.id == b.person ||
+        request.id > index.names.len() || request.id > index.keys.len() { return "" }
+    let visit = std.json.decode_bytes<ProfileSite>(std.bytes.of_str(request.value)) catch {
+        std.json.Bad { .. } => { return "" }
+    }
+    if visit.source != b.person || visit.tab == 0 || visit.space == 0 || visit.destination != index.names[request.id-1] ||
+        visit.origin.is_empty() || account_site(visit.origin) != visit.origin { return "" }
+    b.other_site(visit.tab,account_target(visit.space,visit.origin))
+}
+
+priv fn NativeWindow.matches_profile(b:NativeWindow,person:u64,key:str) -> bool needs { Apple } {
+    if person == 0 || b.person != person || b.temporary || b.little_only { return false }
+    let store = Apple.store(b.config)
+    if !Apple.persistent(store) { return false }
+    let id = Apple.store_identity(store)
+    if person == 1 { return key.is_empty() && id.is_none() }
+    let .Some(actual) = id else { return false }
+    valid_store_key(key) && read_string(Apple.uuid_text(actual),64) == key
+}
+
+// Select a fresh address-only tab in the destination's current workspace.
+// Both warm and cold windows use this path after binding their own store.
+// Never resume a recovery session, take over a draft or consume an app link.
+fn NativeWindow.accept_profile_site(mut b:NativeWindow,person:u64,key:str,site:str) -> bool needs { Apple } {
+    if !b.matches_profile(person,key) || b.recovery != 0 || b.profile_request.is_some() ||
+        !b.ready_for_links() || site.is_empty() || checked_account_site(site) != site { return false }
+    let previous = b.active
+    let tab = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        if w.session.active != previous || w.accept_links(["$site/"],false) != 1 { return 0 }
+        w.session.active
+    }
+    if tab == 0 { return false }
+    b.active = tab
+    if b.ads.waiting() { b.park_unstarted(previous) }
+    b.dirty = true
+    true
+}

@@ -311,7 +311,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let results = std.sync.Channel.new<SaveJob>(1)
             scope {
                 let writer = fork { write_loop(requests,results) }
-                if mode == "--folders" {
+                if mode == "--profiles" {
+                    std.sys.Stdio.eprintln("bookmarks sample picker_ns filter_ns confirmation_ns")
+                    bench_profile_picker(0)
+                    bench_profile_picker(10000)
+                } else if mode == "--folders" {
                     std.sys.Stdio.eprintln("folders sample root_ns enter_ns remove_ns undo_ns back_ns")
                     bench_folders(40)
                     bench_folders(10000)
@@ -330,4 +334,49 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             std.sync.Channel.release(move results)
         }
     }
+}
+
+// Start on an already highlighted command. Stop at the validated Blood UI
+// request, before AppKit changes windows or WebKit contacts a site.
+priv fn bench_profile_picker(count:u64) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    for id in 1..101 {
+        if id > 1 { assert w.session.open(false) == id }
+        assert w.session.update(id,"https://doc$id.test/inbox?private=1","Document $id")
+        if id <= 24 { w.session.pin(id) }
+    }
+    for i in 0..count { w.library.saved.push(Link { url:"https://saved.test/$i",title:"Saved $i" }) }
+    let b = input_model(move w)
+    project_bench_tab(b)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.profiles = ["Personal","Travel","Writing","Studio","Research","Home","School","Office"]
+        d.state.person = 1
+        d.state.live_tabs = .Some(Map.new<u64,LiveTab>())
+    }
+    for n in 0..36 {
+        show_palette(b.slot,b.handle,0)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"open site in profile" },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.row(0).command == "chooseProfileSite" && d.state.palette.search.saved.rows.len() == count
+        let start = Apple.clock(8)
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let opened = Apple.clock(8)
+        assert d.state.palette.count() == 7 && d.state.outbox.is_empty()
+        d.scene.input_with(mut d.state,.Commit { text:"off" },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let filtered = Apple.clock(8)
+        assert d.state.palette.count() == 1 && d.state.palette.row(0).id == 8
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        let sent = Apple.clock(8)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].name == "openProfileSite" && d.state.outbox[1].id == 8
+        assert d.state.outbox[1].value == std.json.encode(ProfileSite {
+            source:1,space:1,tab:100,origin:"https://doc100.test",destination:"Office" })
+        d.state.outbox.clear()
+        std.hot.box_put(b.slot,move d)
+        if n >= 5 { std.sys.Stdio.eprintln("$count $n ${opened-start} ${filtered-opened} ${sent-filtered}") }
+    }
+    finish_input(move b)
 }

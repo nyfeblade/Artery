@@ -13,6 +13,7 @@ pub fn scope_name(scope: u64) -> str {
         21 => "Rename Tab Folder",
         22 => "Tab Folder",
         23 => "Group Tabs",
+        24 => "Open in Profile",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -67,6 +68,7 @@ pub struct Search {
     beside: u64 = 0
     queue_from: u64 = 0
     account_space:u64 = 0
+    profile_site:ProfileSite = ProfileSite {}
     queued_rows: Vec<u64> = []
     queued: bool = false
     closed_enabled:bool = false
@@ -262,6 +264,11 @@ pub fn Search.filter(mut search: Search, value: str) {
     if search.web || search.scope == 14 {
         search.previous = ""
         if search.engine is .Some(id) { search.engines(input,id) }
+        return
+    }
+    if search.scope == 24 {
+        search.previous = ""
+        search.profile_site_rows(input)
         return
     }
     if search.scope == 23 {
@@ -506,6 +513,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.can_file_tabs = s.tab_folders && !s.little && !s.sign_in && s.recovery == 0
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     if search.queue_from != 0 && !s.sign_in { search.account_space = space }
+    if search.account_space != 0 && s.can_visit_profile() {
+        search.person = s.person
+    }
     if space != 0 && search.queue_from != 0 && !s.private_mode && !s.sign_in {
         search.index_closed(closed,space,space_name,parked)
     }
@@ -737,6 +747,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if s.page && search.account_space != 0 && s.session.index(s.session.active) is .Some(i) {
         if account_choice(search.account_space,s.session.active,s.session.tabs[i].url) is .Some(action) {
+            if search.person != 0 { search.command(profile_site_choice(action),profile_site_terms()) }
             search.command(move action,account_terms())
         }
     }

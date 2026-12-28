@@ -367,7 +367,7 @@ priv fn check_closed_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS Recently Closed routed background and foreground keyboard actions, refused stale, private, recovery and wrong-workspace requests")
 }
 
-priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass)
+priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,root:str)
     needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = keyboard_model(cls,1)
     let original = b.root
@@ -376,7 +376,11 @@ priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass)
     let rect = Rect { x:0.0,y:0.0,w:1024.0,h:640.0 }
     Apple.set_frame(b.root,rect)
     b.temporary = false
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.private_mode = false
+        d.scene.prefer(.Instant)
+        d.shell = ui.Window.open(1024.0,640.0,"",.Light,.Headless {})
+    }
     let address = "https://mail.test:8443/inbox?code=sample#fragment"
     std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
         assert w.session.update(1,"https://docs.test/draft?token=example","Parked")
@@ -417,6 +421,7 @@ priv fn check_other_account(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass)
     assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
         d.state.editing && d.state.field.value == "Unfinished 東京"
     }
+    check_profile_visit(mut b,app,loop_ref,site,rect,root)
     assert !b.begin_private_site(site,rect)
     let child = detached_model(std.hot.box_new(restore([])),true)
     assert Apple.store(child.config).raw != Apple.store(b.config).raw
@@ -586,7 +591,7 @@ priv fn check_filing_keys(cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS keyboard filing kept the selected address draft, moved one and eleven background tabs and woke none")
 }
 
-priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
     let menu = key_menu(shortcuts())
     let nav = Apple.selector(c"arteryNavigationItems")
@@ -602,7 +607,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
         defer Apple.release(held)
         defer Apple.release(press)
         assert !repeated_login_return(owner,held,10)
-        for flag in [Apple.selector(c"arteryLoginPicker"),Apple.selector(c"arteryLoginTabChanged")] {
+        for flag in [Apple.selector(c"arteryLoginPicker"),Apple.selector(c"arteryLoginTabChanged"),Apple.selector(c"arteryProfilePicker")] {
             set_associated_number(owner,flag,1)
             assert repeated_login_return(owner,held,10) == (code == 36 || code == 76)
             assert !repeated_login_return(owner,press,10) && !repeated_login_return(owner,held,11)
@@ -611,7 +616,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str) needs { Apple,InputCheck,I
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
     check_closed_keys(app,loop_ref,base,cls)
-    check_other_account(app,loop_ref,cls)
+    check_other_account(app,loop_ref,cls,root)
     check_cache_review(cls)
     check_filing_keys(cls)
     for remote in [true,false] {
@@ -812,4 +817,132 @@ priv fn check_trip_escape_handoff(app:Cocoa,cls:ObjcClass,menu:Cocoa)
     close_keyboard(move b)
     check_background(app)
     std.sys.Stdio.eprintln("PASS Side Trip Escape held trailing input for the home page, yielded immediate ⌘K and cleared stale or refused returns")
+}
+
+// Use a disposable named store. Hold the first request behind the real ad
+// rules gate so the synthetic HTTPS host is never contacted.
+priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str,rect:Rect,root:str)
+    needs { Apple,LoadCheck,FileReply,Policy,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let uuid = Apple.new_uuid(Apple.uuid_class())
+    let pool = Apple.pool()
+    let key = read_string(Apple.uuid_text(uuid),64)
+    let other_key = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
+    let index = ProfileIndex { names:["Personal","Studio","Research"],keys:["",key.clone(),other_key.clone()] }
+    assert index.valid()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.profiles = index.names.clone()
+        d.state.person = 1
+    }
+    for menu in [false,true] {
+        b.act(Request { name:if menu { "profileSiteHere" } else { "commands" } })
+        assert b.covered && Apple.attached(b.window,Apple.selector(c"arteryProfilePicker")).is_some()
+        if !menu {
+            std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+                let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+                d.scene.input_with(mut d.state,.Commit { text:"open site in profile" },draw_chrome,on_intent)
+                assert d.state.palette.row(0).command == "chooseProfileSite"
+                d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+            }
+        }
+        assert b.profile_request.is_none() && b.new_private.is_none()
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.look.dark = menu
+            d.scene.invalidate()
+        }
+        render_desktop(b.slot)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            assert d.state.palette.search.scope == 24 && d.state.palette.count() == 2
+            assert d.state.palette.row(0).title == "Studio" && d.state.palette.row(0).detail == "$site/"
+            assert d.state.outbox.is_empty()
+            let variant = if menu { "dark" } else { "light" }
+            assert d.shell.screenshot("$root/../profile-$variant.png")
+            if !menu {
+                d.scene.input_with(mut d.state,.Commit { text:"studio" },draw_chrome,on_intent)
+                assert d.state.palette.count() == 1
+            }
+            d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        }
+        b.dirty = false
+        b.commands()
+        assert !b.covered && Apple.attached(b.window,Apple.selector(c"arteryProfilePicker")).is_none()
+        assert b.new_private.is_none() && b.active == 2 && b.pages.len() == 1
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.editing && d.state.field.value == "Unfinished 東京"
+        }
+        let .Some(cmd) = b.profile_request.clone() else { assert false;return }
+        b.profile_request = .None
+        assert cmd.id == 2 && cmd.name == "openProfileSite"
+        assert !cmd.value.contains("sample") && !cmd.value.contains("inbox") && !cmd.value.contains(key)
+        let origin = b.resolve_profile_site(cmd,index)
+        assert origin == site
+        let renamed = index.clone()
+        renamed.names[1] = "Other"
+        assert b.resolve_profile_site(cmd,renamed).is_empty()
+        for id in [0u64,1u64,3u64,4u64] {
+            let stale = Request { name:cmd.name.clone(),id,value:cmd.value.clone() }
+            assert b.resolve_profile_site(stale,index).is_empty()
+        }
+        b.temporary = true
+        assert b.resolve_profile_site(cmd,index).is_empty()
+        b.temporary = false
+        b.pages[0].provisional = true
+        assert b.resolve_profile_site(cmd,index).is_empty()
+        b.pages[0].provisional = false
+        assert b.resolve_profile_site(Request { name:cmd.name.clone(),id:2,value:"{}" },index).is_empty()
+        let w = restore([])
+        if menu { assert w.session.update(1,"https://parked.test/original","Parked") }
+        let dest = detached_model(std.hot.box_new(move w),false)
+        dest.person = 2
+        assert !dest.accept_profile_site(2,key,origin)
+        let .Some(store) = named_store(key) else { assert false;return }
+        Apple.use_store(dest.config,store)
+        assert !dest.accept_profile_site(2,other_key,origin) && !dest.accept_profile_site(1,"",origin)
+        dest.recovery = 1
+        assert !dest.accept_profile_site(2,key,origin)
+        dest.recovery = 0
+        dest.prompt.ticket = 1
+        assert !dest.accept_profile_site(2,key,origin)
+        dest.prompt.ticket = 0
+        dest.temporary = true
+        assert !dest.accept_profile_site(2,key,origin)
+        dest.temporary = false
+        dest.covered = true
+        assert !dest.accept_profile_site(2,key,origin)
+        dest.covered = false
+        for bad in ["", "http://mail.test", "$site/inbox", "$site#login", "$site?code=sample"] {
+            assert !dest.accept_profile_site(2,key,bad)
+        }
+        assert dest.active == 1 && dest.pages.is_empty()
+        if !menu {
+            project_external_tab(dest,"")
+            std.hot.with_box_mut<Desktop,()>(dest.slot) { mut d =>
+                d.state.art.available = true
+                d.state.home_field.set("Destination draft")
+            }
+        }
+        let _ = dest.begin_ads()
+        assert dest.accept_profile_site(2,key,origin) && dest.active == 2
+        dest.wake_tab(dest.active,rect)
+        assert dest.pages.len() == 1
+        let page = dest.pages[0]
+        assert page.id == 2 && page.opener == 0 && page.deferred == "$site/"
+        assert Apple.url(page.view).is_none() && Apple.event_window(page.view).is_none() && !Apple.loading(page.view)
+        let .Some(actual) = Apple.store_identity(Apple.store(Apple.configuration(page.view))) else { assert false;return }
+        assert read_string(Apple.uuid_text(actual),64) == key
+        assert std.hot.with_box<Window,bool>(dest.handle) { model =>
+            model.session.tabs.len() == 2 && model.session.tabs[1].url == "$site/" &&
+                model.session.tabs[0].url == (if menu { "https://parked.test/original" } else { "" }) &&
+                model.library.history.is_empty()
+        }
+        if !menu {
+            project_external_tab(dest,"$site/")
+            dest.active = std.hot.with_box_mut<Window,u64>(dest.handle) { mut model => model.session.select(1) }
+            project_external_tab(dest,"")
+            assert std.hot.with_box<Desktop,bool>(dest.slot) { d => d.state.home_field.value == "Destination draft" }
+        }
+        close_model(move dest)
+    }
+    Apple.drain(pool)
+    discard_test_store(app,loop_ref,uuid)
+    std.sys.Stdio.eprintln("PASS Open Site in Profile from search and Browse staged only the HTTPS root in a separate named store, kept both drafts and refused stale or busy targets")
 }
