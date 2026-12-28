@@ -194,6 +194,8 @@ Version 0.111.0 [expires pending login choices on window changes](blood-host.md#
 
 Version 0.112.0 adds [save and update choices for fictional logins](blood-host.md#0112-verification) after a successful local sign-in. The test accounts remain disposable and scoped to a window. Keep personal credentials out until the storage, recovery and form handling review is complete.
 
+Version 0.113.0 [expires sign-in actions across in-page navigation](blood-host.md#0113-verification) and offers a separate refresh in ⌘K for the two practice sites. Loopback history, in-memory forms and the synthetic extension exercise the new checks. Real provider compatibility and provisioned storage still need verification.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

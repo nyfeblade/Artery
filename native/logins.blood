@@ -23,6 +23,7 @@ pub struct AccountAccess {
     focus:u64 = 0
     view:u64 = 0
     document:u64 = 0
+    route:u64 = 0
     target:PracticeTarget = PracticeTarget {}
     deadline:u64 = 0
     lookup:Option<DemoLookup> = .None
@@ -105,6 +106,7 @@ fn NativeWindow.begin_demo_card(mut b:NativeWindow) needs { Apple } {
         selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
     if b.index(b.active) is .Some(i) {
         b.accounts.view = b.pages[i].view.raw
+        b.accounts.route = track_login_route(b.pages[i].observer)
         b.accounts.document = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
     }
     b.show_demo_card(if b.demo_store.busy() { .Saving } else { .Choose },.None)
@@ -150,7 +152,7 @@ fn NativeWindow.demo_context(b:NativeWindow) -> bool needs { Apple } {
     }
     let .Some(i) = b.index(b.active) else { return b.accounts.view == 0 }
     let p = b.pages[i]
-    p.view.raw == b.accounts.view && !p.leaving && !p.provisional &&
+    p.view.raw == b.accounts.view && !p.leaving && !p.provisional && login_route(p.observer) == b.accounts.route &&
         associated_number(p.observer,Apple.selector(c"arteryFileDocument")) == b.accounts.document
 }
 

@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -720,6 +720,7 @@ def main():
     expected[("nav-2", "site", "")] = 1
     expected[("nav-3", "site", "")] = 2
     expected[("reader-article", "site", "")] = 1
+    expected[("account-history", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(4))
     expected[("queued", "site", "little")] = 1
@@ -772,6 +773,7 @@ def main():
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS 12 script reads made four requests across two stores and two clears, six regular fetches made two requests")
     print("PASS sleeping article fetched twice total across both history traversals and wake, two visits to each neighbor")
+    print("PASS one account-history request across the in-page visit and return")
     print("PASS each popup and opener loaded once per flow without retries or form submissions")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")

@@ -78,6 +78,8 @@ Artery Blood 0.107.0 [handles login results from other tabs](blood-host.md#0107-
 
 Artery Blood 0.106.0 [keeps your query through a reload or step change](blood-host.md#0106-verification). The selected action is unavailable while the page loads or processes a sign-in callback. Refresh becomes available once the original approved site is ready. A tab switch still requires a new search. An outside site gets a clean view without the grant.
 
+The [0.113 checks](blood-host.md#0113-verification) extend URL tracking to pending offline and practice actions. The existing WebKit observer counts URL changes before combining notifications. It remembers no addresses. The temporary form check also expires on a form reset, submission, history traversal event or page hide. A refresh of **Demo Login** in ⌘K only renews the command on the original tab and practice site. The eventual click still needs the HTTPS and form checks.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.

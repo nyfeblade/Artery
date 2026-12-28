@@ -295,6 +295,19 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $old })() === false)") == 1
         assert probe_reader_dom(app,loop_ref,view,observer,use) == 1
         assert probe_reader_dom(app,loop_ref,view,observer,"return +((()=>{ $use })() === false)") == 1
+        // No field or URL change is needed. These are synchronous events
+        // on a detached page, with no submission or account data.
+        for event in [
+            "document.forms[0].reset()",
+            "document.forms[0].dispatchEvent(new Event('submit',{cancelable:true}))",
+            "window.dispatchEvent(new PopStateEvent('popstate'))",
+            "window.dispatchEvent(new PageTransitionEvent('pagehide'))"
+        ] {
+            let expired = "if (!(()=>{ $pre })()) return 0;$event;return +((()=>{ $use })() === false)"
+            assert probe_reader_dom(app,loop_ref,view,observer,expired) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,pre) == 1
+            assert probe_reader_dom(app,loop_ref,view,observer,use) == 1
+        }
         // Keep the original nodes and restore all attributes before the
         // lookup comes back. The final form passes the structural check.
         for edit in [
@@ -346,6 +359,7 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         Apple.release(view)
         Apple.release(config)
     }
+    std.sys.Stdio.eprintln("PASS both offline practice forms dropped reservations on reset, submit, popstate and pagehide, then accepted fresh checks")
     std.sys.Stdio.eprintln("PASS both practice profiles rejected seven reverted form changes, same-task edits and canceled attempts")
     std.sys.Stdio.eprintln("PASS both practice profiles rejected old tickets, replay and identical replacements of form, username, password and button")
     std.sys.Stdio.eprintln("PASS both practice profiles refused lookalike URLs, missing TLS trust and 14 altered forms each")

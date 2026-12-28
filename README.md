@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.112.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.113.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -68,7 +68,7 @@ To try a second test account without signing out, press **⌘K** and choose [Use
 
 You can switch workspaces while a [sign-in popup](docs/blood-host.md#sign-in-popups) is open. Sleep Inactive Tabs and group cleanup keep the original page and the popup live. When the popup finishes and closes itself, you stay in your current workspace.
 
-Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. Use disposable data only.
+Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. In ⌘K, an expired result can offer [Refresh Demo Login](docs/blood-host.md#0113-verification) on the same site. Refresh keeps your search open. Choose **Demo Login** separately to sign in. Use disposable data only.
 
 For the [offline demo](docs/blood-host.md#artery-logins-preview), choose **⌘K → Try Artery Logins**. Click **Personal** for a one-click sign-in or **Studio** to try a separate password step and simulated approval. Both accounts are fictional. [Switching windows](docs/blood-host.md#0111-verification) cancels a pending demo choice, even if you return immediately. Choose **Manage logins → Personal → Try a new password** to [update a sample](docs/blood-host.md#0112-verification) after a successful sign-in. Choose **Not now** to keep the previous one. You can also remove a sample and try saving it again. Each window starts with both samples.
 

@@ -34,6 +34,7 @@ pub struct PracticeTarget {
     tab:u64 = 0
     view:u64 = 0
     document:u64 = 0
+    route:u64 = 0
     site:PracticeSite = .Internet
 }
 
@@ -48,9 +49,13 @@ fn Surface.practice_document(page:Surface) -> u64 needs { Apple } {
     doc
 }
 
+fn PracticeTarget.same_page(target:PracticeTarget,page:Surface,document:u64) -> bool needs { Apple } {
+    target.ticket != 0 && target.tab == page.id && target.view == page.view.raw && document != 0 &&
+        target.document == document && target.route != 0 && target.route == login_route(page.observer)
+}
+
 fn PracticeTarget.matches(target:PracticeTarget,page:Surface) -> bool needs { Apple } {
-    if target.ticket == 0 || target.tab != page.id || target.view != page.view.raw || target.document == 0 ||
-        target.document != page.practice_document() { return false }
+    if !target.same_page(page,page.practice_document()) { return false }
     let origin = target.site.origin()
     page.address == "$origin/login"
 }
@@ -135,6 +140,8 @@ fn cancel_practice_script() -> str {
     return true;"#
 }
 
+// Even after an in-place URL change the original document still owns
+// the old reservation. Cancel only its exact ticket without filling.
 fn PracticeTarget.cancel_check(target:PracticeTarget,page:Surface) needs { Apple } {
     if target.ticket == 0 || target.view != page.view.raw ||
         target.document != associated_number(page.observer,Apple.selector(c"arteryFileDocument")) { return }
@@ -214,9 +221,10 @@ priv fn NativeWindow.practice_target(b:NativeWindow) -> PracticeTarget needs { A
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
     let focus = login_focus(b.window)
     let old = b.practice
-    if old.focus == focus && old.selection == selection && old.tab == page.id && old.view == page.view.raw && old.document == document &&
+    let route = track_login_route(page.observer)
+    if old.focus == focus && old.selection == selection && old.same_page(page,document) &&
         old.site.origin() == site.origin() { return old }
-    PracticeTarget { ticket:std.num.max(1u64,Apple.clock(8)),selection,focus,tab:page.id,view:page.view.raw,document,site }
+    PracticeTarget { ticket:std.num.max(1u64,Apple.clock(8)),selection,focus,tab:page.id,view:page.view.raw,document,route,site }
 }
 
 fn NativeWindow.project_practice(mut b:NativeWindow) needs { Apple } {
@@ -225,9 +233,21 @@ fn NativeWindow.project_practice(mut b:NativeWindow) needs { Apple } {
     if target.ticket == b.practice.ticket { return }
     b.practice = target
     let ticket = target.ticket
-    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
-        d.state.practice_ticket = ticket
+    let changed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        let changed = d.state.project_practice_ticket(ticket)
         d.scene.invalidate()
+        changed
+    }
+    // Reuse the login picker repeat guard until this palette closes.
+    if changed { set_associated_number(b.window,Apple.selector(c"arteryLoginTabChanged"),1) }
+}
+
+// Remain covered. Only a subsequent fresh gesture can dispatch a form.
+fn NativeWindow.refresh_practice_picker(b:NativeWindow,ticket:u64) needs { Apple } {
+    if !b.covered || b.prompt.ticket != 0 || ticket == 0 || ticket != b.practice.ticket ||
+        b.practice_target().ticket != ticket { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.refresh_practice_choice(ticket) { d.scene.invalidate() }
     }
 }
 

@@ -49,6 +49,33 @@ fn Chrome.refresh_login(mut s:Chrome,ticket:u64,document:u64) -> bool {
     true
 }
 
+// A practice command belongs to the original tab and site. Keep its
+// search label and position fixed. Refresh changes only the opaque ticket.
+fn Chrome.project_practice_ticket(mut s:Chrome,ticket:u64) -> bool {
+    s.practice_ticket = ticket
+    let .Some(i) = s.palette.search.practice_row else { return false }
+    if !(s.palette.panel is .Search) || i >= s.palette.search.rows.len() { return false }
+    let row = s.palette.search.rows[i]
+    if row.command != "practiceLogin" { return false }
+    let same = s.can_practice() && s.palette.search.beside == s.session.active && s.session.active != 0 &&
+        !s.site.is_empty() && row.detail == s.site
+    s.palette.search.practice_offer = if same { ticket } else { 0 }
+    true
+}
+
+fn Chrome.refresh_practice_choice(mut s:Chrome,ticket:u64) -> bool {
+    let p = s.palette
+    if !(p.panel is .Search) || !p.actions.is_empty() || p.cursor() >= p.count() ||
+        !s.can_practice() || ticket == 0 || ticket != s.practice_ticket || p.search.practice_offer != ticket ||
+        p.search.beside != s.session.active || s.session.active == 0 { return false }
+    let .Some(i) = p.search.practice_row else { return false }
+    if i >= p.search.rows.len() || p.search.rows[i].command != "practiceLogin" { return false }
+    let row = p.row(p.cursor())
+    if row.command != "refreshPractice" || row.id != ticket || row.detail != s.site || s.site.is_empty() { return false }
+    s.palette.search.rows[i].id = ticket
+    true
+}
+
 // A small index into the command rows keeps each edit independent of
 // the size of the bookmarks and history lists. The first three tiers
 // are the current tab, exact origin and other approved tabs.

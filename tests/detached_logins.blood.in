@@ -611,3 +611,134 @@ priv fn check_login_offers(app:Cocoa,loop_ref:Cocoa)
     close_model(move other)
     close_model(move b)
 }
+
+priv fn check_demo_routes(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:840.0,h:640.0 },b.config)
+    assert !Apple.persistent(Apple.store(Apple.configuration(web))) && Apple.event_window(web).is_none()
+    let owner = listener(b.target)
+    configure_page(web,owner)
+    let page = Surface { id:1,view:web,observer:owner }
+    page.watch(true)
+    b.pages.push(move page)
+    let address = "https://login.artery.invalid/start"
+    let text = apple_string(address)
+    defer Apple.release(text)
+    let .Some(base) = Apple.parse(Apple.url_class(),text) else { assert false; return }
+    let html = apple_string(r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none';form-action 'none'">
+        <title>ready-account-route</title><p>Local account test</p>"#)
+    defer Apple.release(html)
+    assert Apple.load_form(web,html,base).is_some()
+    await_title(app,loop_ref,web,"account-route")
+    b.pages[0].read_events()
+    let doc = associated_number(owner,Apple.selector(c"arteryFileDocument"))
+    assert doc != 0 && b.pages[0].committed && b.pages[0].addon.is_none()
+    // No extension or login action yet. A URL change needs no counter.
+    let change = "const before=location.href;history.replaceState(null,'','#studio');const changed=before!==location.href;history.replaceState(null,'',before);return +(changed && before===location.href)"
+    assert probe_reader_dom(app,loop_ref,web,owner,change) == 1 && login_route(owner) == 0
+    b.pages[0].read_events()
+    b.covered = true
+    b.begin_demo_card()
+    let route = b.accounts.route
+    assert route != 0 && b.demo_context()
+    let button = PracticeTarget { ticket:42,tab:1,view:web.raw,document:doc,route }
+    assert button.same_page(b.pages[0],doc) && !button.matches(b.pages[0])
+    card_choice(b.slot,b.accounts.ticket,1)
+    assert probe_reader_dom(app,loop_ref,web,owner,change) == 1
+    let .Some(url) = Apple.url(web) else { assert false; return }
+    assert read_string(Apple.address(url),256) == address && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
+    assert login_route(owner) >= route+2 && !button.same_page(b.pages[0],doc)
+    // Deliver the queued decision before processing the batched page events.
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && !b.covered
+    assert b.demo_store.storage() == .Unused
+    std.sys.Stdio.eprintln("PASS two URL changes on an ordinary WebKit tab expired the queued account and practice button identity at the original address")
+    b.pages[0].read_events()
+    for stage in [LoginStep.Approve,LoginStep.Update,LoginStep.Remove,LoginStep.Save] {
+        if stage == .Remove {
+            b.covered = true
+            b.begin_demo_card()
+            choose_demo(mut b,3,.Manage)
+            choose_demo(mut b,1,.Details)
+            choose_demo(mut b,2,.Remove)
+        } else if stage == .Approve {
+            try_sample(mut b,2)
+            await_card(app,loop_ref,mut b)
+        } else {
+            if stage == .Save {
+                b.covered = true
+                b.begin_demo_card()
+                choose_demo(mut b,3,.Manage)
+                choose_demo(mut b,1,.Details)
+                choose_demo(mut b,2,.Remove)
+                choose_demo(mut b,1,.Saving)
+                await_card(app,loop_ref,mut b)
+                b.clear_accounts()
+                check_stored(app,loop_ref,mut b.demo_store,2)
+            }
+            try_sample(mut b,1)
+            finish_sample(app,loop_ref,mut b,1,stage)
+        }
+        assert b.accounts.step == stage && b.demo_context()
+        let previous = b.accounts.route
+        card_choice(b.slot,b.accounts.ticket,1)
+        assert probe_reader_dom(app,loop_ref,web,owner,change) == 1
+        assert login_route(owner) > previous && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
+        b.advance_demo_card()
+        assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.accounts.offer.is_none()
+        assert b.notice.is_empty() && !b.demo_store.busy() && b.demo_store.revised == 0
+        b.pages[0].read_events()
+        check_stored(app,loop_ref,mut b.demo_store,if stage == .Save { 2 } else { 3 })
+    }
+    std.sys.Stdio.eprintln("PASS in-page URL round trips canceled queued Studio approval, update, removal and save while preserving the original document and stored samples")
+    try_sample(mut b,1)
+    finish_sample(app,loop_ref,mut b,1,.Save)
+    let current = b.accounts.route
+    assert probe_reader_dom(app,loop_ref,web,owner,"document.title='Account';document.querySelector('p').textContent='Updated';return 1") == 1
+    assert login_route(owner) == current && b.demo_context()
+    confirm_sample(app,loop_ref,mut b,1,0)
+    assert probe_reader_dom(app,loop_ref,web,owner,"return +(document.querySelector('p').textContent==='Updated' && !document.forms.length)") == 1
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS title and text changes kept a fresh save valid, one-click reuse succeeded and the host page stayed intact")
+}
+
+// Use a real loopback page and a WebKit history item. The active tab
+// receives no form or account. The server checks for exactly one request.
+priv fn check_account_history(app:Cocoa,loop_ref:Cocoa,local:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:840.0,h:640.0 },b.config)
+    let owner = listener(b.target)
+    configure_page(web,owner)
+    let page = Surface { id:1,view:web,observer:owner }
+    page.watch(true)
+    b.pages.push(move page)
+    read_fixture(app,loop_ref,web,local,"account-history")
+    b.pages[0].read_events()
+    b.covered = true
+    b.begin_demo_card()
+    let document = b.accounts.document
+    let route = b.accounts.route
+    assert document != 0 && route != 0 && b.demo_context()
+    card_choice(b.slot,b.accounts.ticket,2)
+    let script = r#"
+        const home = location.href;
+        window.addEventListener('popstate', () => {
+            document.title = location.href === home ? 'ready-account-return' : 'unexpected';
+        }, {once:true});
+        history.pushState(null, '', '#other');
+        return +(location.href !== home);"#
+    assert probe_reader_dom(app,loop_ref,web,owner,script) == 1
+    let .Some(entry) = Apple.history_item(Apple.history_list(web),-1) else { assert false; return }
+    assert Apple.go_history_item(web,entry).is_some()
+    await_title(app,loop_ref,web,"account-return")
+    let .Some(url) = Apple.url(web) else { assert false; return }
+    assert read_string(Apple.address(url),256) == "$local/account-history"
+    assert login_route(owner) >= route+2 && associated_number(owner,Apple.selector(c"arteryFileDocument")) == document
+    b.advance_demo_card()
+    assert b.accounts.ticket == 0 && b.accounts.demo.is_none() && b.demo_store.storage() == .Unused
+    b.pages[0].read_events()
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS same-tab WebKit history returned to the original document without reviving the queued Studio choice")
+}

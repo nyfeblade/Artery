@@ -24,19 +24,34 @@ fn login_control_guard() -> str {
         const observer = new MutationObserver(records => {
             if (changed(records)) expire();
         });
+        // A form can reset or submit with all of its original controls.
+        // Watch only this choice and never inspect the event or field data.
+        const life = new AbortController();
+        const options = { capture:true, signal:life.signal };
+        window.addEventListener('pagehide', expire, options);
+        window.addEventListener('popstate', expire, options);
         for (const node of nodes) {
             const attrs = ['hidden','inert','aria-hidden'];
             if (node instanceof HTMLInputElement || node instanceof HTMLButtonElement)
                 attrs.push('type','form','id','name','autocomplete','readonly','disabled',
                     'formaction','formtarget','formmethod','formenctype','formnovalidate');
-            if (node instanceof HTMLFormElement)
+            if (node instanceof HTMLFormElement) {
                 attrs.push('id','action','method','target','enctype','novalidate');
+                node.addEventListener('reset', expire, options);
+                node.addEventListener('submit', expire, options);
+            }
             if (node instanceof HTMLFieldSetElement) attrs.push('disabled');
             observer.observe(node, {childList:true, attributeFilter:attrs});
         }
         const deadline = setTimeout(expire, lifetime);
-        function expire() { consume(); invalidate(); }
+        function expire() {
+            if (life.signal.aborted) return;
+            consume();
+            invalidate();
+        }
         function consume() {
+            if (life.signal.aborted) return false;
+            life.abort();
             clearTimeout(deadline);
             const intact = !changed(observer.takeRecords());
             observer.disconnect();

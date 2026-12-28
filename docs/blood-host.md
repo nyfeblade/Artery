@@ -1,4 +1,4 @@
-# Artery Blood 0.112.0 for macOS
+# Artery Blood 0.113.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -327,15 +327,17 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 3. Click **Demo login** beside the address. The keyboard equivalent is **⌘K**, type exactly `demo login`, then choose **Demo Login**. The normal extension key and **⇧⌘L** still use your approved extension.
 4. Check the site's `/secure` page for its logout control. Log out when done. A regular tab uses normal website storage, so the test site can keep a session cookie.
 
+If the result expires while ⌘K is open, check the site shown on the row. **Refresh Demo Login** updates the choice for the original tab and site. It keeps your search, selection and keyboard focus. You must choose **Demo Login** again to start sign-in. A different site, different tab or unavailable form page leaves the old result disabled.
+
 Only the two exact HTTPS login URLs qualify. The button is unavailable in private windows, recovery, system sign-in windows, Reader, inspected pages and tabs with an extension. The form must have the expected visible controls and same-origin POST destination. The action refuses prefilled fields, an obscured control or an unexpected form. A refusal never triggers an automatic submission.
 
-The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. Switching windows cancels a pending check or lookup. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
+The [Blood implementation](../native/practice.blood) checks the form without passing credentials. Only after that check succeeds does it read the [disposable Keychain](../native/test_vault.blood) in the background. Artery rechecks the window, tab selection, document, exact site and the original form controls before filling. Replacing a control, temporarily removing it or changing the form’s destination and then putting it back invalidates the click. Switching windows or changing the page address cancels a pending check or lookup. Resetting the form also cancels an active reservation, even when the site reuses the same fields. An interrupted lookup or a refusal before filling allows another click on the same eligible page. If submission may already have started, check the site before continuing. Artery cannot recall a request already sent.
 
 Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
 
 ## Artery Logins preview
 
-If you switch profiles or move to another window while choosing an account, waiting for a lookup, approving Studio or considering a save or update, Artery cancels the request. Open **Try Artery Logins** again to start a fresh sign-in.
+Moving to a different window or changing the active page’s URL cancels a pending account choice, lookup, Studio approval, save or update. This includes changing steps and returning to the original address before Artery processes the click. Open **Try Artery Logins** again to start a fresh sign-in.
 
 Press **⌘K** in a regular window and choose **Try Artery Logins**. The Blood UI card shows the reserved address `login.artery.invalid` and two fictional accounts.
 
@@ -2089,3 +2091,16 @@ Artery Blood 0.112.0 (build 97) adds [save and update choices](#artery-logins-pr
 | [Simulated Data Protection calls](../tests/detached_protected.blood.in) | The test layer checked the update query and separate value dictionary. It rejected removed, substituted and stale items and a simulated write failure. |
 
 [Core results](results/blood-host/0.112/core.log) cover 290 tests per Blood 0.0.26 runner, 17 helper tests and the public C interface. Two copy-size advisories remain for the login worker and its keys. The [standalone host](results/blood-host/0.112/linkage.txt) uses system WebKit. The [detached checks](results/blood-host/0.112/detached.log) used synthetic data. They do not establish foreground interaction, provisioned Data Protection access, saving from live sites, persistent storage or passkey support.
+
+## 0.113 verification
+
+Artery Blood 0.113.0 (build 98) fixes two cases we reproduced before the change. An account choice could start an offline sign-in after a page changed its URL twice and came back. Resetting either practice form left a pending check valid. Artery now [counts URL changes](../native/events.blood) before combining page notifications. The counter starts on demand for an extension grant or login action. It stores no addresses. The [temporary form check](../native/login_choice.blood) also listens for reset, submit, page hide and history traversal until the choice expires or is consumed.
+
+| Windowless check | Result |
+| --- | --- |
+| [Account choices](../tests/detached_logins.blood.in) | Returning to the same URL in the original document canceled queued approval, save, update and removal. Title and text edits left a fresh choice usable. |
+| [WebKit history](../tests/detached_webkit.blood.in) | Following an in-page entry and going back expired the pending Studio choice. The loopback server received one page request for the entire trip. |
+| [Practice forms](../tests/detached_practice.blood.in) and [test provider](../tests/detached_provider.blood.in) | Both offline practice forms accepted a fresh check after each cancellation. A reset also invalidated the pending provider action without navigating. |
+| [Command menu](../core/palette_levels_tests.blood) | The [unavailable row](results/blood-host/0.113/unavailable.png) stayed in place. On the original eligible tab and site, [Refresh Demo Login](results/blood-host/0.113/refresh.png) preserved the query, selection and focus. Return on refresh requested no fill. A separate action still requires [site and form validation](../native/practice.blood). |
+
+[Both Blood 0.0.26 runners](results/blood-host/0.113/core.log) passed 292 tests each. All 17 helper tests passed and the public C interface matched its fixture. Two existing copy-size advisories concern LoginKeys and DemoWorker. The [Apple Silicon host](results/blood-host/0.113/linkage.txt) uses system WebKit. The screenshots are offscreen Blood UI renders with synthetic state. The [detached checks](results/blood-host/0.113/detached.log) used local fixtures and sample accounts. Foreground interaction, successful refresh on a live HTTPS site, real vaults, provisioned storage and passkeys remain unverified.

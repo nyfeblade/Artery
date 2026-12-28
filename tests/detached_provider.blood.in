@@ -149,8 +149,10 @@ priv fn check_fixed_address(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
     assert probe_reader_dom(app,loop_ref,web,owner,swap) == 1
     assert provider_document(mut b) == initial && associated_number(obj,picker) == 0
     std.sys.Stdio.eprintln("PASS closing the chooser stopped field tracking, unrelated edits and late replies left a fresh choice intact")
+    let reset = "document.forms[0].reset();return 1"
     for change in [
         swap.clone(),
+        reset.clone(),
         "const f=document.forms[0],p=f.elements.password;p.remove();f.prepend(p);return 1",
         "const f=document.forms[0];f.replaceWith(f.cloneNode(true));document.forms[0].replaceWith(f);return 1",
         "const p=document.forms[0].elements.password;p.type='text';p.type='password';return 1",
@@ -158,7 +160,7 @@ priv fn check_fixed_address(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
     ] {
         let before = b.pages[0].extension_document()
         let previous = b.fill.ticket
-        let menu = change == swap
+        let menu = change == swap || change == reset
         if !menu {
             set_associated_number(obj,Apple.selector(c"arteryPopupDocument"),before)
             set_associated_number(obj,Apple.selector(c"arteryDeadline"),Apple.clock(8)+7000000000)
@@ -182,7 +184,7 @@ priv fn check_fixed_address(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
         assert provider_document(mut b) == before+1 && b.fill.ticket != previous && b.matches_fill(b.fill.ticket)
         assert b.pages[0].extension_route == route && associated_number(owner,Apple.selector(c"arteryFileDocument")) == doc
     }
-    std.sys.Stdio.eprintln("PASS five fixed-address form changes expired prior login actions and pending popup state without navigation")
+    std.sys.Stdio.eprintln("PASS form reset and five fixed-address changes expired prior login actions and pending popup state without navigation")
 }
 
 priv fn open_provider_picker(mut b:NativeWindow,query:str,command:str)

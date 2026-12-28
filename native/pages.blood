@@ -104,10 +104,11 @@ pub fn Surface.visible_address(page:Surface) -> str {
 }
 
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
+    if start && page.addon.is_some() { let _ = track_login_route(page.observer) }
     for name in ["title","URL","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
         let key = apple_string(name)
         let context = if name == "title" { Apple.selector(c"title").raw }
-            else if name == "URL" && page.addon.is_some() { Apple.selector(c"URL").raw }
+            else if name == "URL" { Apple.selector(c"URL").raw }
             else { 0u64 }
         if start { Apple.observe(page.view,page.observer,key,0,context) }
         else { Apple.unobserve(page.view,page.observer,key,context) }

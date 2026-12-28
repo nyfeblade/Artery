@@ -57,6 +57,14 @@ pub fn Palette.row(p: Palette, i: u64) -> Choice {
     if !p.actions.is_empty() { return p.action_at(i).to_owned() }
     let item = p.search.result(i).to_owned()
     if item.command == "switchExtension" { return p.search.login_tab_choice(p.search.index(i),move item) }
+    if item.command == "practiceLogin" && item.id != p.search.practice_offer {
+        if p.search.practice_offer == 0 {
+            return Choice { command:"loginUnavailable",symbol:"key.slash",title:"Demo Login unavailable",
+                detail:"The sign-in page changed" }
+        }
+        return Choice { command:"refreshPractice",id:p.search.practice_offer,symbol:"arrow.clockwise",
+            title:"Refresh Demo Login",detail:item.detail.clone(),hint:"Choice expired" }
+    }
     if p.login_refresh.previous != 0 && p.login_refresh.matches(item) {
         if p.login_refresh.ticket == 0 {
             return Choice { command:"loginUnavailable",symbol:"key.slash",
@@ -219,7 +227,7 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         s.outbox.push(Request { name,id:selected.id,value:selected.url.clone() })
         return
     }
-    if name == "refreshLogin" {
+    if name == "refreshLogin" || name == "refreshPractice" {
         s.outbox.push(Request { name,id:selected.id })
         return
     }

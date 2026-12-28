@@ -565,3 +565,73 @@ test "focus tab action retains the original page and workspace without matching 
         assert p.count() == 0
     }
 }
+
+test "demo login refresh preserves search and needs another gesture on the original site" {
+    for click in [false,true] {
+        let s = Chrome { page:true,site:"practice.expandtesting.com",practice_ticket:891,
+            url:"https://practice.expandtesting.com/login" }
+        let _ = s.session.open(false)
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"demo login" },draw_chrome,on_intent)
+        assert s.palette.row(0).command == "practiceLogin" && s.palette.row(0).id == 891
+        let total = s.palette.count()
+        assert s.project_practice_ticket(0)
+        assert s.palette.row(0).command == "loginUnavailable" && s.palette.row(0).id == 0
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.outbox.is_empty() && s.palette.visible()
+        assert s.project_practice_ticket(893)
+        let review = s.palette.row(0)
+        assert review.command == "refreshPractice" && review.detail == s.site && review.id == 893
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if click { ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent) }
+        else { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+        assert s.outbox.len() == 1 && s.outbox[0].name == "refreshPractice" && s.outbox[0].id == 893 && s.outbox[0].value.is_empty()
+        assert s.palette.visible() && scene.eph.focus == palette_id()
+        assert !s.refresh_practice_choice(891) && s.refresh_practice_choice(893) && !s.refresh_practice_choice(893)
+        assert s.palette.row(0).id == 893 && s.palette.row(0).command == "practiceLogin"
+        assert s.palette.query.value == "demo login" && s.palette.cursor() == 0 && s.palette.count() == total
+        s.outbox.clear()
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        assert s.outbox[1].name == "practiceLogin" && s.outbox[1].id == 893 && s.outbox[1].value.is_empty()
+        scene.close()
+    }
+}
+
+test "an expired demo result cannot be rebound to another site, tab, mode, query or newer click" {
+    let s = Chrome { page:true,site:"practice.expandtesting.com",practice_ticket:891,
+        url:"https://practice.expandtesting.com/login" }
+    let first = s.session.open(false)
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    s.palette.search.filter("demo login")
+    assert s.project_practice_ticket(892) && s.palette.row(0).command == "refreshPractice"
+    s.site = "the-internet.herokuapp.com"
+    assert !s.refresh_practice_choice(892) && s.project_practice_ticket(893)
+    assert s.palette.row(0).command == "loginUnavailable"
+    s.site = "practice.expandtesting.com"
+    let _ = s.session.open(false)
+    assert s.session.active != first && s.project_practice_ticket(894)
+    assert s.palette.row(0).command == "loginUnavailable" && !s.refresh_practice_choice(894)
+    s.session.active = first
+    s.private_mode = true
+    assert s.project_practice_ticket(895) && !s.refresh_practice_choice(895)
+    s.private_mode = false
+    assert s.project_practice_ticket(896)
+    s.palette.search.filter("demo")
+    assert !s.refresh_practice_choice(896)
+    for i in 0..s.palette.count() {
+        let row = s.palette.row(i)
+        assert row.command != "refreshPractice" && row.command != "practiceLogin"
+    }
+    s.palette.search.filter("demo login")
+    assert s.project_practice_ticket(897) && !s.refresh_practice_choice(896)
+    assert s.refresh_practice_choice(897) && s.outbox.is_empty()
+}
