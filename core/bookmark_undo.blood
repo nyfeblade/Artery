@@ -1,0 +1,122 @@
+namespace artery
+
+// Each position is relative to the library immediately after removal.
+// Restore strictly newest first. A different bookmark edit ends the chain.
+// These entries belong to one live window and never enter its archives.
+pub struct RemovedBookmark {
+    item:Link
+    position:u64
+    remaining:u64
+}
+
+pub fn Window.discard_bookmark_undo(mut w:Window) {
+    w.removed_bookmarks.clear()
+    w.bookmark_ticket = 0
+}
+
+priv fn Window.renew_bookmark_ticket(mut w:Window) {
+    w.bookmark_ticket = 0
+    if !w.removed_bookmarks.is_empty() {
+        w.bookmark_ticket = std.sync.next_unique_id()
+        if w.bookmark_ticket == 0 { w.bookmark_ticket = std.sync.next_unique_id() }
+    }
+}
+
+priv fn Window.restore_bookmark(mut w:Window,r:Request,mut cache:SavedRows) -> Option<str> {
+    if r.id == 0 || w.bookmark_ticket != r.id || !r.value.is_empty() || w.removed_bookmarks.is_empty() { return .None }
+    let count = w.library.saved.len()
+    let last = w.removed_bookmarks[w.removed_bookmarks.len()-1]
+    if last.remaining != count || last.position > count || count >= saved_limit() ||
+        link_index(w.library.saved,last.item.url).is_some() { return .None }
+    let entry = w.removed_bookmarks.pop() catch { std.NotFound { .. } => { return .None } }
+    let at = entry.position
+    let url = entry.item.url.clone()
+    w.library.saved.push(move entry.item)
+    let i = count
+    while i > at {
+        w.library.saved.swap(i,i-1)
+        i -= 1
+    }
+    if cache.revision != 0 && cache.revision == w.saved_revision && cache.rows.len() == count {
+        cache.rows.push(link_choice(w.library.saved[at],2))
+        i = count
+        while i > count-at {
+            cache.rows.swap(i,i-1)
+            i -= 1
+        }
+    } else { cache = SavedRows {} }
+    .Some(move url)
+}
+
+priv fn Window.remove_bookmark(mut w:Window,r:Request,mut cache:SavedRows) -> bool {
+    if r.id == 0 || r.id != w.saved_revision || r.value.is_empty() { return false }
+    let .Some(at) = link_index(w.library.saved,r.value) else { return false }
+    let count = w.library.saved.len()
+    let .Some(item) = w.library.saved.try_remove(at) else { return false }
+    if w.removed_bookmarks.len() >= 25 { let _ = w.removed_bookmarks.try_remove(0) }
+    w.removed_bookmarks.push(RemovedBookmark { item:move item,position:at,remaining:count-1 })
+    let pos = count-1-at
+    if count > 256 && cache.revision == r.id && cache.rows.len() == count && cache.rows[pos].url == r.value {
+        let _ = cache.rows.try_remove(pos)
+    } else { cache = SavedRows {} }
+    true
+}
+
+// Restoring changes the command list. Removing the only page in a
+// matching folder also drops a folder result. Follow a neighboring page
+// by URL before falling back to a position in the refreshed list.
+priv fn Search.adjacent_bookmark(search:Search,url:str) -> str {
+    let i = search.cursor
+    if i >= search.order.len() || search.result(i).source != 2 || search.result(i).url != url { return "" }
+    if i+1 < search.order.len() && search.result(i+1).source == 2 { return search.result(i+1).url.clone() }
+    if i > 0 && search.result(i-1).source == 2 { return search.result(i-1).url.clone() }
+    ""
+}
+
+pub fn Chrome.can_edit_bookmark(s:Chrome) -> bool {
+    if s.private_mode || s.sign_in || s.little { return false }
+    if !(s.palette.panel is .Search) { return true }
+    let scope = s.palette.search.scope
+    s.palette.actions.is_empty() && (scope == 0 || scope == 2)
+}
+
+// Removing through Actions returns to the same picker. The text field,
+// selection and parent folders stay live even when its last result goes away.
+pub fn Window.edit_bookmark(mut w:Window,mut s:Chrome,r:Request) -> bool {
+    if !s.can_edit_bookmark() { return false }
+    let open = s.palette.panel is .Search
+    let scope = s.palette.search.scope
+    let neighbor = if open && r.name == "unsave" { s.palette.search.adjacent_bookmark(r.value) } else { "" }
+    let cache = if open { std.mem.replace(mut s.palette.search.saved,SavedRows {}) }
+        else { std.mem.replace(mut s.saved_cache,SavedRows {}) }
+    let restored:Option<str> = if r.name == "restoreBookmark" { w.restore_bookmark(r,mut cache) } else { .None }
+    if restored.is_none() && (r.name != "unsave" || !w.remove_bookmark(r,mut cache)) {
+        if open { s.palette.search.saved = move cache } else { s.saved_cache = move cache }
+        return false
+    }
+    w.reset_bookmark_index()
+    w.renew_bookmark_ticket()
+    if !cache.rows.is_empty() { cache.revision = w.bookmark_revision() }
+    s.saved_cache = move cache
+    s.bookmark_ticket = w.bookmark_ticket
+    if open {
+        let cursor = s.palette.search.cursor
+        let folder = s.palette.search.folder.clone()
+        let query = s.palette.query.value.clone()
+        let next = w.search_at(mut s,scope,folder,query)
+        if !next.order.is_empty() {
+            next.cursor = std.num.min(cursor,next.order.len()-1)
+            let url = restored ?? neighbor
+            if !url.is_empty() {
+                for i in 0..next.order.len() {
+                    let row = next.result(i)
+                    if row.source == 2 && row.url == url { next.cursor = i; break }
+                }
+            }
+        }
+        s.palette.search = move next
+        s.palette.reveal = true
+        s.palette.bookmark_feedback = w.bookmark_ticket != 0
+    }
+    true
+}

@@ -62,6 +62,11 @@ pub fn Palette.ascend(mut p: Palette) -> bool {
         if p.search.scope == 20 || (p.search.scope == 21 && parent.scope != 20 && parent.scope != 22) {
             p.search.filing_tab = TabFiling {}
         }
+        // Removing a folder's most recent page can move the folder in
+        // its parent's newest-first list. Follow its stored path on Back.
+        let child = if p.search.scope == 2 && parent.scope == 2 && p.search.folder != parent.folder {
+            p.search.folder.clone()
+        } else { "" }
         p.search.scope = parent.scope
         p.search.folder = move parent.folder
         if !parent.actions.is_empty() && !p.parents.is_empty() {
@@ -74,13 +79,19 @@ pub fn Palette.ascend(mut p: Palette) -> bool {
             return true
         }
         p.search.filter(p.query.value)
+        if !child.is_empty() {
+            for i in 0..p.count() {
+                let row = p.search.result(i)
+                if row.source == 9 && row.folder == child { p.search.cursor = i; return true }
+            }
+        }
     } else {
         // An action search never edits the underlying result set.
         p.actions.clear()
         p.action_order.clear()
         p.action_cursor = 0
     }
-    p.select(parent.cursor)
+    if p.count() != 0 { p.select(std.num.min(parent.cursor,p.count()-1)) }
     true
 }
 

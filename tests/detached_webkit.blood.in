@@ -282,6 +282,18 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     b.act(Request { name:"bookmark",id:opened })
     assert std.hot.with_box<Window,bool>(b.handle) { model => model.library.saved.is_empty() }
     std.sys.Stdio.eprintln("PASS bookmark button saved and removed the new page and ignored a stale pin click")
+    let undo = std.hot.with_box<Window,u64>(b.handle) { model => model.bookmark_ticket }
+    assert undo != 0 && b.notice_kind == 6
+    b.library_dirty = false
+    b.act(Request { name:"restoreBookmark",id:undo })
+    assert b.library_dirty && b.notice == "Bookmark restored" && b.active == opened
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.library.saved.len() == 1 && model.library.saved[0].url == "$base/pin-next" && model.bookmark_ticket == 0
+    }
+    b.library_dirty = false
+    b.act(Request { name:"restoreBookmark",id:undo })
+    assert !b.library_dirty && b.pages[pin_i].view.raw == pinned.raw && b.active == opened
+    std.sys.Stdio.eprintln("PASS bookmark undo restored the active page once without changing tabs or reloading either page")
     assert b.prepare_submission("search terms",false).is_some() && b.active == opened
     assert b.prepare_submission("$base/pin-home",true).is_some() && b.active == opened+1
     std.sys.Stdio.eprintln("PASS typed navigation from a pin selected one regular tab and preserved the live pin")
@@ -2129,6 +2141,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_save_pressure(profiles)
             check_copy_recovery(profiles)
             check_bookmark_writes(profiles)
+            check_bookmark_undo(profiles)
             check_popups(app,loop_ref,local)
             check_sleep_history(app,loop_ref,local)
             check_sleep(app,loop_ref,local)

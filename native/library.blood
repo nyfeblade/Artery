@@ -18,46 +18,71 @@ pub fn NativeWindow.move_bookmark(mut b:NativeWindow,r:Request) needs { Apple } 
     b.notice_kind = 1
 }
 
-pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) needs { Apple } {
-    if b.temporary { return }
-    if command != "forget" && (b.books.phase is .Approved || b.books.phase is .Writing) {
+pub fn NativeWindow.edit_bookmark(mut b:NativeWindow,r:Request) needs { Apple } {
+    if b.temporary || r.id == 0 { return }
+    if b.books.phase is .Approved || b.books.phase is .Writing {
         b.notify("Finishing bookmark changes")
         return
     }
-    let toggle = command == "bookmark"
-    let saved = command != "forget"
-    let url = value.clone()
-    let title = ""
-    if toggle {
-        let .Some(i) = b.index(b.active) else { return }
-        let page = b.pages[i]
-        if !page.committed || page.provisional || page.failed { return }
-        url = page.address.clone()
-        title = page.caption()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        w.edit_bookmark(mut d.state,r)
     }
-    if !restorable_address(url) { return }
-    let w = std.hot.box_take<Window>(b.handle)
-    let message = ""
-    if saved {
-        if link_index(w.library.saved,url) is .Some(i) {
-            let _ = w.library.saved.try_remove(i)
-            message = "Bookmark removed"
-        } else if toggle && w.library.bookmark(Link { url:move url,title:move title }) {
-            message = "Bookmarked"
+    if changed { d.scene.invalidate() }
+    std.hot.box_put(b.slot,move d)
+    if !changed { b.notify("Bookmarks changed. Reopen Bookmarks and try again."); return }
+    b.library_dirty = true
+    b.library_menu_dirty = true
+    let removed = r.name == "unsave"
+    b.notify(if removed { "Bookmark removed" } else { "Bookmark restored" })
+    b.notice_kind = if removed { 6 } else { 1 }
+    if removed { b.until = Apple.clock(8)+5000000000 }
+}
+
+pub fn NativeWindow.change_library(mut b:NativeWindow,command:str,value:str) needs { Apple } {
+    if b.temporary { return }
+    if command == "forget" {
+        if !restorable_address(value) { return }
+        let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+            let .Some(i) = link_index(w.library.history,value) else { return false }
+            let _ = w.library.history.try_remove(i)
+            true
         }
-        if !message.is_empty() { w.invalidate_bookmarks(); b.library_menu_dirty = true }
-    } else if link_index(w.library.history,url) is .Some(i) {
-        let _ = w.library.history.try_remove(i)
-        b.clear_wake_states()
-        message = "Visit removed"
+        if changed {
+            b.clear_wake_states()
+            b.library_dirty = true
+            b.notify("Visit removed")
+            b.notice_kind = 1
+            b.until = Apple.clock(8)+1600000000
+        }
+        return
     }
+    if command != "bookmark" { return }
+    if b.books.phase is .Approved || b.books.phase is .Writing {
+        b.notify("Finishing bookmark changes")
+        return
+    }
+    let .Some(i) = b.index(b.active) else { return }
+    let page = b.pages[i]
+    if !page.committed || page.provisional || page.failed || !restorable_address(page.address) { return }
+    let url = page.address.clone()
+    let w = std.hot.box_take<Window>(b.handle)
+    if link_index(w.library.saved,url).is_some() {
+        let id = w.bookmark_revision()
+        std.hot.box_put(b.handle,move w)
+        b.edit_bookmark(Request { name:"unsave",id,value:move url })
+        return
+    }
+    let saved = w.library.bookmark(Link { url:move url,title:page.caption() })
+    if saved { w.invalidate_bookmarks() }
     std.hot.box_put(b.handle,move w)
-    if !message.is_empty() {
+    if saved {
         b.library_dirty = true
-        b.notice = move message
+        b.library_menu_dirty = true
+        b.notify("Bookmarked")
         b.notice_kind = 1
         b.until = Apple.clock(8)+1600000000
-    } else if toggle { b.warning = "Couldn’t save this page" }
+    } else { b.warning = "Couldn’t save this page" }
 }
 
 // Return always chooses Cancel, including when a command was invoked with Return.

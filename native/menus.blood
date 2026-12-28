@@ -94,6 +94,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { library:true,title:"Profiles…",command:"profiles" },
         Shortcut { library:true,title:"Toggle Bookmark",command:"bookmark",key:"d" },
         Shortcut { library:true,title:"Show Bookmarks",command:"saved",key:"b",mods:1572864 },
+        Shortcut { library:true,title:"Restore Removed Bookmark",command:"restoreBookmark" },
         Shortcut { library:true,title:"Recently Closed Tabs",command:"showClosed" },
         Shortcut { library:true,title:"Show History",command:"history",key:"y" },
         Shortcut { library:true,title:"Import Bookmarks…",command:"importBookmarks" },
@@ -193,6 +194,9 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
     }
     if command_window() is .Some(window) {
         if window.raw == b.window.raw {
+            let ticket = std.hot.with_box<Window,u64>(b.handle) { w => w.bookmark_ticket }
+            b.menu_bookmark_ticket = if ticket != 0 && !b.temporary && !b.books.busy &&
+                (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_bookmark() }) { ticket } else { 0 }
             let granted = b.has_extension()
             let count = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.session.tabs.len() }
             if Apple.hidden(b.menus.tabs_item) != (count < 2) { Apple.hide(b.menus.tabs_item,count < 2) }
@@ -209,7 +213,7 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 }
                 if b.keys[i].library {
                     let item = Apple.menu_entry(b.menus.library,position)
-                    let hide = b.temporary || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)
+                    let hide = b.temporary || (cmd == "restoreBookmark" && b.menu_bookmark_ticket == 0) || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     if cmd == "pauseHistory" {
                         let state = if b.pause_history { 1i64 } else { 0i64 }

@@ -52,6 +52,7 @@ pub struct SavedRows {
 
 pub struct Search {
     folders:bool = false
+    bookmark_ticket:u64 = 0
     can_file_tabs:bool = false
     filing_tab:TabFiling = TabFiling {}
     group:GroupSelection = GroupSelection {}
@@ -461,6 +462,13 @@ pub fn Window.prepare_index(mut w: Window) {
 }
 
 pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
+    w.search_at(mut s,scope,"","")
+}
+
+// Rebuild an edited picker directly at its current path. Building the
+// root first could allocate thousands of folder rows only to discard them.
+fn Window.search_at(mut w:Window,mut s:Chrome,scope:u64,folder:str,input:str) -> Search {
+    s.bookmark_ticket = if s.private_mode || s.sign_in || s.little { 0 } else { w.bookmark_ticket }
     let saved = move s.saved_cache
     s.saved_cache = SavedRows {}
     if s.private_mode {
@@ -477,6 +485,8 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
         w.saved_index = []
     }
     let search = build_indexed_search(s,w.library,w.can_reopen(),scope,move saved,w.parked_spaces,w.closed,w.space_id,w.space_name)
+    search.folder = folder.clone()
+    search.filter(input)
     search.group.revision = w.tabs_revision
     search.group.space = w.space_id
     move search
@@ -485,7 +495,9 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
     // Private windows have only their original Main workspace.
     let space = if s.private_mode { 1u64 } else { 0u64 }
-    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],space,"")
+    let search = build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],space,"")
+    search.filter("")
+    move search
 }
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>,
@@ -882,6 +894,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if !lib.saved.is_empty() {
             search.command(Choice { title:"Export Bookmarks…",command:"exportBookmarks",symbol:"square.and.arrow.up" },"backup favorites saved pages html")
         }
+        if s.bookmark_ticket != 0 && !s.sign_in && !s.little {
+            search.bookmark_ticket = s.bookmark_ticket
+            search.command(Choice { title:"Restore Removed Bookmark",command:"restoreBookmark",symbol:"arrow.uturn.backward",
+                id:s.bookmark_ticket },"undo remove bookmark deleted bookmark")
+        }
         if lib.can_undo_import() {
             search.command(Choice { title:"Undo Last Bookmark Import…",command:"undoBookmarks",symbol:"arrow.uturn.backward" },"remove imported saved pages")
         }
@@ -920,6 +937,5 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.can_move_tab(s.session.active,false) {
         search.command(Choice { title:"Move Tab Down",command:"moveTabDown",id:s.session.active,symbol:"arrow.down" },"reorder tab later right")
     }
-    search.filter("")
     move search
 }

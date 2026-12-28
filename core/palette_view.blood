@@ -120,7 +120,12 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             let parent = p.search.result(p.search.cursor)
             v.text_box("target",parent.title,.Fill,.Fixed(16.0),muted)
         } else {
-            v.text("count","$at / $total",muted)
+            let undo = p.search.bookmark_ticket
+            if undo != 0 && (p.search.scope == 2 || (p.search.scope == 0 && p.bookmark_feedback)) {
+                v.text("undoBookmark","Undo removal",strong)
+                v.on_click(pick(.RestoreBookmark { ticket:undo }))
+                v.describe_click_label("Restore removed bookmark")
+            } else { v.text("count","$at / $total",muted) }
             if total > 6 {
                 v.system_symbol("previous","chevron.up",18.0,10.0,2,.Color(t.tone(0.68)))
                 v.on_click(pick(.Step { next:false }))
@@ -150,6 +155,8 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 else if selected.command == "fileTab" || selected.command == "groupTabs" { "Move" }
                 else if selected.command == "chooseGroup" { "Continue" }
                 else if selected.command == "renameFolder" { "Rename" }
+                else if selected.command == "unsave" { "Remove" }
+                else if selected.command == "restoreBookmark" { "Restore" }
                 else if selected.command == "fileBookmark" { "Choose folder" }
                 else if selected.command == "moveBookmark" { "Move" }
                 else if selected.command == "openProfile" { "Switch" }
@@ -233,6 +240,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }
                         else if p.search.scope == 19 { "Choose a shorter path with a name at each level" }
+                        else if p.search.scope == 2 && p.query.value.is_empty() && !p.search.folder.is_empty() { "No bookmarks left in this folder" }
                         else if p.search.scope == 2 && p.query.value.is_empty() { "Press ⌘D on a page to bookmark it" }
                         else if p.search.scope == 2 { "No matching bookmarks" }
                         else if p.search.scope == 17 || p.search.scope == 18 {

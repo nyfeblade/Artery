@@ -1,14 +1,15 @@
 namespace artery
 
 // Informational, complete, download and warning. Leave the whole page
-// interactive except for the buttons on actionable errors.
+// interactive outside the buttons for recovery or undo.
 pub fn draw_notice(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let blocker = s.notice_kind == 5
     let retry = s.notice_kind == 4 || blocker
     let danger = s.notice_kind == 3 || retry
+    let undo = s.notice_kind == 6 && !s.private_mode && s.bookmark_ticket != 0
     let symbol = match s.notice_kind {
-        1 => "checkmark.circle.fill", 2 => "arrow.down.circle.fill",
+        1 => "checkmark.circle.fill", 6 => "bookmark.slash", 2 => "arrow.down.circle.fill",
         3 | 4 | 5 => "exclamationmark.circle.fill", _ => "info.circle"
     }
     let overlay = v.style(ui.Style { overlay:true,blocks_input:false })
@@ -23,11 +24,19 @@ pub fn draw_notice(mut v: ui.View<Intent>, s: Chrome) {
     let width = std.num.min(if retry { 288.0 } else { 330.0 },v.measure_text(s.status,font)+2.0)
     let inset = ui.Insets { left:page_left(t.layout).to_f32(),bottom:28.0 }
     v.col("notice",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.End,style:overlay,pad:inset }) { mut v =>
-        let pad = ui.Insets { left:14.0,right:if danger { 6.0 } else { 16.0 },top:6.0,bottom:6.0 }
+        let pad = ui.Insets { left:14.0,right:if danger || undo { 6.0 } else { 16.0 },top:6.0,bottom:6.0 }
         v.row("card",ui.Box { w:.Hug,h:.Hug,min_h:40.0,pad,gap:8.0,align:.Center,style:card }) { mut v =>
             v.system_symbol("glyph",symbol,18.0,15.0,1,.Color(if danger { blood_red(1.0) } else { t.ink() }))
             v.text_box("message",s.status,.Fixed(width),.Hug,style)
             v.describe_live_polite()
+            if undo {
+                let button = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(0.07)),hover_bg:.Some(t.tone(0.13)) })
+                v.row("undoBookmark",ui.Box { w:.Fixed(56.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:button }) { mut v =>
+                    v.text("label","Undo",style)
+                }
+                v.on_click(.Action { name:"restoreBookmark",id:s.bookmark_ticket })
+                v.describe_click_label("Restore removed bookmark")
+            }
             if retry {
                 let button = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(0.07)),hover_bg:.Some(t.tone(0.13)) })
                 v.row("retry",ui.Box { w:.Fixed(54.0),h:.Fixed(28.0),align:.Center,justify:.Center,style:button }) { mut v =>

@@ -1,4 +1,4 @@
-# Artery Blood 0.101.0 for macOS
+# Artery Blood 0.102.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -50,6 +50,14 @@ Click **Bookmarks** or press **⌥⌘B**. Open a folder with Return. Escape retu
 - **Queue a project.** Select a folder and press **⇧⌘Return** or choose **Queue Folder**. Artery adds background tabs for its pages and subfolders, skipping matching addresses already open in the current workspace. Your current tab stays active. Select a queued tab to load it. Type `queued` in **⌘K** to see waiting tabs.
 
 Queue Folder is available for folders of up to 100 saved pages including subfolders. For larger collections, open a smaller subfolder or queue individual pages. Folders belong to bookmarks and disappear when the last page leaves. The existing library supports up to 32 levels and 1,024 UTF-8 bytes per folder path. A slash in an imported name remains part of that name. Select that folder directly to file a page there. Moving an imported bookmark keeps it in its [import batch](#move-bookmarks) for undo.
+
+## Restore a removed bookmark
+
+In **Bookmarks** (⌥⌘B), select a page, press **⌘K** and choose **Remove Bookmark**. Artery keeps the current query and folder open. If a neighboring bookmark matches, it becomes the selection. Click **Undo removal** to bring the page back and select it. You can undo even after removing the last page in a folder. **⌘Z** still edits the search text.
+
+On a page, remove the bookmark with **⌘D** or the bookmark button. Click **Undo** in the five-second notice. After the notice fades, choose **Library → Restore Removed Bookmark** or search for **Restore Removed Bookmark** in **⌘K**. Restoring puts the title, exact address, folder, original position and import membership back without loading the page. Repeat to recover earlier removals, newest first.
+
+Up to 25 consecutive removals stay in memory in that regular window. Saving another bookmark, moving one, applying an import or undoing an import starts a new sequence. Closing the window, clearing history or clearing visits for a site in the sequence discards it. The existing [Undo Last Bookmark Import](#move-bookmarks) command is separate and survives restart.
 
 ## Browser profiles
 
@@ -565,6 +573,23 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.102 verification
+
+Artery Blood 0.102.0 (build 87) adds [bookmark undo](#restore-a-removed-bookmark). Every removal checks its library revision, and every restore requires the current window’s single-use ticket. A matching large index loses or gains just the affected row. When a folder moves in the list after a deletion, Escape returns to that folder by path. If it disappears, the selection stays within the remaining results.
+
+The [fixture](../tests/checkpoint_input.blood.in) uses 100 tabs and 10,000 imported bookmarks. It opens Bookmarks, steps down one row, presses Return to enter that folder, opens Actions, filters to Remove Bookmark, presses Return, clicks Undo removal and presses Escape. It checks the selected URL, folder, keyboard focus and parent position, then compares the library with the original JSON. With 10,000 distinct paths, the selected folder becomes empty on every removal.
+
+Run `scripts/bench-checkpoint.sh --folders`. Each cell is **median / p95 / maximum in ms** using nearest ranks. Every interval includes a Blood UI layout pass. Removal begins at Return in the filtered action list. Undo begins at pointer down. Both include native command handling and updating the UI model. Opening Actions and typing its filter are outside those intervals.
+
+| Folders | Open list | Enter folder | Remove | Undo | Back |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 40 | 0.403 / 0.677 / 1.556 | 0.170 / 0.310 / 1.399 | 0.471 / 0.689 / 2.830 | 0.465 / 0.725 / 1.014 | 0.334 / 0.494 / 1.270 |
+| 10,000 | 0.913 / 1.169 / 1.916 | 0.318 / 0.473 / 1.863 | 0.449 / 0.668 / 1.899 | 0.425 / 0.621 / 1.044 | 0.810 / 1.019 / 1.381 |
+
+[Raw timings](results/blood-host/0.102/folders.csv) cover five release processes on an Apple M1 Pro, macOS 27.2.1 and Blood 0.0.25. Each process tested 40 folders followed by 10,000, with five warmups and 31 recorded cycles per condition. These 155 samples per condition measure a warm picker. They exclude window presentation, physical events, file writes, VoiceOver and website loading.
+
+[Core tests](results/blood-host/0.102/core.log) cover focus after clicking Undo, search text undo, cache thresholds, repeated deletion, private and foreign requests, clearing data and folder reordering. [Detached checks](results/blood-host/0.102/detached.log) exercise the toolbar command on a local WebKit page. They restore a bookmark while the writer owns the previous deletion, compare both copies, delete another bookmark and reopen the profile with an empty undo history. The test also checks the command order used for the Library menu. Physical menu interaction remains unverified. [Host linkage](results/blood-host/0.102/linkage.txt) records the build.
 
 ## 0.101 verification
 

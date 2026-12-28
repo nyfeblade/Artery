@@ -1,0 +1,214 @@
+namespace artery
+
+priv fn remove_request(mut w:Window,at:u64) -> Request {
+    let id = w.bookmark_revision()
+    Request { name:"unsave",id,value:w.library.saved[at].url.clone() }
+}
+
+priv fn undo_request(w:Window) -> Request {
+    Request { name:"restoreBookmark",id:w.bookmark_ticket }
+}
+
+test "removing in a filtered folder keeps the query and focus, undo restores the selected deep link" {
+    let w = restore([])
+    let s = Chrome { bookmark_folders:true,session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    for i in 0..265 {
+        w.library.saved.push(Link { url:"https://journal.test/$i?view=one#résumé",title:"Paper $i",
+            folder:"Library\nデザイン",imported:true })
+    }
+    let before = std.json.encode(w.library)
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    for _ in 0..2 {
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    }
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"paper" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    assert s.palette.cursor() == 1 && s.palette.row(1).title == "Paper 263"
+    let revision = s.palette.search.saved.revision
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"remove" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "unsave"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].id == revision && s.outbox[0].name == "unsave"
+    let request = s.outbox[0].clone()
+    s.outbox.clear()
+    assert w.edit_bookmark(mut s,request) && !w.edit_bookmark(mut s,request)
+    assert s.palette.query.value == "paper" && s.palette.search.folder == "Library\nデザイン"
+    assert s.palette.count() == 264 && s.palette.cursor() == 1 && s.palette.row(1).title == "Paper 262"
+    assert s.palette.search.saved.rows.len() == 264 && s.palette.search.saved.revision != revision
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.eph.focus == palette_id()
+    let root = ui.key("window").child("palette").child("position").child("panel")
+    let .Some(undo) = scene.rect_of(root.child("footer").child("undoBookmark")) else { assert false; return }
+    let .Some(back) = scene.rect_of(root.child("footer").child("return")) else { assert false; return }
+    let .Some(panel) = scene.rect_of(root) else { assert false; return }
+    assert undo.w > 0.0 && back.x+back.w <= panel.x+panel.w
+    let x = undo.x+undo.w/2.0
+    let y = undo.y+undo.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "restoreBookmark" && s.outbox[0].id == w.bookmark_ticket
+    let restore_item = s.outbox[0].clone()
+    s.outbox.clear()
+    assert w.edit_bookmark(mut s,restore_item) && !w.edit_bookmark(mut s,restore_item)
+    assert s.palette.row(1).url == request.value && s.palette.cursor() == 1 && s.palette.count() == 265
+    assert s.palette.search.saved.rows[1].url == request.value && s.palette.search.saved.revision == w.saved_revision
+    assert std.json.encode(w.library) == before && w.library.plan_removal().rows.len() == 265
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(root.child("footer").child("undoBookmark")).is_none()
+    assert scene.eph.focus == palette_id()
+    scene.input_with(mut s,.Key { key:.Char { ch:'z' },mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    assert s.palette.query.value.is_empty() && s.outbox.is_empty() && w.library.saved.len() == 265
+    scene.close()
+}
+
+test "deleting the only matching folder entry selects the next page even if folder rows disappear" {
+    let w = Window {}
+    let s = Chrome { bookmark_folders:true }
+    for i in 0..3 {
+        w.library.saved.push(Link { url:"https://docs.test/$i",title:"Guide $i",folder:"Guide $i" })
+    }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    s.palette.query.set("guide")
+    s.palette.search.filter("guide")
+    assert s.palette.count() == 6 && s.palette.row(3).title == "Guide 2"
+    s.palette.select(3)
+    let req = remove_request(mut w,2)
+    assert w.edit_bookmark(mut s,req)
+    assert s.palette.count() == 4 && s.palette.cursor() == 2 && s.palette.row(2).url == "https://docs.test/1"
+    let undo = undo_request(w)
+    assert w.edit_bookmark(mut s,undo)
+    assert s.palette.count() == 6 && s.palette.cursor() == 3 && s.palette.row(3).url == req.value
+}
+
+test "back follows the folder after its newest bookmark is removed and clamps after the last one" {
+    let w = Window {}
+    let s = Chrome { bookmark_folders:true }
+    for i in 0..3 {
+        w.library.saved.push(Link { title:"Note $i",url:"https://notes.test/$i",folder:if i == 1 { "B" } else { "A" } })
+    }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    assert s.palette.row(0).folder == "A"
+    s.palette.descend_to(2,"","A")
+    let newest = remove_request(mut w,2)
+    assert w.edit_bookmark(mut s,newest) && s.palette.count() == 1
+    assert s.palette.ascend() && s.palette.cursor() == 1 && s.palette.row(1).folder == "A"
+    s.palette.descend_to(2,"","A")
+    let oldest = remove_request(mut w,0)
+    assert w.edit_bookmark(mut s,oldest) && s.palette.count() == 0
+    assert s.palette.ascend() && s.palette.cursor() == 0 && s.palette.row(0).folder == "B"
+}
+
+test "undo on an empty library works from the notice and command search with single use tickets" {
+    let w = restore([])
+    let s = Chrome { bookmark_folders:true,page:true,session:w.session.clone() }
+    w.library.saved.push(Link { title:"Weekly",url:"https://work.test/calendar?invite=private" })
+    let del = remove_request(mut w,0)
+    assert w.edit_bookmark(mut s,del) && w.library.saved.is_empty()
+    let token = w.bookmark_ticket
+    assert token != 0 && w.saved_revision == 0
+    let search = w.open_search(mut s,0)
+    search.filter("restore removed bookmark")
+    assert search.result(0).command == "restoreBookmark" && search.result(0).id == token
+    assert search.result(0).url.is_empty() && search.result(0).detail.is_empty()
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    s.notice_kind = 6
+    s.status = "Bookmark removed"
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = ui.key("window").child("notice").child("card").child("undoBookmark")
+    let .Some(undo) = scene.rect_of(key) else { assert false; return }
+    assert undo.w >= 44.0 && undo.h >= 28.0
+    let x = undo.x+undo.w/2.0
+    let y = undo.y+undo.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].id == token
+    let action = s.outbox[0].clone()
+    assert w.edit_bookmark(mut s,action)
+    assert w.library.saved[0].url == del.value && w.bookmark_ticket == 0
+    assert !w.edit_bookmark(mut s,del) && !w.edit_bookmark(mut s,action)
+    scene.close()
+}
+
+test "bookmark removal and restore reject stale, private, malformed and cross profile requests" {
+    let w = Window {}
+    let other = Window {}
+    let s = Chrome { bookmark_folders:true }
+    let second = Chrome { bookmark_folders:true }
+    for i in 0..2 {
+        let link = Link { url:"https://site.test/$i",title:"Note $i" }
+        w.library.saved.push(link.clone())
+        other.library.saved.push(move link)
+    }
+    let del = remove_request(mut w,0)
+    let remote = remove_request(mut other,0)
+    assert !w.edit_bookmark(mut s,remote) && !other.edit_bookmark(mut second,del)
+    assert w.edit_bookmark(mut s,del) && other.edit_bookmark(mut second,remote)
+    let undo = undo_request(w)
+    assert !other.edit_bookmark(mut second,undo)
+    assert !w.edit_bookmark(mut s,Request { name:"restoreBookmark",id:undo.id,value:"https://unsafe.test" })
+    assert !w.edit_bookmark(mut s,Request { name:"restoreBookmark" })
+    let private_state = Chrome { private_mode:true,bookmark_ticket:undo.id }
+    let hidden = w.open_search(mut private_state,0)
+    assert hidden.bookmark_ticket == 0 && private_state.bookmark_ticket == 0
+    for row in hidden.rows { assert row.command != "restoreBookmark" }
+    assert !w.edit_bookmark(mut private_state,undo)
+    assert w.library.saved.len() == 1 && other.library.saved.len() == 1
+    assert w.library.bookmark(Link { url:del.value.clone(),title:"Replacement" })
+    w.invalidate_bookmarks()
+    assert !w.edit_bookmark(mut s,undo) && !w.edit_bookmark(mut s,del)
+    assert w.library.saved[1].title == "Replacement"
+    let remove = remove_request(mut w,0)
+    assert w.edit_bookmark(mut s,remove)
+    let old = undo_request(w)
+    assert w.clear_hosts(["other.test"]) && w.bookmark_ticket == old.id
+    assert w.clear_hosts(["site.test"]) && !w.edit_bookmark(mut s,old)
+    other.clear_visits()
+    assert other.bookmark_ticket == 0 && other.removed_bookmarks.is_empty()
+}
+
+test "repeated removals unwind in order across the cache threshold and expire old undo tickets" {
+    let w = Window {}
+    let s = Chrome { bookmark_folders:true }
+    for i in 0..258 { w.library.saved.push(Link { title:"$i",url:"https://docs.test/$i" }) }
+    let before = std.json.encode(w.library)
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,2) }
+    let stale = Request { name:"restoreBookmark" }
+    for index in [0u64,256u64,118u64,13u64] {
+        let req = remove_request(mut w,index)
+        assert w.edit_bookmark(mut s,req)
+        if index == 0 { stale = undo_request(w) }
+        assert s.palette.count() == w.library.saved.len()
+    }
+    assert s.palette.search.saved.rows.is_empty()
+    for _ in 0..4 {
+        assert !w.edit_bookmark(mut s,stale)
+        let undo = undo_request(w)
+        assert w.edit_bookmark(mut s,undo)
+        assert s.palette.count() == w.library.saved.len()
+        assert s.palette.row(s.palette.cursor()).url == w.library.saved[w.library.saved.len()-1-s.palette.cursor()].url
+    }
+    assert std.json.encode(w.library) == before && s.palette.search.saved.rows.len() == 258
+    s.close_palette()
+    for _ in 0..26 {
+        let req = remove_request(mut w,0)
+        assert w.edit_bookmark(mut s,req)
+    }
+    assert w.removed_bookmarks.len() == 25
+    for _ in 0..25 {
+        let undo = undo_request(w)
+        assert w.edit_bookmark(mut s,undo)
+    }
+    assert w.bookmark_ticket == 0 && w.library.saved.len() == 257 && w.library.saved[0].title == "1"
+}

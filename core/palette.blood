@@ -11,6 +11,7 @@ pub enum PickerEvent {
     Click { position: u64 }
     More
     FileBookmark
+    RestoreBookmark { ticket:u64 }
     ToggleMatches
     GroupDestination
     Quick { destination: TabDestination }
@@ -27,6 +28,7 @@ pub struct Palette {
     files: Downloads = Downloads {}
     books: BookmarkPreview = BookmarkPreview {}
     site_message: str = ""
+    bookmark_feedback:bool = false
     control: u64 = 7
     key_focus: bool = false
     query: ui.TextField = ui.TextField {}
@@ -146,7 +148,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
             p.actions.push(Choice { title:"Move to Folder…",symbol:"folder",command:"fileBookmark",
                 detail:if item.folder.is_empty() { "Bookmarks" } else { folder_label(item.folder) } })
         }
-        p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", url:item.url.clone() })
+        p.actions.push(Choice { title:"Remove Bookmark", symbol:"bookmark.slash", command:"unsave", id:p.search.saved.revision, url:item.url.clone() })
     } else if item.source == 3 {
         p.actions.push(Choice { title:"Remove from History", symbol:"trash", command:"forget", url:item.url.clone() })
     }
@@ -202,6 +204,12 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         return
     }
     if name == "fileBookmark" { s.palette.file_bookmark(); return }
+    if name == "unsave" && s.bookmark_folders {
+        if s.private_mode || selected.id == 0 || selected.id != s.palette.search.saved.revision { return }
+        s.palette.close_actions()
+        s.outbox.push(Request { name,id:selected.id,value:move selected.url })
+        return
+    }
     if selected.source == 9 {
         if s.private_mode || !s.palette.search.folders { return }
         if name == "enterFolder" {
@@ -255,10 +263,16 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .More => s.palette.more()
         .FileBookmark => s.palette.file_bookmark()
+        .RestoreBookmark { ticket } => {
+            if ticket != 0 && ticket == s.palette.search.bookmark_ticket && !s.private_mode {
+                s.outbox.push(Request { name:"restoreBookmark",id:ticket })
+            }
+        }
         .ToggleMatches => s.palette.search.toggle_group(true)
         .GroupDestination => s.group_destination()
         .Type { edit } => {
             if s.palette.query.apply_change(edit) is .Changed {
+                if s.palette.actions.is_empty() { s.palette.bookmark_feedback = false }
                 if !s.palette.actions.is_empty() { s.palette.filter_actions() }
                 else {
                     if s.palette.search.scope == 6 && !s.palette.search.rows.is_empty() { s.palette.site_message = "" }

@@ -172,6 +172,8 @@ Version 0.100.0 [measures a warm command and tab switch during autosave](blood-h
 
 Version 0.101.0 [measures the first ⌘K query after import, restore and filing](blood-host.md#0101-verification). A folder move refreshes one matching bookmark row and retires older commands. The windowless comparison covers 100 tabs, 512 visits and 10,000 bookmarks through dispatch.
 
+Version 0.102.0 [restores removed bookmarks](blood-host.md#restore-a-removed-bookmark) from a notice, the picker, ⌘K or the Library menu. [Windowless checks](blood-host.md#0102-verification) cover 10,000 folders, an overlapping autosave, stale commands, private windows and keyboard focus. Physical pointer and VoiceOver checks remain open.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -214,6 +214,92 @@ priv fn bench_search(n:u64,input:std.sync.Channel<SaveJob>,output:std.sync.Chann
     finish_input(move restored)
 }
 
+// Exercise the picker down to a folder's last page. The native command
+// handler must keep the window covered, even at zero matching results.
+priv fn bench_folders(groups:u64) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    for id in 1..101 {
+        if id > 1 { assert w.session.open(false) == id }
+        assert w.session.update(id,"https://doc$id.test/notes/$id","Document $id")
+    }
+    for i in 0..10000 {
+        let group = i%groups
+        w.library.saved.push(Link { url:"https://saved.test/$i?view=1#here",title:"Paper $i",
+            folder:"Shelf $group",imported:true })
+    }
+    let expected = std.json.encode(w.library)
+    let b = input_model(move w)
+    b.covered = true
+    project_bench_tab(b)
+    for n in 0..36 {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let start = Apple.clock(8)
+        show_palette(b.slot,b.handle,2)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let root = Apple.clock(8)
+        assert d.state.palette.count() == groups && d.state.palette.row(0).command == "enterFolder"
+        d.scene.input_with(mut d.state,.Key { key:.Down },draw_chrome,on_intent)
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let opened = Apple.clock(8)
+        let count = 10000/groups
+        let folder = d.state.palette.search.folder.clone()
+        assert d.state.palette.count() == count && d.state.palette.row(0).title == "Paper 9998"
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.More },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"remove" },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.count() == 1 && d.state.palette.row(0).command == "unsave"
+        let confirm = Apple.clock(8)
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1
+        let del = d.state.outbox[0].clone()
+        d.state.outbox.clear()
+        std.hot.box_put(b.slot,move d)
+        b.act(del)
+        project_bench_tab(b)
+        let next = std.hot.box_take<Desktop>(b.slot)
+        let _ = next.scene.step_with(next.state,mut next.shell,ui.OutlineText {},draw_chrome)
+        let removed = Apple.clock(8)
+        assert b.covered && next.scene.eph.focus == palette_id() && next.state.palette.count() == count-1
+        assert next.state.palette.search.folder == folder && next.state.palette.search.saved.rows.len() == 9999
+        let panel = ui.key("window").child("palette").child("position").child("panel")
+        let .Some(undo) = next.scene.rect_of(panel.child("footer").child("undoBookmark")) else { assert false; return }
+        let x = undo.x+undo.w/2.0
+        let y = undo.y+undo.h/2.0
+        let click = Apple.clock(8)
+        next.scene.input_with(mut next.state,.Down { x,y },draw_chrome,on_intent)
+        next.scene.input_with(mut next.state,.Up { x,y },draw_chrome,on_intent)
+        assert next.state.outbox.len() == 1
+        let action = next.state.outbox[0].clone()
+        next.state.outbox.clear()
+        std.hot.box_put(b.slot,move next)
+        b.act(action)
+        project_bench_tab(b)
+        let done = std.hot.box_take<Desktop>(b.slot)
+        let _ = done.scene.step_with(done.state,mut done.shell,ui.OutlineText {},draw_chrome)
+        let restored = Apple.clock(8)
+        assert b.covered && done.scene.eph.focus == palette_id() && done.state.palette.count() == count
+        assert done.state.palette.search.folder == folder && done.state.palette.row(0).url == del.value
+        done.scene.input_with(mut done.state,.Key { key:.Escape },draw_chrome,on_intent)
+        let _ = done.scene.step_with(done.state,mut done.shell,ui.OutlineText {},draw_chrome)
+        let back = Apple.clock(8)
+        assert done.state.palette.count() == groups && done.state.palette.cursor() == 1
+        assert done.state.palette.row(1).folder == folder
+        done.state.close_palette()
+        std.hot.box_put(b.slot,move done)
+        if n >= 5 {
+            std.sys.Stdio.eprintln("$groups $n ${root-start} ${opened-root} ${removed-confirm} ${restored-click} ${back-restored}")
+        }
+    }
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.removed_bookmarks.is_empty() && std.json.encode(model.library) == expected
+    }
+    finish_input(move b)
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let mode = std.sys.Env.arg(0) ?? ""
     provide { std.Unsafe } {
@@ -225,7 +311,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let results = std.sync.Channel.new<SaveJob>(1)
             scope {
                 let writer = fork { write_loop(requests,results) }
-                if mode == "--search" {
+                if mode == "--folders" {
+                    std.sys.Stdio.eprintln("folders sample root_ns enter_ns remove_ns undo_ns back_ns")
+                    bench_folders(40)
+                    bench_folders(10000)
+                } else if mode == "--search" {
                     std.sys.Stdio.eprintln("operation sample setup_ns open_ns first_key_ns remaining_ns total_ns")
                     for n in 0..13 { bench_search(n,requests,results) }
                 } else {

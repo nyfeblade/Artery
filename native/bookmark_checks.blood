@@ -23,6 +23,24 @@ priv fn book_event(b:NativeWindow,event:BookmarkEvent) {
     std.hot.box_put(b.slot,move d)
 }
 
+// Library items include hidden entries. Resolve the command in installation
+// order so adding a profile or restore action never opens the wrong sheet.
+fn library_position(keys:Vec<Shortcut>,command:str) -> Option<u64> {
+    let index = 0u64
+    for key in keys {
+        if !key.library { continue }
+        if key.command == command { return .Some(index) }
+        index += 1
+    }
+    .None
+}
+
+priv fn activate_library(b:NativeWindow,command:str) needs { Apple } {
+    let .Some(index) = library_position(b.keys,command) else { assert false; return }
+    assert !Apple.hidden(Apple.menu_entry(b.menus.library,index))
+    Apple.activate(b.menus.library,index)
+}
+
 priv fn has_book_action(b:NativeWindow,command:str) -> bool {
     std.hot.with_box<Desktop,bool>(b.slot) { d =>
         for row in d.state.palette.search.rows { if row.command == command { return true } }
@@ -89,7 +107,8 @@ priv fn Trial.check_import(mut t:Trial,mut b:NativeWindow,mut p:Profile,private_
         }
         4 => {
             if !(b.books.phase is .Review) || p.pending { return }
-            b.change_library("unsave","$base/seed")
+            let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.bookmark_revision() }
+            b.edit_bookmark(Request { name:"unsave",id,value:"$base/seed" })
             b.change_library("bookmark","")
             book_event(b,.Apply)
         }
@@ -204,7 +223,7 @@ priv fn Trial.check_undo(mut t:Trial,mut b:NativeWindow,p:Profile) needs { Apple
         2 => {
             if !(b.books.phase is .Idle) { return }
             assert b.has_import
-            Apple.activate(b.menus.library,5)
+            activate_library(b,"undoBookmarks")
         }
         3 => {
             if !(b.books.phase is .Review) { return }
@@ -277,7 +296,7 @@ priv fn Trial.check_scale(mut t:Trial,mut b:NativeWindow,p:Profile)
     let folder = p.folder
     match t.stage {
         0 => {
-            Apple.activate(b.menus.library,3)
+            activate_library(b,"importBookmarks")
         }
         1 | 3 => {
             let .Some(panel) = b.books.picker else { return }
@@ -286,7 +305,7 @@ priv fn Trial.check_scale(mut t:Trial,mut b:NativeWindow,p:Profile)
         }
         2 => {
             if !idle || Apple.sheet(b.window).is_some() { return }
-            Apple.activate(b.menus.library,4)
+            activate_library(b,"exportBookmarks")
         }
         4 => {
             if !idle || Apple.sheet(b.window).is_some() { return }

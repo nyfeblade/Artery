@@ -418,7 +418,7 @@ priv fn check_bookmark_writes(root:str)
         assert model.library.saved[7].folder == "Changed\nFolder"
         assert p.links.primary.data == std.bytes.of_str(std.json.encode(model.library))
     }
-    b.change_library("unsave","https://notes.test/8?open=1#end")
+    b.edit_bookmark(Request { name:"unsave",id:latest,value:"https://notes.test/8?open=1#end" })
     assert b.library_dirty
     let _ = p.checkpoint(mut b,now+1500000000,false,input,output)
     let _ = p.checkpoint(mut b,now+1900000000,false,input,output)
@@ -479,4 +479,83 @@ priv fn check_bookmark_writes(root:str)
     std.sys.Stdio.eprintln("PASS filing one bookmark refreshed its search row and retired the previous revision during a pending save")
     std.sys.Stdio.eprintln("PASS bookmark reuse stopped on an outside edit and retried with a full snapshot before clearing one site")
     std.sys.Stdio.eprintln("PASS bookmark reuse matched full JSON and kept a pending move, deletion, history clear, import and undo across restart")
+}
+
+// The worker owns an older removal while the user undoes it. Both files
+// must eventually contain the restored entry, in its exact original place.
+priv fn check_bookmark_undo(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let keys = shortcuts()
+    let position = 0u64
+    for key in keys {
+        if key.library {
+            assert library_position(keys,key.command) is .Some(index) && index == position
+            position += 1
+        }
+    }
+    assert library_position(keys,"restoreBookmark").is_some() && library_position(keys,"unsave").is_none()
+    let path = "$root/bookmark_undo"
+    let w = restore([])
+    let p = open_profile(path,mut w)
+    assert p.fd >= 0 && !p.links.primary.exists
+    for i in 0..257 {
+        w.library.saved.push(Link { title:"Résumé $i",url:"https://book.test/$i?q=one#here",folder:"Art\n紙",imported:true })
+    }
+    let expected = std.bytes.of_str(std.json.encode(w.library))
+    let id = w.bookmark_revision()
+    let b = detached_model(std.hot.box_new(move w),false)
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let now = Apple.clock(8)
+    let del = Request { name:"unsave",id,value:"https://book.test/135?q=one#here" }
+    b.act(del)
+    assert b.library_dirty
+    let undo = std.hot.with_box<Window,u64>(b.handle) { model => model.bookmark_ticket }
+    let _ = p.checkpoint(mut b,now,false,input,output)
+    let _ = p.checkpoint(mut b,now+400000000,false,input,output)
+    assert undo != 0 && p.pending && input.len() == 1
+    let action = Request { name:"restoreBookmark",id:undo }
+    let private_window = detached_model(std.hot.box_new(restore([])),true)
+    private_window.act(action)
+    assert !private_window.library_dirty
+    close_model(move private_window)
+    for phase in [BookPhase.Approved,BookPhase.Writing] {
+        b.books.phase = phase
+        b.act(action)
+        assert !b.library_dirty
+    }
+    b.books.phase = .Idle
+    b.act(action)
+    assert b.library_dirty && std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.bookmark_ticket == 0 && std.bytes.of_str(std.json.encode(model.library)) == expected
+    }
+    let _ = p.checkpoint(mut b,now+500000000,false,input,output)
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    let _ = p.checkpoint(mut b,now+600000000,false,input,output)
+    assert !p.pending && p.links.dirty && p.links.bookmarks.count == 256 && p.links.primary.data != expected
+    let _ = p.checkpoint(mut b,now+900000000,false,input,output)
+    assert !p.links.dirty && p.links.bookmarks.count == 257
+    assert p.links.primary.data == expected && p.links.mirror.data == expected
+    b.act(del)
+    b.act(action)
+    assert !b.library_dirty
+    let current = std.hot.with_box<Window,u64>(b.handle) { model => model.saved_revision }
+    b.act(Request { name:"unsave",id:current,value:"https://book.test/12?q=one#here" })
+    assert b.library_dirty && std.hot.with_box<Window,bool>(b.handle) { model => model.bookmark_ticket != 0 }
+    let _ = p.checkpoint(mut b,now+1000000000,true,input,output)
+    assert p.fd < 0 && p.warning.is_empty()
+    std.sync.Channel.close(output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move b)
+    let check = restore([])
+    let again = open_profile(path,mut check)
+    assert again.fd >= 0 && !again.needs_save() && again.links.primary.data == again.links.mirror.data
+    assert check.library.saved.len() == 256 && check.library.saved[134].url == del.value
+    assert check.library.saved[134].imported && check.library.saved[134].folder == "Art\n紙"
+    assert link_index(check.library.saved,"https://book.test/12?q=one#here").is_none()
+    assert check.removed_bookmarks.is_empty() && check.bookmark_ticket == 0
+    assert Archive.release(again.fd) == 0
+    std.sys.Stdio.eprintln("PASS bookmark undo survived a pending removal, rejected stale actions and saved both copies without persisting deleted links")
 }
