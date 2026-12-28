@@ -127,6 +127,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
         }
         return
     }
+    if p.search.library_action(item) is .Some(action) { p.actions.push(move action) }
     if item.source == 5 || p.search.web {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
@@ -180,6 +181,7 @@ pub fn palette_id() -> ui.Id {
 }
 
 pub fn Chrome.close_palette(mut s: Chrome) {
+    s.library_tab = .None
     s.extension_tabs.clear()
     s.tab_history.clear()
     if !s.private_mode && !s.palette.search.saved.rows.is_empty() {
@@ -248,6 +250,7 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         s.palette.open_destination(if name == "renameTabFolder" { 21 } else { 20 },"")
         return
     }
+    if name == "switchOpenTab" { s.pick_library_tab(selected,mut cmds); return }
     if name == "renameBookmark" {
         if s.can_name_bookmark() { s.palette.begin_rename() }
         return
@@ -389,6 +392,7 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
 
 pub fn show_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
+    d.state.library_tab = .None
     if scope >= 16 && scope <= 18 {
         if !d.state.has_profiles() { std.hot.box_put(slot,move d); return }
         d.state.profile_picker(scope)

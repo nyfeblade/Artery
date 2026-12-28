@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.115.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.116.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -215,6 +215,8 @@ This alpha limits requests to the main frame of a foreground HTTPS or local deve
 Press **⌘K**, type `example.com/docs` and press **Return** to open it in the current tab. The first result shows the destination with HTTPS added. Artery also accepts explicit HTTP and HTTPS links and local addresses such as `localhost:8080`. To keep the current page, press **⌘Return** on the URL. **⌥Return** opens an eligible result beside the page you’re reading.
 
 In **All**, typed URLs appear above matching tabs, bookmarks and visits. Use ↑ and ↓ to choose another result. Tab and Shift-Tab cycle categories. Press **⌘K** on a result for actions such as Pin Tab, Copy URL and Remove from History. Escape backs out one level. Clicking outside dismisses the palette.
+
+Already have a saved page or history result open? In Artery Blood, press **⌘K** on that result and choose [Switch to Open Tab](docs/blood-host.md#switch-to-an-open-page). Artery checks for an exact address match in this workspace and prefers a live tab.
 
 In Artery Blood, select a saved page in **⌥⌘B** or **⌘K**, press **⌘K** and choose [Rename Bookmark…](docs/blood-host.md#rename-a-bookmark). Type a name and press Return. Your search stays open.
 

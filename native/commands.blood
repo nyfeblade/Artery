@@ -647,6 +647,22 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         show_palette(b.slot,b.handle,scope)
         return
     }
+    if cmd == "switchOpenTab" {
+        if b.library_target(r) {
+            tab_change(mut b,"select",r.id)
+            b.overlay(false)
+        } else {
+            // Discard any input buffered for a stale document. A delayed
+            // request must not dismiss another picker opened in the meantime.
+            Apple.associate(b.window,Apple.selector(c"arteryPaletteBatch"),.None,1)
+            let closed = std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.palette.visible() }
+            if b.covered && closed {
+                b.uncover(true)
+                b.notify("Tab changed. Choose it again.")
+            }
+        }
+        return
+    }
     if cmd == "resumeAddressDraft" {
         let resumed = b.resume_address(r.id)
         if b.covered { b.uncover(resumed) }
@@ -961,7 +977,7 @@ priv fn files_tabs(cmd:str) -> bool {
 }
 
 priv fn switches_tab(cmd:str) -> bool {
-    cmd == "select" || cmd == "selectSpaceTab" || cmd == "new" || cmd == "next" || cmd == "previous"
+    cmd == "select" || cmd == "switchOpenTab" || cmd == "selectSpaceTab" || cmd == "new" || cmd == "next" || cmd == "previous"
 }
 
 // Selection and a shortcut can arrive in one poll. Project any pending

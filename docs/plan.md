@@ -200,6 +200,8 @@ Version 0.114.0 improves [multilingual command search](blood-host.md#search-in-d
 
 Version 0.115.0 adds [Rename Bookmark](blood-host.md#rename-a-bookmark) to the actions for a saved page. [Windowless checks](blood-host.md#0115-verification) cover canceling, stale edits, a restart and HTML exchange with 10,000 bookmarks. Verify native focus, text composition and VoiceOver with permission.
 
+Version 0.116.0 adds [Switch to Open Tab](blood-host.md#switch-to-an-open-page) for bookmarks and history. [Windowless checks](blood-host.md#0116-verification) cover live and waiting tabs, exact URL matching, stale requests, duplicate addresses and profile isolation. Verify physical key timing and VoiceOver with permission.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -124,10 +124,13 @@ priv fn NativeWindow.tab_result(b:NativeWindow) -> (u64,u64) {
         let p = d.state.palette
         if !(p.panel is .Search) || p.search.scope == 12 || p.cursor() >= p.count() { return (0,0) }
         let row = p.row(p.cursor())
-        let local = row.command == "select" && row.workspace == 0
+        let library = row.command == "switchOpenTab" && row.live.ticket != 0 && !b.temporary &&
+            d.state.accepts_library_tab() && d.state.person == b.person
+        let local = (row.command == "select" || library) && row.workspace == 0
         let other = row.command == "selectSpaceTab" && row.workspace != 0 &&
             !b.temporary && !d.state.private_mode && !d.state.sign_in
         if (local || other) && !row.url.is_empty() && b.index(row.id) is .Some(i) && row.url == b.pages[i].address {
+            if library && row.live.ticket != b.pages[i].live.ticket { return (0,0) }
             (row.id,row.workspace)
         } else { (0,0) }
     }
@@ -166,7 +169,7 @@ pub fn NativeWindow.palette_choice(b:NativeWindow) needs { Apple } {
 pub fn palette_handoff(items:Vec<Request>,highlighted:u64,active:u64,space:u64) -> bool {
     if highlighted == 0 || highlighted != active || items.len() != 2 ||
         items[0].name != "restoreFocus" || items[1].id != active { return false }
-    if space == 0 { return items[1].name == "select" }
+    if space == 0 { return items[1].name == "select" || items[1].name == "switchOpenTab" }
     items[1].name == "selectSpaceTab" && items[1].value == "$space"
 }
 

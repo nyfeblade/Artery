@@ -433,7 +433,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == ads and name == "pin-external":
             data = b"<!doctype html><title>ready-pin-external</title>"
         elif stage == "queued" and host == origin:
-            data = EDITOR if name in ("source", "pin-editor", "folder-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
+            data = EDITOR if name in ("source", "pin-editor", "folder-editor", "library-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
             if stage == "popup-start" and host == origin:
                 data = b"""<!doctype html><title>ready-popup-start</title>
@@ -728,6 +728,8 @@ def main():
     expected[("queued", "site", "little-attachment")] = 1
     expected[("queued", "site", "pin-editor")] = 1
     expected[("queued", "site", "folder-editor")] = 1
+    expected[("queued", "site", "library-editor")] = 1
+    expected[("queued", "site", "library-cold")] = 1
     expected[("queued", "target", "pin-external")] = 1
     expected[("queued", "site", "selected")] = 1
     expected[("queued", "site", "restore")] = 1
@@ -777,6 +779,7 @@ def main():
     print("PASS each popup and opener loaded once per flow without retries or form submissions")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
+    print("PASS bookmark and history switches reused one editor request and only selected the cold tab once")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")
     print("PASS Little Artery fetched each preview once, with no reload on adoption or extra requests on dismissal")
     print("PASS auto Side Trip fetched the pin and external page once each, no stale or duplicate requests")

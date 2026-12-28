@@ -1,0 +1,139 @@
+namespace artery
+
+priv fn library_picker(mut w:Window,mut s:Chrome,scope:u64,query:str) {
+    s.close_palette()
+    s.session = w.session.clone()
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,scope) }
+    s.palette.query.set(query)
+    s.palette.search.filter(query)
+}
+
+priv fn has_library_switch(p:Palette) -> bool {
+    for action in p.actions { if action.command == "switchOpenTab" { return true } }
+    false
+}
+
+test "a renamed bookmark offers the most recent exact live tab even behind a cold duplicate" {
+    let w = restore([])
+    let url = "https://notes.test/paper?id=42#figure"
+    for i in 0..270 {
+        w.library.saved.push(Link { title:"Page $i",url:"https://archive.test/$i" })
+    }
+    w.library.saved.push(Link { title:"Atlas",url:url.clone(),folder:"Lab\nRead" })
+    let live = Map.new<u64,LiveTab>()
+    let links = [url.clone(),url.clone(),url.clone(),"https://notes.test/paper?id=41#figure",
+        "https://notes.test/paper?id=42#summary",url.clone()]
+    for address in links {
+        let id = w.session.open(true)
+        assert w.session.update(id,address,"Article")
+        if id != 7 { live.insert(id,LiveTab { ticket:id+50 }) }
+    }
+    let s = Chrome { live_tabs:.Some(move live),recent:[2,4,3,5,6,7],bookmark_folders:true,page:true }
+    library_picker(mut w,mut s,2,"atlas")
+    assert s.palette.count() == 1 && s.palette.row(0).command == "visit" && s.palette.search.saved.rows.len() == 271
+    s.palette.more()
+    let action = s.palette.row(0)
+    assert action.command == "switchOpenTab" && action.id == 3 && action.live.ticket == 53
+    assert action.detail == "notes.test/paper" && action.hint.is_empty()
+    s.palette.query.set("existing")
+    s.palette.filter_actions()
+    assert s.palette.count() == 1 && s.palette.row(0).id == 3
+    assert !s.palette.quick_action(.NewTab)
+    assert s.palette.ascend() && s.palette.query.value == "atlas"
+    assert s.palette.row(0).title == "Atlas" && s.palette.row(0).command == "visit"
+    for destination in [TabDestination.NewTab,TabDestination.Background,TabDestination.Beside] {
+        assert s.palette.quick_action(destination)
+        let selected = s.palette.row(s.palette.cursor())
+        assert selected.url == url && selected.command == (match destination {
+            .NewTab => "visit", .Background => "queueLink", .Beside => "pairURL"
+        })
+        s.palette.close_actions()
+    }
+    library_picker(mut w,mut s,0,"atlas")
+    assert s.palette.row(0).source == 2
+    s.palette.more()
+    assert s.palette.row(0).command == "switchOpenTab" && s.palette.row(0).id == 3
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+    let r = s.outbox[1].clone()
+    assert r.name == "switchOpenTab" && r.id == 3 && !r.value.contains("notes") && !r.value.contains("#")
+    assert s.take_library_tab(Request { name:r.name.clone(),id:r.id,value:"invalid" }).is_none()
+    let .Some(choice) = s.take_library_tab(r) else { assert false; return }
+    assert s.take_library_tab(r).is_none() && w.matches_library_tab(choice)
+    w.invalidate_bookmarks()
+    assert !w.matches_library_tab(choice)
+}
+
+test "library switching respects exact URL, drifted pins, active tab and workspace boundaries" {
+    let w = restore([])
+    let url = "https://studio.test/doc"
+    let other = "https://studio.test/doc#next"
+    assert w.library.record(Link { url:url.clone(),title:"Specimen" })
+    let s = Chrome { live_tabs:.Some(Map.new<u64,LiveTab>()) }
+    assert w.session.update(1,url,"Home")
+    let pin = w.session.open(true)
+    assert w.session.update(pin,url,"Pinned")
+    w.session.pin(pin)
+    assert w.session.update(pin,other,"Drifted")
+    let elsewhere = w.session.open(true)
+    assert w.session.update(elsewhere,url,"Parked")
+    assert w.create_space("Work") == 2 && w.switch_space(1) && w.move_tab_to_space(elsewhere,2)
+    library_picker(mut w,mut s,3,"specimen")
+    s.palette.more()
+    assert !has_library_switch(s.palette)
+    assert w.session.update(pin,url,"Pinned")
+    library_picker(mut w,mut s,3,"specimen")
+    s.palette.more()
+    assert s.palette.row(0).id == pin && s.palette.row(0).hint == "Loads on selection"
+    let live = Map.new<u64,LiveTab>()
+    live.insert(pin,LiveTab { ticket:9 })
+    s.live_tabs = .Some(move live)
+    library_picker(mut w,mut s,3,"specimen")
+    s.palette.more()
+    assert s.palette.row(0).id == pin && s.palette.row(0).hint == "Pinned"
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2
+    let r = s.outbox[1].clone()
+    let .Some(choice) = s.take_library_tab(r) else { assert false; return }
+    assert w.matches_library_tab(choice)
+    assert w.switch_space(2) && !w.matches_library_tab(choice)
+    assert w.switch_space(1) && w.matches_library_tab(choice)
+    assert w.session.update(pin,other,"Drifted") && !w.matches_library_tab(choice)
+    assert w.session.update(pin,url,"Pinned") && w.matches_library_tab(choice)
+    w.library.history.clear()
+    assert !w.matches_library_tab(choice)
+}
+
+test "library switch is isolated to regular local pickers and expires on context changes" {
+    let w = restore([])
+    let url = "https://archive.test/doc"
+    w.library.saved.push(Link { title:"Atlas",url:url.clone() })
+    let id = w.session.open(true)
+    assert w.session.update(id,url,"Sample")
+    for mode in 0..7 {
+        let s = Chrome { live_tabs:.Some(Map.new<u64,LiveTab>()),private_mode:mode == 0,
+            sign_in:mode == 1,little:mode == 2 }
+        if mode == 3 { s.recovery = 1 }
+        if mode == 4 { s.live_tabs = .None }
+        if mode == 5 { s.person = 0 }
+        library_picker(mut w,mut s,2,"atlas")
+        s.palette.more()
+        assert has_library_switch(s.palette) == (mode == 6)
+    }
+    for mode in 0..4 {
+        let s = Chrome { live_tabs:.Some(Map.new<u64,LiveTab>()) }
+        library_picker(mut w,mut s,2,"atlas")
+        s.palette.more()
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert s.outbox.len() == 2
+        let r = s.outbox[1].clone()
+        if mode == 0 { s.person = 2 }
+        if mode == 1 { s.private_mode = true }
+        if mode == 2 { s.session.active = id }
+        if mode == 3 { s.close_palette() }
+        assert s.take_library_tab(r).is_none() && s.library_tab.is_none()
+    }
+}

@@ -1,4 +1,4 @@
-# Artery Blood 0.115.0 for macOS
+# Artery Blood 0.116.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -177,6 +177,16 @@ Press **⌘K** and type part of a tab title or site. If two tabs have the same n
 With the field empty, press **Tab** to browse tabs in every workspace in this window. The initial **All** list keeps its usual local shortcuts. For a tab in another workspace, press **⌘K** again to switch or copy its full URL. The address used for matching omits the query and fragment. Copy URL includes both. Switch first to change, close or pair the tab.
 
 Filtering runs locally and leaves sleeping pages alone. Artery checks both the workspace and tab before switching. If the tab moved or closed, you stay where you are. Private and sign-in windows cannot search regular workspaces.
+
+## Switch to an open page
+
+Select a bookmark or history result in **⌘K**, **Bookmarks** or **History**. Press **⌘K** again or click **Actions**. If another tab has the exact address in this workspace, **Switch to Open Tab** appears first. Press Return to go there. Pressing Return on the original result still opens it as usual.
+
+- Artery compares the full address, including the query and fragment. A pin matches the page it shows today. The address label omits query and fragment as usual.
+- With duplicates, Artery prefers a live page and uses recent tab order to break ties. **Loads on selection** means that choosing the tab will wake it or start its first load.
+- If the destination closes, changes address or loses its live view, the action expires. Open Actions again to see current options.
+
+[Live pin](results/blood-host/0.116/live.png) · [Waiting tab](results/blood-host/0.116/waiting.png)
 
 ## Find a closed tab
 
@@ -2162,3 +2172,24 @@ Artery Blood 0.115.0 (build 100) adds [Rename Bookmark](#rename-a-bookmark). The
 - [Editor tests](../core/bookmark_rename_tests.blood) exercise selected text, keyboard input, canceling, a pointer save, filtered results, private and temporary contexts, delayed commands, hidden URL parameters and the 512-byte boundary.
 - [371 detached checks](results/blood-host/0.115/detached.log) include a synthetic profile with 10,000 bookmarks. A title containing Japanese text, angle brackets, quotes and an ampersand survived reopening the profile and an HTML round trip. The original link retained both query parameters and its fragment. The profile retained the nested folder and membership in the last import.
 - [Executable details](results/blood-host/0.115/linkage.txt) record the Apple Silicon binary and system frameworks. Both screenshots above use the headless Blood renderer. Physical keyboard, mouse, input method and VoiceOver checks still need an approved session.
+
+## 0.116 verification
+
+Artery Blood 0.116.0 (build 101) adds [Switch to Open Tab](#switch-to-an-open-page). [Blood](../core/library_tab.blood) checks only the local tab rows when opening Actions. The selected address stays with the window. The command carries a tab ID and a one-use ticket. The [native host](../native/library_tab.blood) checks the profile, workspace, source and target again and compares the current WebKit URL for a live page.
+
+- [Core checks](results/blood-host/0.116/core.log) passed with Blood 0.0.26, 306 tests on each runner, 17 Python helpers, the public C interface comparison and compiled WebKit blocking rules. Two existing lint advisories concern login struct sizes.
+- [Action tests](../core/library_tab_tests.blood) cover a cached library, duplicate targets, exact queries and fragments, active and parked tabs, redirected pins, deleted visits, stale requests, profile boundaries, private windows, Escape and the existing new tab, background and split shortcuts.
+- [375 detached checks](results/blood-host/0.116/detached.log) include a [WebKit editor](../tests/detached_keys.blood.in) reached through a bookmark and then history. The [loopback server](../tests/detached_webkit.py) counted one request to the editor and one to the selected waiting page. The draft, text selection and scroll position survived. A changed fragment, replaced view ticket, temporary session or profile change prevented the switch and discarded buffered keys.
+- [Executable details](results/blood-host/0.116/linkage.txt) list the Apple Silicon binary and system frameworks. The screenshots use the headless Blood renderer at 720 × 440 points. The detached responder verifies the requested focus and pending input. Physical keyboard timing, VoiceOver output and perceived latency need a separate approved session.
+
+### Library action timing
+
+Run `scripts/bench-checkpoint.sh --library-switch` to repeat this [offscreen benchmark](../tests/checkpoint_input.blood.in). It opens ⌘K with 100 tab records (24 pins), 10,000 bookmarks and 512 visits, inserts one complete query, opens Actions and presses Return. All [183 trials](results/blood-host/0.116/library-switch.csv) produced the expected request. The first trial took 2.617 ms including initial bookmark indexing.
+
+| Destination | Actions median | Total median | Total p95 | Total worst |
+| --- | ---: | ---: | ---: | ---: |
+| Live tab | 0.106 ms | 0.804 ms | 0.934 ms | 1.114 ms |
+| Waiting tab | 0.106 ms | 0.804 ms | 0.954 ms | 1.012 ms |
+| No other tab | 0.103 ms | 0.804 ms | 0.875 ms | 0.941 ms |
+
+The table uses trials 1–60 for each destination and nearest-rank p95. Actions includes building the menu and advancing the Blood scene. Total runs from opening ⌘K through creation of the outgoing request. These numbers exclude hardware input, WebKit, network and display time.

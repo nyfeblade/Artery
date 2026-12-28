@@ -1,0 +1,75 @@
+namespace artery
+
+// The index starts with closed entries and then local tabs in recent order.
+// Check this range only when Actions opens, never per bookmark or keystroke.
+// A live document beats a queued or sleeping duplicate. A pin matches its
+// current document, even if the saved home points somewhere else.
+fn Search.library_action(q:Search,item:Choice) -> Option<Choice> {
+    if q.library_owner == 0 || q.queue_from == 0 || q.group.space == 0 ||
+        (item.source != 2 && item.source != 3) || item.url.is_empty() { return .None }
+    let found = q.group.end
+    for i in q.closed_count..q.group.end {
+        let row = q.rows[i]
+        if row.source != 1 || row.workspace != 0 || row.id == q.queue_from || row.url != item.url { continue }
+        if row.live.ticket != 0 { found = i; break }
+        if found == q.group.end { found = i }
+    }
+    if found == q.group.end { return .None }
+    let tab = q.rows[found]
+    let hint = if tab.live.ticket == 0 { "Loads on selection" } else if tab.pinned { "Pinned" } else { "" }
+    .Some(Choice { title:"Switch to Open Tab",symbol:"square.on.square",command:"switchOpenTab",
+        id:tab.id,url:tab.url.clone(),live:tab.live,detail:search_detail(tab.url),hint })
+}
+
+// Keep the exact address local to this window. Only an opaque, one-shot
+// ticket and the selected tab ID leave the picker through the command queue.
+pub struct LibraryTab {
+    ticket:u64
+    person:u64
+    space:u64
+    from_tab:u64
+    target:u64
+    address:str
+    live:u64
+    revision:u64
+    bookmark:u64
+}
+
+fn Chrome.accepts_library_tab(s:Chrome) -> bool {
+    !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 && s.live_tabs.is_some() && s.person != 0
+}
+
+fn Chrome.pick_library_tab(mut s:Chrome,row:Choice,mut cmds:ui.Cmds<Intent>) {
+    let q = s.palette.search
+    if !s.accepts_library_tab() || s.person != q.library_owner || s.session.active != q.queue_from ||
+        s.palette.actions.is_empty() || q.cursor >= q.order.len() { return }
+    let item = q.result(q.cursor)
+    if (item.source != 2 && item.source != 3) || item.url != row.url || row.id == 0 || row.id == q.queue_from { return }
+    let bookmark = if item.source == 2 { q.saved.revision } else { 0u64 }
+    if item.source == 2 && bookmark == 0 { return }
+    let ticket = std.sync.next_unique_id()
+    if ticket == 0 { ticket = std.sync.next_unique_id() }
+    let selected = LibraryTab { ticket,person:s.person,space:q.group.space,from_tab:q.queue_from,
+        target:row.id,address:row.url.clone(),live:row.live.ticket,revision:q.group.revision,bookmark }
+    palette_dismiss(mut s,mut cmds)
+    s.library_tab = .Some(move selected)
+    s.outbox.push(Request { name:"switchOpenTab",id:row.id,value:"$ticket" })
+}
+
+fn Chrome.take_library_tab(mut s:Chrome,r:Request) -> Option<LibraryTab> {
+    if s.palette.visible() || r.name != "switchOpenTab" { return .None }
+    let .Some(choice) = s.library_tab else { return .None }
+    if choice.target != r.id || r.value != "${choice.ticket}" { return .None }
+    let current = s.accepts_library_tab() && choice.person == s.person && choice.from_tab == s.session.active
+    let selected = std.mem.replace(mut s.library_tab,.None)
+    if current { move selected } else { .None }
+}
+
+fn Window.matches_library_tab(w:Window,choice:LibraryTab) -> bool {
+    if choice.space != w.space_id || choice.from_tab != w.session.active || choice.target == w.session.active ||
+        choice.address.is_empty() || (choice.live == 0 && choice.revision != w.tabs_revision) { return false }
+    let .Some(i) = w.session.index(choice.target) else { return false }
+    if w.session.tabs[i].url != choice.address { return false }
+    if choice.bookmark != 0 { return choice.bookmark == w.saved_revision }
+    link_index(w.library.history,choice.address).is_some()
+}

@@ -1,0 +1,20 @@
+namespace artery
+
+// A tab can navigate, sleep or be replaced between opening Actions and
+// pressing Return. Never fall back to opening or loading the saved address.
+fn NativeWindow.library_target(b:NativeWindow,r:Request) -> bool needs { Apple } {
+    let pending = std.hot.with_box_mut<Desktop,Option<LibraryTab>>(b.slot) { mut d =>
+        d.state.take_library_tab(r)
+    }
+    let .Some(choice) = pending else { return false }
+    if !b.running || !b.covered || b.temporary || b.little_only || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.person != choice.person || b.active != choice.from_tab { return false }
+    let current = std.hot.with_box<Window,bool>(b.handle) { w => w.matches_library_tab(choice) }
+    if !current { return false }
+    let .Some(i) = b.index(choice.target) else { return choice.live == 0 }
+    let page = b.pages[i]
+    if choice.live == 0 || page.live.ticket != choice.live || !page.committed || page.provisional ||
+        page.leaving || page.failed || page.addon.is_some() || page.address != choice.address { return false }
+    let .Some(actual) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(actual),65536) == choice.address
+}
