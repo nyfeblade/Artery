@@ -1,0 +1,102 @@
+namespace artery
+
+// Only this local test subclass may create a child without an NSWindow.
+// The release delegate always requires a visible, attached opener.
+@c_fn("artery_test_popup")
+pub fn detached_popup(receiver:u64,_sel:u64,web:u64,configuration:u64,action:u64,_features:u64) -> u64 {
+    provide { Apple } {
+        let source = Cocoa { raw:web }
+        assert Apple.event_window(source).is_none()
+        assert !Apple.persistent(Apple.store(Apple.configuration(source)))
+        create_popup(Cocoa { raw:receiver },source,configuration,action)
+    }
+}
+
+priv fn park_opener(mut b:NativeWindow) -> u64 needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    assert w.create_space("Notes") == 2
+    let id = w.session.active
+    std.hot.box_put(b.handle,move w)
+    b.active = id
+    id
+}
+
+priv fn check_popups(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let cls = Apple.subclass(Apple.class_named(c"ArteryBloodTarget"),c"ArteryPopupFixture",0)
+    assert Apple.add_child(cls,Apple.selector(c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:"),
+        LoadCheck.popup_imp(),c"@@:@@@@")
+    Apple.register(cls)
+    for early in [true,false] {
+        let w = restore([])
+        let b = detached_model(std.hot.box_new(move w),early)
+        b.target = cls
+        // Allow a scripted click only in this disposable loopback fixture.
+        Apple.auto_open(Apple.preferences(b.config),true)
+        let i = b.make_view(1,Rect { x:0.0,y:0.0,w:600.0,h:400.0 })
+        let view = b.pages[i].view
+        let observer = b.pages[i].observer
+        read_fixture(app,loop_ref,view,base,"popup-start")
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+        // Model a check already in flight for a page whose popup is
+        // delivered before we process the clean reply.
+        let sweep = 0u64
+        if !early {
+            b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.open(false) }
+            sweep = b.prepare_sleep(Apple.clock(8))
+            assert sweep != 0
+            send_detached_checks(b,sweep)
+        }
+        assert probe_reader_dom(app,loop_ref,view,observer,"document.getElementById('connect').click(); return 1;") == 1
+        let deadline = Apple.clock(8)+5000000000
+        let key = Apple.selector(c"arteryChild")
+        while Apple.attached(observer,key).is_none() && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        let .Some(child) = Apple.attached(observer,key) else { assert false; return }
+        assert Apple.event_window(child).is_none()
+        assert Apple.store(Apple.configuration(child)).raw == Apple.store(b.config).raw
+        b.covered = true
+        let selected = if early { park_opener(mut b) } else { b.active }
+        if !early {
+            assert associated_number(observer,Apple.selector(c"arterySleepDone")) == sweep
+            assert associated_number(observer,Apple.selector(c"arterySleepResult")) == 1
+            let .Some(outcome) = b.poll_sleep(Apple.clock(8)) else { assert false; return }
+            assert outcome.slept == 0 && outcome.other == 1 && b.dormant.rows.is_empty()
+        }
+        assert b.sleepable_count() == 0
+        b.receive_pages()
+        assert b.pages.len() == 2 && b.pages[1].opener == 1
+        let popup = b.pages[1].id
+        assert b.pages[1].view.raw == child.raw && b.active == selected
+
+        await_title(app,loop_ref,child,"popup-approve")
+        b.receive_pages()
+        let _ = b.pages[1].refresh(b.handle)
+        if !early {
+            assert b.prepare_tab_close(.Others,selected,Apple.clock(8)) == 0
+            assert b.pages.len() == 2 && b.active == selected
+            selected = park_opener(mut b)
+        }
+        assert std.hot.with_box<Window,bool>(b.handle) { model =>
+            model.space_id == 2 && model.session.tabs.len() == 1 && model.session.active == selected &&
+                model.parked_spaces[0].session.index(popup).is_some()
+        }
+        assert b.sleepable_count() == 0 && b.prepare_sleep(Apple.clock(8)) == 0
+        assert probe_reader_dom(app,loop_ref,child,b.pages[1].observer,"document.getElementById('finish').click(); return 1;") == 1
+        await_title(app,loop_ref,view,"popup-complete")
+        let wait = Apple.clock(8)+4000000000
+        while b.pages.len() == 2 && Apple.clock(8) < wait { tick(loop_ref,app); b.receive_pages() }
+        assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+        assert b.active == selected && b.covered && b.sleepable_count() == 1
+        assert probe_reader_dom(app,loop_ref,view,observer,"return Number(document.body.dataset.results);") == 1
+        let expected = if early { 2u64 } else { 3u64 }
+        assert std.hot.with_box<Window,bool>(b.handle) { model =>
+            model.space_id == 2 && model.session.active == selected && model.total_tabs() == expected &&
+                model.parked_spaces[0].session.active == (if early { 1u64 } else { 2u64 }) &&
+                model.parked_spaces[0].session.index(popup).is_none() && model.closed.is_empty()
+        }
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS sign-in popups returned one cross-origin result and closed in their own workspace across both switch timings")
+    std.sys.Stdio.eprintln("PASS pending popup invalidated a clean sleep reply, survived Close Other Tabs and released its opener on completion")
+}

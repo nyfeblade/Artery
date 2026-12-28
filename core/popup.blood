@@ -1,0 +1,94 @@
+namespace artery
+
+// A new WebKit view can arrive during the event pump, before a queued
+// workspace switch is processed. Resolve its owner by stable tab ID.
+fn Window.open_popup(mut w:Window,opener:u64,foreground:bool) -> u64 {
+    if opener == 0 || w.total_tabs() >= 20000 || w.session.next >= std.u64.MAX/2 { return 0 }
+    if w.session.index(opener).is_some() {
+        w.tabs_revision += 1
+        return w.session.open(!foreground)
+    }
+    for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].session.index(opener).is_none() { continue }
+        w.sync_next_id()
+        if w.session.next >= std.u64.MAX/2 { return 0 }
+        let id = w.parked_spaces[i].session.open(true)
+        w.session.next = id+1
+        w.tabs_revision += 1
+        return id
+    }
+    0
+}
+
+// A script closing its own popup is a completed transaction. Leave
+// Cmd-Shift-T for tabs the user actually closed. Honor a split before
+// falling back to the opener, and never switch workspaces to find it.
+priv fn Window.finish_popup(mut w:Window,id:u64,opener:u64) {
+    let go_back = w.session.active == id && w.visible_split().left == 0
+    let _ = w.remove_tab(id,false)
+    if go_back { let _ = w.session.select(opener) }
+}
+
+// Remove just the popup from older layout snapshots. In particular, a
+// move between workspaces must not let Rewind resurrect a callback URL.
+priv fn prune_popup(mut history:Vec<LayoutSnapshot>,id:u64,opener:u64) {
+    let i = history.len()
+    while i > 0 {
+        i -= 1
+        if history[i].transfer.tab == id {
+            let _ = history.try_remove(i)
+            continue
+        }
+        let found = for tab in history[i].tabs { if tab.id == id { break true } } else { false }
+        if !found { continue }
+        if history[i].tabs.len() == 1 {
+            let _ = history.try_remove(i)
+            continue
+        }
+        let layout = Window {
+            session:Session { tabs:std.mem.replace(mut history[i].tabs,[]),active:history[i].active },
+            pairs:std.mem.replace(mut history[i].pairs,[]),
+            trips:std.mem.replace(mut history[i].trips,[]),
+            shelves:std.mem.replace(mut history[i].shelves,[])
+        }
+        layout.finish_popup(id,opener)
+        history[i].active = layout.session.active
+        history[i].tabs = move layout.session.tabs
+        history[i].pairs = move layout.pairs
+        history[i].trips = move layout.trips
+        history[i].shelves = move layout.shelves
+    }
+}
+
+fn Window.dismiss_popup(mut w:Window,id:u64,opener:u64) -> bool {
+    if id == 0 || opener == 0 || id == opener { return false }
+    if w.session.index(id).is_some() {
+        w.finish_popup(id,opener)
+    } else {
+        let pos = for i in 0..w.parked_spaces.len() {
+            if w.parked_spaces[i].session.index(id).is_some() { break i }
+        } else { return false }
+        // The last tab in a parked workspace needs a fresh, globally
+        // unique placeholder. Keep the visible session and its focus.
+        w.sync_next_id()
+        let parked = Window {
+            session:std.mem.replace(mut w.parked_spaces[pos].session,Session {}),
+            pairs:std.mem.replace(mut w.parked_spaces[pos].pairs,[]),
+            trips:std.mem.replace(mut w.parked_spaces[pos].trips,[]),
+            shelves:std.mem.replace(mut w.parked_spaces[pos].shelves,[])
+        }
+        parked.finish_popup(id,opener)
+        w.parked_spaces[pos].session = move parked.session
+        w.parked_spaces[pos].pairs = move parked.pairs
+        w.parked_spaces[pos].trips = move parked.trips
+        w.parked_spaces[pos].shelves = move parked.shelves
+        w.sync_next_id()
+    }
+    w.forget_image(id)
+    prune_popup(mut w.rewind_stack,id,opener)
+    for i in 0..w.parked_spaces.len() {
+        prune_popup(mut w.parked_spaces[i].rewind_stack,id,opener)
+    }
+    w.tabs_revision += 1
+    true
+}

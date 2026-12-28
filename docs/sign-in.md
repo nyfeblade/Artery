@@ -6,6 +6,12 @@
 
 Use [Use Another Account](blood-host.md#use-another-account) for a second test session. The private window starts at the same HTTPS origin in a fresh WebKit data store. It gets no login from the first window. The site can redirect or ask you to sign in. This does not import a vault, select a saved account or grant passkey access.
 
+## Popup compatibility
+
+[Artery’s popup handling](blood-host.md#sign-in-popups) applies to site sign-in flows that use a second WebKit view. The [detached fixture](../tests/detached_popup.blood.in) uses two loopback origins and disposable stores. The sample opener checks the sender and origin of a fixed completion message. The child closes through WebKit. The server counts requests to detect reloads. There are no credentials, accounts or authorization codes in this test.
+
+Only the test target substitutes the visible-window check and allows a scripted popup. The test covers a regular window model and a private one. It does not establish that a real identity provider accepts the browser, receives its cookies, approves a passkey or returns focus to the right control on screen.
+
 ## Passkeys on macOS
 
 WebKit handles website WebAuthn requests inside `WKWebView`. Keep that implementation and let the operating system present the credential chooser. Direct browser requests for arbitrary relying parties require a separate managed entitlement. Approval for this capability does not grant access to another browser’s vault. [Apple’s browser guidance](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers) · [Managed entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential)

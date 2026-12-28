@@ -1,0 +1,77 @@
+namespace artery
+
+test "popup adoption follows the opener through workspace switches and keeps IDs unique" {
+    let w = restore([])
+    let notes = w.create_space("Notes")
+    assert notes != 0
+    let selected = w.session.open(false)
+    let child = w.open_popup(1,true)
+    assert child > selected && w.space_id == notes && w.session.active == selected
+    assert w.parked_spaces[0].session.index(child).is_some() && w.parked_spaces[0].session.active == 1
+    assert w.session.open(true) > child
+    assert w.open_popup(0,true) == 0 && w.open_popup(7000,true) == 0
+    assert w.dismiss_popup(child,1) && !w.dismiss_popup(child,1)
+    assert w.space_id == notes && w.session.active == selected && w.session.valid()
+    assert w.parked_spaces[0].session.valid() && w.parked_spaces[0].session.tabs.len() == 1
+    assert w.closed.is_empty()
+}
+
+test "popup self-close preserves manual undo and returns to a live opener or split peer" {
+    let w = restore([])
+    let doc = w.session.open(true)
+    assert w.session.update(doc,"https://example.test/doc","Draft")
+    let _ = w.close(doc)
+    let extra = w.session.open(true)
+    let child = w.open_popup(1,true)
+    assert w.session.active == child
+    assert w.session.update(child,"https://auth.test/return?sample=1","Complete")
+    w.record_rewind("pin tab")
+    w.session.pin(extra)
+    assert w.dismiss_popup(child,1)
+    assert w.session.active == 1 && w.closed.len() == 1 && w.closed[0].id == doc
+    assert w.rewind(Set.new<u64>()).is_some()
+    assert w.session.index(child).is_none() && w.session.active == 1 && w.session.valid()
+    assert !w.session.tabs[0].pinned && w.session.tabs[0].id == 1
+    let pair = w.open_popup(1,true)
+    assert w.pair_with(extra)
+    assert w.dismiss_popup(pair,1)
+    assert w.session.active == extra && w.pairs.is_empty()
+    let background = w.open_popup(extra,false)
+    assert w.session.select(1) == 1
+    assert w.dismiss_popup(background,extra) && w.session.active == 1
+    assert w.reopen() != 0 && !w.can_reopen()
+}
+
+test "popup closure cleans parked reading shelves and does not revive obsolete moves" {
+    let w = restore([])
+    let child = w.open_popup(1,true)
+    assert w.session.update(child,"https://account.test/","Account")
+    let away = w.start_trip(child)
+    assert away != 0 && w.queue_trip_link(child,"https://example.test/info") != 0
+    w.record_rewind("resize panes")
+    let second = w.create_space("Second")
+    assert w.dismiss_popup(child,1)
+    assert w.parked_spaces[0].pairs.is_empty() && w.parked_spaces[0].trips.is_empty() &&
+        w.parked_spaces[0].shelves.is_empty() && w.parked_spaces[0].session.active == away
+    assert w.switch_space(1) && w.rewind(Set.new<u64>()).is_some()
+    assert w.session.index(child).is_none() && w.pairs.is_empty() && w.shelves.is_empty() && w.trips.is_empty()
+    let moved = w.open_popup(1,true)
+    assert w.move_tab_to_space(moved,second)
+    assert w.dismiss_popup(moved,1) && w.rewind_stack.is_empty()
+    assert w.switch_space(second) && w.session.valid() && w.session.index(moved).is_none()
+}
+
+test "the last popup in a parked workspace leaves a fresh empty tab" {
+    let w = restore([])
+    let child = w.open_popup(1,true)
+    let _ = w.close(1)
+    let other = w.create_space("Work")
+    let busy = w.session.open(false)
+    assert w.dismiss_popup(child,1)
+    assert w.session.active == busy && w.space_id == other
+    let placeholder = w.parked_spaces[0].session.active
+    assert placeholder > busy && w.parked_spaces[0].session.tabs.len() == 1
+    assert w.session.open(false) > placeholder && w.switch_space(1)
+    assert w.session.active == placeholder && w.session.tabs[0].url.is_empty() && w.session.valid()
+    assert !w.dismiss_popup(placeholder,0) && !w.dismiss_popup(placeholder,placeholder)
+}

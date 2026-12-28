@@ -74,6 +74,11 @@ pub fn NativeWindow.transfer_pin_home(mut b:NativeWindow,id:u64,frame:Rect) -> O
         if b.mounted_right == id { b.mounted_right = 0 }
         if outcome.detour_id != 0 {
             Apple.remove(b.pages[i].view)
+            // Existing popups still message the live WebKit document.
+            // Follow it into the detour instead of targeting the fresh pin.
+            for j in 0..b.pages.len() {
+                if b.pages[j].opener == id { b.pages[j].opener = outcome.detour_id }
+            }
             b.pages[i].id = outcome.detour_id
             b.pages[i].opener = 0
             b.pages[i].stored = false

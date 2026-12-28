@@ -1,4 +1,4 @@
-# Artery Blood 0.95.0 for macOS
+# Artery Blood 0.96.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -441,6 +441,16 @@ These Blood UI renders show example windows. The smaller linked views come from 
 
 A user-opened popup becomes a separate tab. WebKit handles the relationship between the two pages, including links that request `noopener`. Closing the new tab returns to its opener when available. Automatic popups are disabled. The [navigation policy](../native/policy.blood) checks page actions and responses. Unsupported app links leave the page in place. Top-level attachments go to the download delegate. Embedded attachments and downloads from extension tabs are blocked.
 
+### Sign-in popups
+
+You can keep working in another workspace while a sign-in tab finishes. Artery opens the popup in the workspace of the page that requested it. If the popup closes itself while you are elsewhere, Artery leaves your selection alone. If you are still in the popup, Artery returns to its split partner or to the page that opened it when available.
+
+**Sleep Inactive Tabs** and group cleanup keep both tabs live until the popup closes. The protection also covers links that open an independent tab. Choosing **Return Pin to Home** moves the original page and its popup relationship to the regular tab. Closing a tab or workspace yourself can interrupt the sign-in.
+
+When a popup closes itself, Artery keeps it out of Recently Closed and removes it from Rewind layouts. **⌘W** still gives you the usual reopen action. These rules apply to undo. The normal history, session and site data rules still apply while browsing. See the [test scope](sign-in.md#popup-compatibility).
+
+### Retry a page
+
 After a failed GET, choose **Retry** or press **⌘R** to request the failed address. When the previous page is still visible, the toolbar keeps that page’s address. A failed form POST does not get a Retry button. Return to the form to try again. If WebKit reports a process exit, Artery clears Find and offers recovery for eligible pages. There is no guarantee that a draft inside a terminated process can be recovered.
 
 ## Find on Page
@@ -545,6 +555,14 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) checks the final Apple Silicon app ZIP against a limit of 8,000,000 bytes. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The transparent wordmarks, small previews and Dock icon stay unchanged. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.96 verification
+
+Artery Blood 0.96.0 (build 81) keeps [sign-in popups](#sign-in-popups) with the page that opened them.
+
+- The [core checks](results/blood-host/0.96/core.log) cover tab ownership, selection, splits, Rewind, a reading shelf, workspace moves, the last tab in a parked workspace and simultaneous manual undo history.
+- The [windowless checks](results/blood-host/0.96/detached.log) exercise a popup in two local WebKit sessions. One switches workspaces before adoption and the other switches afterward. Each opener receives one result, keeps the same live document and becomes eligible for sleep again. A pending popup prevents a clean reply from retiring its opener. The pin test moves an opener and checks the child follows the live view.
+- [Host linkage](results/blood-host/0.96/linkage.txt) records the local binary. The [test-only delegate](../tests/detached_popup.blood.in) lets the fixture create a child without a visible parent. The production delegate still checks window attachment. Foreground focus, user gestures and external identity providers need separate verification.
 
 ## 0.95 verification
 

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.95.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.96.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -63,6 +63,8 @@ Press **⌘,** for Appearance. The [New Tab background picker](docs/blood-host.m
 Press ⌘F in the Blood build to [find text on the focused page](docs/blood-host.md#find-on-page). The search strip stays with that page in Split View. Return and Shift-Return move between matches.
 
 To try a second test account without signing out, press **⌘K** and choose [Use Another Account](docs/blood-host.md#use-another-account). Artery opens the HTTPS site’s home page in a fresh private window. You choose how to sign in there.
+
+You can switch workspaces while a [sign-in popup](docs/blood-host.md#sign-in-popups) is open. Sleep Inactive Tabs and group cleanup keep the original page and the popup live. When the popup finishes and closes itself, you stay in your current workspace.
 
 Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. Use disposable data only.
 

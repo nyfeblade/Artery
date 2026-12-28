@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -383,7 +383,33 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name in ("source", "pin-editor", "folder-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
-            if stage == "export-page":
+            if stage == "popup-start" and host == origin:
+                data = b"""<!doctype html><title>ready-popup-start</title>
+                    <button id="connect">Connect</button>
+                    <script>
+                    const other = 'http://127.0.0.1:' + location.port;
+                    let child, received = 0;
+                    document.getElementById('connect').onclick = () => {
+                        child = window.open(other + '/popup-approve');
+                    };
+                    addEventListener('message', e => {
+                        if (e.origin === other && e.source === child && e.data === 'done') {
+                            received++;
+                            document.title = 'ready-popup-complete';
+                            document.body.dataset.results = String(received);
+                        }
+                    });
+                    </script>"""
+            elif stage == "popup-approve" and host == ads:
+                data = b"""<!doctype html><title>ready-popup-approve</title>
+                    <button id="finish">Approve sample</button>
+                    <script>
+                    document.getElementById('finish').onclick = () => {
+                        opener.postMessage('done', 'http://localhost:' + location.port);
+                        window.close();
+                    };
+                    </script>"""
+            elif stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
             elif stage == "nav-3":
                 with self.server.lock:
@@ -570,6 +596,8 @@ def main():
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4
     expected[("storage-asset", "site", "data")] = 2
+    expected[("popup-start", "site", "")] = 2
+    expected[("popup-approve", "target", "")] = 2
     expected[("sleep-first", "site", "")] = 2
     expected[("sleep-article", "site", "")] = 2
     expected[("sleep-last", "site", "")] = 2
@@ -646,6 +674,7 @@ def main():
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
     print("PASS 12 script reads made four requests across two stores and two clears, six regular fetches made two requests")
     print("PASS sleeping article fetched twice total across both history traversals and wake, two visits to each neighbor")
+    print("PASS each popup and opener loaded once per flow without retries or form submissions")
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")

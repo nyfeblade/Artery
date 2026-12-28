@@ -160,6 +160,8 @@ Version 0.94.0 adds [Group Tabs](blood-host.md#group-several-tabs), reversible f
 
 Version 0.95.0 adds [same-window wake](blood-host.md#wake-a-sleeping-tab) to explicit sleep. Test changing article heights, pages with their own scroll containers and 100 tabs under memory pressure before expanding this behavior. Keep sleep a deliberate choice.
 
+Version 0.96.0 keeps [sign-in popups](blood-host.md#sign-in-popups) with their opener through cleanup and workspace changes. Verify trusted clicks, redirects, user cancellation and focus return against a controlled identity provider on the next approved foreground run. Keep real accounts out of testing.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -122,29 +122,36 @@ pub fn probe_sleep_view(view:Cocoa,address:str,reply:objc.ObjcBlock<fn(u64,u64) 
     Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
 }
 
-priv fn NativeWindow.pins_for_check(b:NativeWindow) -> Set<u64> {
-    std.hot.with_box<Window,Set<u64>>(b.handle) { w => w.pinned_tab_ids() }
+// A sign-in popup can need a live opener even across workspaces. Build
+// this set again when probe replies arrive in case a child opened mid-check.
+priv fn NativeWindow.guarded_tabs(b:NativeWindow) -> Set<u64> {
+    let guarded = std.hot.with_box<Window,Set<u64>>(b.handle) { w => w.pinned_tab_ids() }
+    for page in b.pages {
+        if page.opener != 0 { let _ = guarded.insert(page.opener) }
+    }
+    move guarded
 }
 
-priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,pins:Set<u64>) -> SleepCandidate needs { Apple } {
+priv fn NativeWindow.sleep_candidate(b:NativeWindow,page_index:u64,guarded:Set<u64>) -> SleepCandidate needs { Apple } {
     let page = b.pages[page_index]
     let id = page.id
     let split = id == b.split.left || id == b.split.right
-    let pinned = pins.contains(id)
+    let protected = guarded.contains(id)
     let capture = page.capture.devices != 0 || page.capture.granted != 0 || page.capture.stopping
     let picker = associated_number(page.observer,Apple.selector(c"arteryFilePending")) != 0
     SleepCandidate {
         id,
         active:id == b.active,
         split,
-        pinned,kept:page.live.kept,
+        kept:protected || page.live.kept,
         committed:page.committed,
         provisional:page.provisional || page.leaving,
         failed:page.failed,
         loading:Apple.loading(page.view),
         addon:page.addon.is_some(),
         capture,
-        popup:page.opener != 0,
+        popup:page.opener != 0 || page.open_child ||
+            Apple.attached(page.observer,Apple.selector(c"arteryChild")).is_some(),
         restorable:!page.address.is_empty() && restorable_address(page.address),
         picker,
         inspecting:page.inspectable,
@@ -190,9 +197,9 @@ fn NativeWindow.workspace_kept(b:NativeWindow) -> bool {
 
 pub fn NativeWindow.sleepable_count(b:NativeWindow) -> u64 needs { Apple } {
     let count = 0u64
-    let pins = b.pins_for_check()
+    let guarded = b.guarded_tabs()
     for i in 0..b.pages.len() {
-        if can_sleep_tab(b.sleep_candidate(i,pins),false) { count += 1 }
+        if can_sleep_tab(b.sleep_candidate(i,guarded),false) { count += 1 }
     }
     count
 }
@@ -255,7 +262,7 @@ priv fn NativeWindow.finish_tab_close(mut b:NativeWindow,plan:TabClosePlan,clean
 
 priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:Option<TabClosePlan>) -> u64 needs { Apple } {
     if b.sleep.ticket != 0 { return 0 }
-    let pins = b.pins_for_check()
+    let guarded = b.guarded_tabs()
     let probes:Vec<SleepProbe> = []
     for i in 0..b.pages.len() {
         let page = b.pages[i]
@@ -263,7 +270,7 @@ priv fn NativeWindow.prepare_tab_check(mut b:NativeWindow,now:u64,move closing:O
             let .Some(expected) = plan.targets.get_view(page.id) else { continue }
             if expected != page.address { continue }
         }
-        if !can_sleep_tab(b.sleep_candidate(i,pins),false) { continue }
+        if !can_sleep_tab(b.sleep_candidate(i,guarded),false) { continue }
         let revision = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
         probes.push(SleepProbe {
             id:page.id,
@@ -334,7 +341,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
     let out = SleepOutcome {}
     let held = b.held_restores()
     let retire:Vec<u64> = []
-    let pins = b.pins_for_check()
+    let guarded = b.guarded_tabs()
     let positions = Map.new<u64,u64>()
     for i in 0..b.pages.len() { positions.insert(b.pages[i].id,i) }
     for probe in b.sleep.probes {
@@ -349,7 +356,7 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
             current == probe.address &&
             rev == probe.revision && page.live.ticket == probe.live_ticket &&
             page.address == probe.address &&
-            can_sleep_tab(b.sleep_candidate(i,pins),false)
+            can_sleep_tab(b.sleep_candidate(i,guarded),false)
         if !still_eligible { out.other += 1; continue }
         let mask = if code == 0 { 4u64 } else { code-1 }
         if sleep_safe(mask) {

@@ -3,6 +3,7 @@ namespace artery
 // This is the only entry point in the test program. There is no Artery
 // window, personal profile, activation, event monitor or external service.
 extern service LoadCheck {
+    @c_symbol("artery_test_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>
     @objc("pasteboardWithUniqueName") fn private_board(cls:ObjcClass) -> Cocoa
     @objc("releaseGlobally") fn release_board(board:Cocoa)
     @objc("stringForType:") fn board_value(board:Cocoa,kind:Cocoa) -> Option<Cocoa>
@@ -234,9 +235,15 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     await_title(app,loop_ref,b.pages[0].view,"draft")
     let _ = b.pages[0].refresh(b.handle)
     assert b.pages[0].address == "$base/pin-draft"
+    let popup = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.open_popup(1,false) }
+    let child = b.make_view(popup,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+    b.pages[child].opener = 1
     let .Some(res) = b.transfer_pin_home(1,Rect { x:0.0,y:0.0,w:640.0,h:480.0 }) else { assert false; return }
-    assert res.pin_id == 1 && res.detour_id == 2 && res.home_url == "$base/pin-home"
-    assert b.pages.len() == 2 && b.active == 1
+    assert res.pin_id == 1 && res.detour_id > popup && res.home_url == "$base/pin-home"
+    assert b.pages[child].opener == res.detour_id
+    page_event(b.pages[child].observer.raw,8)
+    b.receive_pages()
+    assert b.pages.len() == 2 && b.active == 1 && b.index(popup).is_none()
     let .Some(pin_i) = b.index(1) else { assert false; return }
     let .Some(detour_i) = b.index(res.detour_id) else { assert false; return }
     assert b.pages[detour_i].view.raw == view.raw && b.pages[pin_i].view.raw != view.raw
@@ -252,12 +259,13 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     let .Some(request) = b.prepare_submission("$base/pin-next",false) else { assert false;return }
     let .Some(url) = Apple.url(request) else { assert false;return }
     assert read_string(Apple.address(url),65536) == "$base/pin-next"
-    assert b.active == 3 && b.web().is_none() && b.pages[pin_i].view.raw == pinned.raw
+    let opened = b.active
+    assert opened > res.detour_id && b.web().is_none() && b.pages[pin_i].view.raw == pinned.raw
     assert std.hot.with_box<Window,bool>(b.handle) { model =>
         model.session.tabs.len() == 3 && model.session.tabs[0].pinned &&
             model.session.tabs[0].home_url == "$base/pin-home" && !model.session.tabs[2].pinned
     }
-    let created = b.make_view(3,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+    let created = b.make_view(opened,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
     b.pages[created].request_page(request,b.ads)
     await_title(app,loop_ref,b.pages[created].view,"pin-next")
     b.pages[created].committed = true
@@ -267,15 +275,15 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     assert b.pages[created].address == "$base/pin-next" && b.pages[created].view.raw != pinned.raw
     b.act(Request { name:"bookmark",id:1 })
     assert !b.library_dirty
-    b.act(Request { name:"bookmark",id:3 })
+    b.act(Request { name:"bookmark",id:opened })
     assert b.library_dirty && (std.hot.with_box<Window,bool>(b.handle) { model =>
         model.library.saved.len() == 1 && model.library.saved[0].url == "$base/pin-next"
     })
-    b.act(Request { name:"bookmark",id:3 })
+    b.act(Request { name:"bookmark",id:opened })
     assert std.hot.with_box<Window,bool>(b.handle) { model => model.library.saved.is_empty() }
     std.sys.Stdio.eprintln("PASS bookmark button saved and removed the new page and ignored a stale pin click")
-    assert b.prepare_submission("search terms",false).is_some() && b.active == 3
-    assert b.prepare_submission("$base/pin-home",true).is_some() && b.active == 4
+    assert b.prepare_submission("search terms",false).is_some() && b.active == opened
+    assert b.prepare_submission("$base/pin-home",true).is_some() && b.active == opened+1
     std.sys.Stdio.eprintln("PASS typed navigation from a pin selected one regular tab and preserved the live pin")
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Return Pin to Home loaded home once and kept drifted editor live with zero reloads")
@@ -2111,6 +2119,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_trip(app,loop_ref,web,local)
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)
+            check_popups(app,loop_ref,local)
             check_sleep_history(app,loop_ref,local)
             check_sleep(app,loop_ref,local)
             check_read_shelf(app,loop_ref,local)

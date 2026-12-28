@@ -181,11 +181,15 @@ pub fn Window.set_pin_home(mut w: Window, id: u64) -> bool {
 }
 
 pub fn Window.close(mut w: Window, id: u64) -> u64 {
+    w.remove_tab(id,true)
+}
+
+fn Window.remove_tab(mut w: Window, id: u64, remember:bool) -> u64 {
     let .Some(i) = w.session.index(id) else { return w.session.active }
     let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
     let partner = w.separate(id)
     w.remove_from_shelves(id)
-    w.remember_closed(move tab)
+    if remember { w.remember_closed(move tab) }
     if w.session.active == id {
         let n = w.session.tabs.len()
         if n == 0 { return w.session.open(false) }

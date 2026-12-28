@@ -8,29 +8,34 @@ pub fn child_callback(receiver:u64,_sel:u64,web:u64,configuration:u64,action:u64
     provide { Apple } {
         let owner = Cocoa { raw:receiver }
         let source = Cocoa { raw:web }
-        let config = Cocoa { raw:configuration }
-        let link = Cocoa { raw:action }
-        let child_key = Apple.selector(c"arteryChild")
-        if associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0 {
-            page_event(receiver,9)
-            return 0
-        }
-        if Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return 0 }
-        if Apple.hidden(source) || Apple.event_window(source).is_none() || Apple.attached(owner,child_key).is_some() ||
-            Apple.target_frame(link).is_some() || Apple.download_action(link) || !permitted_action(link) { return 0 }
-        if offer_link(owner,source,link) { return 0 }
-        if Apple.store(config).raw != Apple.store(Apple.configuration(source)).raw { return 0 }
-        copy_ads(Apple.configuration(source),config)
-        let view = Apple.web(Apple.alloc(Apple.web_class()),Apple.bounds(source),config)
-        let observer = listener(Apple.class_named(c"ArteryBloodTarget"))
-        Apple.attach(view,Apple.selector(c"arteryChildObserver"),observer,1)
-        Apple.attach(owner,child_key,view,1)
-        configure_page(view,observer)
-        Apple.release(observer)
-        Apple.release(view)
-        page_event(receiver,7)
-        view.raw
+        if Apple.hidden(source) || Apple.event_window(source).is_none() { return 0 }
+        create_popup(owner,source,configuration,action)
     }
+}
+
+fn create_popup(owner:Cocoa,source:Cocoa,configuration:u64,action:u64) -> u64 needs { Apple } {
+    let config = Cocoa { raw:configuration }
+    let link = Cocoa { raw:action }
+    let child_key = Apple.selector(c"arteryChild")
+    if associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0 {
+        page_event(owner.raw,9)
+        return 0
+    }
+    if Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return 0 }
+    if Apple.attached(owner,child_key).is_some() ||
+        Apple.target_frame(link).is_some() || Apple.download_action(link) || !permitted_action(link) { return 0 }
+    if offer_link(owner,source,link) { return 0 }
+    if Apple.store(config).raw != Apple.store(Apple.configuration(source)).raw { return 0 }
+    copy_ads(Apple.configuration(source),config)
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Apple.bounds(source),config)
+    let observer = listener(Apple.class_named(c"ArteryBloodTarget"))
+    Apple.attach(view,Apple.selector(c"arteryChildObserver"),observer,1)
+    Apple.attach(owner,child_key,view,1)
+    configure_page(view,observer)
+    Apple.release(observer)
+    Apple.release(view)
+    page_event(owner.raw,7)
+    view.raw
 }
 
 @c_fn("artery_child_closed")
@@ -52,24 +57,44 @@ priv fn NativeWindow.adopt(mut b:NativeWindow,opener:u64,owner:Cocoa) needs { Ap
     let observer_key = Apple.selector(c"arteryChildObserver")
     let .Some(target) = Apple.attached(child,observer_key) else { return }
     let foreground = !b.covered && (opener == b.active || opener == b.split.other(b.active))
-    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
-        if w.session.tabs.len() >= 20000 { return 0 }
-        w.tabs_revision += 1
-        w.session.open(!foreground)
-    }
+    let w = std.hot.box_take<Window>(b.handle)
+    let id = w.open_popup(opener,foreground)
+    let selected = id == w.session.active
+    std.hot.box_put(b.handle,move w)
     if id == 0 { Apple.stop(child); return }
     let page = Surface { id,view:Apple.retain(child),observer:Apple.retain(target),opener }
     Apple.associate(child,observer_key,.None,1)
     page.watch(true)
     b.pages.push(move page)
     b.live_changed = true
-    if foreground {
+    if selected {
         b.end_find(false)
         b.active = id
         b.present()
     }
     b.dirty = true
     wake_app()
+}
+
+// Only WebKit's close event on a child view reaches this path. Ordinary
+// close commands still use tab_change and keep the user's undo entry.
+priv fn NativeWindow.popup_finished(mut b:NativeWindow,id:u64,opener:u64) needs { Apple } {
+    let w = std.hot.box_take<Window>(b.handle)
+    let removed = w.dismiss_popup(id,opener)
+    let active = w.session.active
+    std.hot.box_put(b.handle,move w)
+    if !removed { return }
+    b.pair_dirty = true
+    let selected = b.active == id
+    let peer = b.split.other(b.active) == id
+    b.retire_ids([id])
+    if selected {
+        b.active = active
+        b.resume_page()
+    } else if peer {
+        b.present()
+    }
+    b.dirty = true
 }
 
 // Read each delegate once per refresh. Process pending view ownership
@@ -107,7 +132,7 @@ pub fn NativeWindow.receive_pages(mut b:NativeWindow) needs { Apple,objc.BlockRu
             b.leave_extension(i,id,observer)
         } else if b.pages[i].close_child && b.pages[i].opener != 0 {
             if b.find_owner == id { b.end_find(false) }
-            tab_change(mut b,"close",id)
+            b.popup_finished(id,b.pages[i].opener)
         } else if b.pages[i].open_child {
             b.pages[i].open_child = false
             b.adopt(id,observer)
