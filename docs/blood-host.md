@@ -1,4 +1,4 @@
-# Artery Blood 0.104.0 for macOS
+# Artery Blood 0.105.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -352,7 +352,9 @@ In a regular window, [approve a trusted test extension](#extensions-for-one-site
 
 When a site asks for your email first, advance to the next step and use the key again for the password. If the URL changes, Artery closes an outdated provider popup and retires previous ⌘K login choices. Switching away from the tab cancels a queued fill even if you switch straight back. A new address never triggers the autofill command by itself.
 
-If the sign-in form changes while you’re choosing, open **⌘K** or the extension again and check the current fields. An old choice can expire even at the same URL. Artery checks existing sign-in controls in the selected tab while command search or a provider popup is open. This check requires an approved extension with an autofill action. It expires after one minute and never reads what you type.
+If **Choice expired** appears in ⌘K, choose **Refresh Autofill** or **Refresh Extension**. Your query and selection stay in place. Refreshing leaves the page alone. Check the site and sign-in step before pressing Return again to ask the extension to act. If you switched tabs, the address changed, or a provider popup closed, reopen the picker or extension.
+
+Artery checks existing sign-in controls in the selected tab while command search or a provider popup is open. This check requires an approved extension with an autofill action. It expires after one minute and never reads what you type.
 
 Artery withholds the key, site-specific login choices and the tab URL it supplies to the extension on [recognized sign-in callbacks](#sign-in-and-restart). They can return when the site moves to a clean address. An extension with permission to run its own scripts can still see that page. Only grant access to providers you trust.
 
@@ -579,6 +581,14 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 The [packager](../scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
 The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+
+## 0.105 verification
+
+Artery Blood 0.105.0 (build 90) lets you [refresh expired sign-in choices](../core/extension_access.blood) in ⌘K. The [Blood host](../native/autofill.blood) checks the selected tab, grant, address and document again. The refresh requires a new choice before the provider can act. Other approved tabs keep their existing actions, even on the same site.
+
+The [Blood UI test](../core/palette_levels_tests.blood) covers **logins studio** and **fill login**, keyboard selection, clicking an expired result, and the separate command that follows refresh. In the [WebKit test](../tests/detached_provider.blood.in), a local site replaced the password field three times at the same address. Two refreshes kept the query and focus and started a fresh check. Switching away and back invalidated the third request. Synthetic [key events](../tests/detached_keys.blood.in) checked Return, keypad Enter, letter and arrow repeats.
+
+[Windowless checks](results/blood-host/0.105/detached.log) used dummy accounts. They do not establish foreground focus, real provider behavior or passkey support. The limits of the main-frame check described below still apply. See [core results](results/blood-host/0.105/core.log) and [linked frameworks](results/blood-host/0.105/linkage.txt).
 
 ## 0.104 verification
 

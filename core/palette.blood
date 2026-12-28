@@ -25,6 +25,7 @@ pub enum Panel { Closed, Search, Design, Review, Downloads, Options, Permission,
 pub struct Palette {
     panel: Panel = .Closed
     logins: LoginCard = LoginCard {}
+    login_refresh: LoginRefresh = LoginRefresh {}
     files: Downloads = Downloads {}
     books: BookmarkPreview = BookmarkPreview {}
     site_message: str = ""
@@ -55,6 +56,11 @@ pub fn Palette.action_at(p: Palette, i: u64) -> view Choice from { p } {
 pub fn Palette.row(p: Palette, i: u64) -> Choice {
     if !p.actions.is_empty() { return p.action_at(i).to_owned() }
     let item = p.search.result(i).to_owned()
+    if p.login_refresh.ticket != 0 && p.login_refresh.matches(item) {
+        return Choice { command:"refreshLogin",id:p.login_refresh.ticket,symbol:"arrow.clockwise",
+            title:if item.command == "autofillExtension" { "Refresh Autofill" } else { "Refresh Extension" },
+            detail:item.detail.clone(),hint:"Choice expired" }
+    }
     if p.search.scope == 23 {
         item.command = "markTab"
         item.symbol = if p.search.marked(i) { "checkmark.circle.fill" } else { "circle" }
@@ -185,6 +191,10 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     let name = selected.command.clone()
     if s.palette.search.scope == 23 {
         s.palette.search.toggle_group(false)
+        return
+    }
+    if name == "refreshLogin" {
+        s.outbox.push(Request { name,id:selected.id })
         return
     }
     if name == "chooseGroup" {

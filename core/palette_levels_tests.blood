@@ -311,6 +311,65 @@ test "logins cycles approved sites and sends the selected revision without navig
     scene.close()
 }
 
+test "refreshing an expired sign-in keeps the query, position and other grants, then requires a new choice" {
+    for fill in [false,true] {
+        let s = draft_window(3)
+        s.app_extensions = true
+        s.addon_active = true
+        s.fill_ticket = 70001
+        s.access = Access { label:"Provider",origin:"https://studio.example" }
+        s.extension_tabs = [
+            ExtensionShortcut { id:2,document:41,origin:"https://studio.example",same_origin:true },
+            ExtensionShortcut { id:3,document:42,origin:"https://studio.example",same_origin:true }
+        ]
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let query = if fill { "fill login" } else { "logins studio" }
+        scene.input_with(mut s,.Commit { text:query.clone() },draw_chrome,on_intent)
+        let original = s.palette.row(0)
+        assert original.command == (if fill { "autofillExtension" } else { "showExtension" })
+        let count = s.palette.count()
+        s.fill_ticket = 70002
+        s.palette.login_refresh = LoginRefresh { tab:3,document:42,previous:70001,ticket:70002 }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.row(0).command == "refreshLogin" && s.palette.row(0).detail == "https://studio.example"
+        assert s.palette.row(0).url.is_empty() && s.palette.row(0).hint == "Choice expired"
+        if fill {
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0 } },draw_chrome,on_intent)
+        } else {
+            scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+            assert s.palette.cursor() == 1 && s.palette.row(1).command == "switchExtension"
+            scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+            scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        }
+        assert s.outbox.len() == 1 && s.outbox[0].name == "refreshLogin" && s.outbox[0].id == 70002
+        assert s.outbox[0].value.is_empty() && s.palette.visible() && scene.eph.focus == palette_id()
+        assert !s.refresh_login(70001,43)
+        s.loading = true
+        assert !s.refresh_login(70002,43)
+        s.loading = false
+        assert s.refresh_login(70002,43) && !s.refresh_login(70002,43)
+        assert s.extension_tabs[0].document == 41 && s.extension_tabs[1].document == 43
+        assert s.palette.count() == count && s.palette.cursor() == 0 && s.palette.query.value == query
+        assert s.palette.row(0).command == original.command
+        if !fill { assert s.palette.row(1).id == 2 && s.palette.row(1).url == "41" }
+        s.outbox.clear()
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+        assert s.outbox[1].name == original.command
+        if fill { assert s.outbox[1].id == 70002 && s.outbox[1].value.is_empty() }
+        else { assert s.outbox[1].id == 3 && s.outbox[1].value == "43" }
+        scene.close()
+    }
+}
+
 test "account commands reach the host once through the palette without credentials or a URL" {
     let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
     scene.prefer(.Instant)

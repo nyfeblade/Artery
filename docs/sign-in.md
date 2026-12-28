@@ -69,6 +69,8 @@ Artery Blood 0.103.0 [tracks in-page URL changes](blood-host.md#0103-verificatio
 
 Artery Blood 0.104.0 [expires pending choices when an existing field changes](blood-host.md#0104-verification). In the active approved autofill tab, opening ⌘K or a provider popup starts a temporary check in the main frame. It reads no field values. It stops when the choice closes, a tracked control changes or the one-minute limit expires. The two public practice sites use a separate check only after a demo login click. These safeguards cannot undo an action already sent to the provider.
 
+Artery Blood 0.105.0 adds [refresh in ⌘K](blood-host.md#0105-verification). An expired choice on the same site can show **Refresh Autofill** or **Refresh Extension**. Refresh keeps your search open. Check the current step and choose the command again to let the provider act. A changed address, navigation or tab switch requires a fresh search.
+
 ## What happens in the desktop alpha
 
 1. On macOS 15.4 or later, load an HTTPS test site in a regular tab. Choose **Extensions → Open Site With Extension…** or find it with ⌘K.

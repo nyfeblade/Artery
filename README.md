@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.104.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.105.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -253,7 +253,7 @@ A second local snapshot covers damage to the main file. Artery keeps unreadable 
 
 On macOS 15.4 or later, open an HTTPS test page in a regular window. Choose **Extensions → Open Site With Extension…** or search for it in ⌘K. Pick a trusted WebExtension ZIP, review the site, then choose **Allow in New Tab**. Click the puzzle piece or press ⇧⌘E for its toolbar action. **Close Extension Tab** ends the session.
 
-On a two-step sign-in page, use **⇧⌘L** or the key beside the address for each step if the extension offers autofill. If the site changes the URL or replaces a sign-in field while you’re choosing, reopen the picker and check the new step. [How Artery handles sign-in steps](docs/blood-host.md#autofill-with-a-site-extension).
+On a two-step sign-in page, use **⇧⌘L** or the key beside the address for each step if the extension offers autofill. If a choice expires in **⌘K** while you’re on the same form URL, select **Refresh Autofill** or **Refresh Extension**. Check the site and press Return again to run the command. If the address changed, reopen the picker. [How Artery handles sign-in steps](docs/blood-host.md#autofill-with-a-site-extension).
 
 Choose **Extensions → Extension Access…** or type **extension access** in ⌘K to inspect the current tab’s grant. A warning icon replaces the puzzle piece if WebKit reports errors or the popup misses its deadline. Click it to review the issue, retry or close the extension tab.
 

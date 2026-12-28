@@ -9,6 +9,45 @@ pub struct ExtensionShortcut {
     same_origin:bool = false
 }
 
+// A form change can retire both current-site actions without changing
+// the site. Keep matching against the original commands while the user
+// types. Only a separate refresh gesture can replace their identifiers.
+@derive(Copy)
+pub struct LoginRefresh {
+    tab:u64 = 0
+    document:u64 = 0
+    previous:u64 = 0
+    ticket:u64 = 0
+}
+
+fn LoginRefresh.matches(r:LoginRefresh,row:Choice) -> bool {
+    if r.ticket == 0 || row.source != 4 { return false }
+    if row.command == "autofillExtension" { return row.id == r.previous }
+    row.command == "showExtension" && row.id == r.tab && row.url == "${r.document}"
+}
+
+fn Chrome.refresh_login(mut s:Chrome,ticket:u64,document:u64) -> bool {
+    let r = s.palette.login_refresh
+    if ticket == 0 || ticket != r.ticket || ticket != s.fill_ticket || !s.can_fill() ||
+        !(s.palette.panel is .Search) || r.tab != s.session.active || document == 0 { return false }
+    let updated = false
+    for i in 0..s.palette.search.rows.len() {
+        if !r.matches(s.palette.search.rows[i]) { continue }
+        if s.palette.search.rows[i].command == "showExtension" {
+            s.palette.search.rows[i].url = "$document"
+        } else { s.palette.search.rows[i].id = ticket }
+        updated = true
+    }
+    if !updated { return false }
+    for i in 0..s.extension_tabs.len() {
+        if s.extension_tabs[i].id == r.tab && s.extension_tabs[i].document == r.document {
+            s.extension_tabs[i].document = document
+        }
+    }
+    s.palette.login_refresh = LoginRefresh {}
+    true
+}
+
 // A small index into the command rows keeps each edit independent of
 // the size of the bookmarks and history lists. The first three tiers
 // are the current tab, exact origin and other approved tabs.

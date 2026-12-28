@@ -178,6 +178,8 @@ Version 0.103.0 [tracks in-page sign-in steps](blood-host.md#0103-verification) 
 
 Version 0.104.0 [expires stale login choices at a fixed address](blood-host.md#0104-verification). Detached checks cover replacement, edits reversed before a reply, canceled and superseded choices, and fresh retries. Verify focus, dismissal and keyboard selection in a foreground build when approved. Keep real credentials out of the preview.
 
+Version 0.105.0 [refreshes expired login choices in place](blood-host.md#0105-verification). The keyboard and click checks cover the separate refresh and activation steps. Verify the interaction in a foreground build when approved, including VoiceOver announcements, a held Return key and a site replacing the form twice.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

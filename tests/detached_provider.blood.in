@@ -183,6 +183,91 @@ priv fn check_fixed_address(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
     std.sys.Stdio.eprintln("PASS five fixed-address form changes expired prior login actions and pending popup state without navigation")
 }
 
+// Run the keyboard path through the Blood scene on the same live WebKit
+// fixture. A second swap proves that the first refresh rearmed the guard.
+priv fn check_login_refresh(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(addon) = b.pages[0].addon else { assert false; return }
+    let obj = addon.target
+    let web = b.pages[0].view
+    let owner = b.pages[0].observer
+    let key = choice_key(false)
+    let picker = Apple.selector(c"arteryLoginPicker")
+    let flags = PageState { page:true,busy:false,back:false,forward:false,editor:false,downloading:false,
+        addon_available:false,addon_active:true,copied:false,notice_kind:0,appearance:0,layout:0,
+        dark:false,contrast:false,recovery:0,tint:0 }
+    project_chrome(b.slot,b.handle,flags,std.bytes.of_str(b.pages[0].address),std.bytes.of_str("localhost"),
+        [],PaneState { tint:0,https:false },[])
+    b.project_access()
+    b.covered = true
+    b.offer_extensions()
+    b.begin_login_picker()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.app_extensions = true }
+    show_palette(b.slot,b.handle,0)
+    {
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Commit { text:"fill login" },draw_chrome,on_intent)
+        assert d.state.palette.row(0).command == "autofillExtension"
+        std.hot.box_put(b.slot,move d)
+    }
+    for attempt in 0..3 {
+        let before = b.fill.ticket
+        let doc = b.fill.document
+        let token = associated_number(obj,key)
+        assert token != 0 && associated_number(b.window,picker) == b.active
+        assert probe_reader_dom(app,loop_ref,web,owner,
+            "const p=document.forms[0].elements.password;p.replaceWith(p.cloneNode(true));return 1") == 1
+        let deadline = Apple.clock(8)+3000000000
+        while associated_number(obj,key) == token && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        assert associated_number(obj,key) == 0
+        b.pages[0].read_events()
+        assert b.pages[0].refresh(b.handle) is .Immediate
+        b.project_fill()
+        let fresh = b.fill.ticket
+        assert fresh != before && b.fill.document == doc+1 && !b.matches_extension(b.active,doc,true)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.row(0).command == "refreshLogin"
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].name == "refreshLogin"
+        assert d.state.outbox[0].id == fresh && d.state.outbox[0].value.is_empty()
+        let items = move d.state.outbox
+        d.state.outbox = []
+        std.hot.box_put(b.slot,move d)
+        b.act(Request { name:"refreshLogin",id:before })
+        assert associated_number(obj,key) == 0
+        if attempt == 2 {
+            let active = b.active
+            b.active = 1
+            b.record_selection()
+            b.active = active
+            b.record_selection()
+            b.act(items[0])
+            assert associated_number(obj,key) == 0
+            break
+        }
+        b.act(items[0])
+        let renewed = associated_number(obj,key)
+        assert renewed != 0 && renewed != token && b.covered && !b.request_fill(fresh)
+        b.act(items[0])
+        assert associated_number(obj,key) == renewed
+        assert std.hot.with_box<Desktop,bool>(b.slot) { state =>
+            let p = state.state.palette
+            p.visible() && p.query.value == "fill login" && p.cursor() == 0 &&
+                p.row(0).command == "autofillExtension" && p.row(0).id == fresh &&
+                state.scene.eph.focus == palette_id() && state.state.outbox.is_empty()
+        }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    b.end_login_picker()
+    b.covered = false
+    assert associated_number(b.window,picker) == 0
+    let _ = provider_document(mut b)
+    assert b.matches_fill(b.fill.ticket)
+    std.sys.Stdio.eprintln("PASS two keyboard refreshes kept focus and rearmed form checks while rejecting stale, duplicate and switched-tab requests")
+}
+
 priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     // A nonpersistent store is a private web view. Keep private access
@@ -237,6 +322,7 @@ priv fn check_provider(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert b.fill.ticket != ticket && !b.request_fill(ticket)
     std.sys.Stdio.eprintln("PASS reload invalidated the login choice and fill ticket, background fill refused")
     check_fixed_address(app,loop_ref,mut b)
+    check_login_refresh(app,loop_ref,mut b)
     let _ = provider_step(app,loop_ref,mut b,"email")
     provider_reply(app,loop_ref,b,"identified")
     let _ = provider_step(app,loop_ref,mut b,"password")

@@ -151,12 +151,14 @@ fn NativeWindow.begin_login_picker(mut b:NativeWindow) needs { Apple,objc.BlockR
         b.files.closing || b.fill.ticket == 0 || b.fill.tab != b.active || b.prompt.ticket != 0 { return }
     let .Some(i) = b.index(b.active) else { return }
     b.login_picker = b.active
+    set_associated_number(b.window,Apple.selector(c"arteryLoginPicker"),b.active)
     b.pages[i].watch_login_choice(false)
 }
 
 fn NativeWindow.end_login_picker(mut b:NativeWindow) needs { Apple } {
     let tab = b.login_picker
     b.login_picker = 0
+    Apple.associate(b.window,Apple.selector(c"arteryLoginPicker"),.None,1)
     if tab != 0 && b.index(tab) is .Some(i) && b.pages[i].addon is .Some(addon) {
         end_login_choice(addon.target,false)
     }

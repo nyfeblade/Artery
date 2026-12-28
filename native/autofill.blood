@@ -9,6 +9,8 @@ pub struct FillTarget {
     tab:u64 = 0
     selection:u64 = 0
     document:u64 = 0
+    grant:u64 = 0
+    fields:u64 = 0
     address:str = ""
 }
 
@@ -44,12 +46,14 @@ priv fn NativeWindow.fill_target(b:NativeWindow) -> FillTarget needs { Apple } {
     let document = if addon.can_fill { page.fill_document() } else { 0u64 }
     if document == 0 { return FillTarget {} }
     let selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
-    if b.fill.tab == page.id && b.fill.selection == selection && b.fill.document == document && b.fill.address == page.address {
-        return FillTarget { ticket:b.fill.ticket,tab:page.id,selection,document,address:page.address.clone() }
-    }
+    let grant = addon.target.raw
+    let fields = associated_number(addon.target,Apple.selector(c"arteryLoginFields"))
+    let same = b.fill.grant == grant && b.fill.tab == page.id && b.fill.selection == selection &&
+        b.fill.document == document && b.fill.fields == fields && b.fill.address == page.address
     // Menu events and regular Browse item indices share a FIFO. Reserve
     // the small integers for Browse and snapshot this ticket at key-down.
-    FillTarget { ticket:FIRST_FILL_TICKET+Apple.clock(8),tab:page.id,selection,document,address:page.address.clone() }
+    let ticket = if same { b.fill.ticket } else { FIRST_FILL_TICKET+Apple.clock(8) }
+    FillTarget { ticket,tab:page.id,selection,document,grant,fields,address:page.address.clone() }
 }
 
 pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
@@ -58,21 +62,48 @@ pub fn NativeWindow.project_fill(mut b:NativeWindow) needs { Apple } {
     let target = b.fill_target()
     let ticket = target.ticket
     if ticket == b.fill.ticket { return }
+    // The document counter includes field, route and navigation changes.
+    // Only one field expiry on this exact grant may offer an in-place retry.
+    let retry = if b.covered && b.login_picker == target.tab && ticket != 0 && b.fill.ticket != 0 &&
+        target.grant == b.fill.grant && target.tab == b.fill.tab && target.selection == b.fill.selection &&
+        target.address == b.fill.address && target.fields == b.fill.fields+1 && target.document == b.fill.document+1 {
+        LoginRefresh { tab:target.tab,document:b.fill.document,previous:b.fill.ticket,ticket }
+    } else { LoginRefresh {} }
     b.fill = move target
     set_associated_number(b.window,Apple.selector(c"arteryFillTicket"),ticket)
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.palette.panel is .Search { d.state.palette.login_refresh = retry }
         d.state.fill_ticket = ticket
         d.scene.invalidate()
     }
 }
 
-fn NativeWindow.matches_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
-    if ticket == 0 || ticket != b.fill.ticket || b.active != b.fill.tab || b.temporary || b.covered ||
+priv fn NativeWindow.live_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
+    if ticket == 0 || ticket != b.fill.ticket || b.active != b.fill.tab || b.temporary || !b.extension_supported ||
         !b.running || b.files.closing || b.recovery != 0 || b.prompt.ticket != 0 ||
         associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.fill.selection { return false }
     let .Some(i) = b.index(b.active) else { return false }
     let page = b.pages[i]
-    page.address == b.fill.address && b.fill.document != 0 && page.fill_document() == b.fill.document
+    let .Some(addon) = page.addon else { return false }
+    addon.can_fill && addon.target.raw == b.fill.grant && page.address == b.fill.address &&
+        b.fill.document != 0 && page.fill_document() == b.fill.document
+}
+
+fn NativeWindow.matches_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
+    !b.covered && b.live_fill(ticket)
+}
+
+// Refresh never uncovers the page, calls a provider or replays the old
+// command. A subsequent choice follows the regular foreground checks.
+fn NativeWindow.refresh_login_picker(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    if !b.covered || b.login_picker != b.active || !b.live_fill(ticket) { return }
+    let document = b.fill.document
+    let renewed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        if !d.state.refresh_login(ticket,document) { return false }
+        d.scene.invalidate()
+        true
+    }
+    if renewed { b.begin_login_picker() }
 }
 
 pub fn NativeWindow.request_fill(b:NativeWindow,ticket:u64) -> bool needs { Apple } {
