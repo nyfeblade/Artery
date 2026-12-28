@@ -201,6 +201,16 @@ pub fn NativeWindow.switch_workspace(mut b:NativeWindow,target:u64,frame:Rect) -
     true
 }
 
+// Select in the model first so a dormant workspace wakes only the requested
+// page and its split peer. Never open the previously selected page on the way.
+pub fn NativeWindow.select_workspace_tab(mut b:NativeWindow,space:u64,tab:u64,frame:Rect) -> bool needs { Apple } {
+    if b.temporary { return false }
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.select_space_tab(space,tab) }
+    if !changed { return false }
+    b.activate_workspace(frame)
+    true
+}
+
 priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:str) needs { Apple } {
     if b.temporary { return }
     if cmd == "closeSpace" {
@@ -220,8 +230,11 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
         b.present()
         let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
         b.notify("Workspace · $label")
-    } else if cmd == "switchSpace" {
-        if !b.switch_workspace(id,frame) { return }
+    } else if cmd == "switchSpace" || cmd == "selectSpaceTab" {
+        if cmd == "selectSpaceTab" {
+            let space = std.num.parse_u64(value) ?? 0
+            if !b.select_workspace_tab(space,id,frame) { return }
+        } else if !b.switch_workspace(id,frame) { return }
         b.present()
         let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
         b.notify("Workspace · $label")
@@ -662,7 +675,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let _ = b.sort_tabs_domain()
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {
         b.reorder_tab(id,cmd == "moveTabUp")
-    } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
+    } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "selectSpaceTab" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
         b.workspace_command(cmd,r.id,r.value)
     } else if cmd == "routeHostSpace" || cmd == "unrouteHostSpace" {
         if !b.temporary {

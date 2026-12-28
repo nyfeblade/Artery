@@ -145,3 +145,115 @@ test "Rewind cannot steal a tab moved onward and handles the last tab in each wo
     assert !w.close_active_space().is_empty()
     assert w.session.open(false) > newest
 }
+
+test "workspace search ranks open tabs, preserves local shortcuts and keeps sensitive URL parts out of search" {
+    let w = restore([])
+    let url = "https://docs.example.test/outline?hiddenquery=1#privatefragment"
+    assert w.session.update(1,url,"Project brief")
+    w.session.pin(1)
+    let dormant = w.session.open(false)
+    let address = "https://travel.example.test/agenda?hiddenquery=2#privatefragment"
+    assert w.session.update(dormant,address,address)
+    w.library.saved.push(Link { url,title:"Project brief" })
+    let work = w.create_space("Work")
+    let local = w.session.active
+    assert w.session.update(local,"https://work.example.test/brief","Project brief")
+    let s = Chrome { session:w.session.clone(),page:true,spaces:w.space_summaries(),space_name:"Work" }
+    let q = w.open_search(mut s,0)
+    for i in 0..q.order.len() { assert q.result(i).workspace == 0 }
+    q.filter("project brief")
+    assert q.result(0).command == "select" && q.result(0).id == local
+    assert q.result(1).workspace == 1 && q.result(1).id == 1 && q.result(1).symbol == "pin.fill"
+    assert q.result(2).source == 2
+    q.filter("main project")
+    assert q.result(0).id == 1 && q.result(0).detail == "Main · docs.example.test/outline"
+    q.filter("https://docs.example.test/outline")
+    assert q.result(0).command == "go"
+    q.scope = 1
+    q.filter("")
+    assert q.order.len() == 3 && q.result(0).id == local
+    q.filter("travel")
+    assert q.order.len() == 1 && q.result(0).id == dormant
+    q.filter("main travel")
+    assert q.result(0).id == dormant && q.result(0).title == "travel.example.test/agenda"
+    q.filter("hiddenquery")
+    assert q.order.is_empty()
+    q.filter("privatefragment")
+    assert q.order.is_empty()
+    q.scope = 12
+    q.filter("")
+    for i in 0..q.order.len() { assert q.result(i).workspace == 0 }
+    assert w.space_id == work && w.session.active == local
+}
+
+test "workspace search never indexes other spaces in private or sign-in windows" {
+    let w = restore([])
+    assert w.session.update(1,"https://parked.example.test/","Payroll")
+    assert w.create_space("Work") == 2
+    for private_mode in [true,false] {
+        let s = Chrome { session:w.session.clone(),page:true,private_mode,sign_in:!private_mode }
+        let q = w.open_search(mut s,1)
+        for row in q.rows { assert row.workspace == 0 && row.title != "Payroll" }
+        q.filter("payroll")
+        assert q.order.is_empty()
+    }
+}
+
+test "workspace selection ignores moved, missing and stale tab IDs and restores the exact split" {
+    let w = restore([])
+    let second = w.session.open(false)
+    assert w.session.update(1,"https://example.test/a","A")
+    assert w.session.update(second,"https://example.test/b","B")
+    assert w.pair_with(1)
+    let third = w.session.open(false)
+    let work = w.create_space("Work")
+    let previous = w.session.active
+    let rev = w.tabs_revision
+    assert !w.select_space_tab(1,previous) && !w.select_space_tab(1,0) && !w.select_space_tab(99,second)
+    assert w.tabs_revision == rev && w.space_id == work && w.session.active == previous
+    assert w.parked_spaces[0].session.active == third
+    assert w.select_space_tab(1,second)
+    assert w.space_id == 1 && w.session.active == second && w.visible_split().other(second) == 1
+    assert !w.select_space_tab(1,second)
+    assert w.move_tab_to_space(second,work)
+    let other = w.create_space("Other")
+    assert !w.select_space_tab(1,second) && w.space_id == other
+    assert w.select_space_tab(work,second) && w.session.active == second
+    let _ = w.close_active_space()
+    assert !w.select_space_tab(work,second)
+}
+
+test "workspace palette Return targets one of 100 tabs and nested actions cannot move a remote tab" {
+    let w = restore([])
+    for i in 1u64..101u64 {
+        if i > 1 { let _ = w.session.open(false) }
+        assert w.session.update(i,"https://issues.example.test/$i","Issue $i progress")
+    }
+    assert w.create_space("Projects") == 2
+    let s = Chrome { session:w.session.clone(),page:true }
+    s.palette = Palette { panel:.Search,search:w.open_search(mut s,0) }
+    let scene = ui.Scene.open<Intent>(512,860.0,580.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    for token in ["main ","issue ","97"," p"] {
+        scene.input_with(mut s,.Commit { text:token.clone() },draw_chrome,on_intent)
+    }
+    assert s.palette.row(0).workspace == 1 && s.palette.row(0).id == 97
+    assert !s.palette.quick_action(.Beside) && !s.palette.quick_action(.NewTab)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    assert s.palette.count() == 2 && s.palette.row(0).command == "selectSpaceTab"
+    assert s.palette.row(1).command == "copy" && s.palette.row(1).url == "https://issues.example.test/97"
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "main issue 97 p" && s.palette.row(0).id == 97
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2
+    let action = s.outbox[1]
+    assert action.name == "selectSpaceTab" && action.id == 97 && action.value == "1"
+    assert w.select_space_tab(std.num.parse_u64(action.value) ?? 0,action.id)
+    assert w.space_id == 1 && w.session.active == 97 && w.total_tabs() == 101
+    scene.close()
+}

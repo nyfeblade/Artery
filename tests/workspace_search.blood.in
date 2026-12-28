@@ -1,0 +1,48 @@
+namespace artery
+extern service BenchClock {
+    fn now(code:u32) -> u64 = "clock_gettime_nsec_np"
+}
+
+fn time_search(per:u64) needs { BenchClock,std.sys.Stdio } {
+    let w = restore([])
+    for j in 0u64..5u64 {
+        if j > 0 { assert w.create_space("Workspace $j") != 0 }
+        for i in 0..per {
+            if i > 0 { let _ = w.session.open(false) }
+            let id = w.session.active
+            assert w.session.update(id,"https://notes.example.test/$id","Project notes $id")
+        }
+    }
+    let n = 5*per
+    assert w.total_tabs() == n
+    let state = Chrome { page:true,session:w.session.clone(),space_name:w.space_name.clone(),spaces:w.space_summaries(),search_engine:.Some(0) }
+    let query = "main project notes $per"
+    let builds = Vec.new<u64>()
+    let filters = Vec.new<u64>()
+    let totals = Vec.new<u64>()
+    for k in 0..106 {
+        let start = BenchClock.now(8)
+        let q = w.open_search(mut state,0)
+        let ready = BenchClock.now(8)
+        q.filter(query)
+        let end = BenchClock.now(8)
+        assert q.result(0).workspace == 1 && q.result(0).id == per
+        if k >= 5 {
+            builds.push(ready-start)
+            filters.push(end-ready)
+            totals.push(end-start)
+        }
+    }
+    builds.sort()
+    filters.sort()
+    totals.sort()
+    std.sys.Stdio.eprintln("$n ${builds[50]} ${builds[95]} ${filters[50]} ${filters[95]} ${totals[50]} ${totals[95]}")
+}
+
+pub fn main() needs { std.sys.Stdio } {
+    provide { std.Unsafe } {
+        provide { BenchClock } {
+            for per in [2u64,20u64,200u64] { time_search(per) }
+        }
+    }
+}

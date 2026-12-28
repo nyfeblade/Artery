@@ -1,4 +1,4 @@
-# Artery Blood 0.80.0 for macOS
+# Artery Blood 0.81.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -49,6 +49,16 @@ The [card](../core/bring_back.blood) belongs to the original document in this wi
 ### New Tab drafts
 
 Start entering an address in a blank tab, switch to another tab, then come back. Each New Tab keeps its unfinished search and location text, selection and undo history in the current window. Navigating or closing that tab clears its draft. Drafts stay out of the saved session, closed-tab list and tab search. They do not survive a restart. Uncommitted input method composition is discarded on a switch.
+
+## Find a tab across workspaces
+
+Press **⌘K** and type part of a tab title or site. If two tabs have the same name, you can include the workspace. Try `work invoice` for an invoice in Work. Check the workspace and site under the title, then press **Return** to go straight to that tab. A live editor keeps its draft. If the tab belongs to a split, its partner appears alongside it.
+
+[See the palette in Blood UI](results/blood-host/0.81/workspace.png)
+
+With the field empty, press **Tab** to browse tabs in every workspace in this window. The initial **All** list keeps its usual local shortcuts. For a tab in another workspace, press **⌘K** again to switch or copy its full URL. The address used for matching omits the query and fragment. Copy URL includes both. Switch first to change, close or pair the tab.
+
+Filtering runs locally and leaves sleeping pages alone. Artery checks both the workspace and tab before switching. If the tab moved or closed, you stay where you are. Private and sign-in windows cannot search regular workspaces.
 
 ## Searchable actions
 
@@ -401,6 +411,26 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.81 verification
+
+Artery Blood 0.81.0 (build 66) adds [workspace tab search](#find-a-tab-across-workspaces) to ⌘K.
+
+- Both [core runners](results/blood-host/0.81/core.log) passed 197 tests each. Checks cover duplicate titles, private windows, stale results, a restored split, and using the keyboard to select one of 100 tabs in another workspace. The public C interface stayed unchanged.
+- [Detached WebKit](results/blood-host/0.81/detached.log) returned to a live editor with its draft, selection and scroll position. A different tab that had been selected in that workspace stayed dormant.
+- The [standalone app](results/blood-host/0.81/linkage.txt) passed local signature verification. All tests ran offscreen with synthetic data. Foreground input and VoiceOver remain unverified.
+
+### Workspace search timing
+
+The [Blood benchmark](../tests/workspace_search.blood.in) builds the initial results and filters once for a complete query. Each iteration checks the destination workspace and tab. The five workspaces have equal numbers of synthetic tabs and no saved pages or history. These [measurements](results/blood-host/0.81/search.txt) cover 101 samples per size after five warmups on one Apple Silicon Mac. They exclude drawing, keyboard delivery, switching workspaces and loading pages.
+
+| Total tabs | Median | 95th percentile |
+| ---: | ---: | ---: |
+| 10 | 0.016 ms | 0.016 ms |
+| 100 | 0.072 ms | 0.073 ms |
+| 1,000 | 0.641 ms | 0.850 ms |
+
+Run `scripts/bench-workspace-search.sh` from the repository root with the pinned Blood toolchain. It uses a temporary release build and prints nanoseconds.
 
 ## 0.80 verification
 

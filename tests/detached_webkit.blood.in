@@ -415,8 +415,36 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     read_fixture(app,loop_ref,b.pages[1].view,base,"space-work")
     let _ = b.pages[1].refresh(b.handle)
 
-    // Switch back to Main: live editor kept its exact view, draft, selection and scroll.
-    assert b.switch_workspace(1,frame) && b.active == 1
+    // Leave a different, cold page selected. Jumping directly to the live
+    // editor must not request this page even once.
+    let cold = std.hot.with_box_mut<Window,u64>(b.handle) { mut model =>
+        assert model.switch_space(1)
+        let id = model.session.open(false)
+        assert model.session.update(id,"$base/space-unwanted","Untouched")
+        assert model.switch_space(work_id)
+        id
+    }
+    let picked = std.hot.with_box_mut<Window,(u64,u64)>(b.handle) { mut model =>
+        let state = Chrome { session:model.session.clone(),page:true }
+        let search = model.open_search(mut state,0)
+        search.filter("space-home")
+        let row = search.result(0)
+        assert row.command == "selectSpaceTab"
+        (row.workspace,row.id)
+    }
+    let (dest,tab) = picked
+    assert dest == 1 && tab == 1
+    assert !b.select_workspace_tab(dest,work_tab,frame) && b.active == work_tab
+    assert b.select_workspace_tab(dest,tab,frame) && b.active == 1
+    assert b.index(cold).is_none() && b.pages.len() == 2
+    assert !b.select_workspace_tab(dest,tab,frame)
+    assert b.select_workspace_tab(work_id,work_tab,frame) && b.active == work_tab
+    let .Some(work_index) = b.index(work_tab) else { assert false; return }
+    assert b.pages[work_index].view.raw == wview.raw
+    assert b.select_workspace_tab(dest,tab,frame) && b.active == 1
+    assert b.index(cold).is_none() && b.pages.len() == 2
+    std.sys.Stdio.eprintln("PASS workspace search selected the live tab directly, skipped the dormant page and rejected stale pairs")
+    // The live editor kept its exact view, draft, selection and scroll.
     let .Some(one_i) = b.index(1) else { assert false; return }
     assert b.pages[one_i].view.raw == view.raw
     Apple.set_frame(b.pages[one_i].view,Rect { x:0.0,y:0.0,w:320.0,h:480.0 })

@@ -75,6 +75,14 @@ pub fn Palette.more(mut p: Palette) {
 
 priv fn Palette.build_actions(mut p: Palette, item: Choice) {
     if item.source == 6 { p.site_actions(item); return }
+    if item.workspace != 0 {
+        p.actions.push(Choice { title:"Switch to Tab",symbol:"square.stack",command:"selectSpaceTab",
+            id:item.id,workspace:item.workspace,detail:item.detail.clone() })
+        if !item.url.is_empty() {
+            p.actions.push(Choice { title:"Copy URL",symbol:"link",command:"copy",url:item.url.clone() })
+        }
+        return
+    }
     if item.source == 5 || p.search.web {
         p.actions.push(Choice { title:"Open Here", symbol:"arrow.right", command:"go", url:item.url.clone() })
         p.actions.push(Choice { title:"Open in New Tab", symbol:"plus.square", command:"visit", url:item.url.clone(), hint:"⌘↵" })
@@ -159,7 +167,8 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
         return
     }
     palette_dismiss(mut s,mut cmds)
-    s.outbox.push(Request { name, id:selected.id, value:selected.url.clone() })
+    let value = if selected.workspace != 0 { "${selected.workspace}" } else { selected.url.clone() }
+    s.outbox.push(Request { name, id:selected.id, value:move value })
 }
 
 pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {

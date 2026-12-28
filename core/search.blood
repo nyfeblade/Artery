@@ -22,6 +22,7 @@ pub struct Choice {
     id: u64 = 0
     url: str = ""
     home_url: str = ""
+    workspace: u64 = 0
     detail: str = ""
     hint: str = ""
     pinned: bool = false
@@ -264,6 +265,8 @@ pub fn Search.filter(mut search: Search, value: str) {
     if search.missed.len() != candidates { search.missed = Vec.filled<bool>(candidates,false) }
     for i in 0..candidates {
         let row = search.item(i)
+        // The unfiltered home list stays local. Tabs is the explicit overview.
+        if row.workspace != 0 && (search.scope == 12 || (search.scope == 0 && q.is_empty())) { continue }
         if search.scope == 12 {
             if row.source == 4 || row.url.is_empty() || (row.source == 1 && row.id == search.beside) { continue }
         } else if search.scope != 0 && row.source != search.scope { continue }
@@ -331,6 +334,26 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
         terms)
 }
 
+// Search by workspace, title or display address. Keep raw URL fallbacks
+// out of the index. A switch resolves both IDs against the live model.
+priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
+    for space in parked {
+        let name = space.name
+        for tab in space.session.tabs {
+            let clean = search_detail(tab.url)
+            let title = if !tab.title.is_empty() && tab.title != tab.url { tab.title.clone() }
+                else if clean.is_empty() { "New tab" } else { clean.clone() }
+            let detail = if clean.is_empty() || title == clean { name.clone() } else { "$name · $clean" }
+            let aliases = "$name $clean $name $title"
+            search.add(Choice {
+                title:move title, detail:move detail, source:1, id:tab.id, workspace:space.id,
+                command:"selectSpaceTab", symbol:if tab.pinned { "pin.fill" } else { "square.stack" },
+                hint:"Tab", url:tab.url.clone(), boost:10
+            },aliases)
+        }
+    }
+}
+
 priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
     let saved = source == 2
     for i in 0..links.len() {
@@ -373,14 +396,14 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
         saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
         w.saved_index = []
     }
-    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,move saved)
+    build_indexed_search(s,w.library,!w.closed.is_empty(),scope,move saved,w.parked_spaces)
 }
 
 pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Search {
-    build_indexed_search(s,lib,can_reopen,scope,SavedRows {})
+    build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[])
 }
 
-priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows) -> Search {
+priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>) -> Search {
     let search = Search { scope,engine:s.search_engine,custom_engines:s.custom_engines.clone(),beside:if s.page { s.session.active } else { 0 } }
     if s.live_tabs.is_some() && s.recovery == 0 { search.queue_from = s.session.active }
     let seen = Set.new<u64>()
@@ -401,6 +424,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.index(s.session.active) is .Some(i) {
         add_tab(mut search,s,i,10,false)
     }
+    if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
     if s.recovery != 0 {
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")

@@ -197,6 +197,19 @@ pub fn Window.switch_space(mut w: Window, target_id: u64) -> bool {
     true
 }
 
+// Validate the pair before changing either selection. In particular, a
+// stale search result must never switch to a different tab as a fallback.
+pub fn Window.select_space_tab(mut w:Window,space:u64,tab:u64) -> bool {
+    if tab == 0 || space == 0 || space == w.space_id { return false }
+    for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id != space { continue }
+        if w.parked_spaces[i].session.index(tab).is_none() { return false }
+        w.parked_spaces[i].session.active = tab
+        return w.switch_space(space)
+    }
+    false
+}
+
 pub fn Window.step_space(mut w: Window, next: bool) -> u64 {
     let rows = w.space_summaries()
     if rows.len() < 2 { return 0 }
