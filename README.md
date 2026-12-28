@@ -105,8 +105,11 @@ Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.26](https://githu
 ```sh
 git clone https://github.com/nyfeblade/Artery.git
 cd Artery
+blood pkg fetch
 blood pkg fetch --frozen
 ```
+
+The first fetch downloads the pinned packages. On later builds, use only `blood pkg fetch --frozen` to check the cached copies offline.
 
 Build the Blood host and run core checks without opening windows from a checkout containing `native/`.
 

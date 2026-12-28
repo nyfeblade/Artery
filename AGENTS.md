@@ -4,7 +4,7 @@ Start with `git status -sb` and `git log -4 --oneline`. Keep other contributorsâ
 
 ## Safe local loop
 
-Use an Apple Silicon Mac with the macOS 15+ SDK. Read the exact compiler pin in [package.blood](package.blood). Pre-1.0 releases can be incompatible. Follow [the migration procedure](docs/toolchain.md) when it changes.
+Use an Apple Silicon Mac with the macOS 15+ SDK. Read the exact compiler pin in [package.blood](package.blood). Pre-1.0 releases can be incompatible. Follow [the migration procedure](docs/toolchain.md) when it changes. On a fresh checkout or after pruning the package cache, run `blood pkg fetch` once after sourcing the toolchain. The frozen check below requires cached dependencies.
 
 ```sh
 source scripts/toolchain.sh
