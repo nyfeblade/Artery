@@ -1,4 +1,4 @@
-# Artery Blood 0.86.0 for macOS
+# Artery Blood 0.87.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -6,7 +6,16 @@ This is a working development build of Artery with a Blood entry point and a Blo
 
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
-The first window is now **regular**. ⌘D adds or removes a bookmark. Use ⌥⌘B for saved pages and ⌘Y for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Browser profiles
+
+Click **Personal** at the foot of the sidebar or choose **Library → Profiles…**. Select **New Profile…**, enter a unique name and press Return. Choosing a profile opens its window or brings the existing one forward. You can also search **Switch Profile**, **New Profile** or **Rename Profile** in **⌘K**. Escape backs out of a name change. [Profile picker](results/blood-host/0.87/profiles.png) · [Bookmark search](results/blood-host/0.87/bookmarks.png)
+
+- Artery keeps your existing setup in Personal. The first profile stays the default even after renaming. Launching the app starts there. Reopen other profiles from the picker.
+- A profile has its own tabs, pins, history, bookmarks, preferences and persistent WebKit site data. Use a workspace inside a profile to group tabs while staying signed in to the same sites. Private windows still have disposable stores and hide the profile picker and library.
+- The preview supports eight local profiles, including the original. Names have a 48-byte UTF-8 limit. You can rename a profile. Deletion and sync are unavailable. All profiles share one macOS account and sandbox. Anyone with access to the app can switch profiles.
+- Links from other Mac apps and nonprivate system sign-in requests use the default profile. The profile picker does not change the system password provider or transfer credentials. Use test accounts only.
 
 ## Use Another Account
 
@@ -105,7 +114,7 @@ Find a tab with **⌘K** and press **⌘K** again. Type `pin`, `duplicate`, `spl
 | Escape | Step back one level, including the previous query, category, row and text selection |
 | ⌘Z | Undo an edit in the current field |
 
-Typing in Actions filters just that list. An empty list accepts no selection. Shortcuts in this list apply only to actions still shown. **Search Open Tabs**, **Show Saved Pages**, **Show History**, **Recently Closed Tabs**, **Search the Web**, **Split View** and **Search Engine** also support going back. Artery remembers up to eight levels while the palette is open. Clicking outside dismisses the whole palette.
+Typing in Actions filters just that list. An empty list accepts no selection. Shortcuts in this list apply only to actions still shown. **Search Open Tabs**, **Show Bookmarks**, **Show History**, **Recently Closed Tabs**, **Search the Web**, **Split View** and **Search Engine** also support going back. Artery remembers up to eight levels while the palette is open. Clicking outside dismisses the whole palette.
 
 ## Web search
 
@@ -169,7 +178,7 @@ Wait for a loading page to finish. If the destination is loading, changes docume
 
 ## Site icons
 
-Click the pin beside a selected tab, hover over another tab to reveal its pin, or drag a tab up to **Pin here**. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. Each pin remembers the address it was pinned at as its home URL (and existing pins from older sessions adopt their restored URL on first load). Ordinary clicks always return to the live tab without resetting your work. When a pin navigates elsewhere, a subtle dot marks the tile; hover to click the Home icon or run **Return Pin to Home** in **⌘K**, **⌘K Tab Actions** or **Browse** to open the saved home URL while keeping your live drifted page and unsaved edits in a regular tab without reloading. Choose **Set Pin Home Here** to update a pin’s saved home URL. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
+Hover over a tab to reveal its pin and close controls, or drag a tab up to **Pin here**. Submitting a different URL or a search from a pin opens a regular tab. This includes a new path on the same site. Resubmitting the current address stays on the pin. A blank pin accepts its first address. Clicking links inside the page, navigating back and following redirects still use the original tab. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. Each pin remembers the address it was pinned at as its home URL (and existing pins from older sessions adopt their restored URL on first load). Ordinary clicks always return to the live tab without resetting your work. When a pin navigates elsewhere, a subtle dot marks the tile; hover to click the Home icon or run **Return Pin to Home** in **⌘K**, **⌘K Tab Actions** or **Browse** to open the saved home URL while keeping your live drifted page and unsaved edits in a regular tab without reloading. Choose **Set Pin Home Here** to update a pin’s saved home URL. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
 
 ![Six pinned test sites in the light sidebar](results/blood-host/0.27/sidebar-light.png)
 ![Dark sidebar and the seventh pin in the scrolling list](results/blood-host/0.27/sidebar-dark.png)
@@ -194,7 +203,7 @@ With the ad blocker on, each accepted destination enters the regular session bef
 ![Regular sign-in with local fixture address](results/blood-host/0.26/regular.png)
 ![Private sign-in with local fixture address](results/blood-host/0.26/private.png)
 
-A regular sign-in can use and change regular WebKit cookies. A private request uses its own temporary store. The window stays out of tabs, saved pages, history and ⌘K. During navigation the page stays hidden until the new origin is ready. The [delegate](../native/login_delegate.blood) uses Apple’s matcher and the [shared Blood policy](../core/sign_in.blood) to return a matching main-frame callback once, with its query and fragment. The caller must validate the reply.
+A regular system sign-in can use and change the default profile’s WebKit cookies. A private request uses its own temporary store. The window stays out of tabs, saved pages, history and ⌘K. During navigation the page stays hidden until the new origin is ready. The [delegate](../native/login_delegate.blood) uses Apple’s matcher and the [shared Blood policy](../core/sign_in.blood) to return a matching main-frame callback once, with its query and fragment. The caller must validate the reply.
 
 Use synthetic accounts only. The normal build requires HTTPS sign-in pages with a complete origin that fits the toolbar. Requests with extra headers are rejected. Popups, downloads, file selection, media capture and extensions are unavailable in this window. Actual system dispatch from a calling app, identity providers, autofill, password saving, MFA and passkeys still need testing.
 
@@ -203,7 +212,7 @@ Use synthetic accounts only. The normal build requires HTTPS sign-in pages with 
 In a regular window, use the **Library** menu or search for these commands in **⌘K**. Try a copy of a test export. Private windows have no access to this library.
 
 - **Import Bookmarks…** opens an HTML file for review. Check the count, website and folder for each page. Use ← and → to page through the list. Return initially cancels. Press Tab then Return, or click **Import**, to accept. A saved-page edit invalidates the review. No webpage opens during import.
-- **Show Saved Pages** (⌥⌘B) searches imported folders as well as titles and addresses.
+- **Show Bookmarks** (⌥⌘B) searches imported folders as well as titles and addresses.
 - **Undo Last Bookmark Import…** reviews only entries still marked as part of that batch. Removing and saving a page yourself keeps it through undo. Undo survives restarts. A later nonempty import replaces the last undo opportunity.
 - **Export Bookmarks…** requires a new filename. The HTML includes titles, folders and full addresses, which can contain private query strings or fragments. History, cookies, icons and credentials from password managers are excluded.
 
@@ -244,7 +253,7 @@ Use Tab or the arrow keys to move and Return or Space to choose. Return defaults
 
 If the demo Keychain is unavailable, the password is rejected, the form changes or the attempt times out, the picker explains what happened. Choose an account again to start from scratch. No retry runs automatically. Studio still requires a separate approval.
 
-The card accepts no destination. Each regular window starts with both samples. The first read or change creates its temporary macOS Keychain. On normal window close, Artery finishes pending work and deletes the store. A crash or a cleanup failure can leave synthetic files behind. The demo runs in a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
+The card accepts no destination. Each regular window starts with both samples. The management card identifies the storage used after the first action. This local preview uses a temporary macOS Keychain. A separately provisioned test build can try the [Data Protection adapter](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#data-protection-keychain-trial). Closing the window drains pending work and attempts to delete the samples. A crash or a cleanup failure can leave synthetic files behind. The demo runs in a separate, nonpersistent WebKit view. The local forms prevent network submission and clear the fields. The active website receives no demo data. See [the account review](https://github.com/nyfeblade/Artery/blob/main/docs/sign-in.md#artery-logins-review) before working on persistent storage.
 
 **⌘K → Browser Passkey Access** checks the app signature. The ad-hoc build reports that Apple approval is required for browser access. On an entitled build the command can check or request user permission through AuthenticationServices. Website WebAuthn challenges stay with WebKit. Permission alone does not establish that a passkey works.
 
@@ -390,13 +399,14 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 
 ## What survives a restart
 
-The regular window has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
+The Blood host has its own sandbox, `dev.artery.bloodhost`. It does not read the desktop alpha’s profile. WebKit manages regular site data separately. Artery saves local, readable JSON in the container’s `Library/Application Support/Artery` folder.
 
 - `window-v1.json` records tabs, their order, pins, current selection, theme, background, layout, Memory Saver, default search engine, paired tab IDs and divider positions. A normal restart loads just the selected page or both pages of the active pair. The other pages wait until selected. Older windows without a Memory Saver setting use the fast default. Tabs retain their last committed address. Form drafts, back lists, page zoom and closed-tab undo are in memory only.
 - `library-v1.json` records up to 10,000 bookmarks and 512 recent addresses. History excludes query strings and fragments. Bookmarks and tabs can include full URLs with sensitive parameters. There is no password vault.
 - Both archives have a `.recovery` copy and a 16 MiB limit each. A valid primary takes precedence. Artery preserves damaged bytes in `.unreadable.*` files before replacing them. Copies, including temporary files left by interrupted writes, may retain older data. Quit before moving files.
 - A one-byte `window.open` file signals an interrupted session. Interrupted, read-only and recovered windows discard pairings in memory so a companion cannot load unexpectedly. The next launch pauses a selected page until Return, **Open Tab** or a tab choice. ⌘T starts a new tab. Quitting while still paused keeps the prompt for the next launch.
-- The regular window holds an exclusive lock. A second regular instance cannot overwrite the session. The app refuses symlinks, extra hard links, oversized files and special files. Unexpected changes during a session can stop saves. An inaccessible profile can leave changes unsaved.
+- The original profile retains its existing files. The [profile directory](../native/browser_profiles.blood) keeps a mirrored `Profiles/index-v1.json` with display names and stable UUIDs. Other profiles use `Profiles/<uuid>` and a [persistent WebKit store for that identifier](https://developer.apple.com/documentation/webkit/wkwebsitedatastore/init%28foridentifier%3A%29). Renaming keeps the same files and store.
+- Each regular window holds an exclusive lock on its own folder. A second regular instance cannot overwrite the session. The app refuses symlinks, extra hard links, oversized files and special files. Unexpected changes during a session can stop saves. An inaccessible profile can leave changes unsaved.
 
 [Profile handling](../native/profile.blood) checks for changes and coalesces edits for 400 ms. A single Blood worker on multicore systems validates and encodes a snapshot, compares previous contents, and [stages each replacement](../native/files.blood) with owner-only permissions. Quit waits for an outstanding write before saving newer edits. The primary and its mirror are replaced separately. A crash can lose the latest edits or leave an older mirror. The tests simulate process death. Power loss and disk failure remain untested.
 
@@ -460,6 +470,15 @@ python3 tests/blood_login.py ".build/Artery Blood.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
+
+## 0.87 verification
+
+Artery Blood 0.87.0 (build 72) adds [browser profiles](#browser-profiles), bookmark controls and a quieter sidebar. [Blood UI previews](results/blood-host/0.87/profiles.png) use synthetic data and omit the native window controls and website surface.
+
+- [Core checks](results/blood-host/0.87/core.log) cover profile creation, renaming and switching in the picker, bookmark controls in all layouts, private windows, pin routing and session restore. Both runners passed 220 tests each. The helper suites ran 17 tests.
+- [Detached checks](results/blood-host/0.87/detached.log) used two persistent WebKit stores on one origin. Cookies, IndexedDB, localStorage and Cache Storage remained distinct across fresh views. A second profile closed while the first had a pending save. After renaming and reopening, the libraries and tabs remained separate. A pin and a new page each loaded once and the bookmark button rejected a stale tab ID.
+- [Google layout check](results/blood-host/0.87/google.md) records a change in the desktop results served to a signed-out view. The local HTTP and script fixtures verify the browser identity.
+- [Host linkage](results/blood-host/0.87/linkage.txt) and [signing checks](results/blood-host/0.87/login-store.log) cover the local binary. The Data Protection trial substitutes simulated Keychain calls. Provisioned use, passkeys, foreground profile switching, VoiceOver and a real multiwindow restart remain unverified.
 
 ## 0.86 verification
 

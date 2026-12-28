@@ -1,0 +1,76 @@
+namespace artery
+
+// A palette receives display names and stable one-based slots only. No
+// paths, website identifiers or pages from other profiles enter the scene.
+pub fn Chrome.has_profiles(s:Chrome) -> bool {
+    !s.private_mode && !s.sign_in && s.person != 0 && s.person <= s.profiles.len()
+}
+
+pub fn available_profile_name(names:Vec<str>,candidate:str,except:u64) -> bool {
+    if candidate != candidate.trim() || !valid_space_name(candidate) { return false }
+    for c in candidate.chars() {
+        if (c >= 8232 && c <= 8238) || (c >= 8294 && c <= 8297) { return false }
+    }
+    let folded = std.text.ascii_lower_str(candidate)
+    if folded == "private" { return false }
+    for i in 0..names.len() {
+        if i+1 != except && std.text.ascii_lower_str(names[i]) == folded { return false }
+    }
+    true
+}
+
+pub fn profile_button(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let label = s.profiles[s.person-1]
+    let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(t.tone(0.06)),clip_children:true })
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.5,1) })
+    v.row("profile",ui.Box { w:.Fill,h:.Fixed(30.0),align:.Center,gap:6.0,pad:ui.Insets.xy(6.0,0.0),style }) { mut v =>
+        v.system_symbol("person","person.crop.circle",19.0,15.0,0,.Color(t.tone(0.82)))
+        if s.spaces.len() > 1 {
+            let detail = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(10.5,0) })
+            v.col("identity",ui.Box { w:.Fill,h:.Fill,justify:.Center }) { mut v =>
+                v.text_box("name",label,.Fill,.Fixed(16.0),title)
+                v.text_box("space",s.space_name,.Fill,.Fixed(13.0),detail)
+            }
+        } else { v.text_box("name",label,.Fill,.Fixed(17.0),title) }
+        if s.spaces.len() <= 1 { v.system_symbol("open","chevron.down",11.0,8.5,1,.Color(t.tone(0.64))) }
+    }
+    v.on_click(.Action { name:"profiles" })
+    v.describe_click_label("Profile $label, switch or create profile")
+}
+
+pub fn Search.filter_profiles(mut search:Search,query:str) {
+    search.rows.clear()
+    let names = search.profile_names
+    let current = search.person
+    if current == 0 || current > names.len() { return }
+    if search.scope == 16 {
+        let q = std.text.ascii_lower_str(query)
+        for i in 0..names.len() {
+            let active = current == i+1
+            if !std.text.ascii_lower_str(names[i]).contains(q) { continue }
+            search.rows.push(Choice { title:names[i].clone(),symbol:if active { "checkmark.circle.fill" } else { "person.crop.circle" },
+                command:"openProfile",id:i+1,hint:if active { "Current" } else { "" } })
+        }
+        if names.len() < 8 && "new profile create".contains(q) {
+            search.rows.push(Choice { title:"New Profile…",symbol:"plus",command:"newProfile",detail:"Separate logins, bookmarks and tabs" })
+        }
+        if "rename profile".contains(q) {
+            search.rows.push(Choice { title:"Rename Profile…",symbol:"pencil",command:"renameProfile",detail:names[current-1].clone() })
+        }
+    } else if search.scope == 17 && names.len() < 8 && available_profile_name(names,query,0) {
+        search.rows.push(Choice { title:"Create $query",symbol:"person.crop.circle.badge.plus",command:"addProfile",
+            id:current,url:query.clone(),detail:"Open in a separate window" })
+    } else if search.scope == 18 && query != names[current-1] && available_profile_name(names,query,current) {
+        search.rows.push(Choice { title:"Rename to $query",symbol:"pencil",command:"nameProfile",id:current,url:query.clone() })
+    }
+    for i in 0..search.rows.len() { search.order.push(i) }
+}
+
+pub fn Chrome.profile_picker(mut s:Chrome,scope:u64) {
+    if !s.has_profiles() { return }
+    s.close_palette()
+    let search = Search { scope,profile_names:s.profiles.clone(),person:s.person }
+    search.filter("")
+    s.palette = Palette { panel:.Search,search:move search }
+}

@@ -14,6 +14,9 @@ pub struct NativeWindow {
     keys:Vec<Shortcut>
     menu:Cocoa
     menus:NativeMenus
+    person:u64 = 1
+    profile_request:Option<Request> = .None
+    session_folder:str = ""
     new_private:Option<str> = .None
     pages:Vec<Surface> = []
     live_changed:bool = true
@@ -93,7 +96,16 @@ pub fn appearance_names() -> Cocoa needs { Apple } {
     themes
 }
 
+// Keep WebKit's platform and engine fields. Identify the browser and
+// append the desktop compatibility token only to browsing configurations.
 pub fn configure_browser_config(config:Cocoa,temporary:bool) needs { Apple } {
+    configure_web_config(config,temporary)
+    let name = apple_string("Artery/0.87 Safari/605.1.15")
+    defer Apple.release(name)
+    Apple.browser_name(config,name)
+}
+
+fn configure_web_config(config:Cocoa,temporary:bool) needs { Apple } {
     let prefs = Apple.preferences(config)
     Apple.auto_open(prefs,false)
     Apple.set_fullscreen(prefs,true)
@@ -128,7 +140,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,files:transfer_list(window),divider:make_divider() }
 }
 
-pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
     for key in [c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
         c"arteryTripView",c"arteryLinkPeer",c"arteryTripEscape",c"arteryTripHome",c"arteryTripReturn",c"arteryTripPress",
         c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
@@ -203,10 +215,13 @@ pub fn NativeWindow.set_search_engine(mut b:NativeWindow,engine:u64) {
     b.dirty = true
 }
 
-pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
+fn NativeWindow.input_request(b:NativeWindow,input:str) -> Option<Cocoa> needs { Apple } {
     let custom = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
-    let .Some(request) = request_for_engines(input,b.search_engine,custom,b.clean_links) else { return }
-    b.navigate(request)
+    request_for_engines(input,b.search_engine,custom,b.clean_links)
+}
+
+pub fn NativeWindow.load(mut b:NativeWindow, input:str) needs { Apple } {
+    if b.input_request(input) is .Some(request) { b.navigate(request) }
 }
 
 pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {

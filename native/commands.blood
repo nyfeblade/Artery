@@ -423,6 +423,19 @@ pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple 
     level
 }
 
+// Resolve the provider and tracking policy once. Refusing an address or
+// reaching the tab limit must never fall through to navigating a pin.
+fn NativeWindow.prepare_submission(mut b:NativeWindow,input:str,new_tab:bool) -> Option<Cocoa> needs { Apple } {
+    let .Some(request) = b.input_request(input) else { return .None }
+    let .Some(url) = Apple.url(request) else { return .None }
+    let link = read_string(Apple.address(url),65536)
+    let source = b.active
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.submission_tab(source,link,new_tab) }
+    if id == 0 { return .None }
+    b.active = id
+    .Some(request)
+}
+
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
@@ -548,6 +561,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
+    if cmd == "profiles" || cmd == "newProfile" || cmd == "renameProfile" {
+        if b.temporary || !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.has_profiles() }) { return }
+        b.files.visible = false
+        b.overlay(true)
+        show_palette(b.slot,b.handle,if cmd == "profiles" { 16 } else if cmd == "newProfile" { 17 } else { 18 })
+        return
+    }
     if cmd == "chooseSplit" && b.web().is_none() { return }
     if cmd == "chooseSplit" || cmd == "chooseEngine" || cmd == "commands" || cmd == "tabs" || cmd == "options" || cmd == "customize" || cmd == "history" || cmd == "saved" {
         if b.temporary && (cmd == "history" || cmd == "saved") { return }
@@ -575,6 +595,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             return
         }
         b.uncover(cmd == "location" || cmd == "anotherAccount" || cmd == "clearBrowserCache")
+    }
+    if cmd == "addProfile" || cmd == "openProfile" || cmd == "nameProfile" {
+        if !b.temporary && b.profile_request.is_none() && !b.files.closing && r.id != 0 {
+            b.profile_request = .Some(r.clone())
+        }
+        return
     }
     if cmd == "bringBack" {
         b.bring_back(id)
@@ -737,7 +763,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if site.is_empty() { b.notify("Site unavailable. Choose the tab again.") }
         else { b.new_private = .Some(move site) }
     } else if cmd == "bookmark" || cmd == "unsave" || cmd == "forget" {
-        if !b.temporary { b.change_library(cmd,r.value) }
+        if !b.temporary && (cmd != "bookmark" || id == b.active) { b.change_library(cmd,r.value) }
     } else if cmd == "pauseHistory" {
         if !b.temporary {
             b.pause_history = !b.pause_history
@@ -762,8 +788,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if r.id == b.active && b.queue_link(r.id,r.value) { b.notify("Opened in background") }
         else { b.notify("Couldn’t open background tab") }
     } else if cmd == "visit" || cmd == "go" {
-        if cmd == "visit" { tab_change(mut b,"new",0) }
-        b.load(r.value)
+        if b.prepare_submission(r.value,cmd == "visit") is .Some(request) { b.navigate(request) }
     } else if cmd == "duplicate" || cmd == "duplicateCurrent" {
         let link = std.hot.with_box<Window,str>(b.handle) { w =>
             if w.session.index(id) is .Some(i) { w.session.tabs[i].url.clone() } else { "" }

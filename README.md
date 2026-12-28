@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.86.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.87.0** preview uses Blood 0.0.25 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -21,6 +21,8 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, [named workspaces](docs/blood-host.md#062-verification) (with optional [per-workspace domain routing](docs/blood-host.md#068-verification) for external links), appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
+
+Click **Personal** in the sidebar to [create a profile](docs/blood-host.md#browser-profiles) for a separate set of signed-in sites, bookmarks, workspaces and tabs. **⌘D** toggles the bookmark on the current page. Click **Bookmarks** or press **⌥⌘B** to find it again. Entering a different address from a pin opens a regular tab.
 
 Press **⌘K** to enter a URL, [find a tab across workspaces](docs/blood-host.md#find-a-tab-across-workspaces) or run a command. **⌘L** selects the current address. Press it again while typing to select your draft. If you open ⌘K mid-edit, Escape [restores your selection](docs/blood-host.md#055-verification). Use **Control–Tab** in the Blood app to switch back and forth between your two most recent tabs. **⇧⌘]** and **⇧⌘[** still step through tabs in order. Choose an open tab in ⌘K, press Return and [keep typing in its editor](docs/blood-host.md#switch-and-type). On New Tab, open ⌘K while entering an address and press Escape to return to the draft. See the [100-tab and 10,000-bookmark results](docs/blood-host.md#031-verification).
 

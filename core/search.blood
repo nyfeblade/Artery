@@ -4,7 +4,10 @@ namespace artery
 pub fn scope_name(scope: u64) -> str {
     match scope {
         1 => "Tabs",
-        2 => "Saved",
+        2 => "Bookmarks",
+        16 => "Profiles",
+        17 => "New Profile",
+        18 => "Rename Profile",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -41,6 +44,8 @@ pub struct SavedRows {
 }
 
 pub struct Search {
+    profile_names:Vec<str> = []
+    person:u64 = 0
     saved: SavedRows = SavedRows {}
     saved_at: u64 = 0
     missed: Vec<bool> = []
@@ -220,6 +225,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope >= 16 && search.scope <= 18 { search.filter_profiles(input); return }
     while !search.rows.is_empty() {
         let source = search.rows[search.rows.len()-1].source
         if source != 5 && source != 7 { break }
@@ -374,7 +380,7 @@ priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
             title: if item.title.is_empty() { clean.clone() } else { item.title.clone() }
             symbol: if saved { "bookmark" } else { "clock" }
             command: "visit", url: item.url.clone(), detail: label.clone(), source
-            hint: if saved { "Saved" } else { "History" }
+            hint: if saved { "Bookmark" } else { "History" }
             boost: if saved { 9 } else { 3 }
         },label)
     }
@@ -527,7 +533,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 if s.app_extensions && s.recovery == 0 { search.login_row(400) }
                 search.command(Choice { title:"Open Site With Extension…",command:"addExtension",symbol:"puzzlepiece.extension",hint:"" },aliases)
             }
-            search.command(Choice { title:if stored { "Remove Bookmark" } else { "Save Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite")
+            search.command(Choice { title:if stored { "Remove Bookmark" } else { "Bookmark This Page" },command:"bookmark",symbol:"bookmark",hint:"⌘D" },"bookmark favorite save page")
         }
         search.command(Choice { title:"Copy URL",command:"copyCurrent",symbol:"link",hint:"" },"copy link address")
         search.command(Choice { title:"Copy Clean URL",command:"copyCleanCurrent",symbol:"sparkles",
@@ -707,6 +713,13 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.command(Choice { title:"Manage Site Data…",command:"sites",symbol:"externaldrive",hint:"" },"cookies privacy clear cache storage forget site")
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files")
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
+    if s.has_profiles() {
+        search.command(Choice { title:"Switch Profile…",command:"profiles",symbol:"person.crop.circle",detail:s.profiles[s.person-1].clone() },"profiles accounts")
+        if s.profiles.len() < 8 {
+            search.command(Choice { title:"New Profile…",command:"newProfile",symbol:"person.crop.circle.badge.plus" },"create profile")
+        }
+        search.command(Choice { title:"Rename Profile…",command:"renameProfile",symbol:"pencil" },"change profile name")
+    }
     if !s.private_mode {
         if s.spaces.len() < 8 {
             search.command(Choice { title:"New Workspace",command:"newSpace",symbol:"square.stack.badge.plus",
@@ -752,7 +765,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if s.can_show_folder {
             search.command(Choice { title:"Show Session Folder in Finder",command:"sessionFolder",symbol:"folder" },"recovery files damaged backups")
         }
-        search.command(Choice { title:"Show Saved Pages",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"bookmarks favorites")
+        search.command(Choice { title:"Show Bookmarks",command:"saved",symbol:"bookmark",hint:"⌥⌘B" },"show saved pages bookmarks favorites")
         search.command(Choice { title:"Show History",command:"history",symbol:"clock",hint:"⌘Y" },"recent visits")
         let hist_title = if s.pause_history { "Resume History" } else { "Pause History" }
         let hist_symbol = if s.pause_history { "play.circle" } else { "pause.circle" }

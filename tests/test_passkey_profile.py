@@ -38,6 +38,24 @@ class PasskeyProfileTests(unittest.TestCase):
     def test_matching_profile_with_distinct_app_prefix(self):
         self.assertEqual(self.issues(self.profile), [])
 
+    def test_login_store_is_independent_of_the_browser_passkey_capability(self):
+        del self.grants[check.CAPABILITY]
+        del self.profile["Entitlements"][check.CAPABILITY]
+        self.assertTrue(self.issues(self.profile))
+        self.assertEqual(check.profile_issues(self.profile, check.BUNDLE, self.grants,
+                                             self.team, self.leaf, self.now, login_store=True), [])
+
+    def test_login_store_rejects_invalid_even_when_identical_in_both_places(self):
+        for team, prefix in [(self.team, "*"), (self.team, "prefix1234"), ("", "PREFIX1234"),
+                             (self.team, "SHORT"), ("bad-team12", "PREFIX1234")]:
+            with self.subTest(team=team, prefix=prefix):
+                profile = deepcopy(self.profile)
+                grants = {check.TEAM_ID: team, check.APP_ID: prefix + "." + check.BUNDLE}
+                profile.update(Entitlements=grants, ApplicationIdentifierPrefix=[prefix],
+                               TeamIdentifier=[team])
+                self.assertTrue(check.profile_issues(profile, check.BUNDLE, grants,
+                                                     team, self.leaf, self.now, login_store=True))
+
     def test_rejects_missing_or_mismatched_claims(self):
         for field, value in [
             ("Entitlements", None), ("ApplicationIdentifierPrefix", ["OTHER"]),
@@ -101,9 +119,12 @@ class PasskeyProfileTests(unittest.TestCase):
                         claims = {k: v for k, v in grants.items() if k != missing}
                         run.return_value = CompletedProcess([], 0, stdout=plistlib.dumps(claims), stderr=stderr)
                         self.assertEqual(check.inspect(root), missing is None)
+                        self.assertEqual(check.inspect(root, login_store=True),
+                                         missing in (None, check.CAPABILITY))
                 run.return_value = CompletedProcess([], 0, stdout=plistlib.dumps(grants),
                                                     stderr=stderr + b"Signature=adhoc\n")
                 self.assertFalse(check.inspect(root))
+                self.assertFalse(check.inspect(root, login_store=True))
 
 
 if __name__ == "__main__":

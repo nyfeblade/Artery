@@ -1,0 +1,249 @@
+namespace artery
+
+// Data Protection is separate from browser passkey access. Use only the
+// process's own application identifier, never a shared or default group.
+pub enum LoginBacking { Temporary, Protected { group:str }, Denied }
+
+fn signing_component(part:str) -> bool {
+    if part.len() != 10 { return false }
+    for c in part.chars() {
+        if !(c >= 65 && c <= 90) && !(c >= 48 && c <= 57) { return false }
+    }
+    true
+}
+
+fn login_backing(bundle:str,profile:bool,team:str,identifier:str) -> LoginBacking {
+    if team.is_empty() && identifier.is_empty() && !profile &&
+        (bundle == "dev.artery.bloodhost" || bundle == "dev.artery.login-check") { return .Temporary }
+    if !profile || !signing_component(team) || bundle != "dev.artery.bloodhost" { return .Denied }
+    let prefix = identifier.split(".")[0]
+    if !signing_component(prefix) || identifier != "$prefix.$bundle" { return .Denied }
+    .Protected { group:identifier.clone() }
+}
+
+// The entry point reads the immutable CF globals once. Pass the borrowed
+// values to the serial worker without giving it raw pointer access.
+pub struct LoginKeys {
+    item_class_key:Cocoa
+    generic_password:Cocoa
+    access_group:Cocoa
+    service_key:Cocoa
+    account_key:Cocoa
+    accessibility_key:Cocoa
+    unlocked_local:Cocoa
+    synchronizable:Cocoa
+    protected_key:Cocoa
+    auth_context_key:Cocoa
+    data_key:Cocoa
+    return_data:Cocoa
+    match_limit:Cocoa
+    one_match:Cocoa
+    yes_value:Cocoa
+    no_value:Cocoa
+}
+
+fn login_keys() -> LoginKeys needs { Apple,std.Unsafe } {
+    LoginKeys {
+        item_class_key:Apple.item_class_key().read(),
+        generic_password:Apple.generic_password().read(),
+        access_group:Apple.access_group().read(),
+        service_key:Apple.service_key().read(),
+        account_key:Apple.account_key().read(),
+        accessibility_key:Apple.accessibility_key().read(),
+        unlocked_local:Apple.unlocked_local().read(),
+        synchronizable:Apple.synchronizable().read(),
+        protected_key:Apple.protected_key().read(),
+        auth_context_key:Apple.auth_context_key().read(),
+        data_key:Apple.data_key().read(),
+        return_data:Apple.return_data().read(),
+        match_limit:Apple.match_limit().read(),
+        one_match:Apple.one_match().read(),
+        yes_value:Apple.yes_value().read(),
+        no_value:Apple.no_value().read()
+    }
+}
+
+priv fn grant(task:Cocoa,name:str) -> Option<Cocoa> needs { Apple } {
+    let key = apple_string(name)
+    defer Apple.release(key)
+    Apple.entitlement(task,key,0)
+}
+
+priv fn grant_string(task:Cocoa,name:str) -> str needs { Apple } {
+    let .Some(value) = grant(task,name) else { return "" }
+    defer Apple.dispose(value)
+    if Apple.kind(value,Apple.string_class()) {
+        let text = read_string(value,128)
+        if !text.is_empty() { return text.clone() }
+    }
+    "invalid"
+}
+
+fn login_identity() -> LoginBacking needs { Apple } {
+    let .Some(task) = Apple.current_task(0) else { return .Denied }
+    defer Apple.dispose(task)
+    let .Some(sandbox) = grant(task,"com.apple.security.app-sandbox") else { return .Denied }
+    defer Apple.dispose(sandbox)
+    let bundle = Apple.bundle(Apple.bundle_class())
+    let .Some(identifier) = Apple.identity(bundle) else { return .Denied }
+    let path = read_string(Apple.bundle_path(bundle),8192)
+    if !path.starts_with("/") { return .Denied }
+    let profile = apple_string("$path/Contents/embedded.provisionprofile")
+    defer Apple.release(profile)
+    if !Apple.kind(sandbox,Apple.number_class()) || Apple.value(sandbox) != 1 { return .Denied }
+    login_backing(read_string(identifier,128),
+        Apple.exists(Apple.manager(Apple.files_class()),profile),
+        grant_string(task,"com.apple.developer.team-identifier"),grant_string(task,"com.apple.application-identifier"))
+}
+
+// A test layer replaces only the three system calls. Every option, scope,
+// state transition and validation stays in the same code as the signed host.
+service LoginItems {
+    fn add(query:Cocoa) -> i32;
+    fn get(query:Cocoa) -> Option<Cocoa>;
+    fn remove(query:Cocoa) -> i32;
+}
+
+layer MacLoginItems: LoginItems needs { Apple } {
+    fn add(query:Cocoa) -> i32 { Apple.add_sample(query,0) }
+    fn get(query:Cocoa) -> Option<Cocoa> {
+        let value = KeychainRef {}
+        if Apple.read_sample(query,mut value) != 0 || value.raw == 0 { return .None }
+        .Some(Cocoa { raw:value.raw })
+    }
+    fn remove(query:Cocoa) -> i32 { Apple.delete_sample(query) }
+}
+
+// Only the serial worker can choose its backend. Once bound, a failure
+// never causes a retry through a different Keychain.
+@derive(Copy,Eq)
+pub enum DemoBackend { Temporary, Protected, Denied }
+
+fn DemoWorker.bind(worker:DemoWorker,identity:LoginBacking) -> DemoBackend needs { Apple } {
+    if Apple.main_thread() != 0 { return .Denied }
+    let queue = worker.queue
+    let key = Apple.selector(c"arteryDemoBackend")
+    if associated_number(queue,key) != 0 { return .Denied }
+    set_associated_number(queue,key,3)
+    if identity is .Temporary {
+        set_associated_number(queue,key,1)
+        return .Temporary
+    }
+    let .Protected { group } = identity else { return .Denied }
+    if worker.keys.is_none() { return .Denied }
+    let id = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
+    if id.len() != 36 { return .Denied }
+    let name = apple_string("dev.artery.bloodhost.offline.$id")
+    let access = apple_string(group)
+    defer Apple.release(name)
+    defer Apple.release(access)
+    Apple.attach(queue,Apple.selector(c"arterySampleService"),name,1)
+    Apple.attach(queue,Apple.selector(c"arterySampleGroup"),access,1)
+    set_associated_number(queue,key,2)
+    .Protected
+}
+
+fn DemoWorker.backend(worker:DemoWorker) -> DemoBackend needs { Apple } {
+    if Apple.main_thread() != 0 { return .Denied }
+    match associated_number(worker.queue,Apple.selector(c"arteryDemoBackend")) {
+        0 => worker.bind(login_identity())
+        1 => .Temporary
+        2 => .Protected
+        _ => .Denied
+    }
+}
+
+priv fn login_item_state(choice:u64) -> Cocoa needs { Apple } {
+    Apple.selector(if choice == 1 { c"arteryProtectedPersonal" } else { c"arteryProtectedStudio" })
+}
+
+// Always name the entire primary key, including an unguessable per-window
+// service. No caller supplies a service string, a username or a password.
+priv fn DemoWorker.sample_query(worker:DemoWorker,choice:u64) -> Option<Cocoa> needs { Apple } {
+    if choice != 1 && choice != 2 || worker.backend() != .Protected { return .None }
+    let .Some(keys) = worker.keys else { return .None }
+    let .Some(name) = Apple.attached(worker.queue,Apple.selector(c"arterySampleService")) else { return .None }
+    let .Some(group) = Apple.attached(worker.queue,Apple.selector(c"arterySampleGroup")) else { return .None }
+    let account = apple_string(demo_name(choice))
+    let context = Apple.make(Apple.auth_context())
+    defer Apple.release(account)
+    defer Apple.release(context)
+    Apple.forbid_interaction(context,true)
+    if !Apple.silent(context) { return .None }
+    let query = Apple.make(Apple.argument_class())
+    Apple.argument(query,keys.generic_password,keys.item_class_key)
+    Apple.argument(query,group,keys.access_group)
+    Apple.argument(query,name,keys.service_key)
+    Apple.argument(query,account,keys.account_key)
+    Apple.argument(query,keys.yes_value,keys.protected_key)
+    Apple.argument(query,keys.no_value,keys.synchronizable)
+    Apple.argument(query,context,keys.auth_context_key)
+    .Some(query)
+}
+
+// State 0 means the sample has never been used, 1 means our Add succeeded,
+// and 2 means the user removed it. A failed Add never authorizes read/delete.
+priv fn DemoWorker.seed(worker:DemoWorker,choice:u64,restore:bool) -> bool needs { Apple,LoginItems } {
+    if (choice != 1 && choice != 2) || worker.backend() != .Protected { return false }
+    let .Some(keys) = worker.keys else { return false }
+    let key = login_item_state(choice)
+    let status = associated_number(worker.queue,key)
+    if status == 1 { return !restore }
+    if (status == 2) != restore { return false }
+    let .Some(query) = worker.sample_query(choice) else { return false }
+    defer Apple.release(query)
+    let text = apple_string(demo_sample(choice))
+    defer Apple.release(text)
+    let .Some(data) = Apple.encoded_string(text,4) else { return false }
+    Apple.argument(query,keys.unlocked_local,keys.accessibility_key)
+    Apple.argument(query,data,keys.data_key)
+    if LoginItems.add(query) != 0 { storage_status(worker.queue,3); return false }
+    storage_status(worker.queue,2)
+    set_associated_number(worker.queue,key,1)
+    true
+}
+
+fn DemoWorker.protected_read(worker:DemoWorker,choice:u64) -> Option<Cocoa> needs { Apple,LoginItems } {
+    if !worker.seed(choice,false) { return .None }
+    let .Some(keys) = worker.keys else { return .None }
+    let .Some(query) = worker.sample_query(choice) else { return .None }
+    defer Apple.release(query)
+    Apple.argument(query,keys.one_match,keys.match_limit)
+    Apple.argument(query,keys.yes_value,keys.return_data)
+    let .Some(data) = LoginItems.get(query) else { return .None }
+    defer Apple.dispose(data)
+    // A replaced item must never pass unrelated contents into the WebView.
+    let sample = apple_string(demo_sample(choice))
+    defer Apple.release(sample)
+    let .Some(expected) = Apple.encoded_string(sample,4) else { return .None }
+    if !Apple.kind(data,Apple.data_class()) || !Apple.equal_data(data,expected) { return .None }
+    Apple.from_data(Apple.alloc(Apple.string_class()),data,4)
+}
+
+fn DemoWorker.protected_remove(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {
+    if (choice != 1 && choice != 2) || worker.backend() != .Protected { return false }
+    let key = login_item_state(choice)
+    let status = associated_number(worker.queue,key)
+    if status == 2 { return false }
+    if status == 1 {
+        let .Some(query) = worker.sample_query(choice) else { return false }
+        defer Apple.release(query)
+        let result = LoginItems.remove(query)
+        // errSecItemNotFound already satisfies an explicit removal request.
+        if result != 0 && result != -25300 { return false }
+    }
+    set_associated_number(worker.queue,key,2)
+    true
+}
+
+fn DemoWorker.protected_restore(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {
+    worker.seed(choice,true)
+}
+
+fn DemoWorker.protected_cleanup(worker:DemoWorker) -> bool needs { Apple,LoginItems } {
+    let ok = true
+    for choice in [1u64,2u64] {
+        if associated_number(worker.queue,login_item_state(choice)) == 1 && !worker.protected_remove(choice) { ok = false }
+    }
+    ok
+}

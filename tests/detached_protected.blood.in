@@ -1,0 +1,155 @@
+namespace artery
+
+// No SecItem calls in the test provider. Inspect real Foundation arguments
+// immediately before the three framework calls would run.
+priv fn fixture_attribute(query:Cocoa,key:Cocoa) -> Cocoa needs { Apple } {
+    let .Some(value) = Apple.lookup(query,key) else { assert false; return key }
+    value
+}
+
+priv fn sample_slot(keys:LoginKeys,query:Cocoa,log:Cocoa) -> Cocoa needs { Apple } {
+    assert Apple.main_thread() == 0
+    assert fixture_attribute(query,keys.item_class_key).raw == keys.generic_password.raw
+    assert fixture_attribute(query,keys.protected_key).raw == keys.yes_value.raw
+    assert fixture_attribute(query,keys.synchronizable).raw == keys.no_value.raw
+    assert Apple.silent(fixture_attribute(query,keys.auth_context_key))
+    assert read_string(fixture_attribute(query,keys.access_group),128) == "PREFIX1234.dev.artery.bloodhost"
+    let name = fixture_attribute(query,keys.service_key)
+    let service = read_string(name,128)
+    let prefix = "dev.artery.bloodhost.offline."
+    assert service.starts_with(prefix) && service.len() == prefix.len()+36
+    let id = Apple.selector(c"testSampleService")
+    if Apple.attached(log,id) is .Some(bound) { assert Apple.equal(bound,name) }
+    else { Apple.attach(log,id,name,1) }
+    let calls = Apple.selector(c"testSampleCalls")
+    set_associated_number(log,calls,associated_number(log,calls)+1)
+    let account = read_string(fixture_attribute(query,keys.account_key),128)
+    assert account == demo_name(1) || account == demo_name(2)
+    Apple.selector(if account == demo_name(1) { c"testSampleA" } else { c"testSampleB" })
+}
+
+layer SampleStorage(keys:LoginKeys,log:Cocoa): LoginItems needs { Apple } {
+    fn add(query:Cocoa) -> i32 {
+        let slot = sample_slot(keys,query,log)
+        assert Apple.count(query) == 9
+        assert fixture_attribute(query,keys.accessibility_key).raw == keys.unlocked_local.raw
+        if associated_number(log,Apple.selector(c"testConflict")) != 0 || Apple.attached(log,slot).is_some() {
+            return -25299
+        }
+        let data = fixture_attribute(query,keys.data_key)
+        assert Apple.kind(data,Apple.data_class())
+        Apple.attach(log,slot,data,1)
+        0
+    }
+    fn get(query:Cocoa) -> Option<Cocoa> {
+        let slot = sample_slot(keys,query,log)
+        assert Apple.count(query) == 9
+        assert fixture_attribute(query,keys.return_data).raw == keys.yes_value.raw
+        assert fixture_attribute(query,keys.match_limit).raw == keys.one_match.raw
+        if associated_number(log,Apple.selector(c"testLocked")) != 0 { return .None }
+        let .Some(found) = Apple.attached(log,slot) else { return .None }
+        .Some(Apple.retain(found))
+    }
+    fn remove(query:Cocoa) -> i32 {
+        let slot = sample_slot(keys,query,log)
+        assert Apple.count(query) == 7
+        if slot.raw == Apple.selector(c"testSampleA").raw &&
+            associated_number(log,Apple.selector(c"testLocked")) != 0 { return -25308 }
+        if Apple.attached(log,slot).is_none() { return -25300 }
+        Apple.associate(log,slot,.None,1)
+        0
+    }
+}
+
+priv fn read_sample_ok(worker:DemoWorker,choice:u64) -> bool needs { Apple,LoginItems } {
+    let .Some(value) = worker.protected_read(choice) else { return false }
+    defer Apple.release(value)
+    read_string(value,64) == demo_sample(choice)
+}
+
+priv fn exercise_protected(worker:DemoWorker,log:Cocoa) needs { Apple,LoginItems } {
+    let a = Apple.selector(c"testSampleA")
+    let b = Apple.selector(c"testSampleB")
+    let conflict = Apple.selector(c"testConflict")
+    let locked = Apple.selector(c"testLocked")
+    let calls = Apple.selector(c"testSampleCalls")
+    assert worker.bind(.Protected { group:"PREFIX1234.dev.artery.bloodhost" }) == .Protected
+    assert !read_sample_ok(worker,0) && !worker.protected_remove(3) && !worker.protected_restore(0)
+    assert associated_number(log,calls) == 0
+    set_associated_number(log,conflict,1)
+    assert worker.protected_read(1).is_none() && worker.protected_cleanup()
+    assert associated_number(log,calls) == 1
+    set_associated_number(log,conflict,0)
+    assert read_sample_ok(worker,1) && read_sample_ok(worker,2)
+    assert !worker.protected_restore(1)
+    set_associated_number(log,locked,1)
+    assert worker.protected_read(1).is_none() && !worker.protected_remove(1)
+    assert Apple.attached(log,a).is_some() && Apple.attached(log,b).is_some()
+    set_associated_number(log,locked,0)
+    assert read_sample_ok(worker,1)
+    assert worker.protected_remove(1) && !worker.protected_remove(1)
+    let before = associated_number(log,calls)
+    assert worker.protected_read(1).is_none() && associated_number(log,calls) == before
+    assert read_sample_ok(worker,2)
+    set_associated_number(log,conflict,1)
+    assert !worker.protected_restore(1) && worker.protected_read(1).is_none()
+    set_associated_number(log,conflict,0)
+    assert worker.protected_restore(1) && read_sample_ok(worker,1)
+    let .Some(other) = Apple.attached(log,b) else { assert false; return }
+    Apple.attach(log,a,other,1)
+    assert worker.protected_read(1).is_none()
+    set_associated_number(log,locked,1)
+    assert !worker.protected_cleanup()
+    assert Apple.attached(log,a).is_some() && Apple.attached(log,b).is_none()
+    set_associated_number(log,locked,0)
+    assert worker.protected_cleanup() && Apple.attached(log,a).is_none()
+    assert associated_number(worker.queue,Apple.selector(c"arteryDemoChain")) == 0
+}
+
+priv fn protected_scenario(keys:LoginKeys,queue:Cocoa,log:Cocoa) needs { Apple } {
+    let worker = DemoWorker { queue,keys:.Some(keys.clone()) }
+    provide { SampleStorage(keys,log) } { exercise_protected(worker,log) }
+}
+
+priv fn check_protected(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let app_id = "PREFIX1234.dev.artery.bloodhost"
+    let bundle = "dev.artery.bloodhost"
+    let team = "TESTTEAM12"
+    assert login_backing(bundle,false,"","") is .Temporary
+    assert login_backing(bundle,true,team,app_id) is .Protected
+    for bad in ["","*","PREFIX1234.*","OTHER.dev.artery.bloodhost","PREFIX1234.dev.artery.bloodhost.other"] {
+        assert login_backing(bundle,true,team,bad) is .Denied
+    }
+    assert login_backing(bundle,false,team,app_id) is .Denied
+    assert login_backing(bundle,true,"",app_id) is .Denied
+    assert login_backing("dev.artery.login-check",true,team,app_id) is .Denied
+    let first = Apple.make(Apple.base())
+    let second = Apple.make(Apple.base())
+    defer Apple.release(first)
+    defer Apple.release(second)
+    for log in [first,second] {
+        let queue = Apple.make(Apple.operation_queue())
+        defer Apple.release(queue)
+        let worker = DemoWorker { queue,keys:.Some(keys.clone()) }
+        assert worker.backend() == .Denied
+        let done = Apple.selector(c"testSampleDone")
+        let work = Apple.void_handler(|| -> () {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            protected_scenario(keys,queue,log)
+            Apple.attach(log,done,Apple.number(Apple.number_class(),1),769)
+        })
+        Apple.enqueue(queue,work)
+        objc.block_release(move work)
+        let deadline = Apple.clock(8)+8000000000
+        while associated_number(log,done) == 0 && Apple.clock(8) < deadline { tick(loop_ref,app) }
+        assert associated_number(log,done) == 1
+        Apple.drain_operations(queue)
+    }
+    let tag = Apple.selector(c"testSampleService")
+    let .Some(a) = Apple.attached(first,tag) else { assert false; return }
+    let .Some(b) = Apple.attached(second,tag) else { assert false; return }
+    assert !Apple.equal(a,b)
+    std.sys.Stdio.eprintln("PASS Data Protection query checks with simulated SecItem calls, two window scopes, locked access, duplicates, substitution, removal, restore and partial cleanup failure")
+}

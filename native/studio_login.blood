@@ -116,7 +116,7 @@ priv fn studio_script() -> str {
 pub enum DemoStage { Loading, Identifying, Reading, Signing, Approval, Verifying, Complete, Failed }
 
 pub struct DemoSignIn {
-    worker:Cocoa
+    worker:DemoWorker
     preview:LoginPreview
     choice:u64
     stage:DemoStage = .Loading
@@ -125,10 +125,10 @@ pub struct DemoSignIn {
     mailbox:Cocoa
 }
 
-fn start_demo(choice:u64,worker:Cocoa) -> Option<DemoSignIn> needs { Apple } {
+fn start_demo(choice:u64,worker:DemoWorker) -> Option<DemoSignIn> needs { Apple } {
     if preview_account(choice).is_none() { return .None }
     let .Some(preview) = preview_form(choice == 2) else { return .None }
-    .Some(DemoSignIn { preview:move preview,choice,worker,mailbox:Apple.make(Apple.array()) })
+    .Some(DemoSignIn { preview:move preview,choice,worker:worker.clone(),mailbox:Apple.make(Apple.array()) })
 }
 
 fn DemoSignIn.retire(move flow:DemoSignIn) needs { Apple } {
@@ -235,6 +235,6 @@ fn DemoSignIn.advance(mut flow:DemoSignIn,approve:bool) needs { Apple,objc.Block
         if flow.stage is .Verifying { flow.stage = .Complete; return }
     }
     let .Some(account) = preview_account(flow.choice) else { flow.stage = .Failed; return }
-    flow.lookup = .Some(lookup_on(account,.Some(flow.worker)))
+    flow.lookup = .Some(lookup_on(account,.Some(flow.worker.clone())))
     flow.stage = .Reading
 }

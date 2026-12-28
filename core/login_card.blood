@@ -25,9 +25,23 @@ fn LoginIssue.message(issue:LoginIssue) -> str {
     }
 }
 
+// A label only. The picker receives no group, service name, key or account data.
+@derive(Copy,Eq)
+pub enum LoginStorage { Unused, Temporary, Protected, Unavailable }
+
+fn LoginCard.subtitle(card:LoginCard) -> str {
+    if card.step != .Manage { return "login.artery.invalid" }
+    match card.storage {
+        .Unused => "login.artery.invalid · Opens on first use",
+        .Temporary => "login.artery.invalid · Temporary Keychain",
+        .Protected => "login.artery.invalid · Data Protection Keychain",
+        .Unavailable => "login.artery.invalid · Keychain unavailable"
+    }
+}
+
 @derive(Copy)
 pub struct LoginCard {
-    // Only the availability bits reach the picker.
+    storage:LoginStorage = .Unused
     saved:u64 = 3
     selected:u64 = 0
     issue:LoginIssue = .None
@@ -36,9 +50,9 @@ pub struct LoginCard {
     decision:LoginDecision = .Waiting
 }
 
-pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep, issue:LoginIssue, saved:u64, selected:u64) {
+pub fn Desktop.show_login_card(mut d:Desktop, ticket:u64, step:LoginStep, issue:LoginIssue, saved:u64, selected:u64, storage:LoginStorage) {
     d.state.close_palette()
-    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step,issue,saved,selected } }
+    d.state.palette = Palette { panel:.Logins,control:0,logins:LoginCard { ticket,step,issue,saved,selected,storage } }
     ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
     d.scene.invalidate()
 }
@@ -150,7 +164,7 @@ pub fn draw_logins(mut v:ui.View<Intent>,s:Chrome) {
                     v.spacer("gap",.Fill,.Fixed(1.0))
                     v.text("scope","Offline demo",note)
                 }
-                v.text("site","login.artery.invalid",note)
+                v.text("site",p.logins.subtitle(),note)
                 if retry {
                     let warning = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
                     v.text_box("issue",p.logins.issue.message(),.Fill,.Fixed(19.0),warning)

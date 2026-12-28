@@ -1,6 +1,6 @@
 namespace artery
 
-// The browser owns a single regular profile. No path can be supplied by a
+// The original regular profile stays in this directory. No path can be supplied by a
 // website, command line or environment variable. WebKit owns its site data.
 pub fn support_folder() -> str needs { Apple } {
     let files = Apple.manager(Apple.files_class())
@@ -74,7 +74,7 @@ pub struct Copies {
     primary_written:bool = false
 }
 
-priv fn read_copies(path:str) -> Copies needs { Archive } {
+fn read_copies(path:str) -> Copies needs { Archive } {
     let pair = Copies { path:path.clone() }
     if snapshot(path,16777216) is .Some(main) { pair.primary = move main }
     else { pair.blocked = true }
@@ -83,7 +83,7 @@ priv fn read_copies(path:str) -> Copies needs { Archive } {
     move pair
 }
 
-priv fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
+fn Copies.replace(mut pair:Copies,text:str) -> bool needs { Archive } {
     pair.primary_written = false
     if pair.blocked || text.is_empty() || text.len() > 16777216 { return false }
     let path = pair.path

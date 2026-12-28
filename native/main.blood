@@ -52,10 +52,12 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let monitor = Apple.monitor(Apple.event_class(),mask,handler)
             objc.block_release(move handler)
             defer { if monitor is .Some(token) { Apple.unmonitor(Apple.event_class(),token) } }
-            let profile = Profile {}
+            let profiles:Vec<Profile> = [Profile {}]
+            let directory = ProfileDirectory {}
+            let owners = ProfileWorkers {}
             let windows:Vec<NativeWindow> = []
             if !auth_launch {
-                let browser = launch_browser(slot,temporary,target,menu,supported,mut profile,sys.links)
+                let browser = launch_browser(slot,temporary,target,menu,supported,mut profiles[0],mut directory,sys.links)
                 browser.files.fixture = file_test
                 browser.files.native_check = file_test && scenario == "file-sheets"
                 if integration || media_test || scenario == "books-scale" || (fixture != 0 && scenario == "extensions") {
@@ -86,12 +88,12 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             }
             let child = Trial { base:trial.base.clone() }
             if fixture != 0 {
-                let folder = profile.folder
+                let folder = profiles[0].folder
                 std.sys.Stdio.eprintln("PROFILE $folder")
             }
             let input = std.sync.Channel.new<SaveJob>(1)
             let output = std.sync.Channel.new<SaveJob>(1)
-            let threaded = (profile.fd >= 0 || integration) && std.tasks.Tasks.width() > 1
+            let threaded = (profiles[0].fd >= 0 || integration) && std.tasks.Tasks.width() > 1
             if !threaded { std.sync.Channel.close(input) }
             let copies = std.sync.Channel.new<PackageCopy>(1)
             let copied = std.sync.Channel.new<PackageCopy>(1)
@@ -123,7 +125,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     if sys.waiting != 0 || sys.active.is_some() { wait = std.num.min(150u64,wait) }
                     let now = Apple.clock(8)
                     for view in windows {
-                        wait = view.event_wait(wait,now,profile)
+                        wait = view.event_wait(wait,now,profiles[view.person-1])
                         if wait == 0 { break }
                     }
                     // A queued fixture command is ready input. While waiting for
@@ -132,11 +134,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let delivery = 0u64
                     if !exiting && Apple.count(sys.links) != 0 {
                         let regular = for n in 0..windows.len() {
-                            if !windows[n].temporary { break n }
+                            if !windows[n].temporary && windows[n].person == 1 { break n }
                         } else { windows.len() }
                         if regular == windows.len() {
                             let new_slot = open_desktop(false,.Hidden)
-                            if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profile,sys.links)) }
+                            if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profiles[0],mut directory,sys.links)) }
                             else { Apple.pop(sys.links,0) }
                             wait = 0
                         } else if windows[regular].ready_for_links() && Apple.sheet(windows[regular].window).is_none() {
@@ -150,10 +152,12 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if sys.pump(if windows.is_empty() { wait } else { 0 },exiting) { quit = true }
                         if windows.is_empty() { wait = 0 }
                     }
+                    while profiles.len() < directory.index.names.len() { profiles.push(Profile {}) }
                     let i = windows.len()
                     while i > 0 {
                         i -= 1
                         let current = windows[i].slot
+                        let index = windows[i].person-1
                         if windows[i].running {
                             let before = windows[i].active
                             if poll(current,wait) {
@@ -174,17 +178,23 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if windows[i].running {
                             windows[i].refresh()
                             windows[i].update_menu()
-                            if windows[i].pending.ticket != 0 { windows[i].poll_import(copies,copied,false) }
-                            if !(windows[i].books.phase is .Idle) { windows[i].poll_books(books_in,books_out,false) }
+                            if windows[i].pending.ticket != 0 && (owners.package_owner == 0 || owners.package_owner == current) {
+                                windows[i].poll_import(copies,copied,false)
+                                owners.package_owner = if windows[i].pending.phase is .Snapshot { current } else { 0 }
+                            }
+                            if !(windows[i].books.phase is .Idle) && (owners.book == 0 || owners.book == current) {
+                                windows[i].poll_books(books_in,books_out,false)
+                                owners.book = if windows[i].books.phase is .Working { current } else { 0 }
+                            }
                             if windows[i].settings.phase != 0 { windows[i].poll_settings() }
                             if windows[i].export.phase != 0 { windows[i].poll_export() }
-                            if !windows[i].temporary && profile.checkpoint(mut windows[i],Apple.clock(8),false,input,output) {
-                                windows[i].warning = profile.warning.clone()
+                            if owners.save_window(mut profiles[index],mut windows[i],Apple.clock(8),false,input,output) {
+                                windows[i].warning = profiles[index].warning.clone()
                                 windows[i].dirty = true
                                 windows[i].refresh()
                             }
-                            windows[i].poll_sites(mut profile)
-                            if windows[i].clear_history_phase != 0 { windows[i].poll_clear_history(mut profile) }
+                            windows[i].poll_sites(mut profiles[index])
+                            if windows[i].clear_history_phase != 0 { windows[i].poll_clear_history(mut profiles[index]) }
                             // Group the first overlay frame with the focus change.
                             // Blood UI flushes when it mounts its Metal overlay.
                             // Give AppKit a chance to commit the full update together.
@@ -214,17 +224,17 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                     else { trial.check_capture(mut windows[i],child.passed) }
                                 } else if book_test {
                                     if windows[i].temporary { child.check_private_books(mut windows[i]) }
-                                    else { trial.check_books(mut windows[i],mut profile,scenario,child.passed) }
+                                    else { trial.check_books(mut windows[i],mut profiles[index],scenario,child.passed) }
                                 } else if site_test {
                                     if windows[i].temporary { child.check_private_sites(mut windows[i]) }
-                                    else { trial.check_sites(mut windows[i],mut profile,child.passed) }
+                                    else { trial.check_sites(mut windows[i],mut profiles[index],child.passed) }
                                 } else if file_test {
                                     let count = windows.len()
                                     if windows[i].temporary { child.private_files(mut windows[i]) }
-                                    else { trial.exercise_files(mut windows[i],profile.folder,count) }
+                                    else { trial.exercise_files(mut windows[i],profiles[index].folder,count) }
                                 } else if windows[i].temporary {
                                     if child.profile_step(mut windows[i],Profile {},"private") { windows[i].running = false }
-                                } else if trial.profile_step(mut windows[i],profile,scenario) { windows[i].running = false }
+                                } else if trial.profile_step(mut windows[i],profiles[index],scenario) { windows[i].running = false }
                             }
                         }
                         if !windows[i].running {
@@ -236,7 +246,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             if windows.try_remove(i) is .Some(old) {
                                 if old.pending.ticket != 0 { old.poll_import(copies,copied,true) }
                                 if !(old.books.phase is .Idle) { old.poll_books(books_in,books_out,true) }
-                                if !old.temporary { let _ = profile.checkpoint(mut old,Apple.clock(8),true,input,output) }
+                                let _ = owners.save_window(mut profiles[index],mut old,Apple.clock(8),true,input,output)
+                                owners.release_window(current)
                                 old.finish()
                             }
                         }
@@ -253,6 +264,17 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if exiting {
                             while Apple.count(sys.links) != 0 { Apple.pop(sys.links,0) }
                             let _ = sys.pump(0,true)
+                        }
+                    }
+                    if !quit && !exiting && !coordinated {
+                        for n in 0..windows.len() {
+                            if windows[n].profile_request.is_none() { continue }
+                            let pending = windows[n].profile_request.clone()
+                            windows[n].profile_request = .None
+                            if pending is .Some(request) {
+                                handle_profile(mut windows,n,request,mut profiles,mut directory,target,menu,supported)
+                            }
+                            break
                         }
                     }
                     if !quit && add_private is .Some(look) {
@@ -296,20 +318,38 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             std.sync.Channel.release(move copied)
             std.sync.Channel.release(move input)
             std.sync.Channel.release(move output)
+            directory.close()
             sys.release()
             if test_port != 0 { assert trial.passed }
         }
     }
 }
 
-priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,links:Cocoa)
-    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,mut directory:ProfileDirectory,links:Cocoa)
+    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let w = restore([])
-    if !temporary { profile = open_profile(support_folder(),mut w) }
+    if !temporary {
+        profile = open_profile(support_folder(),mut w)
+        if profile.fd >= 0 && directory.lock < 0 { directory = profile_directory(profile.folder) }
+    }
+    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,move w)
+}
+
+priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,
+    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,move w:Window)
+    -> NativeWindow needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let handle = std.hot.box_new(move w)
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
     browser.extension_supported = supported && !temporary
     if !temporary {
+        // Bind before resuming any tab, compiling rules or mounting a page.
+        assert (person == 1) == store.is_none()
+        if store is .Some(data) { Apple.use_store(browser.config,data) }
+        browser.person = person
+        browser.session_folder = profile.folder.clone()
+        browser.show_profiles(directory)
+        if directory.copies.blocked { browser.notify("Profile list is read-only") }
+        browser.demo_store.keys = .Some(login_keys())
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
         browser.ad_custom = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
@@ -328,4 +368,50 @@ priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus
     browser.refresh()
     render_desktop(slot)
     move browser
+}
+
+// Resolve requests after polling so adding a window cannot invalidate the
+// current window borrow. A profile always has at most one regular window.
+priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Request,mut profiles:Vec<Profile>,
+    mut directory:ProfileDirectory,target:ObjcClass,menu:NativeMenus,supported:bool)
+    needs { Apple,Mac,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
+    if windows[from_index].temporary || !windows[from_index].running || windows[from_index].files.closing ||
+        directory.lock < 0 || Apple.sheet(windows[from_index].window).is_some() { return }
+    let source = windows[from_index].person
+    let person = request.id
+    if request.name != "openProfile" {
+        person = directory.edit(source,request)
+        if person == 0 { windows[from_index].notify("Couldn’t save profile"); return }
+        while profiles.len() < directory.index.names.len() { profiles.push(Profile {}) }
+        for i in 0..windows.len() { windows[i].show_profiles(directory) }
+        if request.name == "nameProfile" { windows[from_index].notify("Profile renamed"); return }
+    }
+    if person == 0 || person > directory.index.names.len() || person > profiles.len() { return }
+    for w in windows {
+        if !w.temporary && w.person == person {
+            if w.running && !w.files.closing { Apple.front(w.window,.None) }
+            return
+        }
+    }
+    let store:Option<Cocoa> = .None
+    if person != 1 {
+        store = named_store(directory.index.keys[person-1])
+        if store.is_none() { windows[from_index].notify("Couldn’t open profile data"); return }
+    }
+    let slot = open_desktop(false,.Hidden)
+    if slot == 0 { windows[from_index].notify("Couldn’t open a window"); return }
+    let w = restore([])
+    let profile = open_profile(directory.folder(person),mut w)
+    if profile.fd < 0 {
+        close_desktop(slot)
+        windows[from_index].notify("Profile unavailable")
+        return
+    }
+    profiles[person-1] = move profile
+    // A profile switch never consumes URLs delivered to the default window.
+    let links = Apple.make(Apple.array())
+    defer Apple.release(links)
+    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,move w)
+    Apple.front(browser.window,.None)
+    windows.push(move browser)
 }

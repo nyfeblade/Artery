@@ -6,7 +6,6 @@ extern service LoadCheck {
     @objc("pasteboardWithUniqueName") fn private_board(cls:ObjcClass) -> Cocoa
     @objc("releaseGlobally") fn release_board(board:Cocoa)
     @objc("stringForType:") fn board_value(board:Cocoa,kind:Cocoa) -> Option<Cocoa>
-    @objc("dataStoreForIdentifier:") fn isolated(cls:ObjcClass,id:Cocoa) -> Cocoa
     @objc("removeDataStoreForIdentifier:completionHandler:") fn discard(cls:ObjcClass,id:Cocoa,reply:objc.ObjcBlock<fn(u64) -> ()>)
     @objc("activationPolicy") fn activation(app:Cocoa) -> i64
     @objc("storeWithURL:") fn store(cls:ObjcClass,url:Cocoa) -> Cocoa
@@ -119,8 +118,10 @@ priv fn check_http_cache(app:Cocoa,loop_ref:Cocoa,store:Cocoa)
 priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let id = Apple.new_uuid(Apple.uuid_class())
+    let second_id = Apple.new_uuid(Apple.uuid_class())
     let pool = Apple.pool()
-    let regular = LoadCheck.isolated(Apple.store_class(),id)
+    let regular = Apple.profile_store(Apple.store_class(),id)
+    let secondary = read_string(Apple.uuid_text(second_id),64)
     let first = Apple.make(Apple.config_class())
     let second = Apple.make(Apple.config_class())
     configure_browser_config(first,true)
@@ -134,6 +135,14 @@ priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     let other = Apple.web(Apple.alloc(Apple.web_class()),frame,first)
     assert Apple.persistent(regular) && !Apple.persistent(Apple.store(first))
     read_fixture(app,loop_ref,web,local,"storage-write")
+    let .Some(personal) = named_store(secondary) else { assert false;return }
+    let named = Apple.make(Apple.config_class())
+    configure_browser_config(named,false)
+    Apple.use_store(named,personal)
+    let secondary_view = Apple.web(Apple.alloc(Apple.web_class()),frame,named)
+    read_fixture(app,loop_ref,secondary_view,local,"storage-profile")
+    Apple.release(secondary_view)
+    Apple.release(named)
     read_fixture(app,loop_ref,other,local,"storage-private")
     other_view(app,loop_ref,second,local,"storage-second")
     check_http_cache(app,loop_ref,regular)
@@ -147,13 +156,24 @@ priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     other_view(app,loop_ref,first,local,"storage-first")
     let reopened = Apple.web(Apple.alloc(Apple.web_class()),frame,normal)
     read_fixture(app,loop_ref,reopened,local,"storage-read")
+    let .Some(again) = named_store(secondary) else { assert false;return }
+    let fresh = Apple.make(Apple.config_class())
+    configure_browser_config(fresh,false)
+    Apple.use_store(fresh,again)
+    let returned = Apple.web(Apple.alloc(Apple.web_class()),frame,fresh)
+    read_fixture(app,loop_ref,returned,local,"storage-profile-read")
+    Apple.release(returned)
+    Apple.release(fresh)
     Apple.release(reopened)
+    std.sys.Stdio.eprintln("PASS regular and private browser identity reached HTTP and JavaScript with WebKit intact")
     std.sys.Stdio.eprintln("PASS cache clears evicted the selected store only, preserved offline data and kept both tab sessions")
     Apple.release(normal)
     Apple.release(first)
     Apple.release(second)
     Apple.drain(pool)
     discard_test_store(app,loop_ref,id)
+    discard_test_store(app,loop_ref,second_id)
+    std.sys.Stdio.eprintln("PASS two persistent profiles kept separate cookies, localStorage, IndexedDB and Cache Storage across fresh WebKit views")
     std.sys.Stdio.eprintln("PASS one site with a regular and two simultaneous private stores kept distinct cookies, IndexedDB, localStorage and Cache Storage")
     std.sys.Stdio.eprintln("PASS IndexedDB, Cache Storage, cookies and localStorage survived a new view, sessionStorage stayed local, private store isolated and test store removed")
 }
@@ -197,7 +217,7 @@ priv fn check_trip(app:Cocoa,loop_ref:Cocoa,home:Cocoa,base:str)
 // Return Pin to Home must load the saved home URL once while moving the live
 // drifted WebKit document (draft, selection and scroll) to a regular tab with zero reloads.
 priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
-    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     assert w.session.update(1,"$base/pin-home","Pin Home")
     w.session.pin(1)
@@ -226,6 +246,37 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     await_title(app,loop_ref,b.pages[detour_i].view,"narrow")
     Apple.set_frame(b.pages[detour_i].view,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
     await_title(app,loop_ref,b.pages[detour_i].view,"back")
+    assert b.prepare_submission("file:///invalid",false).is_none() && b.active == 1
+    assert b.prepare_submission("$base/pin-home",false).is_some() && b.active == 1
+    let pinned = b.pages[pin_i].view
+    let .Some(request) = b.prepare_submission("$base/pin-next",false) else { assert false;return }
+    let .Some(url) = Apple.url(request) else { assert false;return }
+    assert read_string(Apple.address(url),65536) == "$base/pin-next"
+    assert b.active == 3 && b.web().is_none() && b.pages[pin_i].view.raw == pinned.raw
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.tabs.len() == 3 && model.session.tabs[0].pinned &&
+            model.session.tabs[0].home_url == "$base/pin-home" && !model.session.tabs[2].pinned
+    }
+    let created = b.make_view(3,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+    b.pages[created].request_page(request,b.ads)
+    await_title(app,loop_ref,b.pages[created].view,"pin-next")
+    b.pages[created].committed = true
+    let _ = b.pages[created].refresh(b.handle)
+    let .Some(home) = Apple.url(pinned) else { assert false;return }
+    assert read_string(Apple.address(home),65536) == "$base/pin-home"
+    assert b.pages[created].address == "$base/pin-next" && b.pages[created].view.raw != pinned.raw
+    b.act(Request { name:"bookmark",id:1 })
+    assert !b.library_dirty
+    b.act(Request { name:"bookmark",id:3 })
+    assert b.library_dirty && (std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.library.saved.len() == 1 && model.library.saved[0].url == "$base/pin-next"
+    })
+    b.act(Request { name:"bookmark",id:3 })
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.library.saved.is_empty() }
+    std.sys.Stdio.eprintln("PASS bookmark button saved and removed the new page and ignored a stale pin click")
+    assert b.prepare_submission("search terms",false).is_some() && b.active == 3
+    assert b.prepare_submission("$base/pin-home",true).is_some() && b.active == 4
+    std.sys.Stdio.eprintln("PASS typed navigation from a pin selected one regular tab and preserved the live pin")
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Return Pin to Home loaded home once and kept drifted editor live with zero reloads")
 }
@@ -234,7 +285,7 @@ priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
 // step while keeping already-open editors live (0 reloads), waking only visible
 // panes and keeping non-visible rewound tabs dormant (0 network requests).
 priv fn check_rewind(app:Cocoa,loop_ref:Cocoa,base:str)
-    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     assert w.session.update(1,"$base/rewind-draft","Rewind Draft")
     let two = w.session.open(true)
@@ -352,7 +403,7 @@ priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
 // reloading, allow discarding a shelf item without waking unvisited links,
 // and return to the intact home document with draft, selection and scroll.
 priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
-    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     assert w.session.update(1,"$base/shelf-home","Home")
     let b = detached_model(std.hot.box_new(move w),false)
@@ -423,7 +474,7 @@ priv fn check_read_shelf(app:Cocoa,loop_ref:Cocoa,base:str)
 // Workspaces must keep live WebKit editors intact across switches with zero
 // reloads and round-trip both active and parked spaces cleanly via window-v1.json.
 priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
-    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     let p = open_profile("$root/spaces",mut w)
     assert p.fd >= 0 && !p.tabs.blocked
@@ -516,7 +567,7 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
 // Per-site zoom must remember exact host zoom across navigations, reset on a
 // different host, restore on return and persist cleanly through window-v1.json.
 priv fn check_site_zoom(app:Cocoa,loop_ref:Cocoa,local:str,target:str,root:str)
-    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     let p = open_profile("$root/zoom",mut w)
     assert p.fd >= 0 && !p.tabs.blocked
@@ -754,11 +805,89 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     std.sys.Stdio.eprintln("PASS Custom search keywords, portable settings export/import, live zoom apply and profile persistence verified")
 }
 
+priv fn check_profiles(root:str)
+    needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let base = "$root/people"
+    let first = restore([])
+    let old = open_profile(base,mut first)
+    assert old.fd >= 0
+    let directory = profile_directory(base)
+    assert directory.lock >= 0 && directory.index.valid() && directory.folder(1) == base
+    assert directory.edit(1,Request { name:"addProfile",id:2,value:"Stale" }) == 0
+    assert directory.edit(1,Request { name:"addProfile",id:1,value:"Studio" }) == 2
+    assert directory.edit(1,Request { name:"addProfile",id:1,value:"studio" }) == 0
+    let folder = directory.folder(2)
+    assert folder != base && folder.starts_with("$base/Profiles/") && !folder.contains("Studio")
+    let key = directory.index.keys[1].clone()
+    assert valid_store_key(key) && named_store("").is_none() && named_store("../../bad").is_none()
+    let duplicate = directory.index.clone()
+    duplicate.names.push("Third")
+    duplicate.keys.push(key.clone())
+    assert !duplicate.valid()
+    let second = restore([])
+    let work = open_profile(folder,mut second)
+    assert work.fd >= 0 && lock_directory(folder) < 0
+    assert first.session.update(1,"https://one.test/","First")
+    assert second.session.update(1,"https://two.test/","Second")
+    first.session.pin(1)
+    first.tabs_revision += 1
+    second.tabs_revision += 1
+    assert first.library.bookmark(Link { url:"https://one.test/old",title:"Original" })
+    assert second.library.record(Link { url:"https://two.test/",title:"Second" })
+    let a = detached_model(std.hot.box_new(move first),false)
+    let b = detached_model(std.hot.box_new(move second),false)
+    b.person = 2
+    a.show_profiles(directory)
+    b.show_profiles(directory)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.person == 2 && d.state.profiles[1] == "Studio" }
+    a.library_dirty = true
+    b.library_dirty = true
+    b.search_engine = 1
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    let owners = ProfileWorkers {}
+    let now = Apple.clock(8)
+    let _ = owners.save_window(mut old,mut a,now,false,input,output)
+    let _ = owners.save_window(mut old,mut a,now+500000000,false,input,output)
+    assert owners.save == a.slot && old.pending && input.len() == 1
+    std.sync.Channel.close(input)
+    write_loop(input,output)
+    let _ = owners.save_window(mut work,mut b,now+600000000,false,input,output)
+    assert output.len() == 1 && b.library_dirty
+    let _ = owners.save_window(mut work,mut b,now+700000000,true,input,output)
+    assert output.len() == 1 && owners.save == a.slot
+    let _ = owners.save_window(mut old,mut a,now+800000000,true,input,output)
+    assert output.len() == 0 && owners.save == 0
+    std.sys.Stdio.eprintln("PASS a second profile closed without consuming the first profile’s pending save")
+    std.sync.Channel.close(output)
+    assert old.warning.is_empty() && work.warning.is_empty()
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    close_model(move a)
+    close_model(move b)
+    assert directory.edit(2,Request { name:"nameProfile",id:2,value:"Work" }) == 2
+    directory.close()
+    let reopened = profile_directory(base)
+    assert reopened.index.names[1] == "Work" && reopened.index.keys[1] == key && reopened.folder(2) == folder
+    let x = restore([])
+    let y = restore([])
+    let p1 = open_profile(reopened.folder(1),mut x)
+    let p2 = open_profile(reopened.folder(2),mut y)
+    assert p1.fd >= 0 && p2.fd >= 0 && p1.search_engine == 0 && p2.search_engine == 1
+    assert x.session.tabs[0].pinned && x.session.tabs[0].url == "https://one.test/"
+    assert !y.session.tabs[0].pinned && y.session.tabs[0].url == "https://two.test/"
+    assert x.library.saved.len() == 1 && x.library.history.is_empty()
+    assert y.library.saved.is_empty() && y.library.history.len() == 1
+    assert Archive.release(p1.fd) == 0 && Archive.release(p2.fd) == 0
+    reopened.close()
+    std.sys.Stdio.eprintln("PASS profile creation, rename, lock and reopen kept tabs, pins, bookmarks, settings and history separate")
+}
+
 // Pause History must prevent recording new visits and persist across restarts;
 // Clear History must atomically clear history on disk and in memory along with
 // recently closed tabs while preserving bookmarks.
 priv fn check_history_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
-    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     let p = open_profile("$root/history",mut w)
     assert p.fd >= 0 && !p.tabs.blocked
@@ -903,7 +1032,7 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
 // strip tracking parameters when Clean Links is on, preserve the prior space's
 // live editor with zero reloads, and persist routes + clean_links in window-v1.json.
 priv fn check_routing_and_clean_links(app:Cocoa,loop_ref:Cocoa,local:str,target:str,root:str)
-    needs { Apple,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,Archive,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     let p = open_profile("$root/routing",mut w)
     assert p.fd >= 0 && !p.tabs.blocked
@@ -975,7 +1104,7 @@ priv fn check_routing_and_clean_links(app:Cocoa,loop_ref:Cocoa,local:str,target:
 // jump must bind to document revision and navigate multi-step, and Reload
 // Without Cache (reloadFromOrigin) must bypass a cached response.
 priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
-    needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
     let b = detached_model(std.hot.box_new(move w),false)
     configure_browser_config(b.config,true)
@@ -1671,6 +1800,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
                 if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
                 else {
+                    let keys = login_keys()
+                    assert login_identity() is .Temporary && keys.yes_value.raw != keys.no_value.raw
+                    check_protected(app,loop_ref,keys)
                     check_preview(app,loop_ref)
                     check_studio(app,loop_ref)
                     check_demo_cards(app,loop_ref)
@@ -1779,6 +1911,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_media_and_inspector(app,loop_ref,local)
             check_engines_and_settings(app,loop_ref,local,profiles)
+            check_profiles(profiles)
             check_history_controls(app,loop_ref,local,profiles)
             check_page_export(app,loop_ref,local,profiles)
             check_routing_and_clean_links(app,loop_ref,local,target,profiles)

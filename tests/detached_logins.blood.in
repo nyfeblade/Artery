@@ -250,7 +250,7 @@ priv fn check_stored(app:Cocoa,loop_ref:Cocoa,mut store:DemoStore,expected:u64)
     let worker = store.open()
     for which in [1u64,2u64] {
         let account = if which == 1 { DemoAccount.Personal } else { DemoAccount.Studio }
-        let job = lookup_on(account,.Some(worker))
+        let job = lookup_on(account,.Some(worker.clone()))
         defer job.retire()
         let end = Apple.clock(8)+8000000000
         while !job.ready() && Apple.clock(8) < end { tick(loop_ref,app) }
@@ -284,7 +284,9 @@ priv fn check_login_edits(app:Cocoa,loop_ref:Cocoa)
     b.advance_demo_card()
     b.prompt.ticket = 0
     assert b.accounts.ticket == 0 && !b.demo_store.busy()
+    assert b.demo_store.storage() == .Unused
     check_stored(app,loop_ref,mut b.demo_store,3)
+    assert b.demo_store.storage() == .Temporary && other.demo_store.storage() == .Unused
     std.sys.Stdio.eprintln("PASS conflicting prompt canceled removal before any Keychain change")
     for n in [1u64,2u64] {
         b.covered = true

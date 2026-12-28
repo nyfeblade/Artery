@@ -156,3 +156,42 @@ test "pinned home URLs persist safely, detect drift and preserve drifted tabs" {
     bad.tabs[0].home_url = "file:///tmp/bad"
     assert !bad.valid()
 }
+
+test "address changes and searches leave the pinned document and home intact" {
+    for link in ["https://pin.test/next","https://other.test/","https://pin.test/?q=here","https://pin.test/#notes",destination("test search",1)] {
+        let w = restore([])
+        w.session.pin(1)
+        assert w.submission_tab(1,"https://pin.test/",false) == 1
+        assert w.session.update(1,"https://pin.test/","Pinned")
+        assert w.submission_tab(1,"https://pin.test/",false) == 1
+        assert w.submission_tab(1,"https://pin.test",false) == 1
+        assert w.submission_tab(1,"",true) == 0 && w.submission_tab(2,link,false) == 0
+        let revision = w.tabs_revision
+        assert w.submission_tab(1,link,false) == 2 && w.session.active == 2
+        assert w.tabs_revision == revision+1 && w.session.update(2,link,"New")
+        assert w.submission_tab(2,"https://regular.test/",false) == 2
+        let copy = restore(std.bytes.of_str(std.json.encode(w.session)))
+        assert copy.session.tabs.len() == 2 && copy.session.valid()
+        let pin = copy.session.tabs[0]
+        assert pin.pinned && pin.url == "https://pin.test/" && pin.home_url == pin.url && pin.title == "Pinned"
+        assert !copy.session.tabs[1].pinned && copy.session.tabs[1].url == link
+    }
+}
+
+test "a pin in a pair survives a failed or explicit new tab request" {
+    let w = restore([])
+    assert w.session.update(1,"https://pin.test/home","Home")
+    w.session.pin(1)
+    assert w.session.update(1,"https://pin.test/inside","Inside")
+    let other = w.session.open(true)
+    assert w.session.update(other,"https://peer.test/","Peer")
+    assert w.pair_with(other)
+    let next = w.session.next
+    w.session.next = std.u64.MAX/2
+    assert w.submission_tab(1,"https://other.test/",false) == 0 && w.session.active == 1
+    w.session.next = next
+    assert w.submission_tab(1,"https://pin.test/inside",true) == next
+    assert w.session.tabs.len() == 3 && w.visible_split().left == 0
+    assert w.session.select(1) == 1 && w.visible_split().other(1) == other
+    assert w.session.tabs[0].drifted() && w.session.tabs[0].home_url == "https://pin.test/home"
+}

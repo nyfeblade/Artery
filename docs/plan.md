@@ -142,6 +142,8 @@ Version 0.85.0 adds [Use Another Account](blood-host.md#use-another-account). Th
 
 Version 0.86.0 adds [Clear Browser Cache](blood-host.md#clear-browser-cache) to the Blood host. The [offscreen checks](blood-host.md#086-verification) track which cached resources were fetched again across regular and private tabs. Keep large profiles, real sheet focus, partitioned caches and service workers on the test list.
 
+Version 0.87.0 adds [local profiles](blood-host.md#browser-profiles), a sidebar bookmark entry and typed navigation that preserves pins. The [offscreen checks](blood-host.md#087-verification) cover separate stores, bookmark controls, profile saves and the offline login trial. Verify simultaneous profile windows, foreground switching and restart with disposable sites. Keep real accounts out of the [Keychain trial](sign-in.md#data-protection-keychain-trial).
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

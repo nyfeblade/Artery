@@ -17,7 +17,7 @@ from fixture_provider import package
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 FILTERED = ("blocked", "inherited", "site-other", "site-resumed", "restored", "private", "parked", "companion", "incoming", "revisit", "custom-ads")
 PAGES = FILTERED + ("before", "separate", "direct", "site-allowed", "after", "optout")
-STORAGE = ("storage-write", "storage-private", "storage-second", "storage-first", "storage-read",
+STORAGE = ("storage-profile", "storage-profile-read", "storage-write", "storage-private", "storage-second", "storage-first", "storage-read",
            "storage-cleared", "storage-private-warm", "storage-private-cleared", "storage-warm")
 WEBAUTHN_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-webauthn</title>
 <script>
@@ -51,8 +51,10 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
 <script>
 (async () => {
     const stage = location.pathname.slice(1);
+    if (!navigator.userAgent.includes("AppleWebKit/") || !navigator.userAgent.endsWith(" Artery/0.87 Safari/605.1.15"))
+        throw Error("browser identity");
     const writing = stage === "storage-write";
-    const fresh = stage === "storage-private" || stage === "storage-second";
+    const fresh = stage === "storage-profile" || stage === "storage-private" || stage === "storage-second";
     const db = await new Promise((resolve,reject) => {
         const open = indexedDB.open("ArterySynthetic",1);
         open.onupgradeneeded = () => open.result.createObjectStore("records");
@@ -114,6 +116,9 @@ STORAGE_HTML = b"""<!doctype html><meta charset=utf-8><title>testing-storage</ti
         document.cookie = "synthetic=" + stage + "; path=/; SameSite=Strict";
         if (!document.cookie.includes("synthetic=" + stage)) throw Error("private cookie");
         if (stage === "storage-private") sessionStorage.setItem("temporary","tab");
+    } else if (stage === "storage-profile-read") {
+        if (value !== "storage-profile" || offline !== value || local !== value ||
+            cookie !== "synthetic=storage-profile") throw Error("profile mix");
     } else if (stage === "storage-first" || stage.startsWith("storage-private-")) {
         if (value !== "storage-private" || offline !== value || local !== value ||
             cookie !== "synthetic=storage-private") throw Error("private mix");
@@ -130,7 +135,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
-TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -304,6 +309,9 @@ class Fixture(BaseHTTPRequestHandler):
         if stage == "webauthn" and host == origin and not name:
             data = WEBAUTHN_HTML
         elif stage in STORAGE and host == origin and not name:
+            agent = self.headers.get("User-Agent", "")
+            if "AppleWebKit/" not in agent or not agent.endswith(" Artery/0.87 Safari/605.1.15"):
+                return self.send_error(400)
             data = STORAGE_HTML
         elif stage == "storage-asset" and host == origin and name in ("", "data"):
             with self.server.lock:

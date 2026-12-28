@@ -99,7 +99,7 @@ test "the Mac surface insets match the actual Blood scene in each layout" {
 }
 
 test "options and notices stay inside the smallest window without changing the viewport" {
-    let s = Chrome { page:true }
+    let s = Chrome { page:true,url:"https://book.test/" }
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     let shell = ui.FakeShell {}
     let window = ui.key("window")
@@ -130,12 +130,13 @@ test "options and notices stay inside the smallest window without changing the v
         assert web.x+web.w == 720.0 && web.y+web.h == 440.0
         let tools = toolbar_id(layout)
         let field = tools.child("locationStrip").child("url")
-        assert scene.rect_of(field.child("saved")).is_some()
+        let mark = tools.child("locationStrip").child("bookmark")
+        assert scene.rect_of(mark).is_some()
         s.copied = true
         scene.invalidate()
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         assert scene.rect_of(field.child("copied")).is_some()
-        assert scene.rect_of(field.child("saved")).is_none()
+        assert scene.rect_of(mark).is_some()
         s.copied = false
         s.bookmarked = false
     }

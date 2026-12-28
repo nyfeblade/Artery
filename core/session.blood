@@ -93,6 +93,23 @@ pub fn Session.open(mut s: Session, background: bool) -> u64 {
     id
 }
 
+// Resolve a validated address-bar or palette submission before touching WebKit.
+// An empty pin may take its first address. Page clicks and redirects never use
+// this route, so the pin's own history stays navigable.
+pub fn Window.submission_tab(mut w:Window,source:u64,url:str,new_tab:bool) -> u64 {
+    if source != w.session.active || url.len() > 65536 || !restorable_address(url) { return 0 }
+    let .Some(i) = w.session.index(source) else { return 0 }
+    let tab = w.session.tabs[i]
+    if !new_tab {
+        if !tab.pinned || (tab.url.is_empty() && tab.home_url.is_empty()) || tab.url == url { return source }
+        // WebKit adds a trailing slash to an authority-only URL.
+        if url.split("/").len() == 3 && !url.contains("?") && !url.contains("#") && tab.url == "$url/" { return source }
+    }
+    if w.session.tabs.len() >= 20000 || w.session.next >= std.u64.MAX/2 { return 0 }
+    w.tabs_revision += 1
+    w.session.open(false)
+}
+
 pub fn Session.update(mut s: Session, id: u64, url: str, title: str) -> bool {
     let .Some(i) = s.index(id) else { return false }
     let adopt_home = s.tabs[i].pinned && s.tabs[i].home_url.is_empty() && !url.is_empty() && restorable_address(url)

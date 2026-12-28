@@ -1,8 +1,9 @@
-"""Inspect Artery's signed passkey configuration without launching the app."""
+"""Inspect Artery's signed passkey or offline login configuration without launching the app."""
 import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,7 @@ CLIENT = "com.apple.security.network.client"
 BUNDLE = "dev.artery.bloodhost"
 
 
-def profile_issues(profile, bundle, grants, team, leaf, now):
+def profile_issues(profile, bundle, grants, team, leaf, now, *, login_store=False):
     """Diagnostic comparisons for explicit macOS profiles. The OS authorizes use."""
     if not isinstance(profile, dict) or not isinstance(profile.get("Entitlements"), dict):
         return ["unreadable profile entitlements"]
@@ -29,7 +30,7 @@ def profile_issues(profile, bundle, grants, team, leaf, now):
     # plistlib decodes dates in UTC. Use naive UTC for older Python releases.
     if not isinstance(start, datetime) or not isinstance(expiry, datetime) or not start <= now < expiry:
         issues.append("profile outside its validity period")
-    if allowed.get(CAPABILITY) is not True:
+    if not login_store and allowed.get(CAPABILITY) is not True:
         issues.append("profile lacks browser passkey permission")
     teams = profile.get("TeamIdentifier")
     if (not team or team == "not set" or not isinstance(teams, list) or team not in teams or
@@ -43,6 +44,13 @@ def profile_issues(profile, bundle, grants, team, leaf, now):
                     if isinstance(prefix, str) and prefix and "*" not in prefix) or
             allowed.get(APP_ID) != identifier):
         issues.append("expected an explicit matching Mac App ID")
+    if login_store:
+        # Mirror the trial's exact app-specific access group. The App ID
+        # prefix and team ID need not be the same.
+        if (not isinstance(team, str) or not re.fullmatch(r"[A-Z0-9]{10}", team)
+                or not isinstance(identifier, str)
+                or not re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(BUNDLE), identifier)):
+            issues.append("invalid login store signing identity")
     certs = profile.get("DeveloperCertificates")
     if not isinstance(certs, list) or not leaf or leaf not in certs:
         issues.append("signing certificate absent from profile")
@@ -67,7 +75,7 @@ def signing_certificate(bundle):
         return (Path(folder) / "cert0").read_bytes()
 
 
-def inspect(app):
+def inspect(app, *, login_store=False):
     bundle = app.resolve()
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", bundle],
                    capture_output=True, check=True)
@@ -97,25 +105,33 @@ def inspect(app):
     if ad_hoc or not path.is_file():
         return False
     issues = profile_issues(read_profile(path), identifier, grants, fields.get("TeamIdentifier"),
-                            signing_certificate(bundle), datetime.now(timezone.utc).replace(tzinfo=None))
+                            signing_certificate(bundle), datetime.now(timezone.utc).replace(tzinfo=None),
+                            login_store=login_store)
     for issue in issues:
         print("Profile check failed –", issue)
     # Apple's system checks, including the DER profile, remain authoritative.
-    return same_app and web and sandbox and managed and not issues
+    return same_app and web and sandbox and (login_store or managed) and not issues
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path, nargs="?", default=Path(".build/Artery Blood.app"))
-    parser.add_argument("--require-managed", action="store_true",
-                        help="Fail on missing configuration for a provisioned development build")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--require-managed", action="store_true",
+                      help="Require the managed browser passkey capability")
+    mode.add_argument("--require-login-store", action="store_true",
+                      help="Require the signed app identity for offline Data Protection samples")
     args = parser.parse_args()
     try:
-        configured = inspect(args.app)
+        configured = inspect(args.app, login_store=args.require_login_store)
     except (OSError, ValueError, TypeError, AttributeError, KeyError, plistlib.InvalidFileException,
             subprocess.CalledProcessError):
         print("Cannot verify signature, app metadata or embedded profile.", file=sys.stderr)
         return 2
+    if args.require_login_store:
+        print("Login store identity", "configured" if configured else "unavailable")
+        print("Signature check only. No Keychain items accessed.")
+        return int(not configured)
     if not configured:
         print("Browser access needs a provisioned build. WebAuthn was not exercised.")
     else:

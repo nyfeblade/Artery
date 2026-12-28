@@ -100,6 +100,8 @@ pub struct Chrome {
     pause_history: bool = false
     rewind_label: str = ""
     sleepable_tabs: u64 = 0
+    profiles: Vec<str> = []
+    person: u64 = 1
     space_name: str = "Main"
     route_host: str = ""
     host_route_space: str = ""
@@ -220,6 +222,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
+            "bookmark" => if symbol == "bookmark.fill" { "Remove bookmark" } else { "Bookmark this page" },
             "pinHome" => "Return pin to home",
             "toggleMediaSuspend" => "Resume media in tab",
             "toggleReader" => "Exit Reader View",
@@ -231,7 +234,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "bringBack" => "Bring back selected text and source", "dismissQuote" => "Dismiss quote",
             "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
-            "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
+            "profiles" => "Switch profile", "nextSpace" => "Next workspace", "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
             "autofillExtension" => "Autofill login with extension",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
         }
@@ -273,14 +276,19 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
     let icon = s.tab_image(tab.id)
     let waiting = s.waiting_tab(tab)
     let kept = s.live_tab(tab.id).kept
+    let side = t.layout == 0
+    let highlight = if side && !t.dark { ui.Color.srgb(255,255,255,1.0) } else { t.paper() }
     let row = v.style(ui.Style {
-        bg: if selected { .Some(t.paper()) } else { .None }
-        hover_bg: .Some(t.fill(0.71))
+        bg: if selected { .Some(highlight) } else { .None }
+        hover_bg: .Some(if selected { highlight } else if side { t.tone(0.06) } else { t.fill(0.71) })
+        shadow_alpha:if side && selected { 0.075 } else { 0.0 }
+        shadow_blur:if side && selected { 3.0 } else { 0.0 }
+        shadow_dy:1.0
         radius: 10.0
         clip_children: true
     })
     let text = v.style(ui.Style {
-        color: .Some(t.ink())
+        color: .Some(if selected || t.layout != 0 { t.ink() } else { t.tone(0.82) })
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
@@ -289,7 +297,7 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
             v.image("icon",ui.Size { w:17.0,h:17.0 },icon)
         } else {
             let glyph = if tab.id == companion { "rectangle.split.2x1" } else if tab.pinned { "pin.fill" } else if waiting { "clock" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
-            v.system_symbol("glyph",glyph,17.0,13.0,0,.Color(if selected { blood_red(1.0) } else { t.ink() }))
+            v.system_symbol("glyph",glyph,17.0,13.0,0,.Color(if selected { blood_red(1.0) } else { t.tone(0.65) }))
         }
         let label = if !tab.title.is_empty() { tab.title.clone() } else if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)
@@ -298,13 +306,13 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
             v.decorative()
         }
         let key = v.scope_id()
-        if t.layout == 0 && (selected || v.hover_within(key)) {
+        if t.layout == 0 && v.hover_within(key) {
             v.row("tools",ui.Box { w:.Hug,h:.Fill,align:.Center }) { mut v =>
                 if tab.drifted() { icon_button(mut v,t,"pinHome","house",true,id) }
                 icon_button(mut v,t,"pin",if tab.pinned { "pin.slash" } else { "pin" },true,id)
-                if selected || waiting { icon_button(mut v,t,"close","xmark",true,id) }
+                icon_button(mut v,t,"close","xmark",true,id)
             }
-        } else if selected { icon_button(mut v,t,"close","xmark",true,id) }
+        } else if selected && t.layout != 0 { icon_button(mut v,t,"close","xmark",true,id) }
     }
     v.on_click(.Action { name: "select", id })
     if t.layout == 0 && !tab.pinned {
@@ -365,12 +373,12 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 if s.copied {
                     v.system_symbol("copied","checkmark",15.0,11.5,1,.Color(t.ink()))
                     v.describe_image("Address copied")
-                } else if s.bookmarked && s.page && !s.private_mode {
-                    v.system_symbol("saved","bookmark.fill",15.0,11.5,0,.Color(t.ink()))
-                    v.describe_image("Bookmarked")
                 } else if !s.page { v.text("hint","⌘L",text) }
             }
             v.on_click(.Action { name:"location" })
+            if s.page && !s.private_mode && s.recovery == 0 && !s.loading && restorable_address(s.url) {
+                icon_button(mut v,t,"bookmark",if s.bookmarked { "bookmark.fill" } else { "bookmark" },true,s.session.active)
+            }
             if s.page && s.media_suspended { icon_button(mut v,t,"toggleMediaSuspend","speaker.slash",true,0) }
             if s.page && s.reader_active { icon_button(mut v,t,"toggleReader","book.fill",true,0) }
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
@@ -390,18 +398,30 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
 pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
-    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.xy(12.0,20.0) }) { mut v =>
+    let panel = v.style(ui.Style { bg:.Some(if t.dark { ui.Color.srgb(5,4,5,1.0) } else { t.paper() }) })
+    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.xy(12.0,20.0),style:panel }) { mut v =>
         v.spacer("lights",.Fill,.Fixed(16.0))
         pins(mut v,s)
-        let add = v.style(ui.Style { radius: 10.0, hover_bg: .Some(t.paper()) })
+        let add = v.style(ui.Style { radius: 9.0, hover_bg: .Some(t.tone(0.06)),pressed_bg:.Some(t.tone(0.08)) })
+        let secondary = v.style(ui.Style { color:.Some(t.tone(0.62)),font:ui.Font.sized(11.5,1) })
         if s.drag_tab != 0 { pin_target(mut v,s) }
         else {
             v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
-                v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
+                v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.tone(0.78)))
                 v.text_box("label","New tab",.Fill,.Hug,text)
-                v.text("shortcut","⌘T",text)
+                v.text("shortcut","⌘T",secondary)
             }
             v.on_click(.Action { name: "new" })
+            v.describe_click_label("New tab")
+        }
+        if !s.private_mode {
+            v.row("bookmarks",ui.Box { h:.Fixed(28.0),pad:ui.Insets.xy(9.0,0.0),align:.Center,gap:8.0,style:add }) { mut v =>
+                v.system_symbol("glyph","bookmark",16.0,12.5,1,.Color(t.tone(0.78)))
+                v.text_box("label","Bookmarks",.Fill,.Hug,text)
+                v.text("shortcut","⌥⌘B",secondary)
+            }
+            v.on_click(.Action { name:"saved" })
+            v.describe_click_label("Search bookmarks")
         }
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
             if s.session.tabs.len() > 1 || s.page || s.recovery != 0 {
@@ -413,6 +433,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         }
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
             if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
+            else if s.has_profiles() { profile_button(mut v,s) }
             else if s.spaces.len() > 1 {
                 v.row("workspace",ui.Box { w:.Fill,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
                     v.system_symbol("glyph","square.stack",14.0,11.0,1,.Color(blood_red(1.0)))
@@ -423,6 +444,9 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
                 v.describe_click_label("Workspace $label, switch to next")
             }
             else { v.spacer("space",.Fill,.Fixed(1.0)) }
+            if s.has_profiles() && s.spaces.len() > 1 {
+                icon_button(mut v,t,"nextSpace","square.stack",true,0)
+            }
             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
                 v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
                 v.text("letter","K",text)

@@ -24,7 +24,7 @@ test "pins occupy two rows without duplicate tabs and overflow stays selectable"
         assert scene.rect_of(tab_scroll_id().index(i+1)).is_none()
     }
     let .Some(first) = scene.rect_of(tab_scroll_id().index(7)) else { assert false; return }
-    assert first.y == 187.0
+    assert first.y == 224.0
     let .Some(bar) = scene.rect_of(toolbar_id(0)) else { assert false; return }
     assert bar.x == 238.0 && bar.y == 0.0 && bar.h == 44.0 && bar.w == 482.0
     scene.close()
@@ -75,6 +75,10 @@ test "sidebar pin button, tile selection and hover unpin send one action for the
     let shell = ui.FakeShell {}
     let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
     let row = tab_scroll_id().index(two)
+    assert scene.rect_of(row.child("tools")).is_none()
+    let .Some(bounds) = scene.rect_of(row) else { assert false;return }
+    scene.input_with(mut s,.Move { x:bounds.x+25.0,y:bounds.y+15.0 },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
     let .Some(pin) = scene.rect_of(row.child("tools").child("pin")) else { assert false; return }
     let x = pin.x+pin.w/2.0
     let y = pin.y+pin.h/2.0

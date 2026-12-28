@@ -39,6 +39,33 @@ extern service Apple {
     fn read_login(item:Cocoa,kind:u64,attributes:u64,mut size:KeychainLength,mut bytes:KeychainRef) -> i32 = "SecKeychainItemCopyContent"
     fn free_login(attributes:u64,bytes:u64) -> i32 = "SecKeychainItemFreeContent"
     @objc("initWithBytes:length:encoding:") fn login_value(raw:Cocoa,bytes:u64,size:u64,encoding:u64) -> Option<Cocoa>
+    // App-scoped Data Protection Keychain adapter for the two reserved samples.
+    fn add_sample(query:Cocoa,result:u64) -> i32 = "SecItemAdd"
+    fn read_sample(query:Cocoa,mut result:KeychainRef) -> i32 = "SecItemCopyMatching"
+    fn delete_sample(query:Cocoa) -> i32 = "SecItemDelete"
+    @objc_class("LAContext") fn auth_context() -> ObjcClass
+    @objc("setInteractionNotAllowed:") fn forbid_interaction(context:Cocoa,deny:bool)
+    @objc("interactionNotAllowed") fn silent(context:Cocoa) -> bool
+    @objc("bundlePath") fn bundle_path(bundle:Cocoa) -> Cocoa
+    @objc("dataUsingEncoding:") fn encoded_string(value:Cocoa,encoding:u64) -> Option<Cocoa>
+    @objc("isEqualToData:") fn equal_data(a:Cocoa,b:Cocoa) -> bool
+    @objc("initWithData:encoding:") fn from_data(raw:Cocoa,data:Cocoa,encoding:u64) -> Option<Cocoa>
+    @c_symbol("kSecClass") fn item_class_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecClassGenericPassword") fn generic_password() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrAccessGroup") fn access_group() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrService") fn service_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrAccount") fn account_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrAccessible") fn accessibility_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrAccessibleWhenUnlockedThisDeviceOnly") fn unlocked_local() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecAttrSynchronizable") fn synchronizable() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecUseDataProtectionKeychain") fn protected_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecUseAuthenticationContext") fn auth_context_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecValueData") fn data_key() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecReturnData") fn return_data() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecMatchLimit") fn match_limit() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecMatchLimitOne") fn one_match() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kCFBooleanTrue") fn yes_value() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kCFBooleanFalse") fn no_value() -> std.ffi.Ptr<Cocoa>
     fn current_task(allocator:u64) -> Option<Cocoa> = "SecTaskCreateFromSelf"
     fn entitlement(task:Cocoa,name:Cocoa,error:u64) -> Option<Cocoa> = "SecTaskCopyValueForEntitlement"
     @objc_class("ASAuthorizationWebBrowserPublicKeyCredentialManager") fn passkey_class() -> ObjcClass
@@ -172,6 +199,9 @@ extern service Apple {
     @objc("isFileURL") fn is_file(url:Cocoa) -> bool
     @objc("fileURLWithPath:isDirectory:") fn package_url(cls:ObjcClass,path:Cocoa,dir:bool) -> Cocoa
     @objc("fileURLWithPath:") fn file_url(cls:ObjcClass,path:Cocoa) -> Cocoa
+    @objc("initWithUUIDString:") fn parse_uuid(raw:Cocoa,value:Cocoa) -> Option<Cocoa>
+    @objc("dataStoreForIdentifier:") fn profile_store(cls:ObjcClass,id:Cocoa) -> Cocoa
+    @objc("identifier") fn store_identity(store:Cocoa) -> Option<Cocoa>
     @objc("UUID") fn new_uuid(cls:ObjcClass) -> Cocoa
     @objc("UUIDString") fn uuid_text(uuid:Cocoa) -> Cocoa
     @objc("temporaryDirectory") fn temporary_dir(manager:Cocoa) -> Cocoa
@@ -271,6 +301,7 @@ extern service Apple {
     @objc("domain") fn error_domain(error:Cocoa) -> Cocoa
     @objc("code") fn error_code(error:Cocoa) -> i64
     @objc("configuration") fn configuration(view:Cocoa) -> Cocoa
+    @objc("setApplicationNameForUserAgent:") fn browser_name(config:Cocoa,name:Cocoa)
     @objc("preferences") fn preferences(config:Cocoa) -> Cocoa
     @objc("setJavaScriptCanOpenWindowsAutomatically:") fn auto_open(preferences:Cocoa,value:bool)
     @objc("setElementFullscreenEnabled:") fn set_fullscreen(preferences:Cocoa,value:bool)

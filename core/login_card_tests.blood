@@ -194,3 +194,16 @@ test "login removal defaults to Cancel and requires a fresh confirmation" {
     s.login_event(38,.Apply)
     assert s.login_decision(38,.Saving) == .Cancel && s.outbox.is_empty()
 }
+
+test "only the demo management card describes its current Keychain" {
+    let card = LoginCard { step:.Manage,ticket:1 }
+    assert card.subtitle().contains("first use")
+    card.storage = .Temporary
+    assert card.subtitle().contains("Temporary Keychain")
+    card.storage = .Protected
+    assert card.subtitle().contains("Data Protection Keychain")
+    card.storage = .Unavailable
+    assert card.subtitle().contains("unavailable")
+    card.step = .Choose
+    assert card.subtitle() == "login.artery.invalid"
+}

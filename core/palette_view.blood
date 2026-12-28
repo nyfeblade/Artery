@@ -2,7 +2,7 @@ namespace artery
 
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
-priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, t: Look) {
+priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, t: Look) {
     let style = v.style(ui.Style {
         bg: if current { .Some(t.tone(0.073)) } else { .None }
         hover_bg: .Some(t.tone(0.048)), radius: 10.0, clip_children:true
@@ -19,7 +19,9 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
                 v.text_box("domain",item.detail,.Fill,.Fixed(16.0),secondary)
             }
         }
-        if !item.hint.is_empty() { v.text("hint",item.hint,secondary) }
+        if !item.hint.is_empty() && !(scope == item.source && (scope == 2 || scope == 3)) {
+            v.text("hint",item.hint,secondary)
+        }
     }
     v.on_click(pick(.Click { position }))
     let name = item.title
@@ -43,6 +45,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 2 { "Search bookmarks by title or site" }
+        else if p.search.scope == 16 { "Switch profiles" }
+        else if p.search.scope == 17 || p.search.scope == 18 { "Enter a profile name" }
         else if p.search.scope == 6 { "Filter sites" }
         else if p.search.scope == 12 { "Choose a tab or enter a URL" }
         else if p.search.scope == 14 { "Choose a default search engine" }
@@ -101,7 +106,10 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "queueClosed" { "Queue" } else if selected.command == "restoreClosed" { "Reopen" }
+            let verb = if selected.command == "openProfile" { "Switch" }
+                else if selected.command == "addProfile" { "Create" } else if selected.command == "nameProfile" { "Rename" }
+                else if selected.command == "newProfile" || selected.command == "renameProfile" { "Continue" }
+                else if selected.command == "queueClosed" { "Queue" } else if selected.command == "restoreClosed" { "Reopen" }
                 else if p.search.scope == 12 { "Pair" } else if nested && p.search.scope == 6 { "Review" } else { match selected.source {
                 1 => "Switch", 2 => "Open", 3 => "Open", 5 => "Go", 6 => "Actions",
                 7 => if p.search.web { "Search" } else { "Set default" }, _ => "Run"
@@ -153,7 +161,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.decorative()
         v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center,pad:inset }) { mut v =>
             v.col("panel",ui.Box { w:.Fixed(612.0),h:.Fixed(122.0+rows_h),style:card,pad:ui.Insets.xy(10.0,4.0) }) { mut v =>
-                v.describe_pane_title(if p.search.scope == 6 { "Site Data" } else { "Command Palette" })
+                v.describe_pane_title(if p.search.scope == 6 { "Site Data" } else if p.search.scope == 2 || p.search.scope >= 16 { scope_name(p.search.scope) } else { "Command Palette" })
                 palette_input(mut v,p,t)
                 v.rect("topLine",ui.Box { w:.Fill,h:.Fixed(1.0),style:divider })
                 let n = p.count()
@@ -168,6 +176,11 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.showing_closed { "No matching closed tabs" }
                         else if p.search.queued && p.search.queued_rows.is_empty() { "⌘-click a link to load it later" }
                         else if p.search.queued { "No matching queued tabs" }
+                        else if p.search.scope == 2 && p.query.value.is_empty() { "Press ⌘D on a page to bookmark it" }
+                        else if p.search.scope == 2 { "No matching bookmarks" }
+                        else if p.search.scope == 17 || p.search.scope == 18 {
+                            if p.query.value.trim().is_empty() { "Choose a name such as Work or School" } else { "Choose a different, short name" }
+                        }
                         else if !p.query.value.is_empty() { "No matching results" }
                         else if p.search.scope == 12 { "Enter an address to open a second page" }
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }
@@ -179,7 +192,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     let end = std.num.min(start+11,n)
                     v.scroll("results",ui.Box { h:.Fixed(rows_h) }) { mut v =>
                         if start > 0 { v.spacer("before",.Fill,.Fixed(start.to_f32()*48.0)) }
-                        for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor(),t) }
+                        for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor(),p.search.scope,t) }
                         if n > end { v.spacer("after",.Fill,.Fixed((n-end).to_f32()*48.0)) }
                     }
                 }
