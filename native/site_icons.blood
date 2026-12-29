@@ -253,11 +253,13 @@ priv fn Surface.save_icon(mut page:Surface,mut w:Window,tab:Tab) -> bool needs {
 
 pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple,ui.WindowHost,objc.BlockRuntime } {
     let completed = b.drain_icons()
-    let first = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+    let (first,overview) = std.hot.with_box_mut<Desktop,(u64,u64)>(b.slot) { mut d =>
         if !changed { update_tab_window(mut d) }
-        d.state.tab_first
+        let p = d.state.palette
+        (d.state.tab_first,if p.panel is .Overview { p.overview.icons } else { 0u64 })
     }
-    if !changed && !completed && first == b.icon_first { return }
+    if !changed && !completed && first == b.icon_first && b.icon_overview == overview { return }
+    b.icon_overview = overview
     b.icon_first = first
     let viewport = Apple.bounds(b.root)
     let d = std.hot.box_take<Desktop>(b.slot)
@@ -299,6 +301,7 @@ pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple
             }
         } else if saved is .Some(index) { d.show_saved_icon(w.pin_art[index]) }
     }
+    if overview != 0 { d.overview_icons(w,b,mut keep) }
     let i = d.state.tab_images.len()
     while i > 0 {
         i -= 1
@@ -308,5 +311,54 @@ pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple
     std.hot.box_put(b.slot,move d)
     for job in work {
         b.pages[job.page].request_icon(Apple.window_number(b.window),b.icon_jobs,job.pinned)
+    }
+}
+
+// The overview can show a folded folder, a parked workspace, or the
+// compact layout with no tab strip. Reuse decoded WebKit pixels and pin
+// art only. This path never starts an icon request or wakes a page.
+priv fn Window.overview_pin(w:Window,space:u64,id:u64) -> Option<u64> {
+    if space == w.space_id {
+        if w.session.index(id) is .Some(i) { return w.pin_image(w.session.tabs[i]) }
+    } else {
+        for parked in w.parked_spaces {
+            if parked.id == space && parked.session.index(id) is .Some(i) {
+                return w.pin_image(parked.session.tabs[i])
+            }
+        }
+    }
+    .None
+}
+
+priv fn Desktop.overview_icons(mut d:Desktop,w:Window,b:NativeWindow,mut keep:Set<u64>) needs { Apple,ui.WindowHost } {
+    if !(d.state.palette.panel is .Overview) || !d.state.overview_valid() { return }
+    let span = d.state.palette.overview.visible_cards(d.scene.vp().w,d.scene.vp().h)
+    for pos in span.start..span.end {
+        let o = d.state.palette.overview
+        let card = o.cards[o.order[pos]]
+        let id = card.id
+        if keep.contains(id) { continue }
+        let saved:Option<u64> = if card.pinned { w.overview_pin(card.space,id) } else { .None }
+        let live = b.index(id)
+        let ticket = 0u64
+        if live is .Some(i) && !card.pinned {
+            let page = b.pages[i]
+            if page.icon is .Loaded && page.committed && !page.provisional && !page.failed &&
+                card.live.ticket != 0 && card.live.ticket == page.live.ticket && visit_host(page.address) == card.host {
+                ticket = page.icon_ticket
+            }
+        }
+        if ticket == 0 && saved.is_none() { continue }
+        let _ = keep.insert(id)
+        for i in 0..d.state.tab_images.len() {
+            if d.state.tab_images[i].id == id && d.state.tab_images[i].ticket != ticket {
+                d.remove_tab_image(i)
+                break
+            }
+        }
+        if saved is .Some(k) { d.show_saved_icon(w.pin_art[k]) }
+        else if live is .Some(i) && Apple.attached(b.pages[i].observer,Apple.selector(c"arteryIconPixels")) is .Some(data) {
+            d.upload_icon(id,ticket,data)
+        }
     }
 }

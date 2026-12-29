@@ -1,0 +1,40 @@
+namespace artery
+
+fn bench_overview(total:u64) needs { Apple,ui.WindowHost,std.sys.Stdio } {
+    let shell = ui.Window.open(1180.0,760.0,"",.Light,.Headless {})
+    assert shell.host_handle() != 0
+    let scene = ui.Scene.open<Intent>(512,1180.0,760.0)
+    scene.prefer(.Instant)
+    let model = restore([])
+    let live = Map.new<u64,LiveTab>()
+    for i in 1..total+1 {
+        let id = if i == 1 { 1u64 } else { model.session.open(true) }
+        assert model.session.update(id,"https://source.test/$i?token=hidden",if i%2 == 0 { "Design $i" } else { "Research $i" })
+        if i <= 6 { live.insert(id,LiveTab { ticket:id }) }
+    }
+    let state = Chrome { session:model.session.clone(),tab_folders:true,live_tabs:.Some(move live) }
+    for i in 0..56 {
+        let start = Apple.clock(8)
+        assert state.begin_overview(model)
+        ui.dispatch_with(mut scene,mut state,Intent.FocusOverview,draw_chrome,on_intent)
+        scroll_overview(mut state.palette.overview,mut scene)
+        scene.invalidate()
+        let _ = scene.step_host_with(state,mut shell,draw_chrome)
+        let ready = Apple.clock(8)
+        scene.input_with(mut state,.Commit { text:"Design" },draw_chrome,on_intent)
+        scroll_overview(mut state.palette.overview,mut scene)
+        let _ = scene.step_host_with(state,mut shell,draw_chrome)
+        let end = Apple.clock(8)
+        assert state.palette.overview.order.len() == total/2 && state.palette.overview.focused() == 2
+        let opening = ready-start
+        let typing = end-ready
+        let nodes = scene.node_count()
+        std.sys.Stdio.eprintln("OV $total $i $opening $typing $nodes")
+        scene.input_with(mut state,.Key { key:.Escape },draw_chrome,on_intent)
+        assert !state.palette.visible()
+        state.outbox.clear()
+        let _ = scene.step_host_with(state,mut shell,draw_chrome)
+    }
+    scene.close()
+    shell.close()
+}

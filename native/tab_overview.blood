@@ -1,0 +1,18 @@
+namespace artery
+
+fn NativeWindow.prepare_overview(mut b:NativeWindow) -> bool {
+    if b.covered || b.active == 0 || !b.running || b.little_only || b.files.closing ||
+        b.prompt.ticket != 0 || b.recovery != 0 { return false }
+    b.project_live_tabs()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let opened = d.state.person == b.person && d.state.private_mode == b.temporary &&
+        d.state.session.active == b.active && std.hot.with_box<Window,bool>(b.handle) { w =>
+            d.state.begin_overview(w)
+        }
+    if opened {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusOverview,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    opened
+}

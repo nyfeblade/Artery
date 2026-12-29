@@ -2556,6 +2556,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_site_controls(app,loop_ref,local,profiles)
+            check_tab_overview(app,loop_ref,local)
             check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
@@ -2686,6 +2687,7 @@ priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str,root:str) -> str
     assert sharp == 1024
     let .Some(encoded) = Apple.attached(observer,Apple.selector(c"arteryIconText")) else { assert false; return "" }
     check_pin_pixels(encoded,root)
+    check_overview_icon(read_string(encoded,5464))
     read_fixture(app,loop_ref,view,base,"icon-raster")
     assert probe_pin_icon(app,loop_ref,view,observer,true) == 3
     let .Some(raster) = Apple.attached(observer,Apple.selector(c"arteryIconText")) else { assert false; return "" }
@@ -3495,4 +3497,109 @@ priv fn check_download_library(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     close_model(move private_window)
     assert payload.unchanged("$dir/Summary.txt")
     std.sys.Stdio.eprintln("PASS download mirror recovered one saved location, simulated Finder resolved it, removal and disable survived restart, payload stayed intact and private history stayed off")
+}
+
+// One real editor, 99 dormant destinations spread across two workspaces.
+// The loopback server rejects requests for any unselected page.
+priv fn check_tab_overview(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/overview-editor","Editor")
+    for i in 2..81 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"$base/queued/overview-hidden-$i","Planning $i")
+    }
+    let area = w.create_space("Resources")
+    let previous = w.session.active
+    assert w.session.update(previous,"$base/queued/overview-hidden-81","Previous selection")
+    for i in 82..101 {
+        let id = w.session.open(true)
+        let path = if i == 97 { "overview-one" } else { "overview-hidden-$i" }
+        assert w.session.update(id,"$base/queued/$path","Reference $i")
+    }
+    assert w.switch_space(1)
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    let view = b.pages[0].view
+    await_title(app,loop_ref,view,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    project_session_test(b)
+    assert b.prepare_overview() && !b.prepare_overview()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    assert d.state.palette.overview.order.len() == 100
+    d.scene.prefer(.Instant)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Commit { text:"planning sleeping" },draw_chrome,on_intent)
+    assert d.state.palette.overview.order.len() == 79 && d.state.palette.overview.eligible == 79
+    d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+    assert d.state.palette.overview.marked == 79
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Commit { text:"Launch plan" },draw_chrome,on_intent)
+    d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+    assert d.state.outbox.len() == 2 && d.state.outbox[1].name == "groupTabs"
+    let requests = std.mem.replace(mut d.state.outbox,[])
+    std.hot.box_put(b.slot,move d)
+    b.act(requests[1])
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.tabs[79].tab_folder == "Launch plan" && model.session.tabs[0].tab_folder.is_empty() &&
+            model.session.valid() && model.parked_spaces[0].session.active == previous
+    }
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
+    await_title(app,loop_ref,view,"narrow")
+    assert b.pages.len() == 1 && b.active == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+    std.sys.Stdio.eprintln("PASS Tab Overview grouped 79 of 100 tabs without loading a page or disturbing the live editor")
+    project_session_test(b)
+    assert b.prepare_overview()
+    let target = std.hot.with_box_mut<Desktop,Request>(b.slot) { mut next =>
+        let _ = next.scene.step_with(next.state,mut next.shell,ui.OutlineText {},draw_chrome)
+        next.scene.input_with(mut next.state,.Commit { text:"Resources reference 97" },draw_chrome,on_intent)
+        assert next.state.palette.overview.order.len() == 1 && next.state.palette.overview.focused() == 97
+        next.scene.input_with(mut next.state,.Key { key:.Enter },draw_chrome,on_intent)
+        assert next.state.outbox.len() == 2 && next.state.outbox[1].name == "selectSpaceTab"
+        next.state.outbox[1].clone()
+    }
+    assert target.value == "$area" && target.id == 97 && b.select_workspace_tab(area,target.id,frame)
+    assert b.active == 97 && b.pages.len() == 2 && b.pages[1].id == 97
+    await_title(app,loop_ref,b.pages[1].view,"queued-overview-one")
+    assert b.select_workspace_tab(1,1,frame)
+    Apple.set_frame(view,frame)
+    await_title(app,loop_ref,view,"back")
+    assert b.pages.len() == 2 && b.pages[0].commits == 1 && b.pages[0].view.raw == view.raw
+    std.sys.Stdio.eprintln("PASS Tab Overview loaded only the chosen workspace tab and returned to the same draft, selection and scroll")
+    close_model(move b)
+}
+
+priv fn check_overview_icon(move pixels:str) needs { Apple,ImeCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let area = w.create_space("Projects")
+    let id = w.session.active
+    let url = "https://overview.test/"
+    assert w.session.update(id,url,"Parked")
+    w.session.pin(id)
+    let tab = w.session.tabs[0].clone()
+    assert w.remember_image(tab,url,move pixels)
+    assert w.switch_space(1)
+    let b = detached_model(std.hot.box_new(move w),false)
+    prepare_icon_scene(mut b)
+    project_session_test(b)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.look.layout = 2 }
+    b.project_icons(true)
+    assert icon_count(b) == 0 && b.prepare_overview()
+    b.project_icons(false)
+    assert b.pages.is_empty() && (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.tab_images.len() == 1 && d.state.tab_images[0].ticket == 0 && !d.state.tab_image(id).is_none()
+    })
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        assert d.state.palette.overview.cards[1].space == area
+        let ticket = d.state.palette.overview.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Overview { ticket,event:.Filter { mode:1 } },draw_chrome,on_intent)
+    }
+    b.project_icons(false)
+    assert icon_count(b) == 0 && b.pages.is_empty()
+    std.sys.Stdio.eprintln("PASS compact Tab Overview showed a parked pin from cache, released it on filter and woke no pages")
+    close_keyboard(move b)
 }

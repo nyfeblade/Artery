@@ -139,7 +139,8 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
     let code = next_event(b.window)
     assert code > 0 && code <= b.keys.len() && next_event(b.window) == 0
     let across = b.keys[code-1].command == "findAcross"
-    assert across || code == 1
+    let overview = b.keys[code-1].command == "tabOverview"
+    assert across || overview || code == 1
     let originals:Vec<Cocoa> = []
     for _ in 0..Apple.count(events) {
         let .Some(facade) = Apple.first(events) else { assert false; return }
@@ -149,7 +150,10 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
         Apple.pop(events,0)
     }
     assert originals.len() == expected.len()*2+1 && Apple.event_type(originals[0]) == 11
-    if across {
+    if overview {
+        project_session_test(b)
+        assert b.prepare_overview()
+    } else if across {
         project_session_test(b)
         assert b.prepare_across()
     } else { show_palette(b.slot,b.handle,0) }
@@ -158,7 +162,8 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
     b.bind_input(code)
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
-        assert d.scene.eph.focus == palette_id() && d.state.palette.query.value.is_empty()
+        if overview { assert d.scene.eph.focus == overview_id() && d.state.palette.overview.field.value.is_empty() }
+        else { assert d.scene.eph.focus == palette_id() && d.state.palette.query.value.is_empty() }
     }
     b.finish_input()
     assert Apple.attached(b.window,pending).is_none()
@@ -181,7 +186,8 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
         d.scene.input_with(mut d.state,.Commit { text:move text },draw_chrome,on_intent)
         kept += 1
         let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
-        assert d.state.palette.query.value == expected[0..kept]
+        if overview { assert d.state.palette.overview.field.value == expected[0..kept] }
+        else { assert d.state.palette.query.value == expected[0..kept] }
         std.hot.box_put(b.slot,move d)
     }
     assert kept == expected.len() && InputCheck.take(app,3072,.Some(deadline),mode,true).is_none()
@@ -648,6 +654,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
         }
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
+    check_overview_keys(app,cls,menu)
     let search = keyboard_model(cls,100)
     hold_key(cls,search.window,menu,"F",3,1179648)
     hold_key(cls,search.window,menu,"a",0,0)
@@ -1675,4 +1682,19 @@ priv fn check_personal_keys(cls:ObjcClass) needs { Apple,ui.WindowHost,objc.Bloc
     close_model(move other)
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Changing the menu owner restored private defaults, reapplied the profile and rejected stale or foreign shortcut changes")
+}
+
+priv fn check_overview_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa)
+    needs { Apple,InputCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,100)
+    hold_key(cls,b.window,menu,"\\",42,1179648)
+    hold_key(cls,b.window,menu,"9",25,0)
+    hold_key(cls,b.window,menu,"6",22,0)
+    replay_palette(mut b,app,"96")
+    assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let o = d.state.palette.overview
+        o.temporary && o.order.len() == 1 && o.focused() == 96 && d.state.outbox.is_empty()
+    })
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS Tab Overview caught both early digits after Shift Command Backslash in a 100-tab private window")
 }

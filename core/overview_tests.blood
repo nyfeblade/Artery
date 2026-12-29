@@ -1,0 +1,240 @@
+namespace artery
+
+priv fn overview_fixture(n:u64) -> Window {
+    let w = Window {}
+    for i in 1..n+1 {
+        let id = w.session.open(true)
+        assert id == i
+        assert w.session.update(id,"https://paper.test/$i?q=hidden#fragment",if i%2 == 0 { "Design $i" } else { "Notes $i" })
+    }
+    w.session.tabs[0].pinned = true
+    w.session.tabs[0].home_url = w.session.tabs[0].url.clone()
+    w.session.tabs[1].tab_folder = "Sprint"
+    w.session.tabs[1].nickname = "Été"
+    w.session.tabs[1].folded = true
+    w
+}
+
+priv fn overview_state(w:Window,temporary:bool) -> Chrome {
+    let live = Map.new<u64,LiveTab>()
+    live.insert(1,LiveTab { ticket:1 })
+    live.insert(2,LiveTab { ticket:2,kept:true })
+    Chrome { session:w.session.clone(),page:true,private_mode:temporary,tab_folders:true,live_tabs:.Some(move live) }
+}
+
+test "overview matches words across workspace, folder, aliases and state without exposing URLs or login handoffs" {
+    let w = overview_fixture(100)
+    assert w.create_space("Studio") != 0
+    let away = w.session.active
+    assert w.session.update(away,"https://login.test/callback?code=abc&state=secret","Sensitive title")
+    w.session.tabs[0].nickname = "Hidden alias"
+    assert w.switch_space(1)
+    let s = overview_state(w,false)
+    assert s.begin_overview(w) && !s.begin_overview(w)
+    let o = move s.palette.overview
+    assert o.order.len() == 101 && o.cards[100].title == "Sign-in"
+    for term in ["hidden","fragment","secret","Sensitive title","?q=","code=abc","paper.test/5"] {
+        o.field.set(term)
+        o.filter(0)
+        assert o.order.is_empty()
+    }
+    for term in ["main paper sprint","été","Design 2 kept","KEPT live","sprint été","studio sign-in"] {
+        o.field.set(term)
+        o.filter(0)
+        assert o.order.len() == 1 && o.focused() == (if term.starts_with("studio") { away } else { 2u64 })
+    }
+    o.field.set("")
+    for mode in 0..6 {
+        o.mode = mode
+        o.filter(0)
+        let counts = [101u64,100,1,2,99,0]
+        assert o.order.len() == counts[mode]
+    }
+    let private = overview_state(w,true)
+    assert private.begin_overview(w) && private.palette.overview.order.len() == 100
+    for card in private.palette.overview.cards {
+        assert card.space == 1 && !card.key.contains("studio") && !card.key.contains("login.test")
+    }
+}
+
+test "overview preserves hidden marks through folder review, groups only eligible tabs and leaves the draft intact" {
+    for temporary in [false,true] {
+        let w = overview_fixture(100)
+        let s = overview_state(w,temporary)
+        s.editing = true
+        s.field.set("unfinished 東京")
+        s.field.select(0,10)
+        assert s.begin_overview(w)
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        let shell = ui.FakeShell {}
+        scene.prefer(.Instant)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.eph.focus == overview_id()
+        scene.input_with(mut s,.Commit { text:"design" },draw_chrome,on_intent)
+        assert s.palette.overview.order.len() == 50 && s.palette.overview.eligible == 50
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+        assert s.palette.overview.marked == 50
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Char { ch:'a' },mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+        scene.input_with(mut s,.Commit { text:"notes" },draw_chrome,on_intent)
+        assert s.palette.overview.visible_marks == 0 && s.palette.overview.eligible == 49
+        scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+        assert s.palette.overview.focused() == 3
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        assert s.palette.overview.visible_marks == 1 && s.palette.overview.marked == 51
+        for i in 0..2 {
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+            assert s.palette.panel is .Search && s.palette.search.scope == 20 && s.palette.search.group.count == 51
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            scene.input_with(mut s,.Commit { text:"Project" },draw_chrome,on_intent)
+            assert s.palette.count() == 1 && s.palette.row(0).command == "groupTabs"
+            if i == 0 {
+                scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+                assert s.palette.panel is .Overview && s.palette.overview.field.value == "notes"
+                assert s.palette.overview.marked == 51 && s.palette.overview.focused() == 3
+            }
+        }
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2
+        assert w.group_tabs(s.outbox[1]) && w.session.valid() && !w.group_tabs(s.outbox[1])
+        assert w.session.active == 1 && w.session.tabs[0].pinned
+        for tab in w.session.tabs {
+            assert (tab.tab_folder == "Project") == (tab.id%2 == 0 || tab.id == 3)
+        }
+        assert s.editing && s.field.selected() == "unfinished" && s.field.value == "unfinished 東京"
+        scene.close()
+    }
+}
+
+test "overview marks stay local, stale clicks cannot retarget a tab and private windows cannot save sessions" {
+    let w = overview_fixture(10)
+    let space = w.create_space("Work")
+    let away = w.session.active
+    assert w.session.update(away,"https://paper.test/elsewhere","Elsewhere")
+    assert w.switch_space(1)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    for temporary in [false,true] {
+        let s = overview_state(w,temporary)
+        assert s.begin_overview(w)
+        let old = s.palette.overview.ticket
+        s.close_palette()
+        assert s.begin_overview(w)
+        let ticket = s.palette.overview.ticket
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket:old,event:.Open { id:2 } },draw_chrome,on_intent)
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Mark { id:away } },draw_chrome,on_intent)
+        assert s.palette.overview.marked == 0 && s.outbox.is_empty()
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Matches },draw_chrome,on_intent)
+        assert s.palette.overview.marked == 9
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Filter { mode:5 } },draw_chrome,on_intent)
+        assert s.palette.overview.order.len() == 9
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Open { id:1 } },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Save },draw_chrome,on_intent)
+        if temporary { assert s.outbox.is_empty() && s.palette.visible() }
+        else {
+            assert s.outbox.len() == 2 && s.outbox[1].name == "saveSelectedSession"
+            let .Some(panel) = w.session_picker(1,Set.new<u64>(),s.outbox[1]) else { assert false;return }
+            assert panel.capture.item.pages.tabs.len() == 9
+            w.tabs_revision += 1
+            assert w.session_picker(1,Set.new<u64>(),s.outbox[1]).is_none()
+        }
+    }
+    let s = overview_state(w,false)
+    assert s.begin_overview(w)
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket:s.palette.overview.ticket,event:.Open { id:away } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "selectSpaceTab"
+    assert s.outbox[1].value == "$space" && s.outbox[1].id == away && w.select_space_tab(space,away)
+}
+
+test "overview grid fits every layout, draws only visible rows and accepts card and control clicks" {
+    let w = overview_fixture(1000)
+    for layout in 0..3 {
+        let s = overview_state(w,false)
+        s.look = Look { layout,dark:layout == 1,contrast:layout == 2 }
+        let widths = [720.0f32,1024.0,1440.0]
+        let heights = [440.0f32,720.0,960.0]
+        let scene = ui.Scene.open<Intent>(512,widths[layout],heights[layout])
+        let shell = ui.FakeShell {}
+        scene.prefer(.Instant)
+        assert s.begin_overview(w)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+        let root = ui.key("window").child("overview").child("position").child("panel")
+        let first = root.child("grid").index(1).index(2)
+        for target in [first.child("select"),root.child("filters").child("filter5"),root.child("foot").child("clear")] {
+            scroll_overview(mut s.palette.overview,mut scene)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.node_count() < 650
+            let .Some(panel) = scene.rect_of(root) else { assert false;return }
+            assert panel.x >= 0.0 && panel.y >= 0.0 && panel.x+panel.w <= widths[layout] && panel.y+panel.h <= heights[layout]
+            let .Some(box) = scene.rect_of(target) else { assert false;return }
+            assert box.x >= panel.x && box.x+box.w <= panel.x+panel.w && box.y+box.h <= panel.y+panel.h
+            let x = box.x+box.w/2.0
+            let y = box.y+box.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            if target == first.child("select") { assert s.palette.overview.marked == 1 }
+            if target == root.child("filters").child("filter5") { assert s.palette.overview.order.len() == 1 }
+        }
+        assert s.palette.overview.marked == 0 && s.palette.overview.order.len() == 1000
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Tab,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+        assert s.palette.overview.focused() == 1000
+        scroll_overview(mut s.palette.overview,mut scene)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(first).is_none()
+        let last = root.child("grid").index(999/(layout+2)+1).index(1000).child("open")
+        let .Some(box) = scene.rect_of(last) else { assert false;return }
+        assert box.y > 0.0 && box.y+box.h <= heights[layout] && box.w > 160.0
+        let x = box.x+box.w/2.0
+        let y = box.y+box.h/2.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.outbox.len() == 2 && s.outbox[1].name == "select" && s.outbox[1].id == 1000
+        scene.close()
+    }
+}
+
+test "overview is discoverable through commands and settings, with draft-safe Escape and stale selection protection" {
+    let w = overview_fixture(6)
+    for temporary in [false,true] {
+        let s = overview_state(w,temporary)
+        s.editing = true
+        s.field.set("half written")
+        s.field.select(0,4)
+        let keys = shortcuts()
+        let found = 0u64
+        for key in keys {
+            if key.key == "\\" && key.mods == 1179648 {
+                assert key.command == "tabOverview"
+                found += 1
+            }
+        }
+        for choice in preference_rows(s,2) { if choice.command == "tabOverview" { found += 1 } }
+        assert found == 2
+        let search = w.open_search(mut s,0)
+        search.filter("tab overview")
+        assert search.result(0).command == "tabOverview"
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        let shell = ui.FakeShell {}
+        scene.prefer(.Instant)
+        assert s.begin_overview(w)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"draft" },draw_chrome,on_intent)
+        scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.field.selected() == "half" && s.field.value == "half written"
+        assert s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.eph.focus == address_id(s)
+        scene.input_with(mut s,.Commit { text:"fully" },draw_chrome,on_intent)
+        assert s.field.value == "fully written"
+        assert s.begin_overview(w)
+        s.person += 1
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket:s.palette.overview.ticket,event:.Open { id:3 } },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].name == "restoreFocus"
+        scene.close()
+    }
+}

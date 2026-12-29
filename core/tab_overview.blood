@@ -1,0 +1,252 @@
+namespace artery
+
+// An overview lives only for this opening. The window owns documents and
+// URLs. Cards keep display text and tab IDs, never a page or a screenshot.
+pub struct TabCard {
+    id:u64
+    space:u64
+    title:str
+    host:str
+    folder:str
+    trail:str
+    key:str
+    pinned:bool
+    live:LiveTab
+    sleeping:bool
+    marked:bool = false
+}
+
+pub struct TabOverview {
+    ticket:u64 = 0
+    icons:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    person:u64 = 0
+    temporary:bool = false
+    revision:u64 = 0
+    cards:Vec<TabCard> = []
+    order:Vec<u64> = []
+    field:ui.TextField = ui.TextField {}
+    mode:u64 = 0
+    cursor:u64 = 0
+    marked:u64 = 0
+    eligible:u64 = 0
+    visible_marks:u64 = 0
+    first:u64 = 0
+    columns:u64 = 0
+    height:f32 = 0.0
+    reveal:bool = true
+}
+
+pub enum OverviewEvent {
+    Edit { change:ui.FieldChange }
+    Filter { mode:u64 }
+    Step { forward:bool,amount:u64 }
+    Open { id:u64 = 0 }
+    Mark { id:u64 = 0 }
+    Matches
+    Clear
+    Group
+    Save
+    Escape
+    Dismiss
+}
+
+priv fn TabOverview.append_space(mut o:TabOverview,s:Chrome,session:Session,space:u64,name:str) {
+    for tab in session.tabs {
+        let host = visit_host(tab.url)
+        let handoff = login_handoff(tab.url)
+        let page = if handoff { "Sign-in" }
+            else if !tab.title.is_empty() && tab.title != tab.url && !tab.title.contains("://") { tab.title.clone() }
+            else if host.is_empty() { "New tab" } else { host.clone() }
+        let title = if !handoff && !tab.nickname.is_empty() { tab.nickname.clone() } else { page.clone() }
+        let folder = tab.tab_folder
+        let trail = if folder.is_empty() { name.clone() } else { "$name · $folder" }
+        let live = s.live_tab(tab.id)
+        let sleeping = s.waiting_tab(tab)
+        let key = "$title $host $trail"
+        if title != page { key.push(" $page") }
+        if tab.pinned { key.push(" pinned") }
+        if tab.id == o.origin { key.push(" current") }
+        if live.ticket != 0 { key.push(if live.kept { " kept live" } else { " live" }) }
+        if sleeping { key.push(" sleeping queued") }
+        o.cards.push(TabCard { id:tab.id,space,title:move title,host:move host,folder:folder.clone(),trail:move trail,
+            key:search_key(key),pinned:tab.pinned,live,sleeping })
+    }
+}
+
+fn Chrome.begin_overview(mut s:Chrome,w:Window) -> bool {
+    if s.sign_in || s.little || s.recovery != 0 || !s.tab_folders || s.palette.visible() ||
+        w.session.active == 0 || s.session.active != w.session.active || s.location_space != w.space_id { return false }
+    let o = TabOverview { origin:w.session.active,space:w.space_id,person:s.person,temporary:s.private_mode,
+        revision:w.tabs_revision,ticket:std.sync.next_unique_id() }
+    o.append_space(s,w.session,w.space_id,if s.private_mode { "Private" } else { w.space_name.clone() })
+    if !s.private_mode {
+        for parked in w.parked_spaces { o.append_space(s,parked.session,parked.id,parked.name) }
+    }
+    if o.cards.is_empty() { return false }
+    o.filter(o.origin)
+    s.close_palette()
+    s.palette = Palette { panel:.Overview,overview:move o }
+    true
+}
+
+fn TabCard.selectable(c:TabCard,space:u64) -> bool { c.space == space && !c.pinned }
+
+priv fn TabCard.matches(c:TabCard,mode:u64,space:u64,words:Vec<str>) -> bool {
+    if (mode == 1 && c.space != space) || (mode == 2 && !c.pinned) || (mode == 3 && c.live.ticket == 0) ||
+        (mode == 4 && !c.sleeping) || (mode == 5 && !c.marked) { return false }
+    for word in words { if !word.is_empty() && !c.key.contains(word) { return false } }
+    true
+}
+
+fn TabOverview.focused(o:TabOverview) -> u64 {
+    if o.cursor < o.order.len() { o.cards[o.order[o.cursor]].id } else { 0 }
+}
+
+fn TabOverview.filter(mut o:TabOverview,keep:u64) {
+    let key = search_key(o.field.value.trim())
+    let words:Vec<str> = []
+    if !key.is_empty() {
+        for word in key.split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    }
+    o.icons = std.sync.next_unique_id()
+    o.order.clear()
+    o.cursor = 0
+    o.eligible = 0
+    o.visible_marks = 0
+    for i in 0..o.cards.len() {
+        let c = o.cards[i]
+        if !c.matches(o.mode,o.space,words) { continue }
+        if c.id == keep { o.cursor = o.order.len() }
+        if c.selectable(o.space) { o.eligible += 1 }
+        if c.marked { o.visible_marks += 1 }
+        o.order.push(i)
+    }
+    o.reveal = true
+}
+
+fn TabOverview.step(mut o:TabOverview,forward:bool,amount:u64) {
+    let n = o.order.len()
+    if n == 0 || amount == 0 { return }
+    if forward {
+        o.cursor = if o.cursor+1 == n { 0 } else { std.num.min(n-1,o.cursor+amount) }
+    } else {
+        o.cursor = if o.cursor == 0 { n-1 } else if o.cursor < amount { 0 } else { o.cursor-amount }
+    }
+    o.reveal = true
+}
+
+priv fn TabOverview.change_mark(mut o:TabOverview,i:u64,add:bool) {
+    if !o.cards[i].selectable(o.space) || o.cards[i].marked == add { return }
+    o.cards[i].marked = add
+    if add { o.marked += 1;o.visible_marks += 1 }
+    else { o.marked -= 1;o.visible_marks -= 1 }
+}
+
+// Filter changes keep hidden marks. "Select matches" applies to every
+// matching unpinned tab here, including those beyond the viewport.
+fn TabOverview.mark(mut o:TabOverview,id:u64,all:bool) {
+    let add = o.eligible > o.visible_marks
+    let at = o.cursor
+    for pos in 0..o.order.len() {
+        let i = o.order[pos]
+        if all { o.change_mark(i,add);continue }
+        if (id == 0 && pos == o.cursor) || (id != 0 && o.cards[i].id == id) {
+            at = pos
+            o.change_mark(i,!o.cards[i].marked)
+            break
+        }
+    }
+    if o.mode == 5 { o.filter(0) }
+    if !o.order.is_empty() { o.cursor = std.num.min(at,o.order.len()-1) }
+    o.reveal = true
+}
+
+fn Chrome.overview_valid(s:Chrome) -> bool {
+    let o = s.palette.overview
+    o.ticket != 0 && o.origin == s.session.active && s.location_space == o.space && s.person == o.person &&
+        s.private_mode == o.temporary && !s.little && !s.sign_in && s.recovery == 0 && s.tab_folders
+}
+
+// Reuse the existing folder and saved session review paths. Only materialize
+// selected rows on demand and bind both operations to the original revision.
+priv fn Chrome.overview_batch(mut s:Chrome,save:bool,mut cmds:ui.Cmds<Intent>) {
+    let o = s.palette.overview
+    if o.marked == 0 || (save && !s.can_use_sessions()) { return }
+    let search = Search { scope:23,can_file_tabs:true,group:GroupSelection { revision:o.revision,space:o.space } }
+    for card in o.cards {
+        if !card.marked || !card.selectable(o.space) { continue }
+        search.rows.push(Choice { id:card.id,source:1,title:"",symbol:"",command:"",folder:card.folder.clone() })
+        search.group.marks.push(true)
+        search.group.count += 1
+    }
+    if search.group.count != o.marked { return }
+    s.palette.search = move search
+    if save { s.save_marked_session(mut cmds);return }
+    s.group_destination()
+    if s.palette.search.scope != 20 { s.palette.search = Search {};return }
+    s.palette.panel = .Search
+    s.palette.parents.clear()
+    cmds.focus(palette_id())
+}
+
+fn Chrome.back_to_overview(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    s.palette.panel = .Overview
+    s.palette.query = ui.TextField {}
+    s.palette.search = Search {}
+    s.palette.overview.reveal = true
+    cmds.focus(overview_id())
+}
+
+fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Overview) || ticket == 0 || ticket != s.palette.overview.ticket { return }
+    if !s.overview_valid() || event is .Dismiss || event is .Escape {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    match move event {
+        .Edit { change } => {
+            if s.palette.overview.field.apply_change(change) is .Changed { s.palette.overview.filter(0) }
+            return
+        }
+        .Step { forward,amount } => s.palette.overview.step(forward,amount)
+        .Filter { mode } => {
+            if mode > 5 { return }
+            let id = s.palette.overview.focused()
+            s.palette.overview.mode = mode
+            s.palette.overview.filter(id)
+        }
+        .Open { id } => {
+            let o = s.palette.overview
+            let target = if id == 0 { o.focused() } else { id }
+            if target == 0 { return }
+            let space = for i in o.order {
+                if o.cards[i].id == target { break o.cards[i].space }
+            } else { 0u64 }
+            if space == 0 || (space != o.space && s.private_mode) { return }
+            let local = space == o.space
+            if local && s.session.index(target).is_none() { return }
+            let same = target == o.origin
+            palette_dismiss(mut s,mut cmds)
+            if !same {
+                s.outbox.push(Request { name:if local { "select" } else { "selectSpaceTab" },
+                    id:target,value:if local { "" } else { "$space" } })
+            }
+            return
+        }
+        .Mark { id } => s.palette.overview.mark(id,false)
+        .Matches => s.palette.overview.mark(0,true)
+        .Clear => {
+            for i in 0..s.palette.overview.cards.len() { s.palette.overview.cards[i].marked = false }
+            s.palette.overview.marked = 0
+            if s.palette.overview.mode == 5 { s.palette.overview.mode = 0 }
+            s.palette.overview.filter(0)
+        }
+        .Group => { s.overview_batch(false,mut cmds);return }
+        .Save => { s.overview_batch(true,mut cmds);return }
+        .Escape => return
+        .Dismiss => return
+    }
+    cmds.focus(overview_id())
+}

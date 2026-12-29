@@ -1,4 +1,4 @@
-# Artery Blood 0.134.0 for macOS
+# Artery Blood 0.135.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -123,6 +123,17 @@ Press **⌘L** or use the center field on New Tab. Type part of a title or site.
 | Start a Side Trip | ⇧⌥Return from the toolbar outside a split |
 
 Open **Settings → Privacy → Address suggestions** or search for **Address Suggestions** in ⌘K. Regular profiles start with **Tabs & library**. Choose **Tabs only** to hide bookmarks and visits, or **Off** to hide the list entirely. Private windows use only their own tabs and honor Off. The destination shortcuts keep working with suggestions off. Changing this setting leaves your saved history intact.
+
+## Tab Overview
+
+Press **Shift–Command–Backslash**, choose **Browse → Tab Overview** or type **Tab Overview** in ⌘K. You can also open it from **Settings → Tabs**. The grid shows the tabs in this window, including folded folders and other workspaces. Private windows show only their own tabs.
+
+- Type words from a title, custom name, site, folder or workspace in any order. Try `design sleeping`. Use the filters or **⌥←** and **⌥→** to narrow the results. **Here** limits the grid to the current workspace. **Sleeping** includes pages waiting for their first load.
+- **Tab** and **Shift–Tab** move one card. **↑** and **↓** move a row. **Page Up** and **Page Down** move a screen. Click the card or press **Return** to go there. A sleeping page loads on selection, along with its partner if paired. **Escape** goes back to your draft.
+- Click a circle or press **⌥Return** to select an unpinned tab in the current workspace. **⇧Return** toggles every eligible match. Change your search and keep selecting. The footer counts hidden selections. Use **Selected** with an empty search to review the whole set.
+- **⌘Return** moves selected tabs to a new or existing [folder](#tab-folders). Escape from the folder picker restores the grid and marks. **⌥⌘Z** rewinds a completed move. **⇧⌘Return** opens [Saved Sessions](#saved-sessions) to review a copy in a regular profile. Neither action closes pages.
+
+The grid uses a snapshot of tab names, host names, state and workspace labels from the time you open it. It uses cached icons where available. It does not capture page images, search page contents or load sleeping pages to fill in cards. Reopen the grid after tabs change. To search words inside live pages, use [Find Across Tabs](#find-across-tabs).
 
 ## Organize tabs
 
@@ -2606,3 +2617,24 @@ Artery Blood 0.134.0 (build 119) adds [search, opt-in history and retry to Downl
 - The [Blood 0.0.26 runners](results/blood-host/0.134/core.log) passed 387 tests each, with 17 helper tests and the public C interface check. The [new tests](../core/download_history_tests.blood) exercise keyboard filtering in a 720 × 440 window, stable selection, confirmations, history bounds, request eligibility and invalid records.
 - The [628 offscreen checks](results/blood-host/0.134/detached.log) include repeated page loads. The [local WebKit fixture](../tests/detached_webkit.blood.in) requested a truncated response and a complete file. The former left neither a destination nor a history entry. The latter preserved the exact bytes through profile restart, recovery from a damaged primary, entry removal and disabling history. A private model refused to enable recording.
 - The [host](../native/download_library.blood) requests a fresh transfer through system WebKit. See [linkage](results/blood-host/0.134/linkage.txt). These tests exercise GET and history handling offscreen. They substitute the destination choice and Finder. An actual HTTPS Retry click, the Mac save sheet and Finder selection after reopening a sandboxed app still need foreground verification.
+
+## 0.135 verification
+
+Artery Blood 0.135.0 (build 120) adds [Tab Overview](#tab-overview). [Light](results/blood-host/0.135/overview-light.png) and [dark](results/blood-host/0.135/overview-dark.png) show synthetic titles and fallback icons rendered by Blood UI in a headless surface.
+
+- [Both Blood 0.0.26 runners](results/blood-host/0.135/core.log) passed 392 tests each. All 17 helper tests passed and the C interface matched. [Core tests](../core/overview_tests.blood) use 1,000 tabs at three sizes, including 720 × 440. They also check selected text after Escape, hidden marks, naming a folder and private session restrictions.
+- [636 offscreen checks](results/blood-host/0.135/detached.log) include repeated page loads. With one WebKit editor and 99 dormant tabs, grouping 79 loaded no pages. Selecting a page in the other workspace loaded just that destination. Returning preserved the editor, text, selection and scroll. The private shortcut test retained both initial digits. Compact mode retrieved a parked pin from cache without opening a page.
+- [Linkage](results/blood-host/0.135/linkage.txt) covers the local Apple Silicon build. Foreground shortcuts, VoiceOver, real trackpad motion and live resizing need verification.
+
+### Tab Overview timing
+
+The [measurement](results/blood-host/0.135/overview.blood.in) uses a release build, an 1180 × 760 headless Blood surface and synthetic metadata for six live tabs plus waiting pages. Opening includes building the index, focusing the field and preparing the frame. Filtering includes committing the single string “Design” and preparing the next frame. Each query selected the correct first match and returned half the tabs. The filtered scene had 476 nodes in both runs.
+
+| Tabs | Open, median / p95 / max (ms) | Filter, median / p95 / max (ms) |
+| --- | --- | --- |
+| 100 | 0.418 / 0.558 / 0.643 | 0.300 / 0.388 / 0.412 |
+| 1,000 | 0.869 / 0.992 / 1.053 | 0.328 / 0.400 / 0.432 |
+
+[All samples](results/blood-host/0.135/overview.csv) include six warmups per size, followed by 50 recorded trials. The table excludes warmups and uses nearest-rank p95. This measures local frame preparation only. It excludes system key delivery, icon decoding, WebKit, presentation and display latency. Other builds ran concurrently. No comparison with other browsers is implied.
+
+To repeat, use the temporary build in `scripts/check-webkit.sh`. Copy the measurement into its app directory as `bench.blood`. In the temporary main, replace the loopback work beginning at `let path = apple_string(root)` with calls to `native_class()`, `bench_overview(100)`, `bench_overview(1000)` and `check_background(app)` under the existing capabilities. Build with `--release` and invoke the detached test binary in the isolated harness, skipping its HTTP request expectations. Lines beginning with `OV` give the five CSV columns in order.

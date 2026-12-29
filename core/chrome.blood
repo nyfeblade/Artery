@@ -20,6 +20,8 @@ pub enum Intent {
     Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
     Playback { ticket:u64,event:PlaybackEvent }
+    FocusOverview
+    Overview { ticket:u64,event:OverviewEvent }
     Site { ticket:u64,event:ControlEvent }
     Device { event: MediaEvent }
     FocusPanel
@@ -163,6 +165,8 @@ pub struct Chrome {
 pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) -> ui.Cmds<Intent> {
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
+        .FocusOverview => cmds.focus(overview_id())
+        .Overview { ticket,event } => s.overview_event(ticket,move event,mut cmds)
         .Folder { name,id,folder } => s.outbox.push(Request { name,id,value:std.json.encode(TabFolderEdit { before:move folder }) })
         .TabDrag { id,event,width } => s.drag_tab_at(id,event,width)
         .RetainFind => cmds.focus(find_id(s.look.layout))

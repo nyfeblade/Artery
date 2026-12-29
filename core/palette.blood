@@ -23,11 +23,12 @@ pub enum PickerEvent {
 }
 
 @derive(Copy)
-pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins, Site, Playback }
+pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins, Site, Playback, Overview }
 
 pub struct Palette {
     context:TabContext = TabContext {}
     playback:PlaybackList = PlaybackList {}
+    overview:TabOverview = TabOverview {}
     controls:SiteControls = SiteControls {}
     panel: Panel = .Closed
     logins: LoginCard = LoginCard {}
@@ -365,6 +366,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
         .Escape => {
+            if s.palette.overview.ticket != 0 && s.palette.search.scope == 20 && s.palette.parents.is_empty() {
+                s.back_to_overview(mut cmds)
+                return
+            }
             if !s.palette.ascend() { palette_dismiss(mut s,mut cmds) }
         }
         .More => s.palette.more()

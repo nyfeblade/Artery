@@ -122,6 +122,16 @@ priv fn NativeWindow.tab_result(b:NativeWindow) -> (u64,u64) {
     if !b.covered { return (0,0) }
     std.hot.with_box<Desktop,(u64,u64)>(b.slot) { d =>
         let p = d.state.palette
+        if p.panel is .Overview && d.state.overview_valid() && b.person == d.state.person && b.temporary == d.state.private_mode {
+            let o = p.overview
+            if o.cursor >= o.order.len() || b.active != o.origin { return (0,0) }
+            let card = o.cards[o.order[o.cursor]]
+            if card.id == b.active || card.live.ticket == 0 { return (0,0) }
+            if b.index(card.id) is .Some(i) && b.pages[i].live.ticket == card.live.ticket {
+                return (card.id,if card.space == o.space { 0u64 } else { card.space })
+            }
+            return (0,0)
+        }
         if !(p.panel is .Search) || p.search.scope == 12 || p.cursor() >= p.count() { return (0,0) }
         let row = p.row(p.cursor())
         let library = row.command == "switchOpenTab" && row.live.ticket != 0 && !b.temporary &&
