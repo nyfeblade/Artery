@@ -1,0 +1,20 @@
+namespace artery
+
+// Match even hidden tabs by live view, document and observed
+// route, without copying a page URL into a callback or waking a cold tab.
+@derive(Copy,Eq)
+pub struct LiveDocument {
+    id:u64 = 0
+    view:u64 = 0
+    document:u64 = 0
+    route:u64 = 0
+}
+
+fn Surface.live_document(page:Surface) -> LiveDocument needs { Apple } {
+    if !page.committed || page.provisional || page.failed || page.leaving || page.id == 0 {
+        return LiveDocument {}
+    }
+    let document = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    if document == 0 { return LiveDocument {} }
+    LiveDocument { id:page.id,view:page.view.raw,document,route:track_page_route(page.observer) }
+}

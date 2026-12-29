@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.131.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.132.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -196,9 +196,11 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 
 Click the sliders beside a loaded HTTPS address or choose **Browse → [Site Controls](docs/blood-host.md#site-controls)**. Adjust zoom, allow ads on a host, stop camera and microphone capture, suspend media or inspect the current site’s data. In Split View, focus the pane you want to change.
 
+Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Find Across Tabs](docs/blood-host.md#find-across-tabs). Search the live pages in this window and jump straight into Find on Page.
+
 Find a playing tab across workspaces with **⌘K → [Media Center](docs/blood-host.md#media-center)**. Choose **Solo** to keep one tab playing. Choose **Resume group** to bring the others back. A tab you suspended by itself stays suspended.
 
-[Customize 56 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
+[Customize 57 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
 
 In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 

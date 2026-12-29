@@ -1,0 +1,113 @@
+namespace artery
+
+priv fn Tab.across_row(tab:Tab,host:str,workspace:str,page:AcrossPage) -> Choice {
+    let title = if !tab.nickname.is_empty() || (!tab.title.is_empty() && tab.title != tab.url) {
+        tab.row_title()
+    } else { host.clone() }
+    let n = page.matches
+    let hint = if n == 1 { "1 match" } else if n == 999 { "999+ matches" } else { "$n matches" }
+    Choice { id:tab.id,title,command:"acrossJump",symbol:"doc.text.magnifyingglass",hint,workspace:page.space,
+        detail:if workspace.is_empty() { host.clone() } else { "$host · $workspace" } }
+}
+
+priv fn NativeWindow.across_row(b:NativeWindow,page:AcrossPage) -> Option<Choice> needs { Apple } {
+    let .Some(i) = b.across_index(page) else { return .None }
+    let host = visit_host(b.pages[i].address)
+    let id = page.source.id
+    std.hot.with_box<Window,Option<Choice>>(b.handle) { w =>
+        if page.space == 0 && w.session.index(id) is .Some(index) {
+            let workspace = if b.temporary || w.parked_spaces.is_empty() { "" } else { w.space_name.clone() }
+            return .Some(w.session.tabs[index].across_row(host,workspace,page))
+        }
+        for space in w.parked_spaces {
+            if !b.temporary && space.id == page.space && space.session.index(id) is .Some(index) {
+                return .Some(space.session.tabs[index].across_row(host,space.name,page))
+            }
+        }
+        .None
+    }
+}
+
+fn NativeWindow.publish_across(mut b:NativeWindow) -> Option<AcrossPage> needs { Apple } {
+    let a = b.across
+    if a.token == 0 || a.token != b.across_token() || a.round != 0 || a.due != 0 { return .None }
+    let hits:Vec<AcrossPage> = []
+    let rows:Vec<Choice> = []
+    let token = a.token
+    let skipped = a.skipped
+    let checked = a.checked
+    for page in a.pages {
+        if page.matches == 0 { continue }
+        if b.across_row(page) is .Some(row) {
+            if a.target == page.source.id { return .Some(page) }
+            hits.push(page)
+            rows.push(move row)
+        } else { checked -= 1;skipped += 1 }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.palette.finish_across(token,move rows,checked,skipped)
+        d.scene.invalidate()
+    }
+    b.cancel_across()
+    b.across.pages = move hits
+    .None
+}
+
+fn NativeWindow.take_across_find(b:NativeWindow,page:AcrossPage) -> Option<FindField> needs { Apple } {
+    if page.matches == 0 || page.source.id != b.across.target || b.across.token == 0 ||
+        b.across_token() != b.across.token || b.across_index(page).is_none() { return .None }
+    std.hot.with_box_mut<Desktop,Option<FindField>>(b.slot) { mut d =>
+        let p = d.state.palette
+        if !(p.search.across.phase is .Checking) || p.search.across.target != page.source.id { return .None }
+        let field = FindField { owner:page.source.id,exact:p.search.across.exact }
+        field.query.set(p.query.value.trim())
+        field.query.select_all()
+        d.state.close_palette()
+        d.scene.invalidate()
+        .Some(move field)
+    }
+}
+
+priv fn NativeWindow.jump_across(mut b:NativeWindow,page:AcrossPage)
+    needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    let .Some(field) = b.take_across_find(page) else { return }
+    let id = page.source.id
+    if page.space == 0 { tab_change(mut b,"select",id) }
+    else if b.select_workspace_tab(page.space,id,b.frame()) { b.present() }
+    b.overlay(false)
+    b.refresh()
+    let .Some(i) = b.index(id) else { return }
+    if b.active != id || b.pages[i].live_document() != page.source { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.find = move field }
+    b.find_command("find",id)
+    b.find_command("findChanged",id)
+}
+
+pub fn NativeWindow.poll_across(mut b:NativeWindow,now:u64)
+    needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    let token = b.across_token()
+    if token == 0 {
+        let mine = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+            if !(d.state.palette.panel is .Search) || d.state.palette.search.scope != 44 { return false }
+            d.state.close_palette()
+            d.scene.invalidate()
+            true
+        }
+        b.dismiss_across()
+        if mine && b.covered { b.overlay(false) }
+        return
+    }
+    if b.across.token == 0 { return }
+    if b.across.token != token { b.cancel_across();return }
+    if b.across.round == 0 {
+        let n = b.begin_across_batch(now)
+        let ticket = b.across.round
+        let number = Apple.window_number(b.window)
+        for j in 0..n {
+            let reply = Apple.object_error_handler({ value,error => across_reply(number,ticket,j,value,error) })
+            b.send_across(j,reply)
+            objc.block_release(move reply)
+        }
+    }
+    if b.collect_across(now) && b.publish_across() is .Some(page) { b.jump_across(page) }
+}

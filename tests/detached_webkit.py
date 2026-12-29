@@ -139,7 +139,17 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 PLAYERS = ("media-one", "media-two", "media-three")
-TRIP = SHADOW + PLAYERS + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+ACROSS = {
+    "phrase-story": b"""<title>ready-phrase-story</title><p>Paper <b>moon</b> is a paper moon</p>
+        <p>Look for the caf&#233;.</p><script>window.phrase = 'No'; window.sensitive = true</script>""",
+    "phrase-other": b"""<title>ready-phrase-other</title><article>paper moon over the river</article>""",
+    "phrase-form": b"""<title>ready-phrase-form</title><input value="paper moon"><textarea>paper moon</textarea>
+        <div contenteditable>paper moon</div><span role=textbox>paper moon</span><p hidden>paper moon</p>
+        <div style="display:none">paper moon</div><div style="opacity:0">paper moon</div>
+        <p>paper<input>moon</p><script>window.value = 'paper moon'</script>""",
+    "phrase-account": b"""<title>ready-phrase-account</title><p>paper moon</p><input type=password>""",
+}
+TRIP = SHADOW + tuple(ACROSS) + PLAYERS + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -517,7 +527,9 @@ class Fixture(BaseHTTPRequestHandler):
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            if stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main", "org-main"):
+            if stage in ACROSS:
+                data = ACROSS[stage]
+            elif stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main", "org-main"):
                 data = EDITOR
             elif stage == "canvas-notes":
                 # No field value, editable element, storage or unload handler.
@@ -723,6 +735,8 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected.update((stage, "site", "") for stage in ACROSS)
+    expected["phrase-form", "site", ""] += 10
     expected.update((stage, "site", "") for stage in PLAYERS)
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4

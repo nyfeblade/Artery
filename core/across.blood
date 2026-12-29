@@ -1,0 +1,93 @@
+namespace artery
+
+// Separate from the command index. A phrase lives in this field until
+// dismissal or an explicit handoff to the selected page's Find field.
+@derive(Copy,Eq)
+pub enum AcrossPhase { Entry, Searching, Ready, Checking, Expired }
+
+@derive(Copy)
+pub struct AcrossPicker {
+    phase:AcrossPhase = .Entry
+    token:u64 = 0
+    pending:bool = false
+    exact:bool = false
+    temporary:bool = false
+    target:u64 = 0
+    checked:u64 = 0
+    skipped:u64 = 0
+}
+
+fn Chrome.begin_across(mut s:Chrome,text:str,exact:bool) {
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:44 } }
+    s.palette.query.set(text)
+    s.palette.query.select_all()
+    s.palette.search.across.exact = exact
+    s.palette.search.across.temporary = s.private_mode
+    s.palette.search.filter(text)
+}
+
+fn AcrossPicker.busy(a:AcrossPicker) -> bool { a.phase is .Searching || a.phase is .Checking }
+
+fn Search.across_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.across = AcrossPicker { exact:q.across.exact,temporary:q.across.temporary,token:std.sync.next_unique_id() }
+    if input.is_empty() || !reading_text(input,512) { return }
+    q.order.push(0)
+    q.rows.push(Choice { title:"Search live tabs",command:"acrossSearch",symbol:"text.magnifyingglass",
+        detail:"Only in this window. Sleeping tabs stay asleep." })
+}
+
+fn Chrome.choose_across(mut s:Chrome,repeat:bool) {
+    let p = s.palette
+    if p.search.scope != 44 || !(p.panel is .Search) || p.search.across.busy() { return }
+    let text = p.query.value.trim()
+    if text.is_empty() || !reading_text(text,512) || (p.search.across.phase is .Entry && p.count() == 0) { return }
+    let target = if !repeat && p.count() > 0 && p.search.across.phase is .Ready {
+        p.row(p.cursor()).id
+    } else { 0u64 }
+    let token = std.sync.next_unique_id()
+    let exact = p.search.across.exact
+    s.palette.search.across = AcrossPicker { token,target,exact,temporary:s.private_mode,pending:true,
+        phase:if target == 0 { .Searching } else { .Checking } }
+    s.palette.search.rows.clear()
+    s.palette.search.order.clear()
+    s.palette.search.cursor = 0
+    s.palette.first = 0
+    s.outbox.push(Request { name:"searchAcross",id:token })
+}
+
+fn Palette.finish_across(mut p:Palette,token:u64,move rows:Vec<Choice>,checked:u64,skipped:u64) {
+    if !(p.panel is .Search) || p.search.scope != 44 || p.search.across.token != token ||
+        p.search.across.pending || !p.search.across.busy() { return }
+    let expired = p.search.across.target != 0
+    p.search.across.phase = if expired { .Expired } else { .Ready }
+    p.search.across.checked = checked
+    p.search.across.skipped = skipped
+    p.search.across.token = std.sync.next_unique_id()
+    if expired { return }
+    p.search.rows = move rows
+    for i in 0..p.search.rows.len() { p.search.order.push(i) }
+    p.reveal = true
+}
+
+fn AcrossPicker.message(a:AcrossPicker,input:str) -> str {
+    match a.phase {
+        .Searching => "Searching live tabs…",
+        .Checking => "Checking the selected page…",
+        .Expired => "Page changed or unavailable. Press Return to search again.",
+        .Ready => if a.checked == 0 { "No searchable pages. Press Return to retry." }
+            else { "No matching tabs. Edit the phrase or press Return to retry." },
+        .Entry => if input.trim().is_empty() { "Type a phrase and press Return to search this window." }
+            else { "Use one line up to 512 bytes." }
+    }
+}
+
+fn AcrossPicker.status(a:AcrossPicker,total:u64) -> str {
+    if a.phase is .Ready {
+        let checked = a.checked
+        let missed = a.skipped
+        let result = if total == 1 { "1 tab" } else { "$total tabs" }
+        if missed > 0 { "$result · $checked searched · $missed skipped" } else { "$result · $checked searched" }
+    } else if a.temporary { "Private window only" } else { "All workspaces in this window" }
+}

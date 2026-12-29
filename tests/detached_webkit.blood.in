@@ -2556,6 +2556,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_site_controls(app,loop_ref,local,profiles)
+            check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
@@ -3029,7 +3030,7 @@ priv fn check_playback(app:Cocoa,loop_ref:Cocoa,base:str)
             read_fixture(app,loop_ref,view,base,stages[i])
             b.pages[i].read_events()
             let _ = b.pages[i].refresh(b.handle)
-            assert b.pages[i].commits == 1 && b.pages[i].playback_source().document != 0
+            assert b.pages[i].commits == 1 && b.pages[i].live_document().document != 0
             if i != 0 { Apple.hide(view,true) }
         }
         project_session_test(b)
@@ -3139,4 +3140,175 @@ priv fn check_playback(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Media Center found three playing tabs including hidden WebKit views in regular and private windows")
     std.sys.Stdio.eprintln("PASS Solo kept one tab playing, restored its peer after reopening and left an individual suspension alone")
     std.sys.Stdio.eprintln("PASS Suspend all, individual resume, paused tab jump target and stale scan, profile, route and document rejection")
+}
+
+
+// Exercise the real isolated scripts, UI request, batches and recheck
+// without creating or activating an NSWindow.
+priv fn request_across(mut b:NativeWindow,text:str,exact:bool,index:u64) needs { Apple } {
+    let token = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        d.state.outbox.clear()
+        if !text.is_empty() { d.state.begin_across(text,exact) }
+        assert index < d.state.palette.count()
+        let ticket = d.state.palette.search.across.token
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Click { position:index,ticket } },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].name == "searchAcross"
+        assert d.state.outbox[0].value.is_empty()
+        d.state.outbox[0].id
+    }
+    assert b.start_across(token,Apple.clock(8))
+    assert !b.start_across(token,Apple.clock(8))
+}
+
+priv fn scan_across(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa) -> Option<AcrossPage>
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let stop = Apple.clock(8)+4000000000
+    let owner = b.window
+    while Apple.clock(8) < stop {
+        let n = b.begin_across_batch(Apple.clock(8))
+        let ticket = b.across.round
+        for j in 0..n {
+            let reply = Apple.object_error_handler({ value,error =>
+                let _ = accept_across_reply(owner,ticket,j,value,error)
+            })
+            b.send_across(j,reply)
+            objc.block_release(move reply)
+        }
+        tick(loop_ref,app)
+        if b.collect_across(Apple.clock(8)) {
+            assert !accept_across_reply(owner,ticket,0,0,1)
+            return b.publish_across()
+        }
+    }
+    assert false
+    .None
+}
+
+priv fn verify_across_find(app:Cocoa,loop_ref:Cocoa,view:Cocoa,field:FindField)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryTestFind")
+    set_associated_number(app,key,0)
+    let config = Apple.make(Apple.find_class())
+    defer Apple.release(config)
+    Apple.wraps(config,true)
+    Apple.match_case(config,field.exact)
+    let needle = apple_string(field.query.value)
+    defer Apple.release(needle)
+    let reply = Apple.find_handler({ result =>
+        set_associated_number(app,key,if Apple.matched(result) { 1u64 } else { 2u64 })
+    })
+    Apple.find(view,needle,config,reply)
+    objc.block_release(move reply)
+    let stop = Apple.clock(8)+3000000000
+    while Apple.clock(8) < stop && associated_number(app,key) == 0 { tick(loop_ref,app) }
+    assert associated_number(app,key) == 1
+}
+
+priv fn check_across(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    for temporary in [false,true] {
+        let w = restore([])
+        let other = w.session.open(true)
+        let form = w.session.open(true)
+        let account = w.session.open(true)
+        let ids = [1u64,other,form,account,w.session.open(true),w.session.open(true),w.session.open(true),
+            w.session.open(true),w.session.open(true)]
+        let stages = ["phrase-story","phrase-other","phrase-form","phrase-account","phrase-form",
+            "phrase-form","phrase-form","phrase-form","phrase-form"]
+        for i in 0..ids.len() {
+            let stage = stages[i]
+            assert w.session.update(ids[i],"$base/$stage",stage)
+        }
+        for i in 0..96 {
+            let cold = w.session.open(true)
+            assert w.session.update(cold,"$base/never-$i","Never fetched")
+        }
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+        for i in 0..ids.len() {
+            let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+            let observer = listener(b.target)
+            configure_page(view,observer)
+            let page = Surface { id:ids[i],view,observer }
+            page.watch(true)
+            b.pages.push(move page)
+            read_fixture(app,loop_ref,view,base,stages[i])
+            b.pages[i].read_events()
+            let _ = b.pages[i].refresh(b.handle)
+            if i != 0 { Apple.hide(view,true) }
+        }
+        let work = 0u64
+        if !temporary {
+            work = std.hot.with_box_mut<Window,u64>(b.handle) { mut model =>
+                let home = model.space_id
+                let created = model.create_space("References")
+                assert created != 0 && model.switch_space(home)
+                assert model.move_tab_to_space(other,created)
+                created
+            }
+        }
+        project_session_test(b)
+        b.record_selection()
+        assert b.prepare_across()
+        b.covered = true
+        request_across(mut b,"Paper moon",true,0)
+        assert b.across.pages.len() == 9
+        assert scan_across(mut b,app,loop_ref).is_none()
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let p = d.state.palette
+            p.count() == 1 && p.row(0).id == 1 && p.row(0).hint == "1 match" &&
+                p.search.across.checked == 8 && p.search.across.skipped == 1
+        })
+        request_across(mut b,"café",true,0)
+        assert scan_across(mut b,app,loop_ref).is_none()
+        assert b.across.pages.len() == 1 && b.across.pages[0].source.id == 1
+        request_across(mut b,"paper moon",false,0)
+        assert scan_across(mut b,app,loop_ref).is_none()
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let p = d.state.palette
+            p.count() == 2 && p.row(0).hint == "2 matches" && p.row(1).id == other &&
+                p.row(1).workspace == work && p.row(1).url.is_empty() && p.row(1).detail.contains("References") == !temporary
+        })
+        request_across(mut b,"",false,1)
+        test_route_cycle(app,loop_ref,b.pages[1])
+        assert scan_across(mut b,app,loop_ref).is_none() && b.active == 1
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.search.across.phase is .Expired })
+        request_across(mut b,"paper moon",false,0)
+        let now = Apple.clock(8)
+        assert b.begin_across_batch(now) == 8
+        let round = b.across.round
+        assert !b.collect_across(now) && b.collect_across(now+8100000000)
+        assert !accept_across_reply(b.window,round,0,0,1) && b.publish_across().is_none()
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.search.across.skipped == 9 })
+        request_across(mut b,"paper moon",false,0)
+        assert b.begin_across_batch(Apple.clock(8)) == 8
+        let late = b.across.round
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.begin_across("different",true) }
+        assert !b.collect_across(Apple.clock(8)) && !accept_across_reply(b.window,late,0,0,1)
+        request_across(mut b,"café",true,0)
+        assert scan_across(mut b,app,loop_ref).is_none()
+        assert probe_reader_dom(app,loop_ref,b.pages[0].view,b.pages[0].observer,
+            "document.querySelector('p + p').remove(); return 1") == 1
+        request_across(mut b,"",false,0)
+        assert scan_across(mut b,app,loop_ref).is_none()
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.search.across.phase is .Expired })
+        request_across(mut b,"paper moon",true,0)
+        assert scan_across(mut b,app,loop_ref).is_none()
+        request_across(mut b,"",false,1)
+        let .Some(hit) = scan_across(mut b,app,loop_ref) else { assert false;return }
+        let .Some(field) = b.take_across_find(hit) else { assert false;return }
+        assert hit.space == work && field.owner == other && field.query.value == "paper moon" && field.exact
+        assert b.take_across_find(hit).is_none()
+        if work != 0 { assert b.select_workspace_tab(work,other,frame) }
+        else { assert (std.hot.with_box_mut<Window,bool>(b.handle) { mut model => let _ = model.session.select(other);model.session.active == other }) }
+        verify_across_find(app,loop_ref,b.pages[1].view,field)
+        assert b.pages.len() == 9 && b.pages[1].commits == 1
+        b.dismiss_across()
+        b.covered = false
+        assert b.across.pages.is_empty() && b.across.due == 0
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS Find Across Tabs matched inline text, case and Unicode in live pages, skipped account pages, form and editable content and left 96 tabs cold")
+    std.sys.Stdio.eprintln("PASS regular workspaces and private tabs handed a rechecked result to WebKit Find without reloading")
+    std.sys.Stdio.eprintln("PASS edited queries, timeouts, duplicate commands and same-address route changes invalidated tab search results")
 }

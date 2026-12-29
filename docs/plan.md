@@ -230,6 +230,8 @@ Version 0.130.0 adds [Site Controls](blood-host.md#site-controls) beside the add
 
 Version 0.131.0 adds [Media Center](blood-host.md#media-center) with live status, jumping across workspaces, per-tab suspension, Solo and group resume. The browser checks existing WebKit views on demand while the panel is open. Sleeping tabs stay asleep and the panel keeps private windows separate.
 
+Version 0.132.0 adds [Find Across Tabs](blood-host.md#find-across-tabs). Search the text of live pages across this window’s workspaces and continue with Find on Page. [Offscreen checks](blood-host.md#0132-verification) cover the shortcut, a 100-result list, private models, stale results and a WebKit Find match.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

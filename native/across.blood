@@ -1,0 +1,200 @@
+namespace artery
+
+@derive(Copy)
+pub struct AcrossPage {
+    source:LiveDocument
+    space:u64
+    matches:u64 = 0
+}
+
+pub struct AcrossRun {
+    active:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    temporary:bool = false
+    selection:u64 = 0
+    token:u64 = 0
+    target:u64 = 0
+    deadline:u64 = 0
+    due:u64 = 0
+    round:u64 = 0
+    first:u64 = 0
+    checked:u64 = 0
+    skipped:u64 = 0
+    pages:Vec<AcrossPage> = []
+}
+
+fn NativeWindow.prepare_across(mut b:NativeWindow) -> bool needs { Apple } {
+    if b.covered || b.active == 0 || b.little_only || !b.running || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.files.closing || b.across.active != 0 { return false }
+    let space = std.hot.with_box<Window,u64>(b.handle) { w =>
+        if w.session.active == b.active { w.space_id } else { 0u64 }
+    }
+    if space == 0 { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let opened = d.state.person == b.person && d.state.private_mode == b.temporary && !d.state.palette.visible() &&
+        !d.state.sign_in && !d.state.little && d.state.location_space == space && d.state.session.active == b.active
+    if opened {
+        if b.find_owner == b.active && d.state.find.owner == b.active {
+            let text = d.state.find.query.value.clone()
+            d.state.begin_across(text,d.state.find.exact)
+        } else { d.state.begin_across("",false) }
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    if !opened { return false }
+    b.across = AcrossRun { active:b.active,person:b.person,space,temporary:b.temporary,
+        selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    true
+}
+
+fn NativeWindow.across_token(b:NativeWindow) -> u64 needs { Apple } {
+    let a = b.across
+    if a.active == 0 || !b.running || !b.covered || b.files.closing || b.little_only || b.recovery != 0 ||
+        b.prompt.ticket != 0 || b.active != a.active || b.person != a.person || b.temporary != a.temporary ||
+        a.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return 0 }
+    if !(std.hot.with_box<Window,bool>(b.handle) { w => w.space_id == a.space && w.session.active == a.active }) { return 0 }
+    std.hot.with_box<Desktop,u64>(b.slot) { d =>
+        let s = d.state
+        if s.palette.panel is .Search && s.palette.search.scope == 44 && s.person == a.person &&
+            s.private_mode == a.temporary && s.location_space == a.space && s.session.active == a.active &&
+            !s.sign_in && !s.little { s.palette.search.across.token } else { 0u64 }
+    }
+}
+
+fn NativeWindow.cancel_across(mut b:NativeWindow) needs { Apple } {
+    Apple.associate(b.window,Apple.selector(c"arteryAcrossJobs"),.None,1)
+    let a = b.across
+    b.across = AcrossRun { active:a.active,person:a.person,temporary:a.temporary,space:a.space,selection:a.selection }
+}
+
+fn NativeWindow.dismiss_across(mut b:NativeWindow) needs { Apple } {
+    if b.across.active == 0 { return }
+    b.cancel_across()
+    b.across = AcrossRun {}
+}
+
+priv fn Surface.searchable(page:Surface) -> bool needs { Apple } {
+    if page.addon.is_some() || !page.handoff_title.is_empty() || !restorable_address(page.address) ||
+        !can_share_link(page.address) || Apple.loading(page.view) { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),65536) == page.address
+}
+
+priv fn Window.across_space(w:Window,id:u64,temporary:bool) -> Option<u64> {
+    if w.session.index(id).is_some() { return .Some(0) }
+    if !temporary {
+        for space in w.parked_spaces {
+            if space.session.index(id).is_some() { return .Some(space.id) }
+        }
+    }
+    .None
+}
+
+fn NativeWindow.across_index(b:NativeWindow,page:AcrossPage) -> Option<u64> needs { Apple } {
+    let .Some(i) = b.index(page.source.id) else { return .None }
+    if b.pages[i].live_document() != page.source || !b.pages[i].searchable() { return .None }
+    let space = std.hot.with_box<Window,Option<u64>>(b.handle) { w => w.across_space(page.source.id,b.temporary) }
+    if space != .Some(page.space) { return .None }
+    .Some(i)
+}
+
+// Snapshot the live documents only on Return. Recheck one specific hit
+// on the next Return, even when the page kept the same URL.
+fn NativeWindow.start_across(mut b:NativeWindow,token:u64,now:u64) -> bool needs { Apple } {
+    if token == 0 || b.across_token() != token { return false }
+    let .Some(target) = (std.hot.with_box_mut<Desktop,Option<u64>>(b.slot) { mut d =>
+        let a = d.state.palette.search.across
+        if !a.pending || !a.busy() { return .None }
+        let id = a.target
+        d.state.palette.search.across.pending = false
+        .Some(id)
+    }) else { return false }
+    let pages:Vec<AcrossPage> = []
+    let skipped = 0u64
+    if target != 0 {
+        for page in b.across.pages {
+            if page.matches > 0 && page.source.id == target && b.across_index(page).is_some() {
+                pages.push(page)
+                break
+            }
+        }
+    } else {
+        for page in b.pages {
+            let source = page.live_document()
+            if source.id == 0 || !page.searchable() { skipped += 1;continue }
+            let space = std.hot.with_box<Window,Option<u64>>(b.handle) { w => w.across_space(source.id,b.temporary) }
+            if space is .Some(id) { pages.push(AcrossPage { source,space:id }) }
+            else { skipped += 1 }
+        }
+    }
+    b.cancel_across()
+    b.across.pages = move pages
+    b.across.skipped = skipped
+    b.across.target = target
+    b.across.token = token
+    b.across.deadline = now+8000000000
+    b.across.due = now
+    true
+}
+
+fn NativeWindow.begin_across_batch(mut b:NativeWindow,now:u64) -> u64 needs { Apple } {
+    let a = b.across
+    if a.token == 0 || a.round != 0 || now >= a.deadline || a.first >= a.pages.len() ||
+        a.token != b.across_token() { return 0 }
+    let ticket = std.sync.next_unique_id()
+    let jobs = Apple.make(Apple.array())
+    defer Apple.release(jobs)
+    for i in a.first..std.num.min(a.first+8,a.pages.len()) {
+        let slot = Apple.make(Apple.array())
+        Apple.push(jobs,slot)
+        Apple.release(slot)
+    }
+    set_associated_number(jobs,Apple.selector(c"arteryAcrossRound"),ticket)
+    Apple.attach(b.window,Apple.selector(c"arteryAcrossJobs"),jobs,1)
+    b.across.round = ticket
+    b.across.due = std.num.min(now+1500000000,b.across.deadline)
+    Apple.count(jobs)
+}
+
+fn NativeWindow.send_across(b:NativeWindow,j:u64,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let page = b.across.pages[b.across.first+j]
+    let .Some(i) = b.across_index(page) else {
+        let _ = accept_across_reply(b.window,b.across.round,j,0,1)
+        return
+    }
+    std.hot.with_box<Desktop,()>(b.slot) { d =>
+        let p = d.state.palette
+        probe_across(b.pages[i].view,b.pages[i].address,p.query.value.trim(),p.search.across.exact,reply)
+    }
+}
+
+fn NativeWindow.collect_across(mut b:NativeWindow,now:u64) -> bool needs { Apple } {
+    if b.across.token == 0 || b.across_token() != b.across.token { b.cancel_across();return false }
+    if Apple.attached(b.window,Apple.selector(c"arteryAcrossJobs")) is .Some(jobs) {
+        let n = Apple.count(jobs)
+        if now < b.across.due && associated_number(jobs,Apple.selector(c"arteryAcrossCount")) < n { return false }
+        for j in 0..n {
+            let i = b.across.first+j
+            let result = associated_number(Apple.at_index(jobs,j),Apple.selector(c"arteryAcrossResult"))
+            if result >= 2 && b.across_index(b.across.pages[i]).is_some() {
+                b.across.checked += 1
+                b.across.pages[i].matches = result-2
+            } else {
+                b.across.skipped += 1
+                b.across.pages[i].matches = 0
+            }
+        }
+        b.across.first += n
+        Apple.associate(b.window,Apple.selector(c"arteryAcrossJobs"),.None,1)
+        b.across.round = 0
+    }
+    if b.across.first < b.across.pages.len() {
+        if now < b.across.deadline { b.across.due = now;return false }
+        b.across.skipped += b.across.pages.len()-b.across.first
+        for i in b.across.first..b.across.pages.len() { b.across.pages[i].matches = 0 }
+    }
+    b.across.due = 0
+    true
+}

@@ -1,0 +1,100 @@
+namespace artery
+
+test "Find Across Tabs stays local until Return, clears in-flight requests on edit and forgets private queries" {
+    let s = Chrome { private_mode:true }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    s.begin_across("",false)
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"? private.example" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "acrossSearch"
+    assert s.palette.search.across.temporary && s.outbox.is_empty()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Quick { destination:.NewTab } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "searchAcross" && s.outbox[0].value.is_empty()
+    let ticket = s.outbox[0].id
+    assert ticket != 0 && s.palette.search.across.pending
+    scene.input_with(mut s,.Commit { text:"x" },draw_chrome,on_intent)
+    assert !s.palette.search.across.pending && s.palette.search.across.token != ticket
+    s.palette.finish_across(ticket,[],2,0)
+    assert s.palette.search.across.phase is .Entry && s.palette.count() == 1
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.palette.query.value.is_empty() && s.palette.search.across.token == 0
+    assert s.outbox.len() == 2 && s.outbox[1].name == "restoreFocus"
+}
+
+test "Find Across Tabs keeps the chosen identity in a hundred results and rejects a click from the previous list" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    for mode in 0..3 {
+        let s = Chrome { look:Look { layout:mode,dark:mode == 1,contrast:mode == 2 } }
+        s.begin_across("Needle",true)
+        let old = s.palette.search.across.token
+        s.choose_across(false)
+        let rows:Vec<Choice> = []
+        for i in 0..100 {
+            rows.push(Choice { command:"acrossJump",symbol:"doc.text.magnifyingglass",title:"Report $i",
+                detail:"example.test · Work",hint:"3 matches",id:800+i })
+        }
+        s.palette.search.across.pending = false
+        s.palette.finish_across(s.outbox[0].id,move rows,104,3)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("palette").child("position").child("panel")
+        let .Some(rect) = scene.rect_of(panel) else { assert false;return }
+        assert rect.x >= 0.0 && rect.y >= 0.0 && rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        let .Some(button) = scene.rect_of(panel.child("footer").child("choose")) else { assert false;return }
+        assert button.x+button.w <= rect.x+rect.w && button.y+button.h <= rect.y+rect.h
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:7,ticket:old } },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.palette.count() == 100
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Step { next:false } },draw_chrome,on_intent)
+        assert s.palette.cursor() == 99
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.search.across.phase is .Checking && s.palette.search.across.target == 899
+        assert s.palette.search.across.exact && s.outbox.len() == 2
+        s.palette.search.across.pending = false
+        s.palette.finish_across(s.outbox[1].id,[],0,1)
+        assert s.palette.search.across.phase is .Expired
+        s.choose_across(false)
+        assert s.outbox.len() == 3 && s.palette.search.across.target == 0
+    }
+}
+
+test "Across search bounds the phrase and always makes case changes explicit" {
+    let s = Chrome {}
+    for text in ["", "  ", "multi\nline", "a\tb"] {
+        s.begin_across(text,false)
+        s.choose_across(false)
+        assert s.outbox.is_empty() && s.palette.count() == 0
+    }
+    let text = ""
+    for i in 0..257 { text.push("é") }
+    s.begin_across(text,false)
+    s.choose_across(false)
+    assert s.outbox.is_empty()
+    s.begin_across("article",false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.ToggleMatches },draw_chrome,on_intent)
+    assert s.palette.search.across.exact && s.outbox.is_empty()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0,ticket:s.palette.search.across.token } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.palette.search.across.phase is .Searching
+}
+
+test "older shortcut exports retain a previous assignment of Shift Command F" {
+    let settings = BrowserSettings { bindings:[KeyBinding { command:"pinCurrent",letter:"f",mods:1179648 }] }
+    assert !settings.valid()
+    let data = std.json.encode(settings)
+    let .Some(value) = decode_settings(std.bytes.of_str(data)) else { assert false;return }
+    assert value.bindings.len() == 2 && value.bindings[1].command == "findAcross" && value.bindings[1].letter.is_empty()
+    preserve_find_binding(mut value.bindings)
+    assert value.bindings.len() == 2 && value.valid()
+}

@@ -1,4 +1,4 @@
-# Artery Blood 0.131.0 for macOS
+# Artery Blood 0.132.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,18 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Find Across Tabs
+
+Press **⇧⌘F** or choose **Find Across Tabs** in Browse or ⌘K. Type a phrase and press **Return**. The results show titles, sites and match counts. When multiple workspaces are open, each row also names its workspace. Use the arrows and **Return** to switch to a result. Artery checks that the same document still contains the phrase before opening [Find on Page](#find-on-page). Continue with **⌘G** and **⇧⌘G**.
+
+- **⇧Return** toggles Match case. Press Return to apply it. Choose **Search again** to refresh a list. If the page changed or there were no hits, press Return to retry.
+- Already using ⌘F? Press ⇧⌘F or click the stack icon on a wide Find bar to carry over the phrase and case setting. A previously assigned ⇧⌘F keeps its meaning. You can choose another key in Settings → Shortcuts.
+- **Escape** dismisses the picker and forgets its search. The phrase stays in this window, including in private browsing. Artery keeps no page-text index and sends no query to a search engine. Choosing a match transfers the phrase to that tab’s Find field.
+
+Search covers loaded HTTP and HTTPS pages in this window. It leaves sleeping tabs alone and skips extension tabs, detected sign-in flows, pages with password or account fields and documents that are loading. It looks at ordinary text in the main HTML document. Form values, editable areas, frames, shadow trees and some hidden elements are excluded. A skipped count refers to live views. Browser Find can differ on whitespace, language, hidden elements and text that changed after the check.
+
+The [Blood host](../native/across.blood) checks eight pages at a time. An [isolated script](../native/across_probe.blood) returns a number for each page. Scans have an eight-second deadline, a 1.5-second batch timeout and size and time limits inside each document. A slow or very large page can be skipped. Counts stop at 999. Use one line up to 512 UTF-8 bytes.
 
 ## Media Center
 
@@ -54,7 +66,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 56 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 57 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -2541,3 +2553,11 @@ Artery Blood 0.131.0 (build 116) adds [Media Center](#media-center) and the 56th
 - The [587 offscreen checks](results/blood-host/0.131/detached.log) include repeated page loads. In regular and private test windows, the [WebKit fixture](../tests/detached_webkit.blood.in) played three silent looping tracks. Solo kept one playing and suspended a peer. Reopening the panel and resuming the group left the individually suspended player untouched. The [server](../tests/detached_webkit.py) recorded only one request per playing page in each window.
 - The [host](../native/playback.blood) switched to the player in a parked workspace with no extra load. Tests exercised the playback query and reply collector using a stand-in for the window. They covered timeout, replay and stale document, route and profile changes. The tests did not exercise AppKit window lookup, physical shortcuts, audible output, hardware media keys or VoiceOver.
 - [Linkage](results/blood-host/0.131/linkage.txt) confirms system WebKit. No foreground browser windows opened.
+
+## 0.132 verification
+
+Artery Blood 0.132.0 (build 117) adds [Find Across Tabs](#find-across-tabs).
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.132/core.log) passed 376 tests each, plus 17 Python helper tests and the public C interface check. [UI tests](../core/across_tests.blood) cover 100 results at 720 × 440, stale clicks, query dismissal and shortcut migration.
+- [609 offscreen checks](results/blood-host/0.132/detached.log) include repeated loads. In regular and private models the [fixture](../tests/detached_webkit.blood.in) searched nine live pages in two batches, left 96 tabs cold and checked a real WebKit Find match. The regular model moved a result to a second workspace. Editing the phrase, changing the route, removing the text and timing out all prevented stale jumps.
+- [Synthetic keyboard input](../tests/detached_keys.blood.in) exercised ⇧⌘F followed by two identical letters. [Linkage](results/blood-host/0.132/linkage.txt) confirms system WebKit. Foreground focus, visual placement over a live website and scrolling to a result still need a visible Mac test.

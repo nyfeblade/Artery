@@ -85,7 +85,7 @@ priv fn navigation_item(window:Cocoa,event:Cocoa,navigation:Cocoa) -> Option<Coc
         // Menu items use uppercase letters for some shifted shortcuts
         // and unshifted punctuation for others, such as ⇧⌘].
         if !Apple.equal(equivalent,key) {
-            if mods != 1179648 || associated_number(item,Apple.selector(c"arteryQuoteShortcut")) == 0 { continue }
+            if mods != 1179648 { continue }
             let .Some(shifted) = Apple.key_base(event,131072) else { continue }
             if !Apple.equal(equivalent,shifted) { continue }
         }
@@ -286,7 +286,7 @@ priv fn NativeWindow.next_shortcut(b:NativeWindow,events:Cocoa,discarded:bool) -
             let tag = Apple.tag(item)
             if b.prompt.ticket != 0 || tag == 0 || tag > b.keys.len() || Apple.repeating(event) { return false }
             let command = b.keys[tag-1].command
-            if command != "commands" && command != "location" && command != "new" { return false }
+            if command != "commands" && command != "findAcross" && command != "location" && command != "new" { return false }
         }
         if repeated_shortcut(item,event) { return false }
         // Rebinding replaces the window's association. Keep the old
@@ -364,6 +364,7 @@ fn NativeWindow.deliver_input(b:NativeWindow,app:Cocoa,held:Cocoa) needs { Apple
     if code == 0 || !b.accepts_key(b.editor) { return }
     let accepting = std.hot.with_box<Desktop,bool>(b.slot) { d =>
         if command == "commands" { d.state.palette.panel is .Search }
+        else if command == "findAcross" { d.state.palette.panel is .Search && d.state.palette.search.scope == 44 }
         else if command == "location" { d.state.editing }
         else { (command == "new" || step) && !d.state.page && d.state.recovery == 0 && !d.state.palette.visible() }
     }

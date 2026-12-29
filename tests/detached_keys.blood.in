@@ -136,7 +136,10 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
     needs { Apple,InputCheck,LoadCheck,objc.BlockRuntime,ui.WindowHost } {
     let pending = Apple.selector(c"arteryPendingKeys")
     let .Some(events) = Apple.attached(b.window,pending) else { assert false; return }
-    assert next_event(b.window) == 1 && next_event(b.window) == 0
+    let code = next_event(b.window)
+    assert code > 0 && code <= b.keys.len() && next_event(b.window) == 0
+    let across = b.keys[code-1].command == "findAcross"
+    assert across || code == 1
     let originals:Vec<Cocoa> = []
     for _ in 0..Apple.count(events) {
         let .Some(facade) = Apple.first(events) else { assert false; return }
@@ -146,10 +149,13 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
         Apple.pop(events,0)
     }
     assert originals.len() == expected.len()*2+1 && Apple.event_type(originals[0]) == 11
+    if across {
+        project_session_test(b)
+        assert b.prepare_across()
+    } else { show_palette(b.slot,b.handle,0) }
     b.covered = true
     Apple.attach(b.window,Apple.selector(c"firstResponder"),b.editor,1)
-    show_palette(b.slot,b.handle,0)
-    b.bind_input(1)
+    b.bind_input(code)
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
         assert d.scene.eph.focus == palette_id() && d.state.palette.query.value.is_empty()
@@ -642,6 +648,17 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
         }
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
+    let search = keyboard_model(cls,100)
+    hold_key(cls,search.window,menu,"F",3,1179648)
+    hold_key(cls,search.window,menu,"a",0,0)
+    hold_key(cls,search.window,menu,"a",0,0)
+    replay_palette(mut search,app,"aa")
+    assert (std.hot.with_box<Desktop,bool>(search.slot) { d =>
+        d.state.palette.search.scope == 44 && d.state.outbox.is_empty() && d.state.palette.query.value == "aa"
+    })
+    search.dismiss_across()
+    close_keyboard(move search)
+    std.sys.Stdio.eprintln("PASS Shift Command F held both early letters in Find Across Tabs and did not start a search")
     check_closed_keys(app,loop_ref,base,cls)
     check_library_switch(app,loop_ref,base,cls)
     check_other_account(app,loop_ref,cls,root)

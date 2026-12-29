@@ -1,0 +1,105 @@
+namespace artery
+
+// The DOM stays in the WebKit process. The isolated world returns a
+// single number, zero for unavailable or one plus the occurrence count.
+// No selection, scrolling, page mutations or page-defined script calls.
+fn probe_across(view:Cocoa,address:str,text:str,exact:bool,reply:objc.ObjcBlock<fn(u64,u64) -> ()>) needs { Apple } {
+    let body = apple_string(r#"
+        const root = document.body;
+        if (!root || location.href !== expected || document.designMode === 'on' ||
+            document.contentType !== 'text/html' && document.contentType !== 'application/xhtml+xml' ||
+            document.querySelector('input[type=password], input[autocomplete~=one-time-code i], input[autocomplete~=username i], input[autocomplete~=current-password i], input[autocomplete~=new-password i]')) return 0;
+        const normalize = s => {
+            const clean = s.normalize('NFC').replace(/\s+/gu, ' ');
+            return sensitive ? clean : clean.toLowerCase();
+        };
+        const needle = normalize(phrase).trim();
+        if (!needle) return 0;
+        const ignore = 'script,style,template,noscript,textarea,input,select,option,button,output,iframe,object,embed,canvas,svg,math,[hidden],[inert],[contenteditable],[role=textbox i],[role=searchbox i],[aria-hidden=true i]';
+        const end = performance.now() + 100;
+        let length = 0, visited = 0;
+        const parts = [];
+        // Iterative depth-first traversal also handles very deep markup.
+        const stack = [{ node: root, block: false }];
+        while (stack.length) {
+            if (++visited > 60000 || length > 1048576 ||
+                (!(visited % 128) && performance.now() > end)) return 0;
+            const frame = stack[stack.length - 1];
+            const n = frame.node;
+            if (!n) {
+                if (frame.block) parts.push(' ');
+                stack.pop();
+                continue;
+            }
+            frame.node = n === root ? null : n.nextSibling;
+            if (n.nodeType === Node.TEXT_NODE) {
+                length += n.length;
+                if (length > 1048576) return 0;
+                parts.push(n.data);
+                continue;
+            }
+            if (n.nodeType !== Node.ELEMENT_NODE) continue;
+            if (n.matches(ignore) || n.isContentEditable) { parts.push('\u0000'); continue; }
+            const style = getComputedStyle(n);
+            if (style.display === 'none' || style.visibility !== 'visible' ||
+                style.opacity === '0' || style.contentVisibility === 'hidden' ||
+                style.webkitTextSecurity && style.webkitTextSecurity !== 'none') {
+                parts.push('\u0000');
+                continue;
+            }
+            const block = n.tagName === 'BR' || !['inline','contents'].includes(style.display);
+            if (block) parts.push(' ');
+            if (n.firstChild) stack.push({ node: n.firstChild, block });
+        }
+        const haystack = normalize(parts.join(''));
+        let count = 0, i = 0;
+        while (count < 999 && (i = haystack.indexOf(needle, i)) !== -1) {
+            ++count;
+            i += needle.length;
+        }
+        return count + 1;
+    "#)
+    let args = Apple.make(Apple.argument_class())
+    let name = apple_string("dev.artery.find-across")
+    let url = apple_string(address)
+    let needle = apple_string(text)
+    let expected = apple_string("expected")
+    let phrase = apple_string("phrase")
+    let sensitive = apple_string("sensitive")
+    defer Apple.release(body)
+    defer Apple.release(args)
+    defer Apple.release(name)
+    defer Apple.release(url)
+    defer Apple.release(needle)
+    defer Apple.release(expected)
+    defer Apple.release(phrase)
+    defer Apple.release(sensitive)
+    Apple.argument(args,url,expected)
+    Apple.argument(args,needle,phrase)
+    Apple.argument(args,Apple.number(Apple.number_class(),if exact { 1 } else { 0 }),sensitive)
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+}
+
+// A batch owns its slots. Callbacks carry only IDs and can never revive a
+// dismissed request or overwrite a result from a later batch.
+fn accept_across_reply(owner:Cocoa,ticket:u64,index:u64,value:u64,error:u64) -> bool needs { Apple } {
+    let .Some(jobs) = Apple.attached(owner,Apple.selector(c"arteryAcrossJobs")) else { return false }
+    if ticket == 0 || ticket != associated_number(jobs,Apple.selector(c"arteryAcrossRound")) ||
+        index >= Apple.count(jobs) { return false }
+    let slot = Apple.at_index(jobs,index)
+    let key = Apple.selector(c"arteryAcrossResult")
+    if associated_number(slot,key) != 0 { return false }
+    let result = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+        Apple.value(Cocoa { raw:value })
+    } else { 0u64 }
+    set_associated_number(slot,key,if result <= 1000 { result+1 } else { 1u64 })
+    let count_key = Apple.selector(c"arteryAcrossCount")
+    let done = associated_number(jobs,count_key)+1
+    set_associated_number(jobs,count_key,done)
+    done == Apple.count(jobs)
+}
+
+fn across_reply(number:u64,ticket:u64,index:u64,value:u64,error:u64) needs { Apple } {
+    let .Some(owner) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if accept_across_reply(owner,ticket,index,value,error) { wake_app() }
+}

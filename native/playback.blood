@@ -1,24 +1,5 @@
 namespace artery
 
-// Hidden tabs can still play. Match the live view, document and observed
-// route, without copying a page URL into a callback or waking a cold tab.
-@derive(Copy,Eq)
-pub struct PlaybackSource {
-    id:u64 = 0
-    view:u64 = 0
-    document:u64 = 0
-    route:u64 = 0
-}
-
-fn Surface.playback_source(page:Surface) -> PlaybackSource needs { Apple } {
-    if !page.committed || page.provisional || page.failed || page.leaving || page.id == 0 {
-        return PlaybackSource {}
-    }
-    let document = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
-    if document == 0 { return PlaybackSource {} }
-    PlaybackSource { id:page.id,view:page.view.raw,document,route:track_page_route(page.observer) }
-}
-
 pub struct PlaybackMonitor {
     active:u64 = 0
     person:u64 = 0
@@ -27,8 +8,8 @@ pub struct PlaybackMonitor {
     temporary:bool = false
     due:u64 = 0
     ticket:u64 = 0
-    probes:Vec<PlaybackSource> = []
-    shown:Vec<PlaybackSource> = []
+    probes:Vec<LiveDocument> = []
+    shown:Vec<LiveDocument> = []
 }
 
 fn NativeWindow.prepare_playback(mut b:NativeWindow) -> bool needs { Apple } {
@@ -84,7 +65,7 @@ fn NativeWindow.start_playback_scan(mut b:NativeWindow,now:u64) -> u64 needs { A
     let jobs = Apple.make(Apple.array())
     defer Apple.release(jobs)
     for page in b.pages {
-        let source = page.playback_source()
+        let source = page.live_document()
         if source.id == 0 { continue }
         b.playback.probes.push(source)
         Apple.associate(page.observer,Apple.selector(c"arteryPlaybackResult"),.None,1)
@@ -127,7 +108,7 @@ priv fn Tab.player_label(tab:Tab,kind:PlaybackKind,grouped:bool,current:bool,spa
     PlaybackRow { id:tab.id,label,host,kind,grouped,current,space,workspace:workspace.clone() }
 }
 
-priv fn NativeWindow.playback_row(b:NativeWindow,source:PlaybackSource,kind:PlaybackKind,grouped:bool) -> Option<PlaybackRow> {
+priv fn NativeWindow.playback_row(b:NativeWindow,source:LiveDocument,kind:PlaybackKind,grouped:bool) -> Option<PlaybackRow> {
     std.hot.with_box<Window,Option<PlaybackRow>>(b.handle) { w =>
         if w.session.index(source.id) is .Some(i) {
             return .Some(w.session.tabs[i].player_label(kind,grouped,w.session.active == source.id,0,""))
@@ -151,7 +132,7 @@ fn NativeWindow.collect_playback(mut b:NativeWindow,now:u64) -> bool needs { App
         return false
     }
     let rows:Vec<PlaybackRow> = []
-    let sources:Vec<PlaybackSource> = []
+    let sources:Vec<LiveDocument> = []
     let missed = 0u64
     let positions = Map.new<u64,u64>()
     for i in 0..b.pages.len() { positions.insert(b.pages[i].id,i) }
@@ -165,7 +146,7 @@ fn NativeWindow.collect_playback(mut b:NativeWindow,now:u64) -> bool needs { App
             if (kind is .Playing && result != 2) || (kind is .Paused && result != 3 && result != 4) { continue }
             let .Some(i) = positions.get_cloned(source.id) else { continue }
             let page = b.pages[i]
-            if source != page.playback_source() { continue }
+            if source != page.live_document() { continue }
             if page.media_suspended != (kind is .Suspended) {
                 if kind is .Suspended && (result == 0 || result == 5) { missed += 1 }
                 continue
@@ -213,10 +194,10 @@ pub fn NativeWindow.poll_playback(mut b:NativeWindow,now:u64) needs { Apple,objc
 
 // Direct and batch operations use the same paired suspend/resume API as
 // Site Controls. A batch may only release its own surviving suspensions.
-priv fn NativeWindow.playback_target(b:NativeWindow,source:PlaybackSource) -> Option<u64> needs { Apple } {
+priv fn NativeWindow.playback_target(b:NativeWindow,source:LiveDocument) -> Option<u64> needs { Apple } {
     let .Some(i) = b.index(source.id) else { return .None }
     let page = b.pages[i]
-    if source != page.playback_source() || !page.committed || Apple.loading(page.view) { return .None }
+    if source != page.live_document() || !page.committed || Apple.loading(page.view) { return .None }
     let .Some(url) = Apple.url(page.view) else { return .None }
     if read_string(Apple.address(url),65536) != page.address { return .None }
     .Some(i)
@@ -237,9 +218,9 @@ fn NativeWindow.apply_playback(mut b:NativeWindow,token:u64) -> u64 needs { Appl
     b.cancel_playback_scan()
     let op = request.op
     if op is .Refresh { return 0 }
-    let targets = std.hot.with_box<Desktop,Vec<PlaybackSource>>(b.slot) { d =>
+    let targets = std.hot.with_box<Desktop,Vec<LiveDocument>>(b.slot) { d =>
         let list = d.state.palette.playback
-        let result:Vec<PlaybackSource> = []
+        let result:Vec<LiveDocument> = []
         if list.rows.len() != b.playback.shown.len() { return result }
         for i in 0..list.rows.len() {
             let row = list.rows[i]

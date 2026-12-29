@@ -30,6 +30,7 @@ pub fn scope_name(scope: u64) -> str {
         41 => "Reading List",
         42 => "Note",
         43 => "Saved Text",
+        44 => "Find Across Tabs",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -72,6 +73,7 @@ pub struct Search {
     sessions:SessionPicker = SessionPicker {}
     keyboard:KeyEditor = KeyEditor {}
     reading:ReadingPicker = ReadingPicker {}
+    across:AcrossPicker = AcrossPicker {}
     offer_reading:bool = false
     folders:bool = false
     bookmark_ticket:u64 = 0
@@ -233,6 +235,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope == 44 { search.across_rows(input);return }
     if search.scope >= 40 && search.scope <= 43 { search.reading_rows(input);return }
     if search.scope >= 37 && search.scope <= 39 { search.key_rows(input);return }
     if search.scope >= 30 && search.scope <= 36 { search.session_rows(input);return }
@@ -955,6 +958,8 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     search.command(Choice { title:"Manage Site Data…",command:"sites",symbol:"externaldrive",hint:"" },"cookies privacy clear cache storage forget site")
     if !s.little && !s.sign_in && s.recovery == 0 {
+        search.command(Choice { title:"Find Across Tabs",command:"findAcross",symbol:"text.magnifyingglass",
+            hint:"⇧⌘F",detail:"Search the text of live pages in this window" },"phrase search text find on all open pages tabs")
         search.command(Choice { title:"Media Center",command:"mediaCenter",symbol:"waveform",
             detail:"Find playing tabs and control playback" },"now playing audio sound video playing tabs music solo")
     }
