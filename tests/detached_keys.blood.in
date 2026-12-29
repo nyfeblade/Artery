@@ -987,6 +987,15 @@ priv fn check_profile_visit(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,site:str
         assert !dest.accept_profile_site(2,key,origin)
         let .Some(store) = named_store(key) else { assert false;return }
         Apple.use_store(dest.config,store)
+        // Reuse this disposable WebKit store to check the app-link gate.
+        let routing = ProfileDirectory { index:index.clone(),lock:0 }
+        assert dest.owns_links(2,routing,true) && !dest.owns_links(3,routing,true)
+        assert !dest.owns_links(2,routing,false) && !dest.owns_links(0,routing,true)
+        routing.copies.bad_primary = true
+        assert !dest.owns_links(2,routing,true)
+        routing.copies.bad_primary = false
+        routing.index.keys[1] = other_key.clone()
+        assert !dest.owns_links(2,routing,true)
         assert !dest.accept_profile_site(2,other_key,origin) && !dest.accept_profile_site(1,"",origin)
         dest.recovery = 1
         assert !dest.accept_profile_site(2,key,origin)

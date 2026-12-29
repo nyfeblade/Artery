@@ -1,0 +1,170 @@
+namespace artery
+
+// Slots are append-only. Renaming a profile never changes its destination.
+// Persist only the HTTPS origin. Profile 1 is the implicit default.
+@derive(std.Json)
+pub struct ProfileRule {
+    site:str
+    person:u64
+}
+
+@derive(std.Json)
+pub struct LinkEdit {
+    revision:u64
+    rule:ProfileRule
+}
+
+fn profile_origin(address:str) -> str {
+    if !address.starts_with("https://") || address.len() > 65536 { return "" }
+    let host = visit_host(address)
+    if !host.contains(".") || host.ends_with(".") { return "" }
+    extension_origin(address,host,0)
+}
+
+// A typed URL can contain an invitation, search, or sign-in payload.
+// Do not retain any of it or use it as a search query.
+fn rule_site(raw:str) -> str {
+    let input = raw.trim()
+    if input.is_empty() || input.len() > 320 || input.contains("?") || input.contains("#") || input.contains("@") { return "" }
+    let lower = std.text.ascii_lower_str(input)
+    let address = if lower.starts_with("https://") { lower.clone() } else { "https://$lower" }
+    let parts = address.split("/")
+    if parts.len() > 4 || (parts.len() == 4 && !parts[3].is_empty()) { return "" }
+    profile_origin(address)
+}
+
+fn link_destination(rules:Vec<ProfileRule>,site:str) -> u64 {
+    for rule in rules { if rule.site == site { return rule.person } }
+    1
+}
+
+fn valid_link_rules(rules:Vec<ProfileRule>,count:u64) -> bool {
+    if rules.len() > 64 { return false }
+    let seen = Set.new<str>()
+    for rule in rules {
+        if rule.person <= 1 || rule.person > count || rule.site.is_empty() ||
+            rule_site(rule.site) != rule.site || !seen.insert(rule.site.clone()) { return false }
+    }
+    true
+}
+
+fn change_link_rule(mut rules:Vec<ProfileRule>,count:u64,rule:ProfileRule) -> bool {
+    if rule.person == 0 || rule.person > count || rule.site.is_empty() || rule_site(rule.site) != rule.site { return false }
+    for i in 0..rules.len() {
+        if rules[i].site != rule.site { continue }
+        if rule.person == rules[i].person { return false }
+        if rule.person == 1 { let _ = rules.try_remove(i) }
+        else { rules[i].person = rule.person }
+        return true
+    }
+    if rule.person == 1 || rules.len() >= 64 { return false }
+    rules.push(rule.clone())
+    true
+}
+
+pub struct LinkPicker {
+    ticket:u64 = 0
+    revision:u64 = 0
+    source:u64 = 0
+    current:str = ""
+    site:str = ""
+    field:ui.TextField = ui.TextField {}
+    sites:Vec<str> = []
+    cursor:u64 = 0
+    prior:u64 = 0
+}
+
+pub enum LinkEvent {
+    Close
+    Back
+    Edit { change:ui.FieldChange }
+    Step { next:bool }
+    Pick { index:u64 }
+    Confirm
+}
+
+fn LinkPicker.filter(mut p:LinkPicker,rules:Vec<ProfileRule>,names:Vec<str>) {
+    let input = p.field.value.trim()
+    let q = search_key(input)
+    let first = if input.is_empty() { p.current.clone() } else { rule_site(input) }
+    p.cursor = 0
+    p.sites.clear()
+    if !first.is_empty() { p.sites.push(first.clone()) }
+    for rule in rules {
+        if rule.site == first || rule.person == 0 || rule.person > names.len() { continue }
+        if q.is_empty() || search_key(rule.site).contains(q) || search_key(names[rule.person-1]).contains(q) {
+            p.sites.push(rule.site.clone())
+        }
+    }
+}
+
+fn Chrome.can_route_links(s:Chrome) -> bool {
+    s.can_visit_profile() && s.rule_revision != 0
+}
+
+fn Chrome.open_link_rules(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    if !s.can_route_links() { return }
+    let p = LinkPicker { ticket:std.sync.next_unique_id(),revision:s.rule_revision,source:s.person }
+    if s.page && !login_handoff(s.url) { p.current = profile_origin(s.url) }
+    p.filter(s.link_rules,s.profiles)
+    s.close_palette()
+    s.palette = Palette { panel:.LinkRules,links:move p }
+    cmds.focus(link_field_id())
+}
+
+fn LinkPicker.choose(mut p:LinkPicker,index:u64,rules:Vec<ProfileRule>,mut cmds:ui.Cmds<Intent>) {
+    p.site = p.sites[index].clone()
+    p.prior = link_destination(rules,p.site)
+    p.cursor = p.prior-1
+    cmds.focus(ui.Id.none())
+}
+
+fn Chrome.link_event(mut s:Chrome,ticket:u64,move event:LinkEvent,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.links
+    if !(s.palette.panel is .LinkRules) || ticket == 0 || ticket != p.ticket { return }
+    if event is .Close || !s.can_route_links() || p.revision != s.rule_revision || p.source != s.person {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    let edit = !p.site.is_empty()
+    let n = if edit { s.profiles.len() } else { p.sites.len() }
+    match move event {
+        .Close => return
+        .Back => {
+            if !edit { palette_dismiss(mut s,mut cmds);return }
+            let index = for i in 0..p.sites.len() { if p.sites[i] == p.site { break i } } else { 0u64 }
+            s.palette.links.site = ""
+            s.palette.links.cursor = index
+            cmds.focus(link_field_id())
+            return
+        }
+        .Edit { change } => {
+            if !edit && s.palette.links.field.apply_change(change) is .Changed {
+                s.palette.links.filter(s.link_rules,s.profiles)
+            }
+            return
+        }
+        .Step { next } => {
+            if n > 0 { s.palette.links.cursor = (p.cursor+if next { 1u64 } else { n-1 })%n }
+            if !edit { cmds.focus(link_field_id()) }
+            return
+        }
+        .Pick { index } => {
+            if index >= n { return }
+            if edit { s.palette.links.cursor = index;return }
+            s.palette.links.choose(index,s.link_rules,mut cmds)
+        }
+        .Confirm => {
+            if p.cursor >= n { return }
+            if !edit {
+                s.palette.links.choose(p.cursor,s.link_rules,mut cmds)
+                return
+            }
+            if p.cursor+1 == p.prior || (p.prior == 1 && s.link_rules.len() >= 64) { return }
+            let edit = LinkEdit { revision:p.revision,rule:ProfileRule { site:p.site.clone(),person:p.cursor+1 } }
+            let request = Request { name:"setLinkRule",id:s.person,value:std.json.encode(edit) }
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(move request)
+        }
+    }
+}

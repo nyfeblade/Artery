@@ -1,0 +1,86 @@
+namespace artery
+
+// The system FIFO owns the NSURLs. Freeze only their assigned profile slots
+// for one bounded burst. UI edits while waiting cannot redirect a queued URL.
+pub struct LinkMail {
+    people:Vec<u64> = []
+    person:u64 = 0
+    bulk:bool = false
+}
+
+fn ProfileIndex.recipient(index:ProfileIndex,url:Cocoa) -> u64 needs { Apple } {
+    if index.rules.is_empty() { return 1 }
+    let address = read_string(Apple.address(url),65536)
+    let site = profile_origin(address)
+    if site.is_empty() { return 1 }
+    if grant_origin(url) != site { return 0 }
+    link_destination(index.rules,site)
+}
+
+fn LinkMail.prepare(mut mail:LinkMail,queue:Cocoa,index:ProfileIndex) needs { Apple } {
+    if !mail.people.is_empty() { return }
+    let n = Apple.count(queue)
+    mail.bulk = n > 1
+    for i in 0..n { mail.people.push(index.recipient(Apple.at_index(queue,i))) }
+    mail.choose()
+}
+
+// Process each profile once, in order of its last link, so the last link
+// in a mixed delivery also ends up in the front window.
+priv fn LinkMail.choose(mut mail:LinkMail) {
+    let last = Vec.filled<u64>(9,0)
+    mail.person = 0
+    for i in 0..mail.people.len() { last[mail.people[i]] = i }
+    for i in 0..mail.people.len() {
+        let person = mail.people[i]
+        if last[person] == i { mail.person = person;break }
+    }
+}
+
+fn LinkMail.batch(mail:LinkMail,queue:Cocoa) -> Cocoa needs { Apple } {
+    let batch = Apple.make(Apple.array())
+    for i in 0..mail.people.len() {
+        if mail.people[i] == mail.person { Apple.push(batch,Apple.at_index(queue,i)) }
+    }
+    batch
+}
+
+fn LinkMail.consume(mut mail:LinkMail,queue:Cocoa) needs { Apple } {
+    let i = mail.people.len()
+    while i > 0 {
+        i -= 1
+        if mail.people[i] != mail.person { continue }
+        Apple.pop(queue,i)
+        let _ = mail.people.try_remove(i)
+    }
+    mail.choose()
+}
+
+fn ProfileDirectory.links_available(directory:ProfileDirectory) -> bool {
+    directory.lock >= 0 && !directory.copies.blocked && !directory.copies.bad_primary &&
+        (directory.copies.primary.exists || !directory.copies.mirror.exists)
+}
+
+@derive(Copy)
+pub enum LinkArrival { Launch, Running }
+
+fn NativeWindow.owns_links(b:NativeWindow,person:u64,directory:ProfileDirectory,writable:bool) -> bool needs { Apple } {
+    writable && directory.links_available() && person > 0 && person <= directory.index.keys.len() &&
+        b.bound_profile(person,directory.index.keys[person-1])
+}
+
+fn NativeWindow.deliver_assigned(mut b:NativeWindow,mut mail:LinkMail,queue:Cocoa,directory:ProfileDirectory,
+    writable:bool,arrival:LinkArrival,previous:Option<Cocoa>) -> bool needs { Apple,Mac,SystemSessions,ui.WindowHost,objc.BlockRuntime } {
+    if b.temporary || b.profile_request.is_some() || b.person != mail.person || mail.people.is_empty() || !b.ready_for_links() ||
+        Apple.sheet(b.window).is_some() { return false }
+    if !b.owns_links(mail.person,directory,writable) {
+        mail.consume(queue)
+        b.notify("Link not opened · Check profile storage")
+        return false
+    }
+    let batch = mail.batch(queue)
+    defer Apple.release(batch)
+    let opened = b.deliver_links(batch,arrival,previous,mail.bulk)
+    if Apple.count(batch) == 0 { mail.consume(queue) }
+    opened
+}

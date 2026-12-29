@@ -171,17 +171,10 @@ fn NativeWindow.take_links(mut b:NativeWindow,queue:Cocoa) -> bool needs { Apple
     let previous = b.active
     let routed_name = ""
     let w = std.hot.box_take<Window>(b.handle)
-    let switched = false
-    if !links.is_empty() {
-        let last_link = links[links.len()-1].clone()
-        if w.routed_space_for_url(last_link) is .Some(target) {
-            if target != w.space_id && w.switch_space(target) {
-                switched = true
-                routed_name = w.space_name.clone()
-            }
-        }
-    }
-    let accepted = w.accept_links(links,reuse && !switched)
+    let original = w.space_id
+    let accepted = w.accept_routed_links(links,reuse)
+    let switched = original != w.space_id
+    if switched { routed_name = w.space_name.clone() }
     b.active = w.session.active
     let split = w.visible_split()
     std.hot.box_put(b.handle,move w)

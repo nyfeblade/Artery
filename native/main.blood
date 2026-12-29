@@ -43,10 +43,16 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer { if monitor is .Some(token) { Apple.unmonitor(Apple.event_class(),token) } }
             let profiles:Vec<Profile> = [Profile {}]
             let directory = ProfileDirectory {}
+            let mail = LinkMail {}
             let owners = ProfileWorkers {}
             let windows:Vec<NativeWindow> = []
             if !auth_launch {
-                let browser = launch_browser(slot,temporary,target,menu,supported,mut profiles[0],mut directory,sys.links,launch_app)
+                if !temporary {
+                    directory = profile_directory(support_folder())
+                    mail.prepare(sys.links,directory.index)
+                }
+                let .Some(browser) = launch_browser(slot,temporary,target,menu,supported,mut profiles,mut directory,
+                    sys.links,launch_app,mut mail,true) else { assert false;return }
                 driver.configure(mut browser)
                 if !browser.little_only && driver.activate {
                     Apple.front(browser.window,.None)
@@ -59,7 +65,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer stop_pressure(signal)
             let input = std.sync.Channel.new<SaveJob>(1)
             let output = std.sync.Channel.new<SaveJob>(1)
-            let threaded = (profiles[0].fd >= 0 || integration) && std.tasks.Tasks.width() > 1
+            let writable = for profile in profiles { if profile.fd >= 0 { break true } } else { false }
+            let threaded = (writable || integration) && std.tasks.Tasks.width() > 1
             if !threaded { std.sync.Channel.close(input) }
             let copies = std.sync.Channel.new<PackageCopy>(1)
             let copied = std.sync.Channel.new<PackageCopy>(1)
@@ -101,13 +108,27 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         Apple.associate(sys.owner,returning,previous,1)
                     }
                     if !exiting && Apple.count(sys.links) != 0 {
+                        if directory.lock < 0 { directory = profile_directory(support_folder()) }
+                        mail.prepare(sys.links,directory.index)
                         let regular = for n in 0..windows.len() {
-                            if !windows[n].temporary && windows[n].person == 1 { break n }
+                            if !windows[n].temporary && windows[n].person == mail.person { break n }
                         } else { windows.len() }
                         if regular == windows.len() {
                             let new_slot = open_desktop(false,.Hidden)
-                            if new_slot != 0 { windows.push(launch_browser(new_slot,false,target,menu,supported,mut profiles[0],mut directory,sys.links,Apple.attached(sys.owner,returning))) }
-                            else { Apple.pop(sys.links,0) }
+                            let failed = false
+                            if new_slot == 0 { mail.consume(sys.links);failed = true }
+                            else if launch_browser(new_slot,false,target,menu,supported,mut profiles,mut directory,
+                                sys.links,Apple.attached(sys.owner,returning),mut mail,false) is .Some(view) {
+                                windows.push(move view)
+                            } else {
+                                close_desktop(new_slot)
+                                failed = true
+                            }
+                            if failed {
+                                for j in 0..windows.len() {
+                                    if !windows[j].temporary { windows[j].notify("Link not opened · Profile unavailable");break }
+                                }
+                            }
                             wait = 0
                         } else if windows[regular].ready_for_links() && Apple.sheet(windows[regular].window).is_none() {
                             // Let the next poll consume any keys posted back to a
@@ -131,7 +152,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             if windows[i].poll_chrome(wait) {
                                 windows[i].commands()
                                 if current == delivery && !quit && before == windows[i].active {
-                                    let _ = windows[i].deliver_links(sys.links,false,Apple.attached(sys.owner,returning))
+                                    let _ = windows[i].deliver_assigned(mut mail,sys.links,directory,profiles[index].fd >= 0,
+                                        .Running,Apple.attached(sys.owner,returning))
                                 }
                                 driver.selection(windows[i].active)
                             } else if quit_requested(current) { quit = true }
@@ -292,18 +314,46 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     }
 }
 
-priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,mut profile:Profile,mut directory:ProfileDirectory,links:Cocoa,previous:Option<Cocoa>)
-    -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
+// On a cold URL launch, resolve the profile before opening a session or
+// creating a web view. A missing destination never falls back with the URL.
+priv fn launch_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,
+    mut profiles:Vec<Profile>,mut directory:ProfileDirectory,links:Cocoa,previous:Option<Cocoa>,mut mail:LinkMail,initial:bool)
+    -> Option<NativeWindow> needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let w = restore([])
-    if !temporary {
-        profile = open_profile(support_folder(),mut w)
-        if profile.fd >= 0 && directory.lock < 0 { directory = profile_directory(profile.folder) }
+    let person = if temporary || mail.people.is_empty() { 1u64 } else { mail.person }
+    let store:Option<Cocoa> = .None
+    let failed = false
+    while profiles.len() < directory.index.names.len() { profiles.push(Profile {}) }
+    if !temporary && person != 1 {
+        if person > 1 && person <= directory.index.keys.len() && directory.links_available() {
+            store = named_store(directory.index.keys[person-1])
+            if store.is_some() { profiles[person-1] = open_profile(directory.folder(person),mut w) }
+        }
+        if person == 0 || person > profiles.len() || store.is_none() || profiles[person-1].fd < 0 {
+            mail.consume(links)
+            if !initial { return .None }
+            // The app still needs an initial window. Discard the failed
+            // group only, leaving other profiles' pending links queued.
+            failed = true
+            store = .None
+            person = 1
+            w = restore([])
+        }
     }
-    mount_browser(slot,temporary,target,menu,supported,profile,directory,1,.None,links,previous,"",move w)
+    if !temporary && person == 1 {
+        profiles[0] = open_profile(support_folder(),mut w)
+        // On first start the profile creates the parent directory.
+        if profiles[0].fd >= 0 && directory.lock < 0 { directory = profile_directory(profiles[0].folder) }
+    }
+    let browser = mount_browser(slot,temporary,target,menu,supported,profiles[person-1],directory,person,store,
+        links,previous,"",mut mail,move w)
+    if !initial && !browser.little_only && mail.person != person && !Apple.visible(browser.window) { Apple.front(browser.window,.None) }
+    if failed { browser.notify("Link not opened · Profile unavailable") }
+    .Some(move browser)
 }
 
 priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,supported:bool,
-    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,previous:Option<Cocoa>,site:str,move w:Window)
+    profile:Profile,directory:ProfileDirectory,person:u64,store:Option<Cocoa>,links:Cocoa,previous:Option<Cocoa>,site:str,mut mail:LinkMail,move w:Window)
     -> NativeWindow needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {
     let handle = std.hot.box_new(move w)
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
@@ -341,8 +391,8 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
             // At capacity, show the normal profile instead of a blank page.
             if browser.recovery == 0 { browser.resume_page() }
         } else {
-            let incoming = Apple.count(links) != 0 && browser.deliver_links(links,true,previous)
-            if !incoming && Apple.count(links) == 0 && browser.recovery == 0 { browser.resume_page() }
+            let incoming = mail.person == person && browser.deliver_assigned(mut mail,links,directory,profile.fd >= 0,.Launch,previous)
+            if !incoming && mail.person != person && browser.recovery == 0 { browser.resume_page() }
         }
     }
     browser.update_menu()
@@ -361,6 +411,14 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
     let source = windows[from_index].person
     let person = request.id
     let site = ""
+    if request.name == "setLinkRule" {
+        if !windows[from_index].offers_profile_site() { return }
+        let message = directory.edit_rule(source,request)
+        if message.is_empty() { windows[from_index].notify("Couldn’t save. Reopen Link Rules and try again.");return }
+        for i in 0..windows.len() { windows[i].show_profiles(directory) }
+        windows[from_index].notify(message)
+        return
+    }
     if request.name == "openProfileSite" {
         site = windows[from_index].resolve_profile_site(request,directory.index)
         if site.is_empty() { windows[from_index].notify("Site or profile changed. Choose again."); return }
@@ -402,10 +460,11 @@ priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Requ
         return
     }
     profiles[person-1] = move profile
-    // A profile switch never consumes URLs delivered to the default window.
+    // A manual profile switch never consumes queued app links.
     let links = Apple.make(Apple.array())
     defer Apple.release(links)
-    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,.None,site,move w)
+    let mail = LinkMail {}
+    let browser = mount_browser(slot,false,target,menu,supported,profiles[person-1],directory,person,store,links,.None,site,mut mail,move w)
     Apple.front(browser.window,.None)
     windows.push(move browser)
 }

@@ -22,7 +22,11 @@ fn NativeWindow.resolve_profile_site(b:NativeWindow,request:Request,index:Profil
 }
 
 priv fn NativeWindow.matches_profile(b:NativeWindow,person:u64,key:str) -> bool needs { Apple } {
-    if person == 0 || b.person != person || b.temporary || b.little_only { return false }
+    !b.little_only && b.bound_profile(person,key)
+}
+
+fn NativeWindow.bound_profile(b:NativeWindow,person:u64,key:str) -> bool needs { Apple } {
+    if person == 0 || b.person != person || b.temporary { return false }
     let store = Apple.store(b.config)
     if !Apple.persistent(store) { return false }
     let id = Apple.store_identity(store)

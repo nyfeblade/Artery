@@ -22,6 +22,7 @@ pub enum Intent {
     Design { event: ControlEvent }
     Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
+    LinkRules { ticket:u64,event:LinkEvent }
     Products { ticket:u64,event:ProductEvent }
     Watches { ticket:u64,event:WatchEvent }
     Playback { ticket:u64,event:PlaybackEvent }
@@ -162,6 +163,8 @@ pub struct Chrome {
     rewind_label: str = ""
     sleepable_tabs: u64 = 0
     profiles: Vec<str> = []
+    link_rules:Vec<ProfileRule> = []
+    rule_revision:u64 = 0
     person: u64 = 1
     space_name: str = "Main"
     file_shelf:FileShelfView = FileShelfView {}
@@ -216,6 +219,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Design { event } => configure(mut s,move event,mut cmds)
         .Preferences { event } => preference_action(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
+        .LinkRules { ticket,event } => s.link_event(ticket,move event,mut cmds)
         .Products { ticket,event } => s.product_event(ticket,move event,mut cmds)
         .Watches { ticket,event } => s.watch_input(ticket,move event,mut cmds)
         .Playback { ticket,event } => s.playback_input(ticket,move event,mut cmds)

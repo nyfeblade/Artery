@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.151.0 · Build 136 · Apple Silicon · macOS 15+**
+**0.152.0 · Build 137 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -40,7 +40,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Workspace appearance** — Choose a symbol, accent and New Tab background for each workspace. Pick Profile to follow the default background. Tab moves between rows and ← or → changes the selection.
 - **Sidebar swipes** — Swipe with two fingers over the sidebar. Turn off swipes in Settings → Tabs or add workspace icons in Settings → Sidebar.
 - **Move to workspace** — Drag a tab or pin onto the workspace name or right-click it and choose Move Tab to Workspace. Choose an existing workspace or create one. Stay where you are. Press ⌥⌘Z here to undo.
-- **Route links** — Assign a host to a workspace for links arriving from Mac apps. When several links arrive at once, Artery queues earlier ones and selects the last.
+- **Link Rules** — Use ⌘K to send links from other Mac apps to a profile by exact HTTPS site. Assign a domain to a workspace inside that profile. The last link takes focus.
 - **Open Site in Profile** — Send the current HTTPS origin to another profile and leave the original page open. Paths, queries and fragments stay behind.
 - **Use Another Account** — Open an eligible site in a fresh private window for a separate session.
 - **Little Artery** — Preview a single link from another app in a small window. ⌘Return keeps the live page in Artery. Escape or ⌘W dismisses it. This optional preview uses the original profile’s regular cookies and history settings.
@@ -170,4 +170,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.151/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.152/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

@@ -7,9 +7,11 @@ pub struct ProfileIndex {
     version:u64 = 1
     names:Vec<str>
     keys:Vec<str>
+    rules:Vec<ProfileRule> = []
 }
 
 pub struct ProfileDirectory {
+    revision:u64 = 0
     root:str = ""
     lock:i32 = -1
     copies:Copies = Copies {}
@@ -38,11 +40,11 @@ fn ProfileIndex.valid(index:ProfileIndex) -> bool {
         if !valid_store_key(index.keys[i]) { return false }
         for j in 1..i { if index.keys[j] == index.keys[i] { return false } }
     }
-    true
+    valid_link_rules(index.rules,count)
 }
 
 priv fn read_index(bytes:[u8]) -> Option<ProfileIndex> {
-    if bytes.is_empty() || bytes.len() > 8192 { return .None }
+    if bytes.is_empty() || bytes.len() > 32768 { return .None }
     let index = std.json.decode_bytes<ProfileIndex>(bytes) catch { std.json.Bad { .. } => { return .None } }
     if !index.valid() { return .None }
     .Some(move index)
@@ -54,6 +56,7 @@ fn profile_directory(root:str) -> ProfileDirectory needs { Archive } {
     let folder = "$root/Profiles"
     directory.lock = lock_directory(folder)
     if directory.lock < 0 { return move directory }
+    directory.revision = std.sync.next_unique_id()
     directory.copies = read_copies("$folder/index-v1.json")
     let primary = read_index(directory.copies.primary.data)
     let backup = read_index(directory.copies.mirror.data)
@@ -93,10 +96,30 @@ fn ProfileDirectory.edit(mut directory:ProfileDirectory,source:u64,request:Reque
         candidate.names.push(request.value.clone())
         candidate.keys.push(move key)
     }
-    if !candidate.valid() { return 0 }
-    if !directory.copies.replace(std.json.encode(candidate)) && !directory.copies.primary_written { return 0 }
-    directory.index = move candidate
+    if !directory.save_index(move candidate) { return 0 }
     if rename { source } else { count+1 }
+}
+
+priv fn ProfileDirectory.save_index(mut directory:ProfileDirectory,move candidate:ProfileIndex) -> bool needs { Archive } {
+    if !candidate.valid() { return false }
+    if !directory.copies.replace(std.json.encode(candidate)) && !directory.copies.primary_written { return false }
+    directory.index = move candidate
+    directory.revision = std.sync.next_unique_id()
+    true
+}
+
+fn ProfileDirectory.edit_rule(mut directory:ProfileDirectory,source:u64,request:Request) -> str needs { Apple,Archive } {
+    if directory.lock < 0 || directory.copies.blocked || request.name != "setLinkRule" || request.value.len() > 1024 ||
+        request.id != source || source == 0 || source > directory.index.names.len() { return "" }
+    let edit = std.json.decode_bytes<LinkEdit>(std.bytes.of_str(request.value)) catch { std.json.Bad { .. } => { return "" } }
+    let rule = edit.rule
+    if edit.revision == 0 || edit.revision != directory.revision || checked_account_site(rule.site) != rule.site { return "" }
+    let candidate = directory.index.clone()
+    if !change_link_rule(mut candidate.rules,candidate.names.len(),rule) { return "" }
+    if !directory.save_index(move candidate) { return "" }
+    if rule.person == 1 { return "Link rule removed" }
+    let name = directory.index.names[rule.person-1]
+    "Links will open in $name"
 }
 
 fn named_store(key:str) -> Option<Cocoa> needs { Apple } {
@@ -116,6 +139,8 @@ fn NativeWindow.show_profiles(mut b:NativeWindow,directory:ProfileDirectory) {
     let person = b.person
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.profiles = directory.index.names.clone()
+        d.state.link_rules = directory.index.rules.clone()
+        d.state.rule_revision = if directory.copies.blocked { 0 } else { directory.revision }
         d.state.person = person
         d.scene.invalidate()
     }

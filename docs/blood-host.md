@@ -1,4 +1,4 @@
-# Artery Blood 0.151.0 for macOS
+# Artery Blood 0.152.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -304,10 +304,19 @@ Up to 25 consecutive removals stay in memory in that regular window. Saving anot
 
 Click **Personal** at the foot of the sidebar or choose **Library → Profiles…**. Select **New Profile…**, enter a unique name and press Return. Choosing a profile opens its window or brings the existing one forward. You can also search **Switch Profile**, **New Profile** or **Rename Profile** in **⌘K**. Escape backs out of a name change. [Profile picker](results/blood-host/0.87/profiles.png) · [Bookmark search](results/blood-host/0.87/bookmarks.png)
 
-- Artery keeps your existing setup in Personal. The first profile stays the default even after renaming. Launching the app starts there. Reopen other profiles from the picker.
+- Artery keeps your existing setup in Personal. The first profile stays the default even after renaming. Launching the app without a link starts there. Reopen other profiles from the picker.
 - A profile has its own tabs, pins, history, bookmarks, preferences and persistent WebKit site data. Use a workspace inside a profile to group tabs while staying signed in to the same sites. Private windows still have disposable stores and hide the profile picker and library.
 - The preview supports eight local profiles, including the original. Names have a 48-byte UTF-8 limit. You can rename a profile. Deletion and sync are unavailable. All profiles share one macOS account and sandbox. Anyone with access to the app can switch profiles.
-- Links from other Mac apps and nonprivate system sign-in requests use the default profile. The profile picker does not change the system password provider or transfer credentials. Use test accounts only.
+- Nonprivate system sign-in requests always use the default profile. You can choose where regular links from other Mac apps go. The profile picker does not change the system password provider or transfer credentials. Use test accounts only.
+
+## Link Rules
+
+To open GitHub links in Work, first create a [Work profile](#browser-profiles). In any regular window, press **⌘K → [Link Rules](results/blood-host/0.152/rules.png)**. Select the current site or type `github.com`. Choose **Work** and [Save rule](results/blood-host/0.152/save.png). The next time a Mac app sends Artery a link to `https://github.com`, Artery opens it in Work, even if Work was closed.
+
+- Each rule matches one HTTPS host and port. Port 443 is the default. The rule skips `docs.github.com`, HTTP links and other ports. Unmatched links open in your original profile. Clicking a link inside a webpage, typing in the address bar and signing in through a Mac app keep their usual behavior.
+- To change a rule, find its site or profile name in Link Rules, choose another profile, and save. Choosing the original profile reveals [Remove rule](results/blood-host/0.152/remove.png). You can use the arrow keys and Return, or Escape to go back. Up to 64 rules fit. Renaming a profile keeps its rules.
+- To send those links to a specific workspace, visit the site in that workspace and search **Route** in **⌘K**. A workspace rule includes subdomains and uses the most specific match within the destination profile. Otherwise the link goes to the active workspace in that profile.
+- Artery stores the site and destination in the shared local profile list. The full link, including any invitation or search parameters, goes to the destination profile and can be saved in its session. Check the destination before opening sensitive links. Private windows never receive these links. If Artery cannot verify the selected profile’s storage, it declines the link.
 
 ## Open Site in Profile
 
@@ -703,9 +712,9 @@ Each image has a 128 KiB response limit and a 1.4 second time budget. The reader
 
 ## Web links and app sign-in
 
-By default, an HTTP or HTTPS link opened with **Artery Blood** from another Mac app goes to the original profile. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
+By default, an HTTP or HTTPS link opened with **Artery Blood** from another Mac app goes to the original profile. [Link Rules](#link-rules) can send an HTTPS site to a different profile. An empty tab can take the link. If a page is open, the link gets a new tab. If you only have a private window, Artery opens the link in a regular window. External links can appear in the regular session and history. The session can store the full address. Artery removes the query and fragment from history. Opening Artery leaves your default browser unchanged.
 
-When several links arrive together, the last accepted link takes focus. The others wait in arrival order. Type `queued` in **⌘K** to find them. An incoming link can use an empty tab once. Pinned tabs, split pairs and New Tab drafts keep their places. A pending permission question or open palette can delay delivery until you finish.
+When several links arrive together, each follows its own profile and workspace rules. Artery selects the last accepted link in each profile and brings the final destination forward. Earlier links in a profile wait in arrival order. Type `queued` in **⌘K** to find them. An incoming link can use an empty tab once. Pinned tabs, split pairs and New Tab drafts keep their places. A pending permission question or open palette can delay delivery until you finish.
 
 For regular tabs with the ad blocker on, each accepted destination enters the session before the first request. If rules fail to compile, the pages stay on hold. A clean quit and restart retains their full URLs, including queries and fragments, except for [temporary sign-in links](#sign-in-and-restart). A newer arrival can return a page that is still waiting for its first load to the queue. A page that has already loaded keeps its document.
 
@@ -715,7 +724,7 @@ In your original regular profile, press **⌘K**, type **Little Artery**, then c
 
 - **Open in Artery** or **⌘Return** moves the live page into a new tab in the current workspace. You can continue editing or reading from the same spot.
 - **Escape** or **⌘W** dismisses the preview. Artery tries to give focus back to the app that was in front when the link arrived. Keep the page before closing if you have unsaved work.
-- Links with workspace rules, batches of links and additional links while a preview is open use normal tab routing. This keeps the first preview intact. If the main window has a prompt or the palette open, finish there before keeping the page.
+- Links routed to another profile, links with workspace rules, batches of links and additional links while a preview is open use normal tab routing. This keeps the first preview intact. If the main window has a prompt or the palette open, finish there before keeping the page.
 
 Little Artery uses the original profile’s regular cookies, site storage, history preference, ad blocker and Clean Links setting. Closing the preview can leave a history entry and site data. An unkept preview stays out of session restore. File selection, downloads, pop-ups and media capture require the full browser. If the whole origin cannot fit above the page, widen the window or open the page in Artery.
 
@@ -3011,3 +3020,12 @@ Artery Blood 0.151.0 (build 136) adds [Product Reviews](#product-reviews) and [C
 - Both [Blood runners](results/blood-host/0.151/core.log) passed 466 tests each. All 17 helper tests passed and the public C interface matched. Four existing lint advisories remain.
 - The [714 detached checks and page loads](results/blood-host/0.151/detached.log) include two runs of four local listings, in regular and private windows. Artery read JSON-LD and Open Graph, declined ambiguous metadata and a password form, invalidated an edited route and ignored a late callback. The fixture checked the outgoing address without submitting it to a provider.
 - [Core tests](../core/products_tests.blood) cover mixed currencies, ties, inactive offers, hidden selections, keyboard and pointer controls and all four destinations. The [signed host](results/blood-host/0.151/linkage.txt) uses system WebKit. Live provider pages, retailer coverage, accessibility on a physical Mac and end-to-end foreground interactions still need verification.
+
+## 0.152 verification
+
+Artery Blood 0.152.0 (build 137) adds [Link Rules](#link-rules). The screenshots show the offscreen Blood interface with sample profiles.
+
+- Both [Blood runners](results/blood-host/0.152/core.log) passed 471 tests each. All 17 helper tests passed and the public C interface matched its baseline.
+- The [717 detached checks and page loads](results/blood-host/0.152/detached.log) include synthetic Mac link events, a legacy profile index, a rename and reopen, blocked delivery, mixed origins, later arrivals and removal during a burst. No default browser settings changed.
+- A separate [capacity check](results/blood-host/0.152/capacity.log) created rules through the command palette and native handler. It accepted 256 simulated app links, rejected the overflow event and kept 32 links in order for each of eight profiles. It made no page requests.
+- [Core tests](../core/link_rules_tests.blood) cover the keyboard flow, the 64-rule limit, stale edits, private windows and batches across workspaces. Launch Services, live window focus and real inter-app handoff still need a separate visible test.

@@ -75,6 +75,7 @@ priv fn check_links_batch(app:Cocoa,loop_ref:Cocoa,base:str,list:Cocoa,root:str)
     defer bridge.release()
     let owner = bridge.owner
     let queue = bridge.links
+    check_link_rules(root,owner,queue)
     for bad in ["","file:///tmp/not-a-site","search words","https://name@site.test/",
             "https://site.test:0","https://site.test:65536","about:blank","javascript:void(0)"] {
         incoming(owner,bad)
@@ -279,4 +280,88 @@ priv fn check_little(app:Cocoa,loop_ref:Cocoa,owner:Cocoa,queue:Cocoa,base:str,l
     std.sys.Stdio.eprintln("PASS Little Artery held the request for blocking rules, kept the fragment and rejected busy, private, other-store and batch delivery")
     std.sys.Stdio.eprintln("PASS Little Artery dismissal with history paused left no preview tab or visit")
     close_model(move b)
+}
+
+priv fn rule_change(revision:u64,person:u64) -> Request {
+    let edit = LinkEdit { revision,rule:ProfileRule { site:"https://work.test",person } }
+    Request { name:"setLinkRule",id:1,value:std.json.encode(edit) }
+}
+
+priv fn check_link_rules(root:str,owner:Cocoa,queue:Cocoa)
+    needs { Apple,Archive,LinkCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let base = "$root/routing"
+    let fd = lock_directory(base)
+    assert fd >= 0
+    let empty = profile_directory(base)
+    assert empty.links_available()
+    empty.close()
+    let legacy = r#"{"version":1,"names":["Personal"],"keys":[""]}"#
+    assert commit_file("$base/Profiles/index-v1.json",std.bytes.of_str(legacy))
+    let old = profile_directory(base)
+    assert old.links_available() && old.index.rules.is_empty()
+    assert old.edit(1,Request { name:"addProfile",id:1,value:"Work" }) == 2
+    let revision = old.revision
+    let change = rule_change(revision,2)
+    assert old.edit_rule(2,change).is_empty() && old.index.rules.is_empty()
+    assert !old.edit_rule(1,change).is_empty() && old.index.rules.len() == 1
+    assert old.edit_rule(1,rule_change(old.revision,3)).is_empty()
+    assert old.edit(2,Request { name:"nameProfile",id:2,value:"Studio" }) == 2
+    let key = old.index.keys[1].clone()
+    old.close()
+    let d = profile_directory(base)
+    assert d.links_available() && d.index.names[1] == "Studio" && d.index.keys[1] == key
+    assert d.index.rules.len() == 1 && link_destination(d.index.rules,"https://work.test") == 2
+    assert d.edit_rule(1,rule_change(revision,1)).is_empty()
+    let copy = d.index.clone()
+    copy.rules.push(d.index.rules[0].clone())
+    assert !copy.valid()
+    std.sys.Stdio.eprintln("PASS Link Rules upgrades the legacy index, preserves a renamed destination and rejects stale edits")
+    let mail = LinkMail {}
+    incoming(owner,"https://work.test/a?q=one#first")
+    incoming(owner,"https://sub.work.test/other")
+    incoming(owner,"https://work.test:8443/other")
+    incoming(owner,"http://work.test/other")
+    incoming(owner,"https://work.test/b#last")
+    mail.prepare(queue,d.index)
+    assert mail.person == 1 && mail.bulk && mail.people.len() == 5
+    let group = mail.batch(queue)
+    assert Apple.count(group) == 3 && read_string(Apple.address(Apple.at_index(group,0)),128) == "https://sub.work.test/other"
+    Apple.release(group)
+    incoming(owner,"https://work.test/later")
+    mail.consume(queue)
+    assert mail.person == 2 && mail.bulk && mail.people.len() == 2 && Apple.count(queue) == 3
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    b.person = 2
+    b.show_profiles(d)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { desktop => desktop.state.link_rules.len() == 1 }
+    assert !b.bound_profile(2,key)
+    b.covered = true
+    let batch = mail.batch(queue)
+    assert !b.take_links(batch) && Apple.count(batch) == 2
+    assert !d.edit_rule(1,rule_change(d.revision,1)).is_empty()
+    mail.prepare(queue,d.index)
+    assert mail.person == 2 && mail.people.len() == 2 && d.index.rules.is_empty()
+    b.covered = false
+    assert b.take_links(batch) && Apple.count(batch) == 0 && b.pages.is_empty()
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.tabs.len() == 2 && w.session.tabs[0].url == "https://work.test/a?q=one#first" &&
+            w.session.tabs[1].url == "https://work.test/b#last" && w.session.tabs[1].id == w.session.active
+    }
+    Apple.release(batch)
+    close_model(move b)
+    mail.consume(queue)
+    assert mail.people.is_empty() && Apple.count(queue) == 1
+    mail.prepare(queue,d.index)
+    assert mail.person == 1 && !mail.bulk
+    mail.consume(queue)
+    assert Apple.count(queue) == 0
+    std.sys.Stdio.eprintln("PASS Link Rules splits mixed app events by exact HTTPS origin and preserves paths, order and later arrivals")
+    let json = std.json.encode(d.index)
+    assert !json.contains("work.test") && !json.contains("q=one")
+    d.close()
+    let reopened = profile_directory(base)
+    assert reopened.links_available() && reopened.index.rules.is_empty()
+    reopened.close()
+    assert Archive.release(fd) == 0
+    std.sys.Stdio.eprintln("PASS Link Rules waits behind a dialog, freezes a pending assignment and restores the default after removal")
 }

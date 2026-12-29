@@ -298,3 +298,5 @@ Version 0.149.0 adds [Page Watches](blood-host.md#page-watches) for prices and s
 Version 0.150.0 adds [Reader settings and Site Styles](blood-host.md#reading-an-article), with per-profile preferences and private-window isolation. The production app excludes the foreground test harness. The [verification record](blood-host.md#0150-verification) identifies the remaining interaction checks.
 
 Version 0.151.0 adds [Product Reviews](blood-host.md#product-reviews) as a source search beside a listing and [Compare Products](blood-host.md#compare-products) for up to six loaded pages. [Windowless checks](blood-host.md#0151-verification) use local storefronts.
+
+Version 0.152.0 adds [Link Rules](blood-host.md#link-rules) for links from Mac apps. [Windowless checks](blood-host.md#0152-verification) cover profile routing followed by per-link workspace selection. Check cold launch, foreground window order and return to the sending app with permission.

@@ -39,16 +39,66 @@ pub fn queued_title(url:str,title:str) -> Option<str> {
 }
 
 priv fn Window.stage_address(mut w:Window,url:str,slot:Option<u64>) -> u64 {
+    let id = w.session.stage_link(url,slot)
+    if id != 0 { w.tabs_revision += 1 }
+    id
+}
+
+// Route each incoming address before selecting anything. A queue can
+// contain several workspaces. Only the last accepted tab becomes active,
+// and only an untouched tab in the original space can be reused.
+pub fn Window.accept_routed_links(mut w:Window,links:Vec<str>,reuse:bool) -> u64 {
+    if w.parked_spaces.is_empty() { return w.accept_links(links,reuse) }
+    let slot:Option<u64> = .None
+    if reuse && w.visible_split().left == 0 && w.session.index(w.session.active) is .Some(i) &&
+        !w.session.tabs[i].pinned && w.session.tabs[i].url.is_empty() { slot = .Some(i) }
+    let total = w.total_tabs()
+    let accepted = 0u64
+    let last = 0u64
+    let space = w.space_id
+    for url in links {
+        let target = w.routed_space_for_url(url) ?? w.space_id
+        if total >= 20000 && (target != w.space_id || slot.is_none()) { continue }
+        let tab = 0u64
+        if target == w.space_id {
+            let add = slot.is_none()
+            tab = w.stage_address(url,slot)
+            if tab != 0 {
+                slot = .None
+                if add { total += 1 }
+            }
+        } else {
+            for i in 0..w.parked_spaces.len() {
+                if w.parked_spaces[i].id != target { continue }
+                w.parked_spaces[i].session.next = w.session.next
+                tab = w.parked_spaces[i].session.stage_link(url,.None)
+                if tab != 0 {
+                    w.session.next = w.parked_spaces[i].session.next
+                    w.tabs_revision += 1
+                    total += 1
+                }
+                break
+            }
+        }
+        if tab != 0 { accepted += 1;last = tab;space = target }
+    }
+    if last != 0 {
+        if space == w.space_id { w.session.active = last }
+        else { let _ = w.select_space_tab(space,last) }
+    }
+    accepted
+}
+
+priv fn Session.stage_link(mut s:Session,url:str,slot:Option<u64>) -> u64 {
     let .Some(title) = queued_title(url,"") else { return 0 }
     let i = if slot is .Some(index) { index } else {
-        if w.session.tabs.len() >= 20000 || w.session.next >= std.u64.MAX/2 { return 0 }
-        let _ = w.session.open(true)
-        w.session.tabs.len()-1
+        if s.tabs.len() >= 20000 || s.next >= std.u64.MAX/2 { return 0 }
+        let _ = s.open(true)
+        s.tabs.len()-1
     }
-    w.session.tabs[i].url = url.clone()
-    w.session.tabs[i].title = move title
-    w.tabs_revision += 1
-    w.session.tabs[i].id
+    s.tabs[i].url = url.clone()
+    s.tabs[i].title = move title
+    s.tabs[i].id
 }
 
 // A ticket belongs to one view and is consumed on a change. A stale

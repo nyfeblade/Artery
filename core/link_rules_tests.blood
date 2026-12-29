@@ -1,0 +1,123 @@
+namespace artery
+
+test "Link Rules only accept exact HTTPS sites, reject paths in settings and never imply subdomains" {
+    assert rule_site(" Work.Example.com:443/ ") == "https://work.example.com"
+    assert rule_site("https://WORK.example.com:8443") == "https://work.example.com:8443"
+    for invalid in ["","http://work.example.com","https://work.example.com/secret","work.example.com?code=1",
+        "https://user@work.example.com","_.example.com","work.example.com#private","work.example.com:0",
+        "work.example.com:88888","work.example.com:00443","work.example.com.","*.example.com","work"] {
+        assert rule_site(invalid).is_empty()
+    }
+    let rules:Vec<ProfileRule> = []
+    let item = ProfileRule { site:"https://work.example.com",person:2 }
+    assert change_link_rule(mut rules,3,item) && valid_link_rules(rules,3)
+    assert !change_link_rule(mut rules,3,item)
+    assert link_destination(rules,profile_origin("https://WORK.example.com:443/p?q=abc#fragment")) == 2
+    for url in ["https://sub.work.example.com","https://work.example.com.other.test","https://work.example.com:444/",
+        "https://other.test/path/https://work.example.com","http://work.example.com","https://work.example.com@other.test/"] {
+        assert link_destination(rules,profile_origin(url)) == 1
+    }
+    assert !valid_link_rules([item.clone(),item.clone()],3) && !valid_link_rules(rules,1)
+    item.person = 3
+    assert change_link_rule(mut rules,3,item) && rules.len() == 1 && link_destination(rules,item.site) == 3
+    item.person = 1
+    assert change_link_rule(mut rules,3,item) && rules.is_empty()
+}
+
+test "Link Rules keep the full set removable and support reassigning an existing site" {
+    let rules:Vec<ProfileRule> = []
+    for i in 0..64 {
+        assert change_link_rule(mut rules,3,ProfileRule { site:"https://site$i.example",person:2 })
+    }
+    assert valid_link_rules(rules,3)
+    assert !change_link_rule(mut rules,3,ProfileRule { site:"https://extra.example",person:2 })
+    assert change_link_rule(mut rules,3,ProfileRule { site:"https://site63.example",person:3 })
+    assert change_link_rule(mut rules,3,ProfileRule { site:"https://site0.example",person:1 })
+    assert change_link_rule(mut rules,3,ProfileRule { site:"https://extra.example",person:2 })
+}
+
+test "Link Rules keyboard editor commits just the chosen origin and refuses a changed profile list" {
+    for stale in [false,true] {
+        let s = Chrome { profiles:["Personal","Work","Study"],rule_revision:91,page:true,
+            url:"https://inbox.example:443/private/document?user=17#secret" }
+        assert s.session.open(false) == 1 && s.session.update(1,s.url,"Sensitive title")
+        let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"link rules" },draw_chrome,on_intent)
+        assert s.palette.row(0).command == "linkRules"
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.panel is .LinkRules && s.palette.links.sites.len() == 1 && s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.links.site == "https://inbox.example"
+        scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+        if stale { s.rule_revision += 1 }
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.panel is .Closed && s.outbox[0].name == "restoreFocus"
+        if stale { assert s.outbox.len() == 1;continue }
+        assert s.outbox.len() == 2 && s.outbox[1].id == 1 && s.outbox[1].name == "setLinkRule"
+        let value = s.outbox[1].value
+        assert !value.contains("secret") && !value.contains("user") && !value.contains("private")
+        let edit = std.json.decode_bytes<LinkEdit>(std.bytes.of_str(value)) catch { std.json.Bad { .. } => { assert false;return } }
+        assert edit.rule.site == "https://inbox.example" && edit.rule.person == 2 && edit.revision == 91
+    }
+}
+
+test "Link Rules let you filter and remove rules without visiting a site or exposing them to private mode" {
+    let s = Chrome { profiles:["Personal","Work","Other","Reading","Test"],person:2,rule_revision:24,
+        link_rules:[ProfileRule { site:"https://shop.test",person:2 },ProfileRule { site:"https://docs.test",person:3 }] }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"link rules" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"other" },draw_chrome,on_intent)
+    assert s.palette.links.sites.len() == 1 && s.palette.links.sites[0] == "https://docs.test"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.links.prior == 3 && s.palette.links.cursor == 2
+    for _ in 0..2 { scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent) }
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("rules").child("position").child("panel")
+    let .Some(r) = scene.rect_of(panel.child("footer").child("save")) else { assert false;return }
+    assert r.x+r.w < 720.0 && r.y+r.h < 440.0
+    scene.input_with(mut s,.Down { x:r.x+6.0,y:r.y+6.0 },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:r.x+6.0,y:r.y+6.0 },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].value.contains("docs.test")
+    s.private_mode = true
+    assert !s.can_route_links()
+    let q = build_search(s,Library {},false,0)
+    for row in q.rows { assert row.command != "linkRules" }
+    s.private_mode = false
+    s.sign_in = true
+    assert !s.can_route_links()
+}
+
+test "An incoming batch respects each workspace, reuses one empty tab, and activates the final destination" {
+    let w = restore([])
+    let work = w.create_space("Work")
+    assert w.route_host_here("work.test")
+    let docs = w.create_space("Reading")
+    assert w.route_host_here("docs.work.test")
+    assert w.switch_space(1)
+    let urls:Vec<str> = ["https://work.test/one","https://personal.test/","https://work.test/two",
+        "https://mail.docs.work.test/last#section"]
+    assert w.accept_routed_links(urls,true) == 4 && w.space_id == docs && w.total_tabs() == 6
+    assert w.session.tabs[1].id == w.session.active && w.session.tabs[1].url == urls[3]
+    assert w.switch_space(work) && w.session.tabs.len() == 3
+    assert w.session.tabs[1].url == urls[0] && w.session.tabs[2].url == urls[2]
+    assert w.session.active == w.session.tabs[0].id
+    assert w.switch_space(1) && w.session.tabs.len() == 1 && w.session.tabs[0].url == urls[1]
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,w.export_spaces())
+}

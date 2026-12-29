@@ -64,10 +64,10 @@ pub fn preview_return_app() -> Option<Cocoa> needs { Apple } {
     Apple.front_app(Apple.workspace(Apple.workspace_class()))
 }
 
-fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,cold:bool,previous:Option<Cocoa>) -> bool
+fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,arrival:LinkArrival,previous:Option<Cocoa>,bulk:bool) -> bool
     needs { Apple,Mac,SystemSessions,ui.WindowHost,objc.BlockRuntime } {
     if b.presenting() || Apple.sheet(b.window).is_some() { return false }
-    let link = b.little_destination(queue)
+    let link = if bulk { "" } else { b.little_destination(queue) }
     if !link.is_empty() && page_request(link) is .Some(request) {
         let slot = desktop_shell(false,.Hidden,true)
         if slot != 0 {
@@ -83,7 +83,7 @@ fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,cold:bool,previous:
             bind_resize(window,slot)
             set_associated_number(page.view,Apple.selector(c"arteryPaneSide"),1)
             Apple.add(root,page.view)
-            b.little_only = cold
+            b.little_only = arrival is .Launch
             b.little = .Some(LittleWindow { slot,window,root,initial:move link,page:move page })
             return true
         }

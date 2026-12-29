@@ -1,0 +1,148 @@
+namespace artery
+
+fn link_field_id() -> ui.Id {
+    ui.key("window").child("rules").child("position").child("panel").child("find").child("input")
+}
+
+priv fn link_intent(p:LinkPicker,move event:LinkEvent) -> Intent {
+    .LinkRules { ticket:p.ticket,event:move event }
+}
+
+priv fn link_choices(mut v:ui.View<Intent>,s:Chrome,n:u64,first:u64) {
+    let p = s.palette.links
+    let t = s.look
+    let edit = !p.site.is_empty()
+    let ink = v.style(ui.Style { font:ui.Font.sized(14.0,1),color:.Some(t.ink()) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.73)) })
+    if n == 0 {
+        v.col("empty",ui.Box { h:.Fill,justify:.Center,align:.Center,gap:6.0 }) { mut v =>
+            v.text("title",if p.field.value.is_empty() { "Choose where a site opens" } else { "No matching sites" },ink)
+            v.text("hint","Enter a hostname like mail.example.com",sub)
+        }
+        return
+    }
+    v.col("list",ui.Box { h:.Fill,gap:2.0 }) { mut v =>
+        for i in first..std.num.min(first+4,n) {
+            let active = i == p.cursor
+            let style = v.style(ui.Style { radius:10.0,bg:if active { .Some(t.tone(0.07)) } else { .None },
+                hover_bg:.Some(t.tone(0.05)) })
+            let name = if edit { s.profiles[i].clone() } else { p.sites[i][8..p.sites[i].len()].clone() }
+            let note = if edit {
+                if i == 0 { "Default" } else if i+1 == s.person { "This window" } else { "" }
+            } else {
+                let person = link_destination(s.link_rules,p.sites[i])
+                if person == 1 { "Add rule" } else { s.profiles[person-1].clone() }
+            }
+            let icon = if edit { "person.crop.circle" } else { "globe" }
+            v.row_ix(i+1,ui.Box { h:.Fixed(43.0),gap:10.0,align:.Center,pad:ui.Insets.xy(12.0,0.0),style }) { mut v =>
+                v.system_symbol("icon",icon,20.0,15.0,1,.Color(t.tone(0.76)))
+                v.text_box("name",name,.Fill,.Fixed(20.0),ink)
+                if !note.is_empty() {
+                    if edit || note.len() < 16 { v.text("note",note,sub) }
+                    else { v.text_box("note",note,.Fixed(140.0),.Fixed(18.0),sub) }
+                }
+                if !edit || active {
+                    v.system_symbol("arrow",if edit { "checkmark" } else { "chevron.right" },17.0,12.0,1,
+                        .Color(if edit { blood_red(1.0) } else { t.tone(0.6) }))
+                }
+            }
+            v.on_click(link_intent(p,.Pick { index:i }))
+            v.describe_click_label("$name $note")
+            if active { v.describe_live_polite() }
+        }
+    }
+}
+
+fn draw_link_rules(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.palette.links
+    let t = s.look
+    let edit = !p.site.is_empty()
+    let n = if edit { s.profiles.len() } else { p.sites.len() }
+    let first = p.cursor/4*4
+    let stale = s.rule_revision != p.revision || !s.can_route_links() || s.person != p.source
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let paper = v.style(ui.Style { bg:.Some(t.paper()),radius:19.0,shadow_blur:32.0,shadow_alpha:0.2,shadow_dy:12.0,
+        border:.Some(t.tone(0.13)),border_w:1.0 })
+    let title = v.style(ui.Style { font:ui.Font.sized(18.0,2),color:.Some(t.ink()) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.74)) })
+    // Origins contain ASCII only. Keep even the last label and the port
+    // visible when confirming a long hostname on the smallest window.
+    let lines = (p.site.len()+42)/43
+    let site_height = std.num.max(38.0f32,lines.to_f32()*15.0)
+    let height = if stale { 126.0f32 } else { 146.0f32 + site_height + 45.0*std.num.min(4u64,std.num.max(2u64,n)).to_f32() }
+    v.stack("rules",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(link_intent(p,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},link_intent(p,.Back))
+        if edit {
+            v.key(.Down,ui.Mods {},link_intent(p,.Step { next:true }))
+            v.key(.Up,ui.Mods {},link_intent(p,.Step { next:false }))
+            v.key(.Enter,ui.Mods {},link_intent(p,.Confirm))
+        }
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(560.0),h:.Fixed(height),pad:ui.Insets.all(20.0),gap:12.0,style:paper }) { mut v =>
+                v.describe_pane_title("Link Rules")
+                v.row("head",ui.Box { h:.Fixed(30.0),gap:8.0,align:.Center }) { mut v =>
+                    if edit { panel_icon(mut v,t,"back","chevron.left","All link rules",link_intent(p,.Back)) }
+                    v.text("title",if edit { "Open links in" } else { "Link Rules" },title)
+                    v.spacer("room",.Fill,.Fixed(1.0))
+                    panel_icon(mut v,t,"close","xmark","Close",link_intent(p,.Close))
+                }
+                if stale {
+                    v.text("stale","Profiles changed. Reopen Link Rules to see the latest settings.",sub)
+                    return
+                }
+                if lines > 1 {
+                    let ink = v.style(ui.Style { font:ui.Font.sized(12.0,1),color:.Some(t.ink()) })
+                    v.col("origin",ui.Box { h:.Fixed(site_height),justify:.Center }) { mut v =>
+                        for line in 0..lines {
+                            let start = line*43
+                            let end = std.num.min(start+43,p.site.len())
+                            v.row_ix(line+1,ui.Box { h:.Fixed(15.0) }) { mut v =>
+                                v.text("part",p.site[start..end],ink)
+                            }
+                        }
+                    }
+                } else if edit {
+                    let ink = v.style(ui.Style { font:ui.Font.sized(14.0,1),color:.Some(t.ink()) })
+                    v.text_box("site",p.site,.Fill,.Fixed(38.0),ink)
+                } else {
+                    let style = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(0.055)) })
+                    let field = v.style(ui.Style { bg:.Some(t.tone(0.0)),font:ui.Font.sized(14.0,1),
+                        color:.Some(t.ink()),caret_ink:.Some(blood_red(1.0)) })
+                    let ticket = p.ticket
+                    v.row("find",ui.Box { h:.Fixed(38.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),gap:8.0,style }) { mut v =>
+                        v.system_symbol("glass","magnifyingglass",18.0,14.0,1,.Color(t.tone(0.73)))
+                        v.text_field("input","Find a rule or enter a site",p.field,ui.FieldSpec { w:.Fill,h:.Fixed(30.0),style:field }) { move change =>
+                            .LinkRules { ticket,event:.Edit { change:move change } }
+                        }
+                        v.on_key(.Down,ui.Mods {},link_intent(p,.Step { next:true }))
+                        v.on_key(.Up,ui.Mods {},link_intent(p,.Step { next:false }))
+                        v.on_key(.Enter,ui.Mods {},link_intent(p,.Confirm))
+                        v.on_key(.Escape,ui.Mods {},link_intent(p,.Close))
+                    }
+                }
+                link_choices(mut v,s,n,first)
+                v.row("footer",ui.Box { h:.Fixed(30.0),align:.Center,gap:5.0 }) { mut v =>
+                    let full = edit && p.prior == 1 && s.link_rules.len() >= 64
+                    let fallback = s.profiles[0]
+                    let hint = if full { "Remove a rule first. You have 64." }
+                        else if edit { "Only this HTTPS site from other Mac apps" }
+                        else { "Other sites open in $fallback" }
+                    v.text_box("hint",hint,.Fill,.Fixed(18.0),sub)
+                    if n > 4 {
+                        let pos = p.cursor+1
+                        v.text("count","$pos of $n",sub)
+                        panel_icon(mut v,t,"prev","chevron.up","Previous",link_intent(p,.Step { next:false }))
+                        panel_icon(mut v,t,"next","chevron.down","Next",link_intent(p,.Step { next:true }))
+                    }
+                    if edit && !full && p.prior != p.cursor+1 {
+                        let action = if p.cursor == 0 { "Remove rule" } else { "Save rule" }
+                        overview_button(mut v,t,"save",action,action,true,link_intent(p,.Confirm))
+                    }
+                }
+            }
+        }
+    }
+}
