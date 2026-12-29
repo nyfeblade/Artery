@@ -871,6 +871,9 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert b.commit_space(change,frame) == "Writing"
     let travel = SpaceStyle { icon:5,color:5,wallpaper:3 }
     std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+        let later = model.session.open(true)
+        assert model.session.update(later,"$base/snooze-restart","Travel")
+        assert model.snooze(later,"$base/snooze-restart",1810000000)
         model.space_options.set(studio,travel)
         model.space_options.set(1,SpaceStyle { icon:1,color:1 })
         model.space_options.swipes = false
@@ -899,7 +902,13 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert !reopened.space_options.swipes && reopened.space_options.get(work_id).background(4) == 4
     std.sys.Stdio.eprintln("PASS active and parked workspace icons, accents, wallpaper inheritance and swipe preference survived a profile restart")
     assert reopened.parked_spaces.len() == 2
+    assert reopened.next_snooze() == 1810000000 && reopened.snoozed[0].space == studio
     assert reopened.switch_space(1) && reopened.space_name == "Main" && reopened.session.tabs[0].url == "$base/space-home"
+    assert reopened.wake_due(1810000000) == 1 && reopened.space_id == 1
+    assert (for sp in reopened.parked_spaces {
+        if sp.id == studio { break sp.session.valid() && sp.session.tabs[sp.session.tabs.len()-1].url == "$base/snooze-restart" }
+    } else { false })
+    std.sys.Stdio.eprintln("PASS a snoozed tab survived the profile checkpoint and returned to its original parked workspace")
     assert reopened.switch_space(work_id) && reopened.space_name == "Work" && reopened.session.tabs[0].url == "$base/space-work"
     std.sys.Stdio.eprintln("PASS workspace picker retained the selected workspace, renamed label and original order after closing an earlier space and restarting")
     assert commit_file("$root/spaces/window.open",[]) && Archive.release(p2.fd) == 0

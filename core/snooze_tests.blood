@@ -1,0 +1,95 @@
+namespace artery
+
+test "snoozes sort by deadline, retain tab identity and return in the original folder without switching spaces" {
+    let w = restore([])
+    let a = w.session.open(true)
+    let b = w.session.open(true)
+    assert w.session.update(a,"https://shop.test/a","Blue")
+    assert w.session.update(b,"https://shop.test/b","Red")
+    w.session.tabs[1].nickname = "Jacket"
+    w.session.tabs[1].tab_folder = "Clothes"
+    w.session.tabs[2].tab_folder = "Clothes"
+    assert w.snooze(a,"https://shop.test/a",400)
+    assert w.snooze(b,"https://shop.test/b",200)
+    assert !w.can_reopen() && w.next_snooze() == 200
+    assert !w.reschedule(a,420,150) && w.reschedule(a,400,100) && !w.return_snooze(a,400)
+    let work = w.create_space("Work")
+    let active = w.session.active
+    assert work != 0 && w.wake_due(99) == 0 && w.wake_due(100) == 1
+    assert w.space_id == work && w.session.active == active && w.total_tabs() == 3
+    assert w.wake_due(200) == 1 && w.wake_due(201) == 0
+    assert w.switch_space(1) && w.session.active == 1 && w.session.valid()
+    assert w.session.tabs[1].nickname == "Jacket" && w.session.tabs[1].id == a
+    assert w.session.tabs[2].tab_folder == "Clothes" && w.session.tabs[2].id == b
+}
+
+test "snooze never loses the only tab, duplicates a rewound page or moves pinned, split or login tabs" {
+    let w = restore([])
+    let address = "https://shops.test/compare"
+    assert !w.snooze(1,"",500)
+    assert w.session.update(1,address,"Compare")
+    assert !w.snooze(1,"https://shops.test/stale",500)
+    w.session.pin(1)
+    assert !w.snooze(1,address,500)
+    w.session.pin(1)
+    assert w.snooze(1,address,500) && w.session.valid() && w.session.active != 1
+    assert w.rewind(Set.new<u64>()).is_some() && w.session.active == 1
+    assert w.wake_due(501) == 0 && w.session.tabs.len() == 1
+    let peer = w.session.open(true)
+    w.pairs.push(TabSplit { left:1,right:peer,share:500 })
+    assert !w.snooze(1,address,500)
+    w.pairs.clear()
+    assert !w.snooze(peer,"",500)
+    let handoff = "https://shops.test/oauth/callback?code=abc&state=xyz"
+    assert w.session.update(peer,handoff,"Callback")
+    assert !w.snooze(peer,handoff,500)
+    assert w.snooze(1,address,500)
+    let next = w.create_space("Next")
+    assert next != 0 && w.switch_space(1)
+    let _ = w.close_active_space()
+    assert w.wake_due(500) == 1 && w.session.valid() && w.session.index(1).is_some()
+}
+
+test "stored reminders reject duplicate, stale, credential-bearing and unallocated entries" {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://shop.test/","Site")
+    assert w.snooze(id,"https://shop.test/",500)
+    let valid = w.snoozed[0].clone()
+    let duplicate = valid.clone()
+    let invalid = valid.clone()
+    invalid.tab.url = "https://name:password@shop.test/"
+    let missing = valid.clone()
+    missing.space = 90
+    let used = valid.clone()
+    used.tab.id = 1
+    let future = valid.clone()
+    future.tab.id = w.session.next
+    w.restore_snoozes([invalid,missing,used,future,valid,duplicate])
+    assert w.snoozed.len() == 1 && w.wake_due(500) == 1 && w.session.valid()
+}
+
+test "snooze picker validates relative times, 24-hour times, search, private mode and stale actions" {
+    assert snooze_delay("30m") == 1800 && snooze_delay("2h") == 7200 && snooze_delay("3d") == 259200
+    for q in ["","0h","-1m","1.5h","91d","5:67","24:00","09:0","9999999m","2"] {
+        assert snooze_delay(q) == 0 && !snooze_clock(q)
+    }
+    assert snooze_clock("9:00") && snooze_clock("23:59") && snooze_clock("00:01")
+    let s = Chrome { session:restore([]).session,tab_folders:true,page:true }
+    assert s.session.update(1,"https://sample.test/x?private=1","Store")
+    let search = build_search(s,Library {},false,0)
+    search.filter("snooze tab")
+    assert search.result(0).command == "snoozeTab"
+    search.filter("snoozed tabs")
+    assert search.result(0).command == "snoozedTabs"
+    let data = SnoozePicker { owner:1,origin:1,space:1,target:1 }
+    s.private_mode = true
+    assert !s.begin_snooze(data.clone())
+    s.private_mode = false
+    assert s.begin_snooze(move data)
+    s.palette.search.filter("90m")
+    assert s.palette.count() == 1 && s.palette.row(0).id == 5400
+    let stale = s.palette.search.click_ticket()
+    s.palette.search.filter("17:30")
+    assert s.palette.search.click_ticket() != stale && s.palette.row(0).command == "time"
+}

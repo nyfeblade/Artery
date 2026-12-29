@@ -771,7 +771,10 @@ def main():
     expected[("sleep-first", "site", "")] = 2
     expected[("sleep-article", "site", "")] = 2
     expected[("sleep-last", "site", "")] = 2
-    expected[("sleep-clean", "site", "")] = 2
+    # The independent snooze test checks all three documents. None should reload.
+    expected[("sleep-clean", "site", "")] = 3
+    for page in ("sleep-dirty", "sleep-media"):
+        expected[(page, "site", "")] = 2
     expected[("canvas-notes", "site", "")] = 2
     for stage in ("shelf-home", "shelf-2", "shelf-3"):
         expected[stage, "site", ""] = 2

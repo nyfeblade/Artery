@@ -276,3 +276,5 @@ Version 0.138.0 adds [workspace styles and swipes](blood-host.md#workspace-style
 Version 0.139.0 adds [sidebar customization](blood-host.md#sidebar) with ordered shortcuts, compact rows and delayed hover details. The [File Shelf](blood-host.md#file-shelf) opens below the page. Verify pointer feel, physical drag and drop and assistive technology in a separately approved foreground session.
 
 Version 0.140.0 adds a [resizable sidebar and icons-only layout](blood-host.md#sidebar). [Offscreen checks](blood-host.md#0140-verification) cover split geometry, drag cancellation and saved profile preferences. Verify the cursor, drag thresholds, shortcut dispatch and VoiceOver on an approved foreground run.
+
+Version 0.141.0 adds [Snooze Tab](blood-host.md#snooze-tabs) to the tab menu and command palette. [Windowless checks](blood-host.md#0141-verification) cover quiet returns, restart, interrupted checks and edited or playing pages. Confirm real system sleep, keyboard focus and VoiceOver during an approved foreground run.

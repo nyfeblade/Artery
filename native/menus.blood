@@ -108,10 +108,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 }
                 if b.keys[i].library {
                     let item = Apple.menu_entry(b.menus.library,position)
-                    let unavailable = (cmd == "searchLibrary" || cmd == "readingList" || cmd == "readLater" || cmd == "notebooks") &&
+                    let unavailable = (cmd == "snoozedTabs" || cmd == "searchLibrary" || cmd == "readingList" || cmd == "readLater" || cmd == "notebooks") &&
                         (b.covered || b.temporary || b.recovery != 0 || b.little_only ||
                          (std.hot.with_box<Desktop,bool>(b.slot) { d =>
-                             if cmd == "searchLibrary" { !d.state.can_search_library() }
+                             if cmd == "snoozedTabs" { !d.state.can_schedule() }
+                             else if cmd == "searchLibrary" { !d.state.can_search_library() }
                              else if cmd == "notebooks" { !d.state.can_notebook() }
                              else if cmd == "readLater" { !d.state.can_save_reading() } else { !d.state.can_read_later() }
                          }))
@@ -181,6 +182,10 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                     let state = if index is .Some(idx) && b.pages[idx].live.kept { 1i64 } else { 0i64 }
                     if Apple.menu_state(item) != state { Apple.check_item(item,state) }
+                } else if cmd == "snoozeTab" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = !b.library_ready() || !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offer_snooze(b.active) })
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "sleepInactive" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.sleepable_count() == 0

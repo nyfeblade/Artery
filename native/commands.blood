@@ -488,6 +488,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.split.left == 0 { "chooseSplit" } else { "exitSplit" }
     } else { r.name.clone() }
     let id = if r.id == 0 { b.active } else { r.id }
+    if cmd == "snoozeTab" || cmd == "snoozedTabs" {
+        if Apple.sheet(b.window).is_none() && b.prepare_snooze(r) {
+            b.end_find(false)
+            b.files.visible = false
+            b.overlay(true)
+        } else if b.library_ready() { b.notify("Can’t snooze this tab") }
+        return
+    }
+    if cmd == "snoozeAction" { b.run_snooze(r.id);return }
     if cmd == "quickLinks" || cmd == "addQuick" {
         if Apple.sheet(b.window).is_none() && b.prepare_quick(r) {
             b.end_find(false)
@@ -1180,7 +1189,7 @@ priv fn switches_tab(cmd:str) -> bool {
 // change before the next command reads the active tab or opens a palette.
 priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     // A queued command may change the page before the next layout pass.
-    if b.sleep.shelf.trip.away != 0 { b.clear_sleep() }
+    if b.sleep.shelf.trip.away != 0 || b.sleep.snooze.is_some() { b.clear_sleep() }
     if item.name == "allowDevices" || item.name == "denyDevices" {
         b.decide_capture(item.id,item.name == "allowDevices")
         return

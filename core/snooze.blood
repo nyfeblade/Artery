@@ -1,0 +1,128 @@
+namespace artery
+
+// A snooze owns a real tab ID, including while another workspace is active.
+// Keep only the same navigation metadata as an open tab in the profile.
+// Deadlines are absolute Unix seconds so sleeping or quitting cannot extend one.
+@derive(std.Json)
+pub struct SnoozedTab {
+    tab:Tab
+    space:u64
+    due:u64
+}
+
+fn Tab.can_snooze(tab:Tab) -> bool {
+    !tab.pinned && !tab.url.is_empty() && tab.url.len() <= 65536 &&
+        restorable_address(tab.url) && !login_handoff(tab.url) && !visit_host(tab.url).is_empty()
+}
+
+fn Window.snooze_target(w:Window,id:u64,address:str) -> bool {
+    if w.snoozed.len() >= 64 || w.session.next >= std.u64.MAX/2 { return false }
+    let .Some(pos) = w.session.index(id) else { return false }
+    let tab = w.session.tabs[pos]
+    if address != tab.url || !tab.can_snooze() { return false }
+    for pair in w.pairs { if pair.left == id || pair.right == id { return false } }
+    for trip in w.trips { if trip.home == id || trip.away == id { return false } }
+    for shelf in w.shelves {
+        if shelf.home == id { return false }
+        for item in shelf.items { if item == id { return false } }
+    }
+    true
+}
+
+priv fn Window.insert_snooze(mut w:Window,move row:SnoozedTab) {
+    let i = w.snoozed.len()
+    let due = row.due
+    w.snoozed.push(move row)
+    while i > 0 && w.snoozed[i-1].due > due {
+        w.snoozed.swap(i,i-1)
+        i -= 1
+    }
+}
+
+fn Window.restore_snoozes(mut w:Window,move saved:Vec<SnoozedTab>) {
+    w.snoozed.clear()
+    if saved.is_empty() || saved.len() > 64 { return }
+    let ids = Set.new<u64>()
+    let spaces = Set.new<u64>()
+    let _ = spaces.insert(w.space_id)
+    for tab in w.session.tabs { let _ = ids.insert(tab.id) }
+    for space in w.parked_spaces {
+        let _ = spaces.insert(space.id)
+        for tab in space.session.tabs { let _ = ids.insert(tab.id) }
+    }
+    for row in move saved {
+        let id = row.tab.id
+        if row.due == 0 || row.due > 253402300799 || !spaces.contains(row.space) || ids.contains(id) ||
+            !row.tab.can_snooze() || !(Session { active:id,next:w.session.next,tabs:[row.tab.clone()] }).valid() { continue }
+        let _ = ids.insert(id)
+        w.insert_snooze(move row)
+    }
+}
+
+fn Window.snooze(mut w:Window,id:u64,address:str,due:u64) -> bool {
+    if due == 0 || due > 253402300799 || !w.snooze_target(id,address) { return false }
+    let .Some(pos) = w.session.index(id) else { return false }
+    let row = SnoozedTab { tab:w.session.tabs[pos].clone(),space:w.space_id,due }
+    w.record_rewind("snooze tab")
+    let _ = w.remove_tab(id,false)
+    w.insert_snooze(move row)
+    w.tabs_revision += 1
+    true
+}
+
+fn Window.next_snooze(w:Window) -> u64 {
+    if w.snoozed.is_empty() { 0 } else { w.snoozed[0].due }
+}
+
+fn Window.reschedule(mut w:Window,id:u64,old:u64,due:u64) -> bool {
+    if due == 0 || due > 253402300799 { return false }
+    for i in 0..w.snoozed.len() {
+        if w.snoozed[i].tab.id != id || w.snoozed[i].due != old { continue }
+        let .Some(row) = w.snoozed.try_remove(i) else { return false }
+        row.due = due
+        w.insert_snooze(move row)
+        w.tabs_revision += 1
+        return true
+    }
+    false
+}
+
+priv fn Session.return_snooze(mut s:Session,move tab:Tab) {
+    let folder = move tab.tab_folder
+    let folded = tab.folded
+    tab.tab_folder = ""
+    tab.folded = false
+    s.tabs.push(move tab)
+    if !folder.is_empty() { s.restore_folder(folder,folded) }
+}
+
+// A due tab returns cold. No navigation, workspace switch or focus change.
+// A manual Open Now can select it explicitly after the transfer succeeds.
+fn Window.return_snooze(mut w:Window,id:u64,expected:u64) -> bool {
+    if w.total_tabs() >= 20000 { return false }
+    let pos = for i in 0..w.snoozed.len() {
+        if w.snoozed[i].tab.id == id && w.snoozed[i].due == expected { break i }
+    } else { return false }
+    let space = w.snoozed[pos].space
+    let here = space == w.space_id
+    let parked = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == space { break i }
+    } else { w.parked_spaces.len() }
+    if !here && parked == w.parked_spaces.len() { return false }
+    let .Some(row) = w.snoozed.try_remove(pos) else { return false }
+    if here { w.session.return_snooze(move row.tab) }
+    else { w.parked_spaces[parked].session.return_snooze(move row.tab) }
+    w.tabs_revision += 1
+    true
+}
+
+fn Window.wake_due(mut w:Window,now:u64) -> u64 {
+    let count = 0u64
+    while !w.snoozed.is_empty() && w.snoozed[0].due <= now {
+        let id = w.snoozed[0].tab.id
+        let due = w.snoozed[0].due
+        if !w.return_snooze(id,due) { break }
+        count += 1
+    }
+    count
+}

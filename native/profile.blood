@@ -36,6 +36,7 @@ pub struct SavedWindow {
     quick_art:Vec<QuickArtwork> = []
     space_domains:Vec<str> = []
     spaces:Vec<SavedSpace> = []
+    snoozed:Vec<SnoozedTab> = []
     site_zooms:Vec<SiteZoom> = []
     custom_engines:Vec<SearchEngine> = []
     custom_ad_domains:Vec<str> = []
@@ -72,6 +73,19 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
             let pool = Apple.pool()
             defer Apple.drain(pool)
             if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
+        }
+    }
+    // A bad reminder should not prevent recovery of unrelated open tabs.
+    if saved.snoozed.len() > 64 { saved.snoozed.clear();dirty = true }
+    let remaining = saved.snoozed.len()
+    while remaining > 0 {
+        remaining -= 1
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let tab = saved.snoozed[remaining].tab
+        if !tab.can_snooze() || page_request(tab.url).is_none() {
+            let _ = saved.snoozed.try_remove(remaining)
+            dirty = true
         }
     }
     if !saved.home_page.is_empty() && (!valid_home_page(saved.home_page) || page_request(saved.home_page).is_none()) {
@@ -318,6 +332,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.session = move saved.session
         w.restore_space_order(saved.space_name,saved.space_domains,saved.spaces,p.recovery != 0,saved.active_space)
         w.restore_styles(move saved.space_options)
+        w.restore_snoozes(move saved.snoozed)
         w.pin_art = move saved.pin_art
         w.trim_images()
         w.site_zooms = move saved.site_zooms
@@ -556,6 +571,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let quick = std.hot.with_box<Window,QuickLinks>(handle) { w => w.quick.clone() }
         let space_options = std.hot.with_box<Window,SpaceOptions>(handle) { w => w.space_options.clone() }
         let active_space = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
+        let snoozed = std.hot.with_box<Window,Vec<SnoozedTab>>(handle) { w => w.snoozed.clone() }
         let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
         let space_name = std.hot.with_box<Window,str>(handle) { w =>
             if w.parked_spaces.is_empty() && w.space_name == "Main" { "" } else { w.space_name.clone() }
@@ -568,7 +584,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
-            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,snoozed:move snoozed,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true

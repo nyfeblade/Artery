@@ -21,6 +21,7 @@ pub struct SleepSweep {
     probes:Vec<SleepProbe> = []
     closing:Option<TabClosePlan> = .None
     shelf:ShelfDiscard = ShelfDiscard {}
+    snooze:Option<SnoozeCheck> = .None
 }
 
 priv fn sleep_probe_source() -> str {
@@ -206,7 +207,7 @@ pub fn NativeWindow.sleepable_count(b:NativeWindow) -> u64 needs { Apple } {
 }
 
 pub fn NativeWindow.clear_sleep(mut b:NativeWindow) needs { Apple } {
-    if b.sleep.shelf.trip.away != 0 { cancel_shelf_input(b.window) }
+    if b.sleep.shelf.trip.away != 0 || b.sleep.snooze.is_some() { cancel_shelf_input(b.window) }
     for probe in b.sleep.probes { clear_sleep_probe(probe.observer) }
     b.sleep = SleepSweep {}
     Apple.associate(b.window,Apple.selector(c"arterySleepJobs"),.None,1)
@@ -341,7 +342,7 @@ fn NativeWindow.send_tab_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.Bl
 // or active media stays live.
 pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcome> needs { Apple } {
     let ticket = b.sleep.ticket
-    if ticket == 0 || b.sleep.shelf.trip.away != 0 { return .None }
+    if ticket == 0 || b.sleep.shelf.trip.away != 0 || b.sleep.snooze.is_some() { return .None }
     if !b.running || b.files.closing || associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != b.sleep.selection {
         b.clear_sleep()
         return .None

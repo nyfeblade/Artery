@@ -1,0 +1,170 @@
+namespace artery
+
+pub struct SnoozeSummary {
+    id:u64
+    due:u64
+    title:str
+    detail:str
+    when_label:str
+}
+
+// 64 time, 65 list, 66 selected reminder. Only the selected live target
+// needs an address. Never put saved URLs in menu commands or search terms.
+pub struct SnoozePicker {
+    owner:u64
+    origin:u64
+    space:u64
+    target:u64 = 0
+    address:str = ""
+    title:str = ""
+    choices:Vec<Choice> = []
+    scheduled:Vec<SnoozeSummary> = []
+}
+
+pub struct SnoozeAction {
+    ticket:u64
+    owner:u64
+    origin:u64
+    space:u64
+    id:u64
+    address:str
+    op:str
+    expected:u64 = 0
+    due:u64 = 0
+    delay:u64 = 0
+    time:str = ""
+}
+
+fn Chrome.can_schedule(s:Chrome) -> bool {
+    s.can_use_sessions() && s.session.active != 0 && s.location_space != 0
+}
+
+fn Chrome.offer_snooze(s:Chrome,id:u64) -> bool {
+    if !s.can_schedule() || id == s.split.left || id == s.split.right { return false }
+    let .Some(pos) = s.session.index(id) else { return false }
+    s.session.tabs[pos].can_snooze() && !s.live_tab(id).kept
+}
+
+fn snooze_choice(tab:Tab) -> Choice {
+    Choice { title:"Snooze Tab…",symbol:"clock",command:"snoozeTab",id:tab.id,url:tab.url.clone(),
+        detail:"Bring this tab back later" }
+}
+
+fn snooze_title(tab:Tab) -> str {
+    let label = tab.row_title()
+    if label.contains("://") || label.len() > 512 { visit_host(tab.url) } else { label }
+}
+
+fn Search.is_snooze(q:Search) -> bool { q.scope >= 64 && q.scope <= 66 }
+
+fn snooze_delay(query:str) -> u64 {
+    if query.len() < 2 || query.len() > 7 { return 0 }
+    let unit = match query.byte(query.len()-1) { 109 => 60u64, 104 => 3600u64, 100 => 86400u64, _ => return 0 }
+    let digits = query[0..query.len()-1].trim()
+    for c in digits.chars() { if c < 48 || c > 57 { return 0 } }
+    let n = std.num.parse_u64(digits) ?? 0
+    if n == 0 || n*unit > 90*86400 { 0 } else { n*unit }
+}
+
+fn snooze_clock(query:str) -> bool {
+    if (query.len() != 5 && query.len() != 4) || query.byte(query.len()-3) != 58 { return false }
+    for i in 0..query.len() {
+        if i != query.len()-3 && (query.byte(i) < 48 || query.byte(i) > 57) { return false }
+    }
+    let hours = std.num.parse_u64(query[0..query.len()-3]) ?? 24
+    let minutes = std.num.parse_u64(query[query.len()-2..query.len()]) ?? 60
+    hours < 24 && minutes < 60
+}
+
+priv fn Search.snooze_row(mut q:Search,move item:Choice) {
+    item.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move item)
+}
+
+fn Search.snooze_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    let .Some(data) = q.snooze else { return }
+    q.snooze_ticket = std.sync.next_unique_id()
+    let key = std.text.ascii_lower_str(input)
+    if q.scope == 64 {
+        let delay = snooze_delay(key)
+        if delay != 0 {
+            let n = std.num.parse_u64(key[0..key.len()-1].trim()) ?? 0
+            let unit = if key.ends_with("m") { "minute" } else if key.ends_with("h") { "hour" } else { "day" }
+            let suffix = if n == 1 { "" } else { "s" }
+            q.snooze_row(Choice { command:"delay",title:"In $n $unit$suffix",id:delay,symbol:"timer" })
+        } else if snooze_clock(key) {
+            q.snooze_row(Choice { command:"time",title:"At $key",detail:"Next occurrence · local time",symbol:"clock" })
+        } else {
+            for item in data.choices {
+                if key.is_empty() || std.text.ascii_lower_str(item.title).contains(key) { q.snooze_row(item.clone()) }
+            }
+        }
+    } else if q.scope == 65 {
+        let words = search_key(key).split(" ")
+        for item in data.scheduled {
+            let terms = search_key("${item.title} ${item.detail} ${item.when_label}")
+            let ok = for word in words {
+                if !terms.contains(word) { break false }
+            } else { true }
+            if ok {
+                q.snooze_row(Choice { command:"actions",id:item.id,symbol:"clock",title:item.title.clone(),
+                    detail:item.detail.clone(),hint:item.when_label.clone() })
+            }
+        }
+    } else {
+        if "open now".contains(key) { q.snooze_row(Choice { command:"open",title:"Open Now",symbol:"arrow.up.right" }) }
+        if "return in background".contains(key) { q.snooze_row(Choice { command:"return",title:"Return in Background",symbol:"arrow.uturn.left",detail:"Load when selected" }) }
+        if "change time reschedule".contains(key) { q.snooze_row(Choice { command:"change",title:"Change Time…",symbol:"clock.arrow.circlepath" }) }
+    }
+}
+
+fn Chrome.begin_snooze(mut s:Chrome,move data:SnoozePicker) -> bool {
+    if !s.can_schedule() || s.palette.visible() || data.owner != s.person || data.space != s.location_space ||
+        data.origin != s.session.active || (data.target != 0 && !s.offer_snooze(data.target)) { return false }
+    let scope = if data.target == 0 { 65u64 } else { 64u64 }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope,snooze:.Some(move data) } }
+    s.palette.search.filter("")
+    true
+}
+
+fn Chrome.pick_snooze(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    let .Some(data) = s.palette.search.snooze else { return }
+    if !s.can_schedule() || data.owner != s.person || data.origin != s.session.active || data.space != s.location_space {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if s.palette.count() == 0 { return }
+    let row = s.palette.row(s.palette.cursor())
+    if row.command == "actions" {
+        s.palette.search.snooze_slot = row.id
+        s.palette.descend(66,"")
+        return
+    }
+    if row.command == "change" { s.palette.descend(64,"");return }
+    let ticket = std.sync.next_unique_id()
+    let edit = SnoozeAction { ticket,owner:data.owner,origin:data.origin,space:data.space,id:data.target,
+        op:row.command.clone(),address:data.address.clone() }
+    if data.target == 0 {
+        for item in data.scheduled {
+            if item.id == s.palette.search.snooze_slot { edit.id = item.id;edit.expected = item.due;break }
+        }
+        if edit.expected == 0 { return }
+    }
+    if row.command == "delay" { edit.delay = row.id }
+    else if row.command == "time" { edit.time = s.palette.query.value.trim().clone() }
+    else if row.command == "at" { edit.due = row.id }
+    palette_dismiss(mut s,mut cmds)
+    s.snooze_action = .Some(move edit)
+    s.outbox.push(Request { name:"snoozeAction",id:ticket })
+}
+
+fn Search.snooze_status(q:Search) -> str {
+    let .Some(data) = q.snooze else { return "" }
+    if q.scope == 65 { return "Snoozed Tabs  ·  Return in the background" }
+    if data.target != 0 { return "Snooze  ·  ${data.title}" }
+    for item in data.scheduled { if item.id == q.snooze_slot { return item.title.clone() } }
+    ""
+}

@@ -1,0 +1,129 @@
+namespace artery
+
+fn wall_seconds() -> u64 needs { Apple } { Apple.clock(0)/1000000000 }
+
+// NSCalendar works in the current time zone. Adding a day and then setting
+// the clock handles 23- and 25-hour days. Skip to the next valid minute in
+// a spring gap. An explicit clock time may roll forward to tomorrow.
+fn local_deadline(now:u64,days:u64,hour:u64,minute:u64) -> u64 needs { Apple } {
+    if hour > 23 || minute > 59 || days > 7 { return 0 }
+    let cal = Apple.local_calendar(Apple.calendar_class())
+    let date = Apple.at_time(Apple.date_class(),now.to_f64())
+    let .Some(day) = Apple.plus_days(cal,16,days.to_i64(),date,0) else { return 0 }
+    let .Some(out) = Apple.at_hour(cal,hour.to_i64(),minute.to_i64(),0,day,1024) else { return 0 }
+    Apple.unix_time(out).to_u64()
+}
+
+fn snooze_times(now:u64) -> Vec<Choice> needs { Apple } {
+    let list:Vec<Choice> = [
+        Choice { command:"delay",title:"In 15 minutes",symbol:"timer",id:900 },
+        Choice { command:"delay",title:"In an hour",symbol:"clock",id:3600 }
+    ]
+    let evening = local_deadline(now,0,18,0)
+    if evening > now {
+        list.push(Choice { command:"at",title:"This evening",symbol:"sunset",hint:download_date(evening),id:evening })
+    }
+    let morning = local_deadline(now,1,9,0)
+    if morning > now {
+        list.push(Choice { command:"at",title:"Tomorrow morning",symbol:"sunrise",hint:download_date(morning),id:morning })
+    }
+    let date = Apple.at_time(Apple.date_class(),now.to_f64())
+    let weekday = Apple.day_part(Apple.local_calendar(Apple.calendar_class()),512,date).to_u64()
+    let days = (8-weekday)%7+1
+    let monday = local_deadline(now,days,9,0)
+    if days > 1 && monday > now {
+        list.push(Choice { command:"at",title:"Next Monday",symbol:"calendar",hint:download_date(monday),id:monday })
+    }
+    move list
+}
+
+fn SnoozeAction.deadline(r:SnoozeAction,now:u64) -> u64 needs { Apple } {
+    if r.op == "delay" && r.delay >= 60 && r.delay <= 90*86400 { return now+r.delay }
+    if r.op == "at" && r.due > now && r.due <= now+8*86400 { return r.due }
+    if r.op == "time" && snooze_clock(r.time) {
+        let parts = r.time.split(":")
+        let hour = std.num.parse_u64(parts[0]) ?? 24
+        let minute = std.num.parse_u64(parts[1]) ?? 60
+        let today = local_deadline(now,0,hour,minute)
+        if today > now { return today }
+        return local_deadline(now,1,hour,minute)
+    }
+    0
+}
+
+fn NativeWindow.prepare_snooze(b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if !b.library_ready() { return false }
+    let payload = std.hot.with_box<Window,Option<SnoozePicker>>(b.handle) { w =>
+        if w.session.active != b.active { return .None }
+        let data = SnoozePicker { owner:b.person,origin:b.active,space:w.space_id }
+        if r.name == "snoozeTab" {
+            let id = if r.id == 0 { b.active } else { r.id }
+            let .Some(i) = w.session.index(id) else { return .None }
+            let tab = w.session.tabs[i]
+            if (r.id != 0 && r.value != tab.url) || !w.snooze_target(id,tab.url) { return .None }
+            data.target = id
+            data.address = tab.url.clone()
+            data.title = snooze_title(tab)
+        } else {
+            let spaces = w.space_summaries()
+            for row in w.snoozed {
+                let name = for group in spaces { if group.id == row.space { break group.name.clone() } } else { "" }
+                let site = visit_host(row.tab.url)
+                let title = snooze_title(row.tab)
+                data.scheduled.push(SnoozeSummary { id:row.tab.id,due:row.due,
+                    title,detail:"$name · $site",when_label:download_date(row.due) })
+            }
+        }
+        .Some(move data)
+    }
+    let .Some(data) = payload else { return false }
+    data.choices = snooze_times(wall_seconds())
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ready = d.state.begin_snooze(move data)
+    if ready {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ready
+}
+
+fn NativeWindow.run_snooze(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    if !b.library_ready() || ticket == 0 || Apple.sheet(b.window).is_some() { return }
+    let .Some(r) = std.hot.with_box_mut<Desktop,Option<SnoozeAction>>(b.slot) { mut d =>
+        let .Some(edit) = d.state.snooze_action else { return .None }
+        if ticket != edit.ticket { return .None }
+        let ok = !d.state.palette.visible() && d.state.can_schedule() && edit.owner == d.state.person &&
+            edit.origin == d.state.session.active && edit.space == d.state.location_space
+        let change = std.mem.replace(mut d.state.snooze_action,.None)
+        if ok { move change } else { .None }
+    } else { return }
+    if r.owner != b.person || r.origin != b.active { return }
+    let now = wall_seconds()
+    let due = r.deadline(now)
+    if r.expected != 0 {
+        let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+            if w.space_id != r.space || w.session.active != r.origin { return false }
+            if r.op == "open" || r.op == "return" {
+                let target = for row in w.snoozed { if row.tab.id == r.id { break row.space } } else { return false }
+                if !w.return_snooze(r.id,r.expected) { return false }
+                if r.op == "open" {
+                    if target != w.space_id { let _ = w.switch_space(target) }
+                    let _ = w.session.select(r.id)
+                }
+                return true
+            }
+            due > now && w.reschedule(r.id,r.expected,due)
+        }
+        if !changed { b.notify("Reminder changed · Choose again");return }
+        if r.op == "open" { b.activate_workspace(b.frame());b.present() }
+        else if r.op == "return" { b.notify("Returned to workspace") }
+        else { b.notify("Rescheduled · ${download_date(due)}") }
+        b.dirty = true
+        return
+    }
+    if due <= now { b.notify("Choose a future time");return }
+    let probe = b.start_snooze(SnoozeCheck { id:r.id,active:r.origin,space:r.space,owner:r.owner,
+        address:r.address.clone(),due },Apple.clock(8))
+    if probe != 0 { b.send_tab_checks(probe) }
+}

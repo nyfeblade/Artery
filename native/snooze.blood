@@ -1,0 +1,113 @@
+namespace artery
+
+// Only one release check can run at a time. Reuse the existing guarded
+// WebKit world, focus/input invalidation and bounded in-memory sleep store.
+pub struct SnoozeCheck {
+    id:u64
+    active:u64
+    space:u64
+    owner:u64
+    address:str
+    due:u64
+    focus:u64 = 0
+    route:u64 = 0
+}
+
+priv fn NativeWindow.snooze_ready(b:NativeWindow,r:SnoozeCheck) -> bool needs { Apple } {
+    if !b.library_ready() || b.person != r.owner || b.active != r.active || b.quote.ticket != 0 ||
+        b.find_owner != 0 || b.has_commands() || r.due <= wall_seconds() || Apple.sheet(b.window).is_some() { return false }
+    std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.space_id == r.space && w.session.active == r.active && w.snooze_target(r.id,r.address)
+    }
+}
+
+priv fn NativeWindow.snooze_eligible(b:NativeWindow,i:u64) -> bool needs { Apple } {
+    let candidate = b.sleep_candidate(i,b.guarded_tabs())
+    // Explicit single-tab gestures may include the selected page.
+    candidate.active = false
+    can_sleep_tab(candidate,false)
+}
+
+fn NativeWindow.start_snooze(mut b:NativeWindow,move r:SnoozeCheck,now:u64) -> u64 needs { Apple } {
+    if b.sleep.ticket != 0 || !b.snooze_ready(r) {
+        b.notify("Tab changed · Kept open")
+        return 0
+    }
+    let .Some(i) = b.index(r.id) else {
+        if !b.live_tab_ids().contains(r.id) { b.finish_snooze(r) }
+        return 0
+    }
+    let page = b.pages[i]
+    let probe = page.tab_probe()
+    if page.address != r.address || !b.snooze_eligible(i) || probe.revision == 0 || !probe.matches_view(page) {
+        b.notify("This tab needs to stay open")
+        return 0
+    }
+    r.focus = window_focus_epoch(b.window)
+    r.route = track_page_route(page.observer)
+    let ticket = b.begin_tab_checks(now,[move probe],.None,ShelfDiscard {})
+    b.sleep.snooze = .Some(move r)
+    set_associated_number(b.window,Apple.selector(c"arteryShelfDiscard"),ticket)
+    ticket
+}
+
+priv fn NativeWindow.finish_snooze(mut b:NativeWindow,r:SnoozeCheck) needs { Apple } {
+    let active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        if w.space_id != r.space || w.session.active != r.active || !w.snooze(r.id,r.address,r.due) { 0 }
+        else { w.session.active }
+    }
+    if active == 0 { b.notify("Tab changed · Kept open");return }
+    b.retire_views([r.id])
+    if active != b.active { b.active = active;b.resume_page() }
+    b.dirty = true
+    b.notify("Snoozed · ${download_date(r.due)}")
+}
+
+fn NativeWindow.poll_snooze(mut b:NativeWindow,now:u64,foreground:bool) needs { Apple } {
+    let .Some(r) = b.sleep.snooze else { return }
+    let ticket = b.sleep.ticket
+    if !foreground || ticket == 0 || ticket != associated_number(b.window,Apple.selector(c"arteryShelfDiscard")) ||
+        b.sleep.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) ||
+        r.focus != window_focus_epoch(b.window) || !b.snooze_ready(r) {
+        b.clear_sleep()
+        return
+    }
+    let probe = b.sleep.probes[0]
+    let observer = probe.observer
+    if now >= b.sleep.deadline { b.clear_sleep();b.notify("Check timed out · Kept tab open");return }
+    if associated_number(observer,Apple.selector(c"arterySleepDone")) != ticket { return }
+    let code = associated_number(observer,Apple.selector(c"arterySleepResult"))
+    let offset = associated_number(observer,Apple.selector(c"arterySleepScroll"))
+    let .Some(i) = b.index(r.id) else { b.clear_sleep();return }
+    let valid = page_route(observer) == r.route && probe.matches_view(b.pages[i]) && b.snooze_eligible(i)
+    let confirmed = std.mem.replace(mut b.sleep.snooze,.None)
+    cancel_shelf_input(b.window)
+    b.clear_sleep()
+    if code != 1 || !valid {
+        if code == 2 || code == 4 { b.notify("Unsaved edits · Kept tab open") }
+        else if code == 3 { b.notify("Playing media · Kept tab open") }
+        else { b.notify("Couldn’t check page · Kept tab open") }
+        return
+    }
+    let held = b.held_restores()
+    if !b.dormant.save(b.pages[i],held,offset) { b.notify("Couldn’t save page state · Kept open");return }
+    if confirmed is .Some(edit) { b.finish_snooze(edit) }
+}
+
+// The app's regular event loop already wakes at least once per second.
+// Check the queue head only. Timers never activate a workspace or a page.
+fn NativeWindow.return_due(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.temporary || b.little_only || b.recovery != 0 || !b.running || b.files.closing ||
+        b.person == 0 || now < b.snooze_check { return }
+    b.snooze_check = now+1000000000
+    let first = std.hot.with_box<Window,u64>(b.handle) { w => w.next_snooze() }
+    if first == 0 { return }
+    let time = wall_seconds()
+    if time < first { return }
+    let count = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.wake_due(time) }
+    if count == 0 { return }
+    b.dirty = true
+    if !b.covered && b.prompt.ticket == 0 {
+        b.notify(if count == 1 { "Snoozed tab returned" } else { "$count snoozed tabs returned" })
+    }
+}

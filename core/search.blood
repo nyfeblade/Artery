@@ -35,6 +35,7 @@ pub fn scope_name(scope: u64) -> str {
         49 => "Rename", 50 => "Note", 51 => "Delete Notebook", 52 => "Read",
         53 => "Workspaces", 54 => "Move Tab", 55 => "New Workspace",
         56 => "Edit Workspace", 57 => "New Workspace", 58 => "Library",
+        64 => "Snooze", 65 => "Snoozed Tabs", 66 => "Snoozed Tab",
         59 => "Quick Links", 60 => "Quick Link", 61 => "Rename", 62 => "New Tab",
         3 => "History",
         4 => "Commands",
@@ -79,6 +80,9 @@ pub struct Search {
     library:LibrarySearch = LibrarySearch {}
     spaces:SpacePicker = SpacePicker {}
     can_send:bool = false
+    snooze:Option<SnoozePicker> = .None
+    snooze_slot:u64 = 0
+    snooze_ticket:u64 = 0
     sessions:SessionPicker = SessionPicker {}
     keyboard:KeyEditor = KeyEditor {}
     reading:ReadingPicker = ReadingPicker {}
@@ -245,6 +249,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.is_snooze() { search.snooze_rows(input);return }
     if search.is_quick() { search.quick_rows(input);return }
     if search.scope == 58 { search.filter_library(input);return }
     if search.space_picker() { search.space_rows(input);return }
@@ -650,6 +655,13 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if s.recovery != 0 {
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
+    }
+    if s.can_schedule() {
+        if s.offer_snooze(s.session.active) && s.session.index(s.session.active) is .Some(pos) {
+            search.command(snooze_choice(s.session.tabs[pos]),"snooze tab set aside later remind timer")
+        }
+        search.command(Choice { title:"Snoozed Tabs",symbol:"clock",command:"snoozedTabs",
+            detail:"Open early or change a return time" },"snoozed tabs later scheduled reminders reschedule")
     }
     if search.closed_enabled {
         search.command(Choice { title:"Recently Closed Tabs",command:"showClosed",symbol:"clock.arrow.circlepath",detail:"Find a closed tab in any workspace" },"restore closed tabs search recently closed")

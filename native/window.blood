@@ -62,6 +62,7 @@ pub struct NativeWindow {
     split:TabSplit = TabSplit {}
     quote:QuoteRead = QuoteRead {}
     sleep:SleepSweep = SleepSweep {}
+    snooze_check:u64 = 0
     dormant:SleepStore = SleepStore {}
     reader:ReaderRequest = ReaderRequest {}
     side:SidebarEdge = SidebarEdge {}
@@ -406,6 +407,8 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     if b.ads.ticket != 0 { b.poll_ads() }
     if b.sleep.ticket != 0 && b.sleep.shelf.trip.away == 0 { let _ = b.poll_sleep(Apple.clock(8)) }
     if b.reader.ticket != 0 { let _ = b.poll_reader(Apple.clock(8)) }
+    if b.sleep.snooze.is_some() { b.poll_snooze(Apple.clock(8),foreground_window(b.window)) }
+    b.return_due(Apple.clock(8))
     b.expire_views()
     b.receive_pages()
     b.receive_files()

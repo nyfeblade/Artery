@@ -292,6 +292,14 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
     let .Some(next) = w.parked_spaces.try_remove(pos) else { return [] }
     w.space_options.set(w.space_id,SpaceStyle {})
     w.drop_space_records(w.space_id)
+    // Keep the reminders after their workspace closes. A folder from the
+    // old workspace must not merge into an unrelated one with the same name.
+    for i in 0..w.snoozed.len() {
+        if w.snoozed[i].space != w.space_id { continue }
+        w.snoozed[i].space = next.id
+        w.snoozed[i].tab.tab_folder = ""
+        w.snoozed[i].tab.folded = false
+    }
     w.space_id = next.id
     w.space_name = move next.name
     w.session = move next.session
@@ -433,6 +441,7 @@ pub fn valid_saved_spaces(active: Session, space_name: str, active_domains: Vec<
 pub fn Window.restore_space_order(mut w:Window,space_name:str,active_domains:Vec<str>,spaces:Vec<SavedSpace>,clear_pairs:bool,preferred:u64) {
     w.parked_spaces.clear()
     w.closed.clear()
+    w.snoozed.clear()
     // Earlier archives did not store the active ID. Fill a gap without
     // changing a parked ID or creating an alias for a different workspace.
     let used = Set.new<u64>()

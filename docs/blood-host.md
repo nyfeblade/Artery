@@ -1,4 +1,4 @@
-# Artery Blood 0.140.0 for macOS
+# Artery Blood 0.141.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 60 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 62 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -395,6 +395,18 @@ Click **Main** above the pins, choose **Browse → Workspaces…** or press **Co
 - **Undo** — Use **⌥⌘Z** in the original workspace to rewind the move. A workspace created for the move stays available. A moved pin keeps its home address. Moving a single tab takes it out of its folder, split or Side Trip.
 
 To close a workspace, use **⌘K → Close Workspace**. Private windows have no chooser. A sign-in callback cannot be moved with it.
+
+## Snooze tabs
+
+Keep a tab out of the way until you need it. Right-click a regular tab and choose **Snooze Tab…**. For the current tab, use **Browse** or **⌘K**. Pick a time, enter a duration such as **30m**, **2h** or **3d**, or type a local time such as **17:30**. Press Return. A clock time means the next occurrence. Durations count elapsed time, up to 90 days.
+
+- **Find a tab** in **Library → Snoozed Tabs** or ⌘K. Search by title, site or workspace. Select a result to **Open Now**, **Return in Background** or **Change Time**. You can assign keys to both commands in Settings → Shortcuts.
+- **Keep working** when a tab comes back. Artery puts it in its workspace without switching pages or loading the site. Select it to load it. If you quit, overdue tabs return when you next open that profile. There is no background helper or system alert. If you close its workspace, the tab moves to the successor workspace.
+- **Save edits first.** Artery checks active pages and leaves them open when it detects edits, playing media, a call or an unfinished load. An interrupted or inconclusive check also leaves the page open. Pinned tabs, split pairs, protected sign-ins, tabs marked Keep Tab Live and private windows are excluded.
+
+Each regular profile holds up to 64 snoozed tabs. Like an open tab, a snoozed tab saves its address, including the query, in the session. Clearing browsing history leaves it there. The profile also keeps the tab name, folder, workspace and return time. Back and forward state and scroll position can survive in the in-memory cache. They do not survive quitting. Reopening an address may show different content. Save any work on the site before leaving it.
+
+[Choose a time](results/blood-host/0.141/snooze-times.png) · [Type a duration](results/blood-host/0.141/snooze-short.png) · [Find a tab](results/blood-host/0.141/snooze-list.png) · [Open or reschedule](results/blood-host/0.141/snooze-actions.png)
 
 ## Sidebar
 
@@ -2753,3 +2765,11 @@ Artery Blood 0.140.0 (build 125) adds a [resizable sidebar and icons-only layout
 Both [core runners](results/blood-host/0.140/core.log) passed 418 tests each, including six pins and 100 tabs at five widths, legacy preference loading and keyboard commands. All 17 helper tests passed. The public C interface matched the fixture. The compiler reported two existing large-copy advisories in login code. The [standalone executable](results/blood-host/0.140/linkage.txt) links to system WebKit.
 
 The [662 offscreen checks](results/blood-host/0.140/detached.log) include repeated page loads. Simulated divider events resized both live WebKit panes in step with the Blood headers and saved one revision on release. The checks also covered canceling on focus loss, ignoring a reset behind an overlay, accessibility increments, resetting the width and restoring the profile. The same-process File Shelf test passed with sandbox extension warnings. Physical dragging, cross-app transfers, keyboard focus and VoiceOver remain unverified. No foreground window opened.
+
+## 0.141 verification
+
+Artery Blood 0.141.0 (build 126) adds [Snooze Tab](#snooze-tabs). The [start page](results/blood-host/0.141/sidebar-start.png) shows seven sample tabs after snoozing one of eight. Blood UI rendered these examples offscreen without macOS window controls.
+
+Both [core runners](results/blood-host/0.141/core.log) passed 422 tests each. All 17 helper tests passed and the public C interface matched the fixture. The [executable](results/blood-host/0.141/linkage.txt) links to system WebKit. Two existing large-copy advisories remain in login code.
+
+The [670 windowless checks](results/blood-host/0.141/detached.log) include repeated page loads. A synthetic profile kept a timer across restart. The picker accepted an early return and a changed time and rejected a stale request. Local WebKit pages with edits or playing media stayed open. The clean tab returned without another request or a focus change. These tests drove the picker and live page checks separately. Real menu clicks, system sleep, focus and VoiceOver remain unverified. The same-process File Shelf check passed with sandbox extension warnings. No foreground windows opened.

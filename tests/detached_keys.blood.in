@@ -689,6 +689,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
     check_overview_keys(app,cls,menu)
     check_sidebar_wheel(cls)
+    check_snooze(app,loop_ref,base,cls)
     check_workspace_keys(app,cls,menu)
     check_library_keys(app,cls,menu)
     let search = keyboard_model(cls,100)
@@ -2031,4 +2032,128 @@ priv fn check_sidebar_edge(mut b:NativeWindow) needs { Apple,ui.WindowHost,objc.
     b.side.dispose()
     b.side = SidebarEdge {}
     std.sys.Stdio.eprintln("PASS sidebar restored width after focus loss, ignored a covered reset, and accepted icon toggle, AX steps and reset")
+}
+
+// Use the real Blood picker and request queue on a headless scene.
+priv fn snooze_request(b:NativeWindow,r:Request,terms:Vec<str>) -> u64 needs { Apple,ui.WindowHost } {
+    project_spaces_test(b)
+    assert b.prepare_snooze(r)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    assert d.scene.eph.focus == palette_id()
+    for text in terms {
+        d.scene.input_with(mut d.state,.Commit { text:text.clone() },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.count() > 0
+        d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods {} },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    }
+    let requests = std.mem.replace(mut d.state.outbox,[])
+    assert requests.len() == 2 && requests[0].name == "restoreFocus" && requests[1].name == "snoozeAction"
+    std.hot.box_put(b.slot,move d)
+    requests[1].id
+}
+
+priv fn check_snooze(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,5)
+    assert !b.prepare_snooze(Request { name:"snoozedTabs" })
+    b.temporary = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    let now = wall_seconds()
+    let choices = snooze_times(now)
+    assert choices.len() >= 3 && choices[1].id == 3600
+    let tomorrow = local_deadline(now,1,9,0)
+    let morning = Apple.at_time(Apple.date_class(),tomorrow.to_f64())
+    assert tomorrow > now && Apple.day_part(Apple.local_calendar(Apple.calendar_class()),32,morning) == 9
+    let first = snooze_request(b,Request { name:"snoozeTab",id:4,value:"https://notes.test/live/4" },["15m"])
+    b.run_snooze(first)
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.snoozed.len() == 1 && w.next_snooze() >= now+900 && w.session.index(4).is_none()
+    }
+    let later = snooze_request(b,Request { name:"snoozedTabs" },["notes.test","change","2h"])
+    b.run_snooze(first)
+    b.run_snooze(later)
+    assert (std.hot.with_box<Window,u64>(b.handle) { w => w.next_snooze() }) >= now+7200
+    let early = snooze_request(b,Request { name:"snoozedTabs" },["main","background"])
+    b.run_snooze(early)
+    assert b.pages.is_empty() && b.active == 5 && std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.snoozed.is_empty() && w.session.index(4).is_some()
+    }
+    std.sys.Stdio.eprintln("PASS Snooze rejected private mode, scheduled from the tab menu, searched by site, rescheduled, rejected a stale ticket and returned early without loading")
+
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let stages = ["sleep-dirty","sleep-media","sleep-clean"]
+    for i in 0..3 {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:i+1,view,observer,committed:true }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,view,base,stages[i])
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+    }
+    // Exercise the visible-tab exception against an unmounted NSView.
+    // A blank neighbor ensures switching away cannot start a new request.
+    let owner = b.root
+    b.root = Apple.make(Apple.view_class())
+    Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1000.0,h:600.0 })
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        let .Some(at) = w.session.index(5) else { assert false;return }
+        w.session.tabs[at] = Tab { id:5 }
+    }
+    let clean = SnoozeCheck { owner:b.person,active:5,id:3,space:1,address:b.pages[2].address.clone(),due:now+900 }
+    b.pages[2].capture.devices = 1
+    assert b.start_snooze(clean.clone(),Apple.clock(8)) == 0
+    b.pages[2].capture.devices = 0
+    b.pages[2].live.kept = true
+    assert b.start_snooze(clean.clone(),Apple.clock(8)) == 0
+    b.pages[2].live.kept = false
+    assert b.start_snooze(move clean,Apple.clock(8)) != 0
+    b.poll_snooze(b.sleep.deadline,true)
+    assert b.index(3).is_some() && b.sleep.ticket == 0
+    std.sys.Stdio.eprintln("PASS Snooze refused capture and Keep Tab Live and kept a page after a timed-out check")
+    for step in 0..5 {
+        let i = std.num.min(2u64,step)
+        if step == 4 {
+            b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(3) }
+            b.present()
+            assert b.active == 3 && Apple.parent(b.pages[2].view).is_some()
+        }
+        let r = SnoozeCheck { owner:b.person,active:b.active,id:i+1,space:1,address:b.pages[i].address.clone(),due:now+900 }
+        let ticket = b.start_snooze(move r,Apple.clock(8))
+        assert ticket != 0
+        let observer = b.sleep.probes[0].observer
+        send_detached_checks(b,ticket)
+        while associated_number(observer,Apple.selector(c"arterySleepDone")) != ticket {
+            assert Apple.clock(8) < b.sleep.deadline
+            tick(loop_ref,app)
+        }
+        if step == 2 {
+            cancel_shelf_input(b.window)
+            b.poll_snooze(Apple.clock(8),true)
+            assert b.index(3).is_some() && b.sleep.ticket == 0
+        } else if step == 3 {
+            b.poll_snooze(Apple.clock(8),false)
+            assert b.index(3).is_some() && b.sleep.ticket == 0
+        } else {
+            b.poll_snooze(Apple.clock(8),true)
+            if i == 0 { assert b.notice.contains("Unsaved edits") }
+            if i == 1 { assert b.notice.contains("Playing media") }
+        }
+    }
+    assert b.active == 5 && b.index(1).is_some() && b.index(2).is_some() && b.index(3).is_none()
+    assert b.dormant.rows.len() == 1 && b.dormant.rows[0].id == 3
+    std.sys.Stdio.eprintln("PASS Snooze kept edited and playing WebKit pages open, ignored interrupted and unfocused checks and retained the clean page state in memory")
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w => assert w.reschedule(3,now+900,now-1) }
+    b.return_due(Apple.clock(8))
+    assert b.active == 5 && b.pages.len() == 2 && std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.index(3).is_some() && w.session.active == 5 && w.next_snooze() == 0
+    }
+    std.sys.Stdio.eprintln("PASS due tab returned to its workspace without a view, focus change or another request")
+    Apple.release(b.root)
+    b.root = owner
+    close_keyboard(move b)
 }

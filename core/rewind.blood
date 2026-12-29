@@ -219,6 +219,13 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
         w.session.tabs.push(move tab)
     }
     for pin in move extra_pins { w.session.tabs.push(move pin) }
+    // A rewind can bring a scheduled tab back early. Consume its deadline
+    // with the same ID so the timer cannot insert a second copy.
+    let scheduled = w.snoozed.len()
+    while scheduled > 0 {
+        scheduled -= 1
+        if restored.contains(w.snoozed[scheduled].tab.id) { let _ = w.snoozed.try_remove(scheduled) }
+    }
     w.forget_restored(restored)
     w.trips = move snap.trips
     w.shelves = move snap.shelves

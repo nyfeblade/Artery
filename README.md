@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.140.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.141.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -23,6 +23,8 @@ Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a s
 Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 
 Drag the sidebar’s right edge to fit longer titles. Pull farther left for [icons only](docs/results/blood-host/0.140/sidebar-hover.png). Click the sidebar icon at the bottom to restore your width. Double-click the edge to reset it.
+
+Want a tab back after lunch? Right-click it and choose [Snooze Tab](docs/blood-host.md#snooze-tabs). Type **2h** and press Return. It comes back to its workspace without interrupting you. Use **⌘K → Snoozed Tabs** to change the time or open it early.
 
 Right-click **New tab** or open **Settings → Sidebar** to [choose shortcuts and tab spacing](docs/blood-host.md#sidebar). Hover over a pin to see its name and site. Use **⌘K → Show File Shelf** for a temporary [place for files](docs/blood-host.md#file-shelf) below the page.
 
@@ -219,7 +221,7 @@ Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Fi
 
 Find a playing tab across workspaces with **⌘K → [Media Center](docs/blood-host.md#media-center)**. Choose **Solo** to keep one tab playing. Choose **Resume group** to bring the others back. A tab you suspended by itself stays suspended.
 
-[Customize 60 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
+[Customize 62 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
 
 In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 

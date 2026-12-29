@@ -78,6 +78,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 64 { "Choose a time or type 30m, 2h or 17:30" }
+        else if p.search.scope == 65 { "Find a snoozed tab, site or workspace" }
+        else if p.search.scope == 66 { "Filter actions" }
         else if p.search.scope == 59 { "Find a site or enter an https:// address" }
         else if p.search.scope == 60 { "Filter actions" }
         else if p.search.scope == 61 || p.search.scope == 62 { "Name your Quick Link" }
@@ -159,7 +162,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.is_quick() {
+        if p.search.is_snooze() {
+            v.text_box("status",p.search.snooze_status(),.Fill,.Fixed(17.0),muted)
+        } else if p.search.is_quick() {
             let n = p.search.quick.links.items.len()
             let label = if p.search.scope == 59 { "$n of 8  ·  New Tab" }
                 else if p.search.scope == 60 { "Quick Link actions" } else { "Use a short name up to 64 bytes" }
@@ -295,7 +300,12 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if p.search.is_quick() {
+            let verb = if p.search.is_snooze() {
+                    match selected.command {
+                        "actions" => "Manage", "open" => "Open", "return" => "Return", "change" => "Choose",
+                        _ => if p.search.snooze_slot != 0 { "Reschedule" } else { "Snooze" }
+                    }
+                } else if p.search.is_quick() {
                     match selected.command {
                         "actions" => "Manage", "open" => "Open", "start" => "Name", "add" => "Add",
                         "queue" => "Queue", "remove" => "Remove", "toggle" => "Change",
@@ -427,6 +437,9 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope == 64 { "Try 30m, 2h, 3d or a local time like 17:30" }
+                        else if p.search.scope == 65 && p.query.value.is_empty() { "Right-click a tab and choose Snooze Tab" }
+                        else if p.search.scope == 65 { "No matching snoozed tabs" }
                         else if p.search.scope == 59 && p.search.quick.links.items.len() >= 8 { "Remove a Quick Link to make room" }
                         else if p.search.scope == 59 { "Enter a full website address or choose Add to New Tab on a page" }
                         else if p.search.scope == 61 || p.search.scope == 62 { "Choose a short, different name" }
