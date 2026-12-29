@@ -1,0 +1,213 @@
+namespace artery
+
+pub struct NotebookPicker {
+    shelf:NotebookShelf = NotebookShelf {}
+    terms:Vec<str> = []
+    person:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    book:u64 = 0
+    card:u64 = 0
+    undo_name:str = ""
+    undo_book:u64 = 0
+    // A destination request is bound to the original quote, saved page
+    // or live document by the host. Only its clean label appears here.
+    collecting:str = ""
+    feedback:str = ""
+    pending:Option<NotebookAction> = .None
+    ticket:u64 = 0
+}
+
+fn Chrome.can_notebook(s:Chrome) -> bool {
+    s.notebook_revision != 0 && s.person != 0 && !s.private_mode && !s.sign_in &&
+        !s.little && s.recovery == 0 && s.session.active != 0
+}
+
+fn Chrome.can_collect_page(s:Chrome) -> bool {
+    s.can_notebook() && s.page && !s.loading && reading_url(s.url)
+}
+
+fn ResearchCard.matches_text(card:ResearchCard,key:str) -> bool {
+    key.is_empty() || search_key(card.note).contains(key) || search_key(card.title).contains(key) ||
+        search_key(card.url).contains(key) || search_key(card.passage).contains(key)
+}
+
+fn Window.notebook_picker(w:Window,person:u64,label:str) -> NotebookPicker {
+    let state = w.notebooks
+    let picker = NotebookPicker { shelf:state.shelf.clone(),person,origin:w.session.active,space:w.space_id,
+        revision:state.revision,collecting:label.clone() }
+    if state.undo is .Some(record) {
+        picker.undo_name = record.previous.name.clone()
+        if !record.deleted { picker.undo_book = record.book }
+    }
+    for book in picker.shelf.books { picker.terms.push(search_key(book.name)) }
+    move picker
+}
+
+fn Chrome.begin_notebooks(mut s:Chrome,move picker:NotebookPicker) -> bool {
+    if !s.can_notebook() || picker.person != s.person || picker.revision == 0 ||
+        picker.space != s.location_space || picker.origin != s.session.active { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:45,notebooks:move picker } }
+    s.palette.search.filter("")
+    true
+}
+
+fn Search.is_notebook(q:Search) -> bool { q.scope >= 45 && q.scope <= 52 }
+
+priv fn Search.book_row(mut q:Search,needle:str,move item:Choice) {
+    if !needle.is_empty() && !search_key(item.title).contains(needle) { return }
+    item.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move item)
+}
+
+priv fn Search.notebook_list(mut q:Search,input:str) {
+    let key = search_key(input)
+    let collecting = !q.notebooks.collecting.is_empty()
+    let n = q.notebooks.shelf.books.len()
+    for k in 0..n {
+        let i = n-k-1
+        let book = q.notebooks.shelf.books[i]
+        let amount = book.cards.len()
+        let detail = if amount == 0 { "Empty" } else if amount == 1 { "1 item" } else { "$amount items" }
+        if !key.is_empty() && !q.notebooks.terms[i].contains(key) {
+            let found = for card in book.cards {
+                if card.matches_text(key) { break true }
+            } else { false }
+            if !found { continue }
+            detail.push(" · Matching text")
+        }
+        let title = book.name.clone()
+        q.book_row("",Choice { command:if collecting { "collectNotebook" } else { "openNotebook" },title:move title,symbol:"books.vertical",
+            detail:move detail,hint:if collecting { "Add" } else { "" },id:i+1 })
+    }
+    if n < 32 {
+        if input.is_empty() {
+            q.book_row("",Choice { command:"newNotebook",title:"New Notebook…",symbol:"plus",
+            detail:if collecting { "Create a notebook for this source" } else { "Keep notes and sources together" } })
+        } else if q.notebooks.shelf.available(input,0) {
+            q.book_row("",Choice { command:"createNotebook",title:"Create “$input”",symbol:"plus" })
+        }
+    }
+    if !collecting && !q.notebooks.undo_name.is_empty() { q.book_row(key,Choice { command:"undoNotebook",title:"Undo Last Notebook Change",symbol:"arrow.uturn.backward",detail:q.notebooks.undo_name.clone() }) }
+}
+
+priv fn Search.notebook_contents(mut q:Search,book:Notebook,input:str) {
+    let key = search_key(input)
+    let n = book.cards.len()
+    for i in 0..n {
+        let card = book.cards[i]
+        if !card.matches_text(key) { continue }
+        let pos = i+1
+        let quote = !card.passage.is_empty()
+        let name = if quote { "“${card.passage}”" } else if !card.url.is_empty() { card.title.clone() } else { card.note.clone() }
+        let detail = if card.url.is_empty() { "Note" } else { search_detail(card.url) }
+        if !card.url.is_empty() && !card.note.is_empty() { detail.push(" · ");detail.push(card.note) }
+        q.book_row("",Choice { command:"viewCard",title:move name,symbol:if quote { "text.quote" } else if card.url.is_empty() { "note.text" } else { "link" },
+            detail:move detail,hint:"$pos",id:pos })
+    }
+    if n > 0 {
+        q.book_row(key,Choice { command:"copyOutline",title:"Copy Markdown Outline",symbol:"doc.on.doc",
+            detail:"With all notes and sources",hint:"⌘↵" })
+        q.book_row(key,Choice { command:"viewOutline",title:"Read Outline",symbol:"text.alignleft",
+            detail:"Read all passages offline" })
+    }
+    if n < 128 { q.book_row(key,Choice { command:"addCard",title:"Add Note…",symbol:"square.and.pencil" }) }
+    q.book_row(key,Choice { command:"nameNotebook",title:"Rename Notebook…",symbol:"pencil" })
+    if q.notebooks.undo_book == q.notebooks.book { q.book_row(key,Choice { command:"undoNotebook",title:"Undo Last Notebook Change",symbol:"arrow.uturn.backward",detail:q.notebooks.undo_name.clone() }) }
+    q.book_row(key,Choice { command:"confirmNotebook",title:"Delete Notebook…",symbol:"trash" })
+}
+
+priv fn Search.card_actions(mut q:Search,book:Notebook,index:u64,input:str) {
+    let key = search_key(input)
+    let card = book.cards[index]
+    q.book_row(key,Choice { command:"readCard",title:"Read Item",symbol:"text.alignleft",
+            detail:"Read the full text offline" })
+    q.book_row(key,Choice { command:"editCard",title:if card.note.is_empty() { "Add Annotation…" } else { "Edit Note…" },symbol:"square.and.pencil",
+            detail:card.note.clone() })
+    if !card.url.is_empty() { q.book_row(key,Choice { command:"openCard",title:"Open Source in New Tab",symbol:"arrow.up.right.square",
+            detail:card.url.clone() }) }
+    q.book_row(key,Choice { command:"copyCard",title:"Copy Item as Markdown",symbol:"doc.on.doc",
+            detail:if card.url.is_empty() { "Note" } else { "With source" } })
+    if index > 0 { q.book_row(key,Choice { command:"cardUp",title:"Move Up",symbol:"arrow.up",
+            hint:"⌥↑" }) }
+    if index+1 < book.cards.len() { q.book_row(key,Choice { command:"cardDown",title:"Move Down",symbol:"arrow.down",
+            hint:"⌥↓" }) }
+    q.book_row(key,Choice { command:"removeCard",title:"Remove Item",symbol:"minus.circle",
+            detail:"Undo available until the next change" })
+}
+
+priv fn Search.outline_lines(mut q:Search,text:str,symbol:str,op:str) {
+    let lines = passage_lines(text)
+    let i = 0u64
+    while i < lines.len() {
+        q.book_row("",Choice { command:op.clone(),title:lines[i].clone(),symbol:if i == 0 { symbol.clone() } else { "" },
+            detail:if i+1 < lines.len() { lines[i+1].clone() } else { "" } })
+        i += 2
+    }
+}
+
+fn Search.notebook_rows(mut q:Search,input:str) {
+    q.notebooks.ticket = std.sync.next_unique_id()
+    q.notebooks.feedback = ""
+    q.rows.clear()
+    if q.scope == 45 { q.notebook_list(input);return }
+    if q.scope == 48 {
+        if q.notebooks.shelf.available(input,0) {
+            q.book_row("",Choice { command:"createNotebook",title:"Create “$input”",symbol:"plus",
+            detail:q.notebooks.collecting.clone() })
+        }
+        return
+    }
+    let pos = q.notebooks.book
+    if pos == 0 || pos > q.notebooks.shelf.books.len() { return }
+    let book = std.mem.replace(mut q.notebooks.shelf.books[pos-1],Notebook {})
+    let card = q.notebooks.card
+    if q.scope == 46 { q.notebook_contents(book,input) }
+    else if q.scope == 47 && card > 0 && card <= book.cards.len() { q.card_actions(book,card-1,input) }
+    else if q.scope == 49 && book.name != input && q.notebooks.shelf.available(input,pos) {
+        q.book_row("",Choice { command:"renameNotebook",title:"Rename to “$input”",symbol:"pencil",
+            detail:book.name.clone() })
+    } else if q.scope == 50 && reading_text(input,1024) {
+        if card == 0 && !input.is_empty() { q.book_row("",Choice { command:"newCard",title:"Save Note",symbol:"note.text",
+            detail:book.name.clone() }) }
+        if card > 0 && card <= book.cards.len() && input != book.cards[card-1].note &&
+            (!input.is_empty() || !book.cards[card-1].url.is_empty()) {
+            q.book_row("",Choice { command:"saveCardNote",title:if input.is_empty() { "Clear Annotation" } else { "Save Note" },symbol:"note.text",
+            detail:book.name.clone() })
+        }
+    } else if q.scope == 51 {
+        let n = book.cards.len()
+        q.book_row("",Choice { command:"cancelNotebook",title:"Keep Notebook",symbol:"arrow.uturn.backward",
+            detail:book.name.clone() })
+        q.book_row("",Choice { command:"deleteNotebook",title:"Delete “${book.name}”",symbol:"trash",
+            detail:"Remove notebook and $n items" })
+    } else if q.scope == 52 {
+        let key = search_key(input)
+        let op = if card == 0 { "copyOutline" } else { "copyCard" }
+        for i in 0..book.cards.len() {
+            let item = book.cards[i]
+            if (card != 0 && card != i+1) || !item.matches_text(key) { continue }
+            let n = i+1
+            let title = if item.url.is_empty() { "Note" } else { item.title.clone() }
+            q.outline_lines("$n. $title","list.number",op)
+            if !item.note.is_empty() { q.outline_lines(item.note,"note.text",op) }
+            if !item.passage.is_empty() { q.outline_lines(item.passage,"quote.opening",op) }
+            if !item.url.is_empty() { q.outline_lines(item.url,"link",op) }
+        }
+    }
+    q.notebooks.shelf.books[pos-1] = move book
+}
+
+fn Search.notebook_empty(q:Search,input:str) -> str {
+    if q.scope == 48 || q.scope == 49 { return "Use a unique notebook name up to 96 bytes" }
+    if q.scope == 50 {
+        if input.trim().is_empty() { return "Write a note to keep in this notebook" }
+        return if reading_text(input.trim(),1024) { "Edit the note to save changes" } else { "Use one line up to 1,024 bytes" }
+    }
+    if q.scope == 45 { return "No matching notebooks" }
+    if q.scope == 47 { return "No matching actions" }
+    "No matching items"
+}

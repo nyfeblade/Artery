@@ -232,6 +232,8 @@ Version 0.131.0 adds [Media Center](blood-host.md#media-center) with live status
 
 Version 0.132.0 adds [Find Across Tabs](blood-host.md#find-across-tabs). Search the text of live pages across this window’s workspaces and continue with Find on Page. [Offscreen checks](blood-host.md#0132-verification) cover the shortcut, a 100-result list, private models, stale results and a WebKit Find match.
 
+Version 0.133.0 adds [Research Notebooks](blood-host.md#research-notebooks). Collect passages across Side Trips, add notes, reorder sources and copy a Markdown outline. Check the [offscreen evidence](blood-host.md#0133-verification) separately from foreground use in real writing apps.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

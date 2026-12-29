@@ -1,0 +1,118 @@
+namespace artery
+
+fn Search.click_ticket(q:Search) -> u64 { if q.is_notebook() { q.notebooks.ticket } else { q.across.token } }
+
+fn Chrome.choose_notebook(mut s:Chrome,shortcut:str) {
+    let p = s.palette.search.notebooks
+    let scope = s.palette.search.scope
+    if !s.palette.search.is_notebook() || !s.can_notebook() || p.person != s.person ||
+        p.space != s.location_space || p.origin != s.session.active || p.pending.is_some() { return }
+    if shortcut == "addCard" && scope == 46 {
+        s.palette.search.notebooks.card = 0
+        s.palette.descend(50,"")
+        return
+    }
+    if s.palette.count() == 0 { return }
+    let row = s.palette.row(s.palette.cursor())
+    if row.source != 10 { return }
+    let book = if scope == 45 { row.id } else { p.book }
+    let card = if scope == 46 { row.id } else { p.card }
+    let cmd = if shortcut.is_empty() { row.command.clone() } else { shortcut.clone() }
+    if !shortcut.is_empty() {
+        if cmd == "copyOutline" {
+            if scope != 46 && scope != 52 { return }
+        } else if (cmd != "cardUp" && cmd != "cardDown") || (scope != 46 && scope != 47) || card == 0 { return }
+    }
+    if cmd == "newNotebook" {
+        s.palette.search.notebooks.book = 0
+        s.palette.descend(48,"")
+        return
+    }
+    if cmd == "cancelNotebook" { let _ = s.palette.ascend();return }
+    if cmd != "createNotebook" && cmd != "undoNotebook" {
+        if book == 0 || book > p.shelf.books.len() { return }
+        if card > p.shelf.books[book-1].cards.len() && scope != 45 { return }
+    }
+    if cmd == "cardUp" && card <= 1 { return }
+    if cmd == "cardDown" && card >= p.shelf.books[book-1].cards.len() { return }
+    if cmd == "openNotebook" {
+        s.palette.search.notebooks.book = book
+        s.palette.search.notebooks.card = 0
+        s.palette.descend(46,"")
+        return
+    }
+    if cmd == "viewCard" || cmd == "addCard" || cmd == "viewOutline" {
+        s.palette.search.notebooks.card = if cmd == "viewCard" { card } else { 0 }
+        s.palette.descend(if cmd == "viewCard" { 47 } else if cmd == "addCard" { 50 } else { 52 },"")
+        return
+    }
+    if cmd == "readCard" { s.palette.descend(52,"");return }
+    if cmd == "confirmNotebook" { s.palette.descend(51,"");return }
+    if cmd == "editCard" || cmd == "nameNotebook" {
+        let initial = if cmd == "editCard" { p.shelf.books[book-1].cards[card-1].note.clone() }
+            else { p.shelf.books[book-1].name.clone() }
+        s.palette.descend(if cmd == "editCard" { 50 } else { 49 },initial)
+        s.palette.query.select_all()
+        return
+    }
+    let value = if cmd == "createNotebook" || cmd == "renameNotebook" || cmd == "saveCardNote" || cmd == "newCard" {
+        s.palette.query.value.trim().clone()
+    } else { "" }
+    let ticket = std.sync.next_unique_id()
+    let action = NotebookAction { ticket,person:p.person,space:p.space,origin:p.origin,revision:p.revision,
+        book,card:if scope == 45 || scope == 48 { 0 } else { card },op:move cmd,value:move value }
+    s.palette.search.notebooks.pending = .Some(move action)
+    s.outbox.push(Request { name:"notebookAction",id:ticket })
+}
+
+// Rebuild the snapshot only after a successful change. Keep the selected
+// item under the cursor so repeated move commands follow the same passage.
+fn Chrome.refresh_notebook(mut s:Chrome,move next:NotebookPicker,result:NotebookResult) {
+    if !s.begin_notebooks(move next) { return }
+    if result.book != 0 {
+        for i in 0..s.palette.count() {
+            if s.palette.row(i).id == result.book { s.palette.select(i);break }
+        }
+        s.palette.search.notebooks.book = result.book
+        s.palette.descend(46,"")
+        if result.card != 0 {
+            for i in 0..s.palette.count() {
+                if s.palette.row(i).id == result.card { s.palette.select(i);break }
+            }
+        }
+    }
+    s.palette.search.notebooks.feedback = result.message.clone()
+    s.palette.reveal = true
+}
+
+fn Search.notebook_status(q:Search) -> str {
+    let p = q.notebooks
+    if !p.feedback.is_empty() { return p.feedback.clone() }
+    if !p.collecting.is_empty() { return p.collecting.clone() }
+    if q.scope == 45 { return "Stored in this profile" }
+    if q.scope == 48 { return "Up to 96 bytes" }
+    if p.book == 0 || p.book > p.shelf.books.len() { return "" }
+    let book = p.shelf.books[p.book-1]
+    if q.scope == 46 {
+        let n = book.cards.len()
+        return if n == 1 { "${book.name} · 1 item" } else { "${book.name} · $n items" }
+    }
+    if (q.scope == 47 || q.scope == 50) && p.card > 0 && p.card <= book.cards.len() {
+        let item = book.cards[p.card-1]
+        if !item.passage.is_empty() { return "“${item.passage}”" }
+        if !item.url.is_empty() { return item.title.clone() }
+        return item.note.clone()
+    }
+    book.name.clone()
+}
+
+fn notebook_verb(cmd:str) -> str {
+    match cmd {
+        "openNotebook" => "Open", "collectNotebook" => "Add", "viewCard" => "Actions",
+        "copyOutline" => "Copy all", "copyCard" => "Copy item", "openCard" => "Open",
+        "readCard" => "Read", "viewOutline" => "Read", "createNotebook" => "Create",
+        "newCard" => "Save", "saveCardNote" => "Save", "renameNotebook" => "Rename",
+        "deleteNotebook" => "Delete", "removeCard" => "Remove", "undoNotebook" => "Undo",
+        "cardUp" => "Move", "cardDown" => "Move", _ => "Continue"
+    }
+}

@@ -1,4 +1,4 @@
-# Artery Blood 0.132.0 for macOS
+# Artery Blood 0.133.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,17 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Research Notebooks
+
+Start a draft and Shift-click a link. Select a passage on the right and press **⇧⌘B**. Back in the draft, click the books icon on the quote or choose **Add Quote to Notebook** in ⌘K. Type a project name and choose **Create**. Repeat with another source and choose the same notebook. The draft stays under your control.
+
+- **Collect a page** with ⌘K → Add Page to Notebook. In Reading List, choose a saved page and **Add to Notebook** to copy its excerpts and attach its note to the first item. An entry without excerpts becomes a link. Changing either copy leaves the other alone.
+- **Organize** in Library → Research Notebooks, Settings → Library or ⌘K. Search for a notebook or text in any item. Open a notebook and choose **Add note** to write a thought of your own. Open an item to annotate it, read it offline, reopen the source in a new tab or remove it. Use **⌥↑** and **⌥↓** to change the order. Assign a shortcut to Research Notebooks under Settings → Shortcuts.
+- **Write** with Read Outline to review the sequence. Choose Copy Item as Markdown for one item or **⌘Return** inside a notebook to copy the entire numbered outline, even when filtered. The outline includes annotations, block quotes and source links. Paste it where you want it.
+- **Recover** the latest edit or deletion with Undo Last Notebook Change before another change or window close. Notebook creation starts a fresh undo history. A second local copy protects the saved notebooks if the primary file is unreadable.
+
+These are local to each regular profile. Notebook search runs inside the notebook picker. Pages are never archived by this feature. Links omit the query and fragment, so check links that depend on them. Text you save, including page titles and notes, may contain private details. Names allow 96 UTF-8 bytes, single-line notes 1,024 and quotes 4,096. Each profile supports 32 notebooks, 128 items per notebook and 512 total. A full notebook refuses new items and keeps your existing work.
 
 ## Find Across Tabs
 
@@ -66,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 57 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 58 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -2561,3 +2572,11 @@ Artery Blood 0.132.0 (build 117) adds [Find Across Tabs](#find-across-tabs).
 - Both [Blood 0.0.26 runners](results/blood-host/0.132/core.log) passed 376 tests each, plus 17 Python helper tests and the public C interface check. [UI tests](../core/across_tests.blood) cover 100 results at 720 × 440, stale clicks, query dismissal and shortcut migration.
 - [609 offscreen checks](results/blood-host/0.132/detached.log) include repeated loads. In regular and private models the [fixture](../tests/detached_webkit.blood.in) searched nine live pages in two batches, left 96 tabs cold and checked a real WebKit Find match. The regular model moved a result to a second workspace. Editing the phrase, changing the route, removing the text and timing out all prevented stale jumps.
 - [Synthetic keyboard input](../tests/detached_keys.blood.in) exercised ⇧⌘F followed by two identical letters. [Linkage](results/blood-host/0.132/linkage.txt) confirms system WebKit. Foreground focus, visual placement over a live website and scrolling to a result still need a visible Mac test.
+
+## 0.133 verification
+
+Artery Blood 0.133.0 (build 118) adds [Research Notebooks](#research-notebooks).
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.133/core.log) passed 382 tests each. All 17 helper tests and the public C interface check passed. [Notebook tests](../core/notebook_tests.blood) cover the 720 × 440 picker, reorder controls, limits, undo, Markdown output and stale clicks.
+- The [625 offscreen checks](results/blood-host/0.133/detached.log) include repeated page loads. The [writing fixture](../tests/detached_quotes.blood.in) collected three passages without changing the draft, selection, scroll position or isolated clipboard. It checked annotations, source resolution, reordering, copying, recovery and profile isolation. The [Reading List fixture](../tests/detached_webkit.blood.in) combined a live source and a saved note without waking the second page.
+- The [Blood host](../native/notebooks.blood) rechecks each source before adding it. [Linkage](results/blood-host/0.133/linkage.txt) shows system WebKit. Actual foreground focus, keyboard routing, VoiceOver and pasting into third-party editors still need a visible test.

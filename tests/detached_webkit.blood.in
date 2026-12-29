@@ -2816,6 +2816,27 @@ priv fn check_reading(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
             model.reading.unread == 1 && model.reading.list.items[1].finished &&
             model.reading.list.items[1].note == "Section four" && model.library.saved.is_empty()
     })
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let .Some(bound) = b.bind_page(1) else { assert false;return }
+    assert b.prepare_notebooks(NotebookCapture { page:move bound })
+    b.covered = true
+    let create = notebook_pick(b,"Draft sources","createNotebook")
+    assert b.apply_notebook(create,.Some(board)) is .Close
+    notebook_close(mut b)
+    let revision = std.hot.with_box<Window,u64>(b.handle) { model => model.reading.revision }
+    assert !b.prepare_notebooks(NotebookCapture { reading:revision+1,slot:2 })
+    assert b.prepare_notebooks(NotebookCapture { reading:revision,slot:2 })
+    b.covered = true
+    let collect = notebook_pick(b,"Draft sources","collectNotebook")
+    assert b.apply_notebook(collect,.Some(board)) is .Close
+    notebook_close(mut b)
+    assert (std.hot.with_box<Window,bool>(b.handle) { model =>
+        let cards = model.notebooks.shelf.books[0].cards
+        cards.len() == 2 && cards[0].url == "$local/reading-draft" && cards[1].url == "$local/reading-idle" &&
+            cards[1].note == "Section four" && model.reading.revision == revision
+    })
+    assert b.pages.len() == 1 && b.pages[0].view.raw == original.raw && b.active == 1
     finish_sessions(mut p,mut b)
     assert p.reading.primary_written && p.reading.primary.data == p.reading.mirror.data
     close_model(move b)
@@ -2832,6 +2853,8 @@ priv fn check_reading(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     project_session_test(private_window)
     private_window.project_reading()
     assert !private_window.prepare_reading() && !private_window.offers_reading()
+    assert !private_window.prepare_notebooks(NotebookCapture {}) && !private_window.offers_notebooks()
+    std.sys.Stdio.eprintln("PASS notebook combined an open page and a Reading List note without waking the saved tab, rejected a stale list and stayed private-profile safe")
     close_model(move private_window)
     std.sys.Stdio.eprintln("PASS Reading List saved an active page and sleeping tab, rejected stale URLs and queued once without a third load")
     std.sys.Stdio.eprintln("PASS Reading List recovered notes and completion from its own mirror and stayed unavailable in private browsing")

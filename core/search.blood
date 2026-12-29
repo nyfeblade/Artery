@@ -31,6 +31,8 @@ pub fn scope_name(scope: u64) -> str {
         42 => "Note",
         43 => "Saved Text",
         44 => "Find Across Tabs",
+        45 => "Notebooks", 46 => "Notebook", 47 => "Item", 48 => "New Notebook",
+        49 => "Rename", 50 => "Note", 51 => "Delete Notebook", 52 => "Read",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -74,6 +76,7 @@ pub struct Search {
     keyboard:KeyEditor = KeyEditor {}
     reading:ReadingPicker = ReadingPicker {}
     across:AcrossPicker = AcrossPicker {}
+    notebooks:NotebookPicker = NotebookPicker {}
     offer_reading:bool = false
     folders:bool = false
     bookmark_ticket:u64 = 0
@@ -235,6 +238,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.is_notebook() { search.notebook_rows(input);return }
     if search.scope == 44 { search.across_rows(input);return }
     if search.scope >= 40 && search.scope <= 43 { search.reading_rows(input);return }
     if search.scope >= 37 && search.scope <= 39 { search.key_rows(input);return }
@@ -599,6 +603,18 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.group.end = search.rows.len()
     if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
+    if s.can_notebook() {
+        search.command(Choice { title:"Research Notebooks",command:"notebooks",symbol:"books.vertical",
+            detail:"Collect notes and sources, then copy a Markdown outline" },"research notebooks clippings citations writing")
+        if s.has_quote() {
+            search.command(Choice { title:"Add Quote to Notebook…",command:"notebookQuote",id:s.quote.ticket,
+                symbol:"text.quote" },"collect passage with source")
+        }
+        if s.can_collect_page() {
+            search.command(Choice { title:"Add Page to Notebook…",command:"notebookPage",id:s.session.active,url:s.url.clone(),
+                symbol:"plus.square",detail:"Save a link without the query or fragment" },"collect source for research")
+        }
+    }
     search.offer_reading = s.can_read_later()
     if search.offer_reading {
         search.command(Choice { title:"Reading List",command:"readingList",symbol:"book",

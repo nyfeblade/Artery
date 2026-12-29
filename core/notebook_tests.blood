@@ -1,0 +1,175 @@
+namespace artery
+
+priv fn notebook_edit(w:Window,op:str,book:u64,card:u64,value:str) -> NotebookAction {
+    NotebookAction { person:1,space:w.space_id,origin:w.session.active,revision:w.notebooks.revision,book,card,
+        op:op.clone(),value:value.clone() }
+}
+
+priv fn research_fixture() -> Window {
+    let w = restore([])
+    let cards = ReadingEntry { url:"https://lab.test/essay",title:"Essay",note:"Start here",quotes:["First","A café in March"] }.research_cards()
+    assert cards.len() == 2
+    let create = notebook_edit(w,"createNotebook",0,0,"Field notes")
+    assert w.edit_notebook(create,cards).changed
+    assert !w.edit_notebook(create,cards).changed && w.notebooks.shelf.count_cards() == 2
+    move w
+}
+
+test "Notebooks keep original passages, clean sources and personal notes in a user-defined Markdown order" {
+    let w = research_fixture()
+    let clip = ReadingEntry { url:"https://news.test/report(1)?account=discard#here",title:"Report",quotes:["Second source"] }.research_cards()
+    let add = notebook_edit(w,"collectNotebook",1,0,"")
+    assert w.edit_notebook(add,clip).changed
+    let duplicate = notebook_edit(w,"collectNotebook",1,0,"")
+    assert !w.edit_notebook(duplicate,clip).changed
+    let change = notebook_edit(w,"saveCardNote",1,3,"Check dates")
+    assert w.edit_notebook(change,[]).changed
+    let up = notebook_edit(w,"cardUp",1,3,"")
+    assert w.edit_notebook(up,[]).card == 2
+    let note = notebook_edit(w,"newCard",1,0,"Closing thought")
+    assert w.edit_notebook(note,[]).card == 4
+    let text = w.notebooks.shelf.books[0].outline()
+    assert text == "# Field notes\n\n1. Start here\n\n   > First\n\n   [Essay](https://lab.test/essay)\n\n2. Check dates\n\n   > Second source\n\n   [Report](https://news.test/report%281%29)\n\n3. > A café in March\n\n   [Essay](https://lab.test/essay)\n\n4. Closing thought"
+    let json = std.json.encode(w.notebooks.shelf)
+    assert !json.contains("discard") && !json.contains("here#")
+    let saved = std.json.decode_bytes<NotebookShelf>(std.bytes.of_str(json)) catch { std.json.Bad { .. } => { assert false;return } }
+    assert saved.valid() && saved.books[0].outline() == text && w.library.saved.is_empty() && w.reading.list.items.is_empty()
+}
+
+test "Notebooks reject private URL components, unsafe sources, malformed records and markup supplied in quotes" {
+    for value in ["file:///tmp/test","javascript:foo()","https://user:password@test.invalid/","https://site.test/?code=123&state=x"] {
+        assert research_source(Link { title:"",url:value.clone() },"Selected","").is_none()
+    }
+    assert !ResearchCard { title:"Site",url:"https://ex.test/?id=3",passage:"Quote" }.valid()
+    assert !ResearchCard { title:"Site",url:"https://ex.test/#draft" }.valid()
+    assert !ResearchCard { note:"line\nbreak" }.valid()
+    assert !ResearchCard { passage:"unsourced" }.valid()
+    let .Some(card) = research_source(Link { title:"A [title]",url:"https://site.test/a?draft=1" },"![image](bad) <b>text</b>","*idea*") else { assert false;return }
+    let md = card.markdown()
+    assert !md.contains("![image]") && !md.contains("<b>") && !md.contains("draft")
+    assert md.contains("\\*idea\\*") && md.contains("[A \\[title\\]](https://site.test/a)")
+    let shelf = NotebookShelf { books:[Notebook { name:"Lab" },Notebook { name:"lab" }] }
+    assert !shelf.valid()
+}
+
+test "Notebook edits and undo preserve order and reject stale revisions or workspace changes" {
+    let w = research_fixture()
+    let edit = notebook_edit(w,"newCard",1,0,"Stale")
+    let home = w.space_id
+    let other = w.create_space("Work")
+    assert other != 0 && !w.edit_notebook(edit,[]).changed && w.switch_space(home)
+    let second = notebook_edit(w,"createNotebook",0,0,"Sources")
+    assert w.edit_notebook(second,[]).changed
+    let renamed = notebook_edit(w,"renameNotebook",2,0,"FIELD NOTES")
+    assert !w.edit_notebook(renamed,[]).changed
+    let rename = notebook_edit(w,"renameNotebook",2,0,"Draft")
+    assert w.edit_notebook(rename,[]).changed && !w.edit_notebook(edit,[]).changed
+    let remove = notebook_edit(w,"removeCard",1,1,"")
+    assert w.edit_notebook(remove,[]).changed && w.notebooks.shelf.books[0].cards.len() == 1
+    let undo = notebook_edit(w,"undoNotebook",0,0,"")
+    assert w.edit_notebook(undo,[]).changed && !w.edit_notebook(undo,[]).changed
+    let drop = notebook_edit(w,"deleteNotebook",1,0,"")
+    assert w.edit_notebook(drop,[]).changed && w.notebooks.shelf.books[0].name == "Draft"
+    let restore_book = notebook_edit(w,"undoNotebook",0,0,"")
+    assert w.edit_notebook(restore_book,[]).changed
+    assert w.notebooks.shelf.books[0].cards[0].passage == "First" && w.notebooks.shelf.books[1].name == "Draft"
+    let stale = notebook_edit(w,"deleteNotebook",1,0,"")
+    w.notebooks.blocked = true
+    assert !w.edit_notebook(stale,[]).changed && w.notebooks.shelf.books.len() == 2
+}
+
+test "Notebook capacity is atomic and cannot evict existing work" {
+    let w = restore([])
+    for i in 0..4 {
+        let book = Notebook { name:"Book $i" }
+        for j in 0..128 { book.cards.push(ResearchCard { note:"Entry $j" }) }
+        w.notebooks.shelf.books.push(move book)
+    }
+    assert w.notebooks.shelf.valid()
+    let add = notebook_edit(w,"newCard",1,0,"Ignored")
+    assert !w.edit_notebook(add,[]).changed
+    let create = notebook_edit(w,"createNotebook",0,0,"Full")
+    let clips = ReadingEntry { title:"Paper",url:"https://ex.test/",quotes:["First","Second"] }.research_cards()
+    assert !w.edit_notebook(create,clips).changed
+    let remove = notebook_edit(w,"removeCard",4,10,"")
+    assert w.edit_notebook(remove,[]).changed
+    let merge = notebook_edit(w,"collectNotebook",4,0,"")
+    assert !w.edit_notebook(merge,clips).changed && w.notebooks.shelf.count_cards() == 511
+    assert w.notebooks.shelf.books.len() == 4 && w.notebooks.shelf.valid()
+}
+
+test "Notebook text stays out of normal search and private pickers" {
+    let w = research_fixture()
+    let s = Chrome { notebook_revision:2,session:w.session.clone() }
+    for mode in 0..4 {
+        s.private_mode = mode == 0
+        s.sign_in = mode == 1
+        s.little = mode == 2
+        s.recovery = if mode == 3 { 1 } else { 0 }
+        assert !s.begin_notebooks(w.notebook_picker(1,""))
+        let q = build_search(s,w.library,false,4)
+        for row in q.rows { assert row.command != "notebooks" && row.command != "notebookQuote" }
+    }
+    s.recovery = 0
+    let q = build_search(s,w.library,false,4)
+    q.filter("research notebooks")
+    assert q.order.len() > 0 && q.result(0).command == "notebooks"
+    q.filter("café in March")
+    assert q.order.is_empty()
+    assert !s.begin_notebooks(w.notebook_picker(2,"")) && s.begin_notebooks(w.notebook_picker(1,""))
+    s.palette.search.filter("March")
+    assert s.palette.row(0).title == "Field notes" && s.palette.row(0).url.is_empty()
+    s.close_palette()
+    assert s.palette.search.notebooks.shelf.books.is_empty()
+}
+
+test "Notebook picker fits narrow windows, tracks keyboard reorder and rejects stale clicks and double submission" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    for style in 0..3 {
+        let w = research_fixture()
+        let s = Chrome { session:w.session.clone(),notebook_revision:w.notebooks.revision,
+            look:Look { layout:style,dark:style == 1,contrast:style == 2 } }
+        assert s.begin_notebooks(w.notebook_picker(1,""))
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let old = s.palette.search.click_ticket()
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.search.scope == 46 && s.palette.row(0).id == 1
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("palette").child("position").child("panel")
+        let .Some(rect) = scene.rect_of(panel) else { assert false;return }
+        assert rect.x >= 0.0 && rect.y >= 0.0 && rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        for action in ["note","copy","choose","return"] {
+            let .Some(box) = scene.rect_of(panel.child("footer").child(action)) else { assert false;return }
+            assert box.x >= rect.x && box.x+box.w <= rect.x+rect.w && box.y+box.h <= rect.y+rect.h
+        }
+        ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0,ticket:old } },draw_chrome,on_intent)
+        assert s.palette.search.scope == 46
+        scene.input_with(mut s,.Key { key:.Up,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Down,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "notebookAction" && s.outbox[0].value.is_empty()
+        let .Some(action) = std.mem.replace(mut s.palette.search.notebooks.pending,.None) else { assert false;return }
+        assert action.op == "cardDown" && action.card == 1
+        let result = w.edit_notebook(action,[])
+        s.refresh_notebook(w.notebook_picker(1,""),result)
+        assert s.palette.cursor() == 1 && s.palette.row(1).title == "“First”"
+        assert s.palette.search.notebooks.undo_name == "Field notes"
+        s.choose_notebook("cardDown")
+        assert s.palette.search.notebooks.pending.is_none()
+        s.choose_notebook("")
+        assert s.palette.search.scope == 47
+        s.choose_notebook("")
+        assert s.palette.search.scope == 52 && s.palette.count() > 2
+        s.palette.search.filter("First")
+        assert s.palette.row(0).command == "copyCard"
+        while s.palette.ascend() {}
+        assert s.palette.search.scope == 45
+        s.close_palette()
+    }
+}

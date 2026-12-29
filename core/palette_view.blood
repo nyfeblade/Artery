@@ -3,7 +3,7 @@ namespace artery
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
 priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, ticket:u64, t: Look) {
-    if scope == 43 {
+    if scope == 43 || scope == 52 {
         let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,0) })
         let bg = v.style(ui.Style { bg:if current { .Some(t.tone(0.045)) } else { .None },radius:8.0 })
         v.row_ix(position+1,ui.Box { h:.Fixed(48.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),gap:10.0,style:bg }) { mut v =>
@@ -78,6 +78,14 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 45 && !p.search.notebooks.collecting.is_empty() { "Choose or name a notebook" }
+        else if p.search.scope == 45 { "Find a notebook or name a new one" }
+        else if p.search.scope == 46 { "Search notes, sources and actions" }
+        else if p.search.scope == 47 { "Filter item actions" }
+        else if p.search.scope == 48 || p.search.scope == 49 { "Notebook name" }
+        else if p.search.scope == 50 { "Write a note" }
+        else if p.search.scope == 51 { "Choose whether to delete this notebook" }
+        else if p.search.scope == 52 { "Find a passage or note" }
         else if p.search.scope == 44 { "Find text across live tabs" }
         else if p.search.scope == 40 { "Find a page, note or quote" }
         else if p.search.scope == 41 { "Filter actions" }
@@ -121,6 +129,10 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.on_key(.Escape,ui.Mods {},pick(.Escape))
         v.on_key(.Down,ui.Mods {},pick(.Step { next:true }))
         v.on_key(.Up,ui.Mods {},pick(.Step { next:false }))
+        if p.search.scope == 46 || p.search.scope == 47 {
+            v.on_key(.Up,ui.Mods { opt:true },pick(.NotebookKey { op:"cardUp" }))
+            v.on_key(.Down,ui.Mods { opt:true },pick(.NotebookKey { op:"cardDown" }))
+        }
         v.on_key(.PageDown,ui.Mods {},pick(.Step { next:true, amount:6 }))
         v.on_key(.PageUp,ui.Mods {},pick(.Step { next:false, amount:6 }))
         v.on_key(.Tab,ui.Mods {},pick(.Source {}))
@@ -144,7 +156,24 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.scope == 44 {
+        if p.search.is_notebook() {
+            v.text_box("status",p.search.notebook_status(),.Fill,.Fixed(18.0),muted)
+            if !p.search.notebooks.feedback.is_empty() { v.describe_live_polite() }
+            if p.search.scope == 46 {
+                let i = p.search.notebooks.book
+                let books = p.search.notebooks.shelf.books
+                if i > 0 && i <= books.len() && books[i-1].cards.len() < 128 {
+                    v.text("note","Add note",muted)
+                    v.on_click(pick(.NotebookKey { op:"addCard" }))
+                    v.describe_click_label("Add a note")
+                }
+                if total > 0 && i > 0 && i <= books.len() && !books[i-1].cards.is_empty() {
+                    v.text("copy","Copy all  ⌘↵",muted)
+                    v.on_click(pick(.NotebookKey { op:"copyOutline" }))
+                    v.describe_click_label("Copy Markdown outline")
+                }
+            }
+        } else if p.search.scope == 44 {
             let a = p.search.across
             let style = v.style(ui.Style { radius:6.0,bg:if a.exact { .Some(t.tone(0.1)) } else { .None },hover_bg:.Some(t.tone(0.07)) })
             v.row("case",ui.Box { w:.Hug,h:.Fixed(25.0),pad:ui.Insets.xy(7.0,0.0),align:.Center,style }) { mut v =>
@@ -258,7 +287,8 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "acrossSearch" { "Search" }
+            let verb = if p.search.is_notebook() { notebook_verb(selected.command) }
+                else if selected.command == "acrossSearch" { "Search" }
                 else if selected.command == "acrossJump" { "Find on Page" }
                 else if selected.command == "readingDetail" { "Actions" }
                 else if selected.command == "openReading" || selected.command == "tripReading" { "Open" }
@@ -333,7 +363,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
             }
             if selected.command != "loginUnavailable" && selected.command != "sessionHint" && selected.command != "keyHint" {
                 v.text("choose","$verb  ↵",strong)
-                if p.search.scope == 44 { v.on_click(pick(.Click { position:at-1,ticket:p.search.across.token })) }
+                if p.search.click_ticket() != 0 { v.on_click(pick(.Click { position:at-1,ticket:p.search.click_ticket() })) }
                 else { v.on_click(pick(.Choose)) }
             }
             if p.search.scope != 12 && p.search.scope != 14 && selected.source != 4 && selected.source != 6 && selected.source != 10 && (selected.source != 9 || (!nested && p.search.can_queue_folder(selected))) {
@@ -383,6 +413,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.is_notebook() { p.search.notebook_empty(p.query.value) }
                         else if p.search.scope == 44 { p.search.across.message(p.query.value) }
                         else if p.search.scope >= 40 && p.search.scope <= 43 { p.search.reading_empty(p.query.value) }
                         else if p.search.scope == 37 { "No matching editable shortcuts" }
@@ -415,7 +446,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     let end = std.num.min(start+11,n)
                     v.scroll("results",ui.Box { h:.Fixed(rows_h) }) { mut v =>
                         if start > 0 { v.spacer("before",.Fill,.Fixed(start.to_f32()*48.0)) }
-                        for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor(),p.search.scope,p.search.across.token,t) }
+                        for i in start..end { palette_row(mut v,p.row(i),i,i == p.cursor(),p.search.scope,p.search.click_ticket(),t) }
                         if n > end { v.spacer("after",.Fill,.Fixed((n-end).to_f32()*48.0)) }
                     }
                 }

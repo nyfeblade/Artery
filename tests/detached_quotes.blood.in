@@ -74,9 +74,12 @@ fn test_route_cycle(app:Cocoa,loop_ref:Cocoa,page:Surface) needs { Apple,LoadChe
 
 // Three successive trips from the same live draft. The middle trip follows
 // two more links before reading the passage. Only Copy may touch the board.
-priv fn check_three_sources(app:Cocoa,loop_ref:Cocoa,base:str,board:Cocoa,temporary:bool)
-    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+priv fn check_three_sources(app:Cocoa,loop_ref:Cocoa,base:str,board:Cocoa,temporary:bool,root:str)
+    needs { Apple,Archive,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
+    let notebook = !root.is_empty()
+    let profile = if notebook { open_profile("$root/notebook-quotes",mut w) } else { Profile {} }
+    if notebook { assert profile.fd >= 0 }
     assert w.session.update(1,"$base/passage/editor","Editor")
     let b = detached_model(std.hot.box_new(move w),temporary)
     let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
@@ -160,12 +163,21 @@ priv fn check_three_sources(app:Cocoa,loop_ref:Cocoa,base:str,board:Cocoa,tempor
         peer.quote_action(ticket,.Some(board))
         b.quote_action(previous,.Some(board))
         assert read_test_board(board) == last && b.quote.ticket == ticket
-        b.quote_action(ticket,.Some(board))
-        assert read_test_board(board) == expected && b.quote.ticket == 0
+        if notebook { collect_test_quote(mut b,n,ticket,board) }
+        else {
+            if temporary { assert !b.prepare_notebooks(NotebookCapture { quote:ticket }) }
+            b.quote_action(ticket,.Some(board))
+            assert read_test_board(board) == expected && b.quote.ticket == 0
+        }
         let check = "const f=document.querySelector('textarea');return +(f.value==='café 的 notes' && f.selectionStart===2 && f.selectionEnd===6 && scrollY===400)"
         assert probe_reader_dom(app,loop_ref,home,b.pages[0].observer,check) == 1
-        last = expected
+        if !notebook { last = expected }
         previous = ticket
+    }
+    if notebook {
+        check_outline(mut b,app,loop_ref,base,board)
+        finish_sessions(mut profile,mut b)
+        assert profile.notebooks.primary_written && profile.notebooks.primary.data == profile.notebooks.mirror.data
     }
     stop_window_focus(center,peer.window)
     stop_window_focus(center,b.window)
@@ -315,8 +327,13 @@ priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let item = reopened.reading.list.items[0]
     assert item.citation().ends_with("$base/passage/article") && item.quotes[0] == "The café is open. 第二章"
     assert commit_file("$root/reading-quotes/window.open",[]) && Archive.release(profile.fd) == 0
-    check_three_sources(app,loop_ref,base,board,false)
-    check_three_sources(app,loop_ref,base,board,true)
+    check_three_sources(app,loop_ref,base,board,false,"")
+    check_three_sources(app,loop_ref,base,board,true,"")
+    check_three_sources(app,loop_ref,base,board,false,root)
+    check_notebook_files(root)
+    std.sys.Stdio.eprintln("PASS three Side Trips collected three distinct final links in a notebook without touching the draft, selection, scroll position or clipboard")
+    std.sys.Stdio.eprintln("PASS notebook annotations, source choice, ordering and Markdown copy to an isolated pasteboard, with route and duplicate action rejection")
+    std.sys.Stdio.eprintln("PASS notebook mirror restored the annotated order, separate profile stayed empty and two damaged copies disabled only notebooks")
     std.sys.Stdio.eprintln("PASS explicit Save kept the returned quote and source without copying, private and stale tickets saved nothing")
     std.sys.Stdio.eprintln("PASS a second window with the same tab ID could neither receive nor copy the quote, its focus change and a title update kept the read valid")
     std.sys.Stdio.eprintln("PASS three successive Side Trips in regular and private models preserved one draft and copied three distinct final sources on request")
@@ -324,4 +341,111 @@ priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     std.sys.Stdio.eprintln("PASS Bring Back preserved draft, selection and scroll, kept source live, copied once to an isolated pasteboard and dismissed privately")
     std.sys.Stdio.eprintln("PASS palette commands preserved IDs, saved windows omitted the passage, leaving the document invalidated Copy")
     std.sys.Stdio.eprintln("PASS empty, editable, mixed, long, wrong URL, stale document, timeout, selection change, covered and late quote replies dropped")
+}
+
+
+// Drive the palette through its normal one-use outbox. The test replaces
+// the native window and clipboard only, never the saved notebook data.
+priv fn notebook_pick(b:NativeWindow,text:str,cmd:str) -> u64 {
+    std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        d.state.outbox.clear()
+        d.state.palette.query.set(text)
+        d.state.palette.search.filter(text)
+        assert d.state.palette.count() > 0 && d.state.palette.row(0).command == cmd
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        if d.state.outbox.is_empty() { return 0 }
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].name == "notebookAction" && d.state.outbox[0].value.is_empty()
+        let ticket = d.state.outbox[0].id
+        d.state.outbox.clear()
+        ticket
+    }
+}
+
+priv fn notebook_close(mut b:NativeWindow) {
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    b.covered = false
+    b.notebook = NotebookCapture {}
+}
+
+priv fn collect_test_quote(mut b:NativeWindow,n:u64,ticket:u64,board:Cocoa) needs { Apple,LoadCheck,ui.WindowHost } {
+    b.project_reading()
+    quote_command(b,"add quote to notebook","notebookQuote",ticket)
+    assert !b.prepare_notebooks(NotebookCapture { quote:ticket+1 })
+    assert b.prepare_notebooks(NotebookCapture { quote:ticket })
+    b.covered = true
+    let request = notebook_pick(b,"Travel",if n == 1 { "createNotebook" } else { "collectNotebook" })
+    assert request != 0 && b.apply_notebook(request,.Some(board)) is .Close
+    assert b.apply_notebook(request,.Some(board)) is .Stay
+    assert read_test_board(board) == "untouched" && b.quote.ticket == 0
+    assert (std.hot.with_box<Window,bool>(b.handle) { w =>
+        let books = w.notebooks.shelf.books
+        books.len() == 1 && books[0].cards.len() == n && books[0].cards[n-1].passage == "Passage $n." &&
+            !books[0].cards[n-1].url.contains("?") && w.reading.list.items.is_empty()
+    })
+    notebook_close(mut b)
+}
+
+priv fn check_outline(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,base:str,board:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    assert b.prepare_notebooks(NotebookCapture {})
+    b.covered = true
+    assert notebook_pick(b,"Travel","openNotebook") == 0
+    assert notebook_pick(b,"Passage 3","viewCard") == 0
+    assert notebook_pick(b,"annotation","editCard") == 0
+    let note = notebook_pick(b,"Check timetable","saveCardNote")
+    assert note != 0 && b.apply_notebook(note,.Some(board)) is .Stay
+    assert notebook_pick(b,"Passage 3","viewCard") == 0
+    let up = notebook_pick(b,"move up","cardUp")
+    assert up != 0 && b.apply_notebook(up,.Some(board)) is .Stay
+    assert notebook_pick(b,"Passage 3","viewCard") == 0
+    let open = notebook_pick(b,"open source","openCard")
+    let .Open { url } = b.apply_notebook(open,.Some(board)) else { assert false;return }
+    assert url == "$base/passage/source-3" && b.resolved_link(url).is_some()
+    assert read_test_board(board) == "untouched"
+    notebook_close(mut b)
+    assert b.prepare_notebooks(NotebookCapture {})
+    b.covered = true
+    assert notebook_pick(b,"Travel","openNotebook") == 0
+    let copy = notebook_pick(b,"copy markdown","copyOutline")
+    assert copy != 0 && b.apply_notebook(copy,.Some(board)) is .Close
+    let text = read_test_board(board)
+    assert text.starts_with("# Travel") && text.contains("1. > Passage 1.") && text.contains("2. Check timetable") &&
+        text.contains("> Passage 3.") && text.contains("3. > Passage 2.") && !text.contains("fixture") && !text.contains("#chapter")
+    for i in 1..4 { assert text.contains("($base/passage/source-$i)") }
+    notebook_close(mut b)
+    let check = "const f=document.querySelector('textarea');return +(f.value==='café 的 notes' && f.selectionStart===2 && f.selectionEnd===6 && scrollY===400)"
+    assert probe_reader_dom(app,loop_ref,b.pages[0].view,b.pages[0].observer,check) == 1
+    let .Some(page) = b.bind_page(1) else { assert false;return }
+    assert b.prepare_notebooks(NotebookCapture { page:move page })
+    b.covered = true
+    let stale = notebook_pick(b,"Travel","collectNotebook")
+    test_route_cycle(app,loop_ref,b.pages[0])
+    assert b.apply_notebook(stale,.Some(board)) is .Stay
+    assert (std.hot.with_box<Window,bool>(b.handle) { model => model.notebooks.shelf.count_cards() == 3 })
+    notebook_close(mut b)
+}
+
+priv fn check_notebook_files(root:str) needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime } {
+    let dir = "$root/notebook-quotes"
+    assert commit_file("$dir/notebooks-v1.json",std.bytes.of_str("incomplete"))
+    let w = restore([])
+    let p = open_profile(dir,mut w)
+    assert p.fd >= 0 && p.notebooks.repair && !w.notebooks.blocked && w.notebooks.shelf.count_cards() == 3
+    let book = w.notebooks.shelf.books[0]
+    assert book.cards[1].passage == "Passage 3." && book.cards[1].note == "Check timetable"
+    let b = detached_model(std.hot.box_new(move w),false)
+    finish_sessions(mut p,mut b)
+    assert p.notebooks.primary.data == p.notebooks.mirror.data
+    close_model(move b)
+    let other = restore([])
+    let separate = open_profile("$root/notebook-other",mut other)
+    assert separate.fd >= 0 && other.notebooks.shelf.books.is_empty()
+    assert commit_file("$root/notebook-other/window.open",[]) && Archive.release(separate.fd) == 0
+    for path in ["notebooks-v1.json","notebooks-v1.json.recovery"] {
+        assert commit_file("$dir/$path",std.bytes.of_str("broken"))
+    }
+    let broken = restore([])
+    let bad = open_profile(dir,mut broken)
+    assert bad.fd >= 0 && bad.notebooks.blocked && broken.notebooks.blocked && !bad.notebooks.repair
+    assert !broken.reading.blocked && commit_file("$dir/window.open",[]) && Archive.release(bad.fd) == 0
 }

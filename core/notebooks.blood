@@ -1,0 +1,130 @@
+namespace artery
+
+// The research archive is independent of the Reading List and open tabs.
+// A card is a user note, a link or a verbatim passage with its source.
+@derive(std.Json)
+pub struct ResearchCard {
+    title:str = ""
+    url:str = ""
+    passage:str = ""
+    note:str = ""
+}
+
+@derive(std.Json)
+pub struct Notebook {
+    name:str = ""
+    cards:Vec<ResearchCard> = []
+}
+
+@derive(std.Json)
+pub struct NotebookShelf {
+    version:u64 = 1
+    books:Vec<Notebook> = []
+}
+
+fn notebook_name(name:str) -> bool {
+    !name.is_empty() && name.trim() == name && reading_text(name,96) && !search_key(name).is_empty()
+}
+
+fn ResearchCard.valid(card:ResearchCard) -> bool {
+    if !reading_text(card.note,1024) || card.note.trim() != card.note { return false }
+    if card.url.is_empty() { return !card.note.is_empty() && card.title.is_empty() && card.passage.is_empty() }
+    if !reading_url(card.url) || card.title.trim().is_empty() || !reading_text(card.title,256) { return false }
+    let .Some(quote) = trip_quote(1,1,if card.passage.is_empty() { "link" } else { card.passage },card.url) else { return false }
+    quote.source == card.url
+}
+
+fn research_source(link:Link,passage:str,note:str) -> Option<ResearchCard> {
+    let title = link.title
+    let url = link.url
+    let .Some(quote) = trip_quote(1,1,if passage.is_empty() { "link" } else { passage },url) else { return .None }
+    let name = if title.trim().is_empty() || title == url || !reading_text(title,256) ||
+        title.contains("://") { visit_host(quote.source) } else { title.trim().clone() }
+    let card = ResearchCard { title:move name,url:move quote.source,passage:passage.clone(),note:note.trim().clone() }
+    if !card.valid() { return .None }
+    .Some(move card)
+}
+
+fn ReadingEntry.research_cards(item:ReadingEntry) -> Vec<ResearchCard> {
+    let cards:Vec<ResearchCard> = []
+    for i in 0..std.num.max(1u64,item.quotes.len()) {
+        let passage = if item.quotes.is_empty() { "" } else { item.quotes[i].clone() }
+        let .Some(card) = research_source(Link { title:item.title.clone(),url:item.url.clone() },passage,if i == 0 { item.note } else { "" }) else { return [] }
+        cards.push(move card)
+    }
+    move cards
+}
+
+fn NotebookShelf.count_cards(shelf:NotebookShelf) -> u64 {
+    let n = 0u64
+    for book in shelf.books { n += book.cards.len() }
+    n
+}
+
+// 512 bounded cards fit below the 16 MiB snapshot limit even when every
+// character in each JSON string requires two bytes of escaped output.
+fn NotebookShelf.valid(shelf:NotebookShelf) -> bool {
+    if shelf.version != 1 || shelf.books.len() > 32 || shelf.count_cards() > 512 { return false }
+    let names = Set.new<str>()
+    for book in shelf.books {
+        if !notebook_name(book.name) || !names.insert(search_key(book.name)) || book.cards.len() > 128 { return false }
+        for card in book.cards { if !card.valid() { return false } }
+    }
+    true
+}
+
+fn NotebookShelf.available(shelf:NotebookShelf,name:str,except:u64) -> bool {
+    if !notebook_name(name) { return false }
+    let key = search_key(name)
+    for i in 0..shelf.books.len() {
+        if i+1 != except && search_key(shelf.books[i].name) == key { return false }
+    }
+    true
+}
+
+// Quote page-controlled punctuation literally. The only link syntax in
+// an outline comes from the checked source, never from the quoted text.
+fn outline_text(text:str) -> str {
+    let out = std.text.Builder.new()
+    for c in text.chars() {
+        let ch = ""
+        ch.push_char(c)
+        if "\\`*_[]<>!#|~".contains(ch) { out.push_str("\\") }
+        out.push_str(ch)
+    }
+    out.finish()
+}
+
+fn ResearchCard.markdown(card:ResearchCard) -> str {
+    if !card.valid() { return "" }
+    let out = ""
+    if !card.note.is_empty() { out.push(outline_text(card.note)) }
+    if !card.passage.is_empty() {
+        if !out.is_empty() { out.push("\n\n") }
+        out.push("> ")
+        out.push(outline_text(card.passage))
+    }
+    if !card.url.is_empty() {
+        if !out.is_empty() { out.push("\n\n") }
+        let url = card.url.replace("(","%28").replace(")","%29").replace("<","%3C").replace(">","%3E").replace("\"","%22")
+        let title = outline_text(card.title)
+        out.push("[$title]($url)")
+    }
+    move out
+}
+
+fn Notebook.outline(book:Notebook) -> str {
+    if !notebook_name(book.name) || book.cards.is_empty() { return "" }
+    let title = outline_text(book.name)
+    let out = std.text.Builder.new()
+    out.push_str("# $title")
+    for i in 0..book.cards.len() {
+        let text = book.cards[i].markdown()
+        if text.is_empty() { return "" }
+        let number = i+1
+        let pad = if number < 10 { "   " } else if number < 100 { "    " } else { "     " }
+        out.push_str("\n\n$number. ")
+        out.push_str(text.replace("\n\n","\n\n$pad"))
+    }
+    out.finish()
+}

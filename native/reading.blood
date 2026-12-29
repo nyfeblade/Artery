@@ -13,7 +13,12 @@ fn NativeWindow.project_reading(b:NativeWindow) {
         if w.reading.blocked || b.temporary || b.little_only || b.recovery != 0 { ReadingCounts {} }
         else { ReadingCounts { revision:w.reading.revision,count:w.reading.list.items.len(),unread:w.reading.unread } }
     }
+    let notebooks = std.hot.with_box<Window,u64>(b.handle) { w =>
+        if w.notebooks.blocked || b.temporary || b.little_only || b.recovery != 0 { 0u64 }
+        else { w.notebooks.revision }
+    }
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.notebook_revision != notebooks { d.state.notebook_revision = notebooks;d.scene.invalidate() }
         if d.state.reading_revision != counts.revision {
             d.state.reading_revision = counts.revision
             d.state.reading_total = counts.count
@@ -137,7 +142,9 @@ fn NativeWindow.reading_action(mut b:NativeWindow,request:Request) needs { Apple
         if !w.current_reading(r) || r.slot == 0 { return .None }
         .Some(w.reading.list.items[r.slot-1].clone())
     } else { b.notify("Reading List changed · Choose again");return }
-    if op == "copyReadingLink" || op == "copyReadingText" {
+    if op == "collectReading" {
+        b.show_notebooks(NotebookCapture { reading:r.revision,slot:r.slot })
+    } else if op == "copyReadingLink" || op == "copyReadingText" {
         let value = if op == "copyReadingText" { item.citation() } else { markdown_link(item.title,item.url) }
         if !value.is_empty() && copy_text(Apple.clipboard(Apple.clipboard_class()),value) {
             b.notify(if op == "copyReadingText" { "Copied notes and source" } else { "Copied Markdown link" })
@@ -148,11 +155,15 @@ fn NativeWindow.reading_action(mut b:NativeWindow,request:Request) needs { Apple
     } else if op == "tripReading" {
         if !b.palette_trip(r.epoch,item.url) { b.notify("Cannot open Side Trip here") }
     } else if op == "openReading" {
-        // A saved link must never fall through to a web search.
-        let .Some(link) = b.resolved_link(item.url) else { b.notify("Address unavailable");return }
-        let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.submission_tab(r.origin,item.url,true) }
-        if id == 0 { b.notify("Couldn’t open page");return }
-        b.active = id
-        b.navigate(link)
+        b.open_saved_source(r.origin,item.url)
     }
+}
+
+// A saved link must never fall through to a web search.
+fn NativeWindow.open_saved_source(mut b:NativeWindow,origin:u64,url:str) needs { Apple } {
+    let .Some(link) = b.resolved_link(url) else { b.notify("Address unavailable");return }
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.submission_tab(origin,url,true) }
+    if id == 0 { b.notify("Couldn’t open page");return }
+    b.active = id
+    b.navigate(link)
 }

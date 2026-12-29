@@ -92,6 +92,12 @@ priv fn reading_from(bytes:[u8]) -> Option<ReadingList> {
     if list.valid() { .Some(move list) } else { .None }
 }
 
+priv fn notebooks_from(bytes:[u8]) -> Option<NotebookShelf> {
+    if bytes.is_empty() || bytes.len() > 16777216 { return .None }
+    let shelf = std.json.decode_bytes<NotebookShelf>(bytes) catch { std.json.Bad { .. } => { return .None } }
+    if shelf.valid() { .Some(move shelf) } else { .None }
+}
+
 priv fn library_from(bytes:[u8]) -> Option<Library> {
     if bytes.is_empty() { return .None }
     let lib = std.json.decode_bytes<Library>(bytes) ?? Library { version:0 }
@@ -215,8 +221,10 @@ pub struct Profile {
     links:Copies = Copies {}
     sessions:Copies = Copies {}
     reading:Copies = Copies {}
+    notebooks:Copies = Copies {}
     sessions_revision:u64 = 0
     reading_revision:u64 = 1
+    notebook_revision:u64 = 1
     marker:Snapshot = Snapshot {}
     recovery:u64 = 0
     look:Look = Look {}
@@ -243,6 +251,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     let p = Profile { folder:folder.clone(),fd:lock_directory(folder) }
     if p.fd < 0 {
         w.sessions_blocked = true
+        w.notebooks.blocked = true
         w.reading.blocked = true
         p.warning = "Session unavailable · Changes won’t be saved"
         return move p
@@ -251,6 +260,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     p.links = read_copies("$folder/library-v1.json")
     p.sessions = read_copies("$folder/sessions-v1.json")
     p.reading = read_copies("$folder/reading-v1.json")
+    p.notebooks = read_copies("$folder/notebooks-v1.json")
     let marker = "$folder/window.open"
     if snapshot(marker,1) is .Some(previous) {
         if !previous.data.is_empty() { p.recovery = 1 }
@@ -325,6 +335,19 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.warning = "Reading List unavailable · Files kept"
     }
     w.reading.recount()
+    let shelf = notebooks_from(p.notebooks.primary.data)
+    let same_shelf = p.notebooks.primary.data == p.notebooks.mirror.data
+    let spare:Option<NotebookShelf> = if same_shelf { .None } else { notebooks_from(p.notebooks.mirror.data) }
+    p.notebooks.checked(same_shelf,shelf.is_some(),spare.is_some())
+    if shelf is .Some(data) { w.notebooks.shelf = move data }
+    else if spare is .Some(data) { w.notebooks.shelf = move data }
+    else if p.notebooks.bad_primary || p.notebooks.bad_mirror { p.notebooks.blocked = true }
+    if p.tabs.blocked || p.notebooks.blocked {
+        p.notebooks.blocked = true
+        p.notebooks.repair = false
+        w.notebooks.blocked = true
+        p.warning = "Notebooks unavailable · Files kept"
+    }
     if p.needs_save() { p.timer.due = 1 }
     if library is .Some(lib) { w.library = move lib }
     else if other is .Some(lib) { w.library = move lib }
@@ -349,8 +372,10 @@ pub struct SaveJob {
     links:Copies
     sessions:Copies = Copies {}
     reading:Copies = Copies {}
+    notebooks:Copies = Copies {}
     book:Option<SessionBook> = .None
     list:Option<ReadingList> = .None
+    shelf:Option<NotebookShelf> = .None
     parents:Map<u64,u64>
     window:Option<SavedWindow> = .None
     library:Option<Library> = .None
@@ -385,6 +410,10 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
         if list.valid() { let _ = job.reading.replace(std.json.encode(list)) }
     } else { job.reading.reconcile() }
     job.list = .None
+    if job.shelf is .Some(shelf) {
+        if shelf.valid() { let _ = job.notebooks.replace(std.json.encode(shelf)) }
+    } else { job.notebooks.reconcile() }
+    job.shelf = .None
     if job.library is .Some(lib) {
         if job.reviewed && !bookmarks_fit(lib.saved) {
             job.too_large = true
@@ -427,7 +456,10 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
         }
     }
     let failed = job.tabs.dirty || job.links.dirty || job.tabs.repair || job.links.repair ||
-        job.sessions.dirty || job.sessions.repair || job.reading.dirty || job.reading.repair
+        job.sessions.dirty || job.sessions.repair || job.reading.dirty || job.reading.repair ||
+        job.notebooks.dirty || job.notebooks.repair
+    job.notebooks.dirty = job.notebooks.dirty || p.notebooks.dirty
+    p.notebooks = move job.notebooks
     job.reading.dirty = job.reading.dirty || p.reading.dirty
     p.reading = move job.reading
     job.sessions.dirty = job.sessions.dirty || p.sessions.dirty
@@ -442,13 +474,17 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
         if !p.tabs.blocked && !p.links.blocked && (p.timer.due == 0 || p.timer.due > now+5000000000) {
             p.timer.due = now+5000000000
         }
-    } else if !p.tabs.blocked && !p.links.blocked && !p.sessions.blocked && !p.reading.blocked { p.warning = "" }
+    } else if !p.tabs.blocked && !p.links.blocked && !p.sessions.blocked && !p.reading.blocked && !p.notebooks.blocked { p.warning = "" }
 }
 
 priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) -> SaveJob {
-    let job = SaveJob { tabs:move p.tabs,links:move p.links,sessions:move p.sessions,reading:move p.reading,parents:Map.new<u64,u64>() }
+    let job = SaveJob { tabs:move p.tabs,links:move p.links,sessions:move p.sessions,reading:move p.reading,notebooks:move p.notebooks,parents:Map.new<u64,u64>() }
     p.sessions = Copies {}
     p.reading = Copies {}
+    p.notebooks = Copies {}
+    if job.notebooks.dirty && !job.notebooks.blocked {
+        job.shelf = .Some(std.hot.with_box<Window,NotebookShelf>(handle) { w => w.notebooks.shelf.clone() })
+    }
     if job.reading.dirty && !job.reading.blocked {
         job.list = .Some(std.hot.with_box<Window,ReadingList>(handle) { w => w.reading.list.clone() })
     }
@@ -591,6 +627,12 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
         p.sessions.dirty = true
         p.timer.edited(now)
     }
+    let notebook_revision = std.hot.with_box<Window,u64>(handle) { w => w.notebooks.revision }
+    if notebook_revision != p.notebook_revision {
+        p.notebook_revision = notebook_revision
+        p.notebooks.dirty = true
+        p.timer.edited(now)
+    }
     let reading_revision = std.hot.with_box<Window,u64>(handle) { w => w.reading.revision }
     if reading_revision != p.reading_revision {
         p.reading_revision = reading_revision
@@ -606,7 +648,7 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
 
 fn Profile.needs_save(p:Profile) -> bool {
     p.tabs.dirty || p.links.dirty || p.tabs.repair || p.links.repair || p.sessions.dirty || p.sessions.repair ||
-        p.reading.dirty || p.reading.repair
+        p.reading.dirty || p.reading.repair || p.notebooks.dirty || p.notebooks.repair
 }
 
 fn Profile.save_due(p:Profile,now:u64) -> bool {

@@ -481,6 +481,7 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
 // Focusing WebKit even briefly would cause the next projection to clear it.
 priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
     b.covered = false
+    b.notebook = NotebookCapture {}
     Apple.associate(b.window,Apple.selector(c"arteryLoginTabChanged"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryBookmarkRenamed"),.None,1)
     Apple.associate(b.window,Apple.selector(c"arteryProfilePicker"),.None,1)
@@ -631,6 +632,18 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.covered { b.uncover(background || result == 0) }
         if result == 0 { b.notify("Couldn’t reopen this tab") }
         else if background { b.notify("Reopened in background") }
+        return
+    }
+    if cmd == "notebookAction" { b.notebook_action(r.id);return }
+    if cmd == "notebooks" { b.show_notebooks(NotebookCapture {});return }
+    if cmd == "notebookQuote" {
+        if r.id != 0 && foreground_window(b.window) { b.show_notebooks(NotebookCapture { quote:r.id }) }
+        return
+    }
+    if cmd == "notebookPage" {
+        if r.id == b.active && b.bind_page(r.id) is .Some(page) && page.address == r.value {
+            b.show_notebooks(NotebookCapture { page:move page })
+        } else { b.notify("Page changed · Choose again") }
         return
     }
     if cmd == "readingList" {

@@ -10,6 +10,7 @@ pub enum PickerEvent {
     Choose
     Click { position: u64, ticket:u64 = 0 }
     RepeatAcross
+    NotebookKey { op:str }
     More
     FileBookmark
     RestoreBookmark { ticket:u64 }
@@ -231,6 +232,7 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 }
 
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    if s.palette.search.is_notebook() { s.choose_notebook("");return }
     if s.palette.search.scope == 44 { s.choose_across(false);return }
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
@@ -354,6 +356,10 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 
 pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
     if !(s.palette.panel is .Search) { return }
+    if s.palette.search.is_notebook() && s.palette.search.notebooks.pending.is_some() {
+        if msg is .Dismiss || msg is .Escape { palette_dismiss(mut s,mut cmds) }
+        return
+    }
     s.palette.reveal = true
     match move msg {
         .Dismiss => palette_dismiss(mut s,mut cmds)
@@ -372,6 +378,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.reading.mode = mode
             s.palette.search.filter(s.palette.query.value)
         }
+        .NotebookKey { op } => s.choose_notebook(op)
         .RepeatAcross => s.choose_across(true)
         .ToggleMatches => {
             if s.palette.search.scope == 44 {
@@ -424,6 +431,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
+            if s.palette.search.is_notebook() {
+                if destination is .NewTab { s.choose_notebook("copyOutline") }
+                return
+            }
             if s.palette.search.scope == 44 { return }
             if s.palette.search.scope >= 40 && s.palette.search.scope <= 43 {
                 if s.palette.count() == 0 || (destination is .Beside) { return }
@@ -444,7 +455,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Choose => choose(mut s,mut cmds)
         .Click { position,ticket } => {
-            if ticket != s.palette.search.across.token { return }
+            if ticket != s.palette.search.click_ticket() { return }
             if position >= s.palette.count() { return }
             s.palette.select(position)
             choose(mut s,mut cmds)

@@ -783,7 +783,7 @@ def main():
     expected[("account-history", "site", "")] = 1
     expected[("reader-short", "site", "")] = 1
     expected.update(("passage", "site", name) for name in QUOTES for _ in range(6))
-    expected.update(("passage", "site", name) for name in ("editor", *CITATIONS) for _ in range(2))
+    expected.update(("passage", "site", name) for name in ("editor", *CITATIONS) for _ in range(3))
     expected.update(("passage", "site", name) for name in ("key-editor", *KEY_PAGES) for _ in range(4))
     expected[("queued", "site", "little")] = 1
     expected[("queued", "site", "little-discard")] = 1
