@@ -290,6 +290,12 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
         if w.parked_spaces[i].id == next_id { break i }
     } else { return [] }
     let .Some(next) = w.parked_spaces.try_remove(pos) else { return [] }
+    for i in 0..w.archived.len() {
+        if w.archived[i].space != w.space_id { continue }
+        w.archived[i].space = next.id
+        w.archived[i].tab.tab_folder = ""
+        w.archived[i].tab.folded = false
+    }
     w.space_options.set(w.space_id,SpaceStyle {})
     w.drop_space_records(w.space_id)
     // Keep the reminders after their workspace closes. A folder from the
@@ -442,6 +448,7 @@ pub fn Window.restore_space_order(mut w:Window,space_name:str,active_domains:Vec
     w.parked_spaces.clear()
     w.closed.clear()
     w.snoozed.clear()
+    w.archived.clear()
     // Earlier archives did not store the active ID. Fill a gap without
     // changing a parked ID or creating an alias for a different workspace.
     let used = Set.new<u64>()

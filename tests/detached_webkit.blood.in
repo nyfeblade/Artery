@@ -470,7 +470,8 @@ priv fn send_detached_checks(b:NativeWindow,ticket:u64) needs { Apple,objc.Block
             let _ = accept_tab_reply(owner,ticket,i,tab_id,value,error)
             Apple.release(owner)
         })
-        probe_sleep_view(Cocoa { raw:probe.view },probe.address,reply)
+        let archiving = if b.sleep.closing is .Some(plan) { plan.archive_at != 0 } else { false }
+        probe_checked_view(Cocoa { raw:probe.view },probe.address,reply,archiving)
         objc.block_release(move reply)
     }
 }
@@ -644,6 +645,34 @@ priv fn check_sleep(app:Cocoa,loop_ref:Cocoa,base:str)
     b.wake_tab(clean,frame)
     let .Some(ci) = b.index(clean) else { assert false; return }
     await_title(app,loop_ref,b.pages[ci].view,"sleep-clean")
+    b.pages[ci].read_events()
+    let _ = b.pages[ci].refresh(b.handle)
+    b.active = 1
+    b.record_selection()
+    let rev = std.hot.with_box<Window,u64>(b.handle) { model => model.tabs_revision }
+    let review = ArchiveAction { ticket:1,owner:b.person,origin:1,space:1,revision:rev,
+        now:wall_seconds(),op:"store",ids:[clean,dirty,media] }
+    let stale = b.start_archive(review,Apple.clock(8))
+    assert stale != 0 && b.sleep.probes.len() == 3
+    b.active = dirty
+    b.record_selection()
+    b.active = 1
+    b.record_selection()
+    let _ = b.poll_sleep(Apple.clock(8))
+    assert b.sleep.ticket == 0 && b.pages.len() == 4
+    let save = b.start_archive(review,Apple.clock(8))
+    assert save != 0 && b.sleep.probes.len() == 3
+    send_detached_checks(b,save)
+    while b.sleep.ticket != 0 {
+        tick(loop_ref,app)
+        let _ = b.poll_sleep(Apple.clock(8))
+    }
+    assert b.index(clean).is_none() && b.index(dirty).is_some() && b.index(media).is_some()
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.archived.len() == 1 && model.archived[0].tab.id == clean && model.closed.is_empty() &&
+            model.session.active == 1 && model.session.valid()
+    }
+    std.sys.Stdio.eprintln("PASS Archive kept live form and media pages, rejected a switch away and back, retired only the clean WebKit view")
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Explicit Tab Sleep slept clean tab, protected dirty form and playing media and woke slept tab on demand")
 }
@@ -2877,6 +2906,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_products(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
+            check_tab_archive(profiles)
             check_download_folders(profiles)
             check_download_library(app,loop_ref,local,profiles)
             check_engines_and_settings(app,loop_ref,local,profiles)
@@ -4898,4 +4928,77 @@ priv fn check_download_folders(root:str) needs { Apple,Archive,objc.BlockRuntime
     finish_sessions(mut r,mut last)
     close_model(move last)
     std.sys.Stdio.eprintln("PASS Forgetting the last download folder survived restart without any file write to either suggested directory")
+}
+
+priv fn check_tab_archive(root:str) needs { Apple,Archive,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let dir = "$root/archive"
+    let w = restore([])
+    let p = open_profile(dir,mut w)
+    assert p.fd >= 0
+    for i in 0..100 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://trains.test/guide?q=$i","Station $i")
+        w.mark_idle(id,wall_seconds()-90000)
+    }
+    let b = detached_model(std.hot.box_new(move w),false)
+    project_session_test(b)
+    assert b.prepare_archive(true)
+    let ticket = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert d.state.palette.search.scope == 68 && d.state.palette.row(0).title == "Archive 100 tabs"
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].name == "archiveAction" && d.state.outbox[1].value.is_empty()
+        d.state.outbox[1].id
+    }
+    assert b.take_archive(ticket+1).is_none()
+    let .Some(edit) = b.take_archive(ticket) else { assert false;return }
+    assert b.take_archive(ticket).is_none() && edit.ids.len() == 100
+    assert b.start_archive(edit,Apple.clock(8)) == 0 && b.pages.is_empty()
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.session.tabs.len() == 1 && model.archived.len() == 100 && model.closed.is_empty()
+    }
+    finish_sessions(mut p,mut b)
+    assert p.tabs.primary_written && p.tabs.primary.data == p.tabs.mirror.data
+    close_model(move b)
+    let foreign = restore([])
+    let other = open_profile("$root/other-archive",mut foreign)
+    assert foreign.archived.is_empty()
+    let alt = detached_model(std.hot.box_new(move foreign),false)
+    finish_sessions(mut other,mut alt)
+    close_model(move alt)
+    let temp = detached_model(std.hot.box_new(restore([])),true)
+    project_session_test(temp)
+    assert !temp.prepare_archive(true) && !temp.prepare_archive(false)
+    close_model(move temp)
+    std.sys.Stdio.eprintln("PASS Archive saved 100 tabs with zero views, consumed the action once, wrote matching profile copies and stayed out of private and other profiles")
+    let restored = restore([])
+    let saved = open_profile(dir,mut restored)
+    assert restored.archived.len() == 100 && restored.session.tabs.len() == 1
+    let work = restored.create_space("Work")
+    let active = restored.session.active
+    let host = detached_model(std.hot.box_new(move restored),false)
+    host.active = active
+    project_session_test(host)
+    assert host.prepare_archive(false)
+    let token = std.hot.with_box_mut<Desktop,u64>(host.slot) { mut d =>
+        d.state.palette.query.set("Station 99 main")
+        d.state.palette.search.filter("Station 99 main")
+        assert d.state.palette.count() == 1 && d.state.palette.row(0).url.is_empty()
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert d.state.palette.row(2).command == "batch"
+        d.state.palette.select(2)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        d.state.outbox[1].id
+    }
+    let .Some(change) = host.take_archive(token) else { assert false;return }
+    assert std.hot.with_box_mut<Window,bool>(host.handle) { mut model =>
+        model.change_archive(change) == 100 && model.archived.is_empty() && model.session.active == active &&
+            model.space_id == work && model.parked_spaces[0].session.tabs.len() == 101 &&
+            model.parked_spaces[0].session.tabs[100].url == "https://trains.test/guide?q=99" &&
+            model.parked_spaces[0].session.valid()
+    }
+    assert host.pages.is_empty()
+    finish_sessions(mut saved,mut host)
+    close_model(move host)
+    std.sys.Stdio.eprintln("PASS Tab Archive searched a reopened profile by title and workspace and returned 100 tabs in order without loading any or moving focus")
 }

@@ -505,6 +505,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         return
     } else if cmd == "endPresentation" || cmd == "presentNext" || cmd == "presentPrevious" ||
         cmd == "presentShow" || cmd == "presentBlank" || cmd == "presentStopDevices" { return }
+    if cmd == "tabArchive" || cmd == "archiveIdle" {
+        if Apple.sheet(b.window).is_none() && b.prepare_archive(cmd == "archiveIdle") {
+            b.end_find(false)
+            b.files.visible = false
+            b.overlay(true)
+        } else if b.library_ready() { b.notify("Tab Archive is busy") }
+        return
+    }
+    if cmd == "archiveAction" { b.run_archive(r.id);return }
     if cmd == "snoozeTab" || cmd == "snoozedTabs" {
         if Apple.sheet(b.window).is_none() && b.prepare_snooze(r) {
             b.end_find(false)

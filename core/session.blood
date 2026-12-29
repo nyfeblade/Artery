@@ -11,6 +11,7 @@ pub struct Tab {
     pin_trips: bool = false
     tab_folder: str = ""
     folded: bool = false
+    idle_since:u64 = 0
 }
 
 pub fn Tab.drifted(tab: Tab) -> bool {
@@ -56,6 +57,8 @@ pub struct Window {
     session: Session = Session {}
     closed: Vec<ClosedTab> = []
     snoozed:Vec<SnoozedTab> = []
+    archived:Vec<ArchivedTab> = []
+    archive_blocked:bool = false
     pairs: Vec<TabSplit> = []
     trips: Vec<SideTrip> = []
     shelves: Vec<TripShelf> = []
@@ -142,7 +145,7 @@ fn Session.edit_page(mut s: Session, id: u64, url: str, title: str) -> PageEdit 
     let adopt_home = s.tabs[i].pinned && s.tabs[i].home_url.is_empty() && !url.is_empty() && restorable_address(url)
     let location = adopt_home || s.tabs[i].url != url
     if !location && s.tabs[i].title == title { return .Unchanged }
-    if location { s.tabs[i].url = url.clone() }
+    if location { s.tabs[i].url = url.clone();s.tabs[i].idle_since = 0 }
     s.tabs[i].title = title.clone()
     if adopt_home { s.tabs[i].home_url = url.clone() }
     if location { .Location } else { .Title }

@@ -1,0 +1,101 @@
+namespace artery
+
+// Keep ongoing transfers, drafts and protected live views out of the list.
+// Recompute on commit too, including for tabs that no longer have a view.
+fn NativeWindow.archive_guards(b:NativeWindow) -> Set<u64> needs { Apple } {
+    let held = b.guarded_tabs()
+    for item in b.files.items {
+        if item.target.is_some() { let _ = held.insert(item.source.id) }
+    }
+    let drafts = std.hot.with_box<Desktop,Vec<u64>>(b.slot) { d =>
+        let list:Vec<u64> = []
+        for draft in d.drafts { list.push(draft.id) }
+        move list
+    }
+    for id in drafts { let _ = held.insert(id) }
+    for i in 0..b.pages.len() {
+        if !can_sleep_tab(b.sleep_candidate(i,held),false) { let _ = held.insert(b.pages[i].id) }
+    }
+    move held
+}
+
+fn NativeWindow.prepare_archive(b:NativeWindow,review:bool) -> bool needs { Apple } {
+    if (std.hot.with_box<Window,bool>(b.handle) { w => w.archive_blocked }) { return false }
+    if !b.library_ready() || b.sleep.ticket != 0 || b.clear_history_phase != 0 { return false }
+    let held = if review { b.archive_guards() } else { Set.new<u64>() }
+    let now = wall_seconds()
+    let data = std.hot.with_box<Window,ArchivePicker>(b.handle) { w =>
+        let picker = ArchivePicker { owner:b.person,space:w.space_id,origin:w.session.active,
+            revision:w.tabs_revision,now,room:512-w.archived.len() }
+        if review {
+            let plan = w.plan_tab_close(.Others,Set.new<u64>())
+            let linked = w.archive_exclusions()
+            for tab in w.session.tabs {
+                if held.contains(tab.id) || linked.contains(tab.id) || !plan.targets.contains(tab.id) ||
+                    !tab.can_snooze() { continue }
+                picker.items.push(archive_item(tab,w.space_name,now,0,0,""))
+            }
+        } else {
+            let spaces = w.space_summaries()
+            let i = w.archived.len()
+            while i > 0 {
+                i -= 1
+                let row = w.archived[i]
+                let name = for group in spaces { if group.id == row.space { break group.name.clone() } } else { "" }
+                picker.items.push(archive_item(row.tab,name,now,row.batch,row.saved,download_date(row.saved)))
+            }
+        }
+        move picker
+    }
+    if data.origin != b.active { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ready = d.state.begin_archive(move data,review)
+    if ready {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ready
+}
+
+fn NativeWindow.take_archive(b:NativeWindow,ticket:u64) -> Option<ArchiveAction> {
+    if ticket == 0 { return .None }
+    std.hot.with_box_mut<Desktop,Option<ArchiveAction>>(b.slot) { mut d =>
+        let .Some(edit) = d.state.archive_action else { return .None }
+        if ticket != edit.ticket { return .None }
+        let ok = b.library_ready() && b.clear_history_phase == 0 && b.sleep.ticket == 0 &&
+            !d.state.palette.visible() && d.state.can_schedule() && edit.owner == d.state.person &&
+            edit.owner == b.person && edit.origin == b.active && edit.origin == d.state.session.active &&
+            edit.space == d.state.location_space
+        let change = std.mem.replace(mut d.state.archive_action,.None)
+        if ok { move change } else { .None }
+    }
+}
+
+fn NativeWindow.start_archive(mut b:NativeWindow,edit:ArchiveAction,now:u64) -> u64 needs { Apple } {
+    if !b.library_ready() || edit.owner != b.person || edit.origin != b.active ||
+        b.sleep.ticket != 0 || b.clear_history_phase != 0 { return 0 }
+    let live = b.live_tab_ids()
+    let held = b.archive_guards()
+    let w = std.hot.box_take<Window>(b.handle)
+    let result = w.plan_archive(edit,move live,held)
+    std.hot.box_put(b.handle,move w)
+    let .Some(plan) = result else { b.notify("Tabs changed · Review again");return 0 }
+    b.prepare_tab_check(now,.Some(move plan))
+}
+
+fn NativeWindow.run_archive(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    let .Some(edit) = b.take_archive(ticket) else { return }
+    if Apple.sheet(b.window).is_some() { return }
+    if edit.op == "store" {
+        let check = b.start_archive(edit,Apple.clock(8))
+        if check != 0 { b.send_tab_checks(check) }
+        return
+    }
+    let count = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.change_archive(edit) }
+    if count == 0 { b.notify("Tabs changed · Review again");return }
+    if edit.op == "open" { b.activate_workspace(b.frame());b.present() }
+    else if edit.op == "forget" { b.notify("Removed from Tab Archive") }
+    else { b.notify("Restored ${archive_count(count)} in the background") }
+    b.dirty = true
+}

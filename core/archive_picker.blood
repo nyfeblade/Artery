@@ -1,0 +1,195 @@
+namespace artery
+
+pub struct ArchiveItem {
+    id:u64
+    title:str
+    detail:str
+    hint:str
+    terms:str
+    idle:u64 = 0
+    batch:u64 = 0
+    saved:u64 = 0
+    skip:bool = false
+}
+
+pub struct ArchivePicker {
+    owner:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    now:u64 = 0
+    seconds:u64 = 0
+    slot:u64 = 0
+    ticket:u64 = 0
+    room:u64 = 0
+    items:Vec<ArchiveItem> = []
+}
+
+pub struct ArchiveAction {
+    ticket:u64
+    owner:u64
+    origin:u64
+    space:u64
+    revision:u64
+    now:u64
+    op:str
+    seconds:u64 = 0
+    id:u64 = 0
+    batch:u64 = 0
+    ids:Vec<u64> = []
+}
+
+fn archive_item(tab:Tab,space:str,now:u64,batch:u64,saved:u64,date:str) -> ArchiveItem {
+    let title = snooze_title(tab)
+    let site = visit_host(tab.url)
+    let group = if !tab.tab_folder.is_empty() { "$space / ${tab.tab_folder}" } else { space.clone() }
+    let detail = "$site  ·  $group"
+    let idle = if tab.idle_since == 0 || tab.idle_since > now { 0u64 } else { now-tab.idle_since }
+    let hint = if batch != 0 { date.clone() } else if idle >= 86400 { "${idle/86400}d" }
+        else if idle >= 3600 { "${idle/3600}h" } else if idle >= 60 { "${idle/60}m" }
+        else if tab.idle_since == 0 { "" } else { "Just now" }
+    let terms = search_key("$title $detail $hint")
+    ArchiveItem { id:tab.id,title,detail,hint,terms,idle,batch,saved }
+}
+
+// 67 age, 68 checklist, 69 archive, 70 actions, 71 removal confirmation.
+fn Search.is_archive(q:Search) -> bool { q.scope >= 67 && q.scope <= 71 }
+
+fn Chrome.begin_archive(mut s:Chrome,move data:ArchivePicker,review:bool) -> bool {
+    if !s.can_schedule() || s.palette.visible() || data.owner != s.person || data.space != s.location_space ||
+        data.origin != s.session.active || data.revision == 0 { return false }
+    let scope = if review { 67u64 } else { 69u64 }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope,archive:move data } }
+    s.palette.search.filter("")
+    true
+}
+
+priv fn Search.archive_row(mut q:Search,move row:Choice) {
+    row.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move row)
+}
+
+fn archive_count(n:u64) -> str { if n == 1 { "1 tab" } else { "$n tabs" } }
+
+priv fn ArchiveItem.archive_match(item:ArchiveItem,words:Vec<str>,seconds:u64) -> bool {
+    if item.idle < seconds { return false }
+    for word in words { if !item.terms.contains(word) { return false } }
+    true
+}
+
+fn Search.archive_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.archive.ticket = std.sync.next_unique_id()
+    let key = search_key(input)
+    if q.scope == 67 {
+        if q.archive.room == 0 { return }
+        let ages:Vec<u64> = [86400,604800,3600,0]
+        for seconds in ages {
+            let label = match seconds { 86400 => "Idle for a day",604800 => "Idle for a week",
+                3600 => "Idle for an hour",_ => "All background tabs" }
+            if !search_key(label).contains(key) { continue }
+            let n = 0u64
+            for item in q.archive.items { if item.idle >= seconds { n += 1 } }
+            if n == 0 { continue }
+            let detail = if seconds == 0 { "Includes tabs with no idle time" } else { "Or longer in this workspace" }
+            q.archive_row(Choice { command:"review",symbol:"clock",id:seconds,title:label,detail,hint:archive_count(n) })
+        }
+    } else if q.scope == 68 || q.scope == 69 {
+        let words = key.split(" ")
+        let review = q.scope == 68
+        let age = if review { q.archive.seconds } else { 0u64 }
+        if review {
+            let count = 0u64
+            for item in q.archive.items { if !item.skip && item.archive_match(words,age) { count += 1 } }
+            if count != 0 && count <= q.archive.room {
+                let title = "Archive ${archive_count(count)}"
+                q.archive_row(Choice { command:"store",title,symbol:"archivebox",
+                    detail:"Save links only. Check for edits and media first." })
+            }
+        }
+        for i in 0..q.archive.items.len() {
+            let item = q.archive.items[i]
+            if !item.archive_match(words,age) { continue }
+            let symbol = if !review { "doc.text" } else if item.skip { "circle" } else { "checkmark.circle.fill" }
+            let cmd = if review { "toggle" } else { "actions" }
+            let row = Choice { command:cmd,symbol,id:item.id,title:item.title.clone(),
+                detail:item.detail.clone(),hint:item.hint.clone() }
+            q.archive_row(move row)
+        }
+    } else if q.scope == 70 {
+        let batch = for item in q.archive.items { if item.id == q.archive.slot { break item.batch } } else { return }
+        let n = 0u64
+        for item in q.archive.items { if item.batch == batch { n += 1 } }
+        if "open restore now".contains(key) { q.archive_row(Choice { command:"open",title:"Open Now",symbol:"arrow.up.right" }) }
+        if "restore in background".contains(key) { q.archive_row(Choice { command:"queue",title:"Restore in Background",
+            symbol:"arrow.uturn.left",detail:"Load when selected" }) }
+        if n > 1 && "restore group together".contains(key) {
+            q.archive_row(Choice { command:"batch",title:"Restore All $n Together",symbol:"square.stack",detail:"Return this group in the background" })
+        }
+        if "remove from archive".contains(key) { q.archive_row(Choice { command:"confirm",title:"Remove from Archive…",symbol:"trash" }) }
+    } else if q.scope == 71 {
+        q.archive_row(Choice { command:"cancel",title:"Keep in Archive",symbol:"archivebox" })
+        q.archive_row(Choice { command:"forget",title:"Remove from Archive",symbol:"trash",detail:"This removes the saved link" })
+    }
+}
+
+fn Search.archive_status(q:Search) -> str {
+    if q.scope == 67 { return "Archive Idle Tabs  ·  Choose a group to review" }
+    if q.scope == 68 {
+        if q.rows.is_empty() || q.rows[0].command == "store" { return "Archive checked matches  ·  Select a tab to toggle" }
+        return "Choose up to ${q.archive.room} tabs or narrow your search"
+    }
+    if q.scope == 69 { return "${archive_count(q.archive.items.len())}  ·  ⇧⌘↵ Restore in background" }
+    for item in q.archive.items { if item.id == q.archive.slot { return item.title.clone() } }
+    ""
+}
+
+fn Chrome.pick_archive(mut s:Chrome,mut cmds:ui.Cmds<Intent>,background:bool) {
+    if s.palette.count() == 0 { return }
+    let data = s.palette.search.archive
+    if !s.can_schedule() || data.owner != s.person || data.origin != s.session.active || data.space != s.location_space {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    let row = s.palette.row(s.palette.cursor())
+    if background && s.palette.search.scope != 69 { return }
+    let op = if background { "queue" } else { row.command.clone() }
+    if op == "review" {
+        s.palette.search.archive.seconds = row.id
+        s.palette.descend(68,"")
+        return
+    }
+    if op == "toggle" {
+        for i in 0..s.palette.search.archive.items.len() {
+            if s.palette.search.archive.items[i].id != row.id { continue }
+            s.palette.search.archive.items[i].skip = !s.palette.search.archive.items[i].skip
+            break
+        }
+        s.palette.search.filter(s.palette.query.value)
+        for i in 0..s.palette.count() { if s.palette.row(i).id == row.id { s.palette.select(i);break } }
+        return
+    }
+    if op == "actions" { s.palette.search.archive.slot = row.id;s.palette.descend(70,"");return }
+    if op == "confirm" { s.palette.descend(71,"");return }
+    if op == "cancel" { let _ = s.palette.ascend();return }
+    let ticket = std.sync.next_unique_id()
+    let edit = ArchiveAction { ticket,owner:data.owner,origin:data.origin,space:data.space,
+        revision:data.revision,now:data.now,op:op.clone(),seconds:data.seconds }
+    if op == "store" && s.palette.search.scope == 68 {
+        let words = search_key(s.palette.query.value.trim()).split(" ")
+        for item in data.items {
+            if !item.skip && item.archive_match(words,data.seconds) { edit.ids.push(item.id) }
+        }
+        if edit.ids.is_empty() || edit.ids.len() > data.room { return }
+    } else {
+        for item in data.items {
+            if item.id == (if background { row.id } else { data.slot }) { edit.id = item.id;edit.batch = item.batch;edit.now = item.saved;break }
+        }
+        if edit.batch == 0 { return }
+    }
+    palette_dismiss(mut s,mut cmds)
+    s.archive_action = .Some(move edit)
+    s.outbox.push(Request { name:"archiveAction",id:ticket })
+}

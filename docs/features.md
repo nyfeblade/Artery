@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.153.0 · Build 138 · Apple Silicon · macOS 15+**
+**0.154.0 · Build 139 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -93,6 +93,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 - **Memory Saver** — Limit how many recent pages stay ready to display. This setting is separate from explicitly sleeping inactive tabs.
 - **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits, playing media and tabs suspended by Artery. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
+- **Tab Archive** — Use ⌘K → Archive Idle Tabs to review and save background links. Find them by title, site, workspace or folder. Restore a group without loading it. Save edits first.
 - **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
 - **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
 - **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
@@ -171,4 +172,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.153/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.154/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

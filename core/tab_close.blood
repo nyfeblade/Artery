@@ -12,6 +12,8 @@ pub struct TabClosePlan {
     active: u64
     revision: u64
     selection:u64 = 0
+    archive_at:u64 = 0
+    idle_for:u64 = 0
     targets: Map<u64,str>
     live: Set<u64>
 }
@@ -76,6 +78,7 @@ pub fn Window.apply_tab_close(mut w: Window, plan: TabClosePlan, live: Set<u64>,
         let _ = approved.insert(id)
     }
     if approved.len() == 0 { return [] }
+    if plan.archive_at != 0 { return w.archive_approved(plan,approved) }
     w.record_rewind(match plan.kind {
         .Others => if plan.selection != 0 { "close selected tabs" } else { "close other tabs" },
         .Below => "close tabs below",

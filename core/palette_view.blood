@@ -78,6 +78,11 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 67 { "How long have tabs been idle?" }
+        else if p.search.scope == 68 { "Narrow by tab, site or folder" }
+        else if p.search.scope == 69 { "Search archived tabs, sites or workspaces" }
+        else if p.search.scope == 70 { "Filter actions" }
+        else if p.search.scope == 71 { "Remove this saved tab?" }
         else if p.search.scope == 64 { "Choose a time or type 30m, 2h or 17:30" }
         else if p.search.scope == 65 { "Find a snoozed tab, site or workspace" }
         else if p.search.scope == 66 { "Filter actions" }
@@ -162,7 +167,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.is_snooze() {
+        if p.search.is_archive() {
+            v.text_box("status",p.search.archive_status(),.Fill,.Fixed(17.0),muted)
+        } else if p.search.is_snooze() {
             v.text_box("status",p.search.snooze_status(),.Fill,.Fixed(17.0),muted)
         } else if p.search.is_quick() {
             let n = p.search.quick.links.items.len()
@@ -300,7 +307,12 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if p.search.is_snooze() {
+            let verb = if p.search.is_archive() {
+                    match selected.command {
+                        "review" => "Review", "toggle" => "Toggle", "store" => "Archive", "actions" => "Manage",
+                        "open" => "Open", "confirm" => "Review", "cancel" => "Keep", "forget" => "Remove", _ => "Restore"
+                    }
+                } else if p.search.is_snooze() {
                     match selected.command {
                         "actions" => "Manage", "open" => "Open", "return" => "Return", "change" => "Choose",
                         _ => if p.search.snooze_slot != 0 { "Reschedule" } else { "Snooze" }
@@ -437,6 +449,10 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope == 67 && p.search.archive.room == 0 { "Archive full. Restore or remove tabs in Tab Archive." }
+                        else if p.search.scope == 67 && p.query.value.is_empty() { "No eligible background tabs in this workspace" }
+                        else if p.search.scope == 69 && p.query.value.is_empty() { "Use Archive Idle Tabs to save a group here" }
+                        else if p.search.is_archive() { "No matches" }
                         else if p.search.scope == 64 { "Try 30m, 2h, 3d or a local time like 17:30" }
                         else if p.search.scope == 65 && p.query.value.is_empty() { "Right-click a tab and choose Snooze Tab" }
                         else if p.search.scope == 65 { "No matching snoozed tabs" }

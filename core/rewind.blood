@@ -189,6 +189,7 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
         let id = tab.id
         if restored.get_cloned(id) is .Some(pos) {
             retained[pos] = true
+            snap.tabs[pos].idle_since = tab.idle_since
             snap.tabs[pos].url = move tab.url
             snap.tabs[pos].title = move tab.title
         } else if tab.pinned {
@@ -225,6 +226,11 @@ pub fn Window.rewind(mut w: Window, live_ids: Set<u64>) -> Option<RewindOutcome>
     while scheduled > 0 {
         scheduled -= 1
         if restored.contains(w.snoozed[scheduled].tab.id) { let _ = w.snoozed.try_remove(scheduled) }
+    }
+    let saved = w.archived.len()
+    while saved > 0 {
+        saved -= 1
+        if restored.contains(w.archived[saved].tab.id) { let _ = w.archived.try_remove(saved) }
     }
     w.forget_restored(restored)
     w.trips = move snap.trips

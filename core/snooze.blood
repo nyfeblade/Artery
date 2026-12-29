@@ -87,7 +87,8 @@ fn Window.reschedule(mut w:Window,id:u64,old:u64,due:u64) -> bool {
     false
 }
 
-priv fn Session.return_snooze(mut s:Session,move tab:Tab) {
+fn Session.return_saved_tab(mut s:Session,move tab:Tab) {
+    tab.idle_since = 0
     let folder = move tab.tab_folder
     let folded = tab.folded
     tab.tab_folder = ""
@@ -110,8 +111,8 @@ fn Window.return_snooze(mut w:Window,id:u64,expected:u64) -> bool {
     } else { w.parked_spaces.len() }
     if !here && parked == w.parked_spaces.len() { return false }
     let .Some(row) = w.snoozed.try_remove(pos) else { return false }
-    if here { w.session.return_snooze(move row.tab) }
-    else { w.parked_spaces[parked].session.return_snooze(move row.tab) }
+    if here { w.session.return_saved_tab(move row.tab) }
+    else { w.parked_spaces[parked].session.return_saved_tab(move row.tab) }
     w.tabs_revision += 1
     true
 }

@@ -1,0 +1,141 @@
+namespace artery
+
+// Like a snooze, an archived tab reserves its ID but owns no WebKit view.
+// A single profile checkpoint moves the tab between the two lists.
+@derive(std.Json)
+pub struct ArchivedTab {
+    tab:Tab
+    space:u64
+    batch:u64
+    saved:u64
+}
+
+// Measure from the switch away, not from the page's last history visit.
+// Opening a background link, a redirect or migrating an older session
+// must never manufacture a day of inactivity.
+fn Window.mark_idle(mut w:Window,previous:u64,now:u64) {
+    if previous == 0 || now == 0 { return }
+    if w.session.index(previous) is .Some(i) { w.session.tabs[i].idle_since = now;return }
+    for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].session.index(previous) is .Some(j) {
+            w.parked_spaces[i].session.tabs[j].idle_since = now
+            return
+        }
+    }
+}
+
+fn Tab.idle_enough(tab:Tab,now:u64,seconds:u64) -> bool {
+    if seconds == 0 { return true }
+    tab.idle_since != 0 && tab.idle_since <= now && now-tab.idle_since >= seconds
+}
+
+fn Window.archive_exclusions(w:Window) -> Set<u64> {
+    let linked = Set.new<u64>()
+    for trip in w.trips {
+        let _ = linked.insert(trip.home)
+        let _ = linked.insert(trip.away)
+    }
+    move linked
+}
+
+fn Window.plan_archive(w:Window,edit:ArchiveAction,move live:Set<u64>,held:Set<u64>) -> Option<TabClosePlan> {
+    if w.archive_blocked || edit.op != "store" || edit.origin != w.session.active || edit.space != w.space_id ||
+        edit.revision != w.tabs_revision || edit.now == 0 || edit.ids.is_empty() ||
+        edit.ids.len()+w.archived.len() > 512 { return .None }
+    let selected = Set.new<u64>()
+    for id in edit.ids { if !selected.insert(id) { return .None } }
+    let plan = w.plan_tab_close(.Others,move live)
+    plan.selection = edit.ids.len()
+    plan.archive_at = edit.now
+    plan.idle_for = edit.seconds
+    let linked = w.archive_exclusions()
+    let targets = Map.new<u64,str>()
+    for tab in w.session.tabs {
+        if !selected.contains(tab.id) || !plan.targets.contains(tab.id) || linked.contains(tab.id) ||
+            held.contains(tab.id) || !tab.idle_enough(edit.now,edit.seconds) || !tab.can_snooze() { continue }
+        targets.insert(tab.id,tab.url.clone())
+    }
+    if targets.len() == 0 { return .None }
+    plan.targets = move targets
+    .Some(move plan)
+}
+
+fn Window.archive_approved(mut w:Window,plan:TabClosePlan,approved:Set<u64>) -> Vec<u64> {
+    if w.archive_blocked || plan.archive_at == 0 || plan.archive_at > 253402300799 || w.archived.len()+approved.len() > 512 { return [] }
+    let batch = if w.archived.is_empty() { 1u64 } else { w.archived[w.archived.len()-1].batch+1 }
+    let linked = w.archive_exclusions()
+    let ids:Vec<u64> = []
+    let tabs = move w.session.tabs
+    w.session.tabs = []
+    for tab in move tabs {
+        if !approved.contains(tab.id) || linked.contains(tab.id) ||
+            !tab.idle_enough(plan.archive_at,plan.idle_for) || !tab.can_snooze() {
+            w.session.tabs.push(move tab)
+            continue
+        }
+        ids.push(tab.id)
+        w.archived.push(ArchivedTab { tab:move tab,space:w.space_id,batch,saved:plan.archive_at })
+    }
+    if !ids.is_empty() { w.tabs_revision += 1 }
+    move ids
+}
+
+fn Window.restore_archive(mut w:Window,move rows:Vec<ArchivedTab>) {
+    w.archived.clear()
+    if rows.len() > 512 || rows.is_empty() { return }
+    let used = Set.new<u64>()
+    let spaces = Set.new<u64>()
+    let _ = spaces.insert(w.space_id)
+    for tab in w.session.tabs { let _ = used.insert(tab.id) }
+    for sp in w.parked_spaces {
+        let _ = spaces.insert(sp.id)
+        for tab in sp.session.tabs { let _ = used.insert(tab.id) }
+    }
+    for item in w.snoozed { let _ = used.insert(item.tab.id) }
+    let last = 0u64
+    for row in move rows {
+        let id = row.tab.id
+        if row.saved == 0 || row.saved > 253402300799 || row.batch == 0 || row.batch < last ||
+            row.batch >= std.u64.MAX/2 || !spaces.contains(row.space) || used.contains(id) ||
+            !row.tab.can_snooze() || !(Session { active:id,next:w.session.next,tabs:[row.tab.clone()] }).valid() { continue }
+        last = row.batch
+        let _ = used.insert(id)
+        w.archived.push(move row)
+    }
+}
+
+// Recover one tab or an entire review in its original order. Only explicit
+// Open selects a page. Reject a full workspace before touching any record.
+fn Window.change_archive(mut w:Window,edit:ArchiveAction) -> u64 {
+    if w.archive_blocked || edit.origin != w.session.active || edit.space != w.space_id || edit.revision != w.tabs_revision ||
+        edit.batch == 0 || edit.id == 0 || (edit.op != "open" && edit.op != "queue" &&
+        edit.op != "batch" && edit.op != "forget") { return 0 }
+    let target = for row in w.archived {
+        if row.tab.id == edit.id && row.batch == edit.batch && row.saved == edit.now { break row.space }
+    } else { return 0 }
+    let parked = for i in 0..w.parked_spaces.len() {
+        if w.parked_spaces[i].id == target { break i }
+    } else { w.parked_spaces.len() }
+    if target != w.space_id && parked == w.parked_spaces.len() { return 0 }
+    let count = 0u64
+    for row in w.archived {
+        if row.batch == edit.batch && row.space == target && (edit.op == "batch" || row.tab.id == edit.id) { count += 1 }
+    }
+    if edit.op != "forget" && w.total_tabs()+count > 20000 { return 0 }
+    let rows = move w.archived
+    w.archived = []
+    for row in move rows {
+        if row.batch != edit.batch || row.space != target || (edit.op != "batch" && row.tab.id != edit.id) {
+            w.archived.push(move row)
+        } else if edit.op != "forget" {
+            if target == w.space_id { w.session.return_saved_tab(move row.tab) }
+            else { w.parked_spaces[parked].session.return_saved_tab(move row.tab) }
+        }
+    }
+    if edit.op == "open" {
+        if target != w.space_id { let _ = w.switch_space(target) }
+        let _ = w.session.select(edit.id)
+    }
+    w.tabs_revision += 1
+    count
+}

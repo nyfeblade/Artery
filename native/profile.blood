@@ -37,6 +37,7 @@ pub struct SavedWindow {
     space_domains:Vec<str> = []
     spaces:Vec<SavedSpace> = []
     snoozed:Vec<SnoozedTab> = []
+    archived:Vec<ArchivedTab> = []
     preview_pins:Vec<PreviewPin> = []
     site_zooms:Vec<SiteZoom> = []
     site_styles:Vec<HostStyle> = []
@@ -88,6 +89,18 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
         let tab = saved.snoozed[remaining].tab
         if !tab.can_snooze() || page_request(tab.url).is_none() {
             let _ = saved.snoozed.try_remove(remaining)
+            dirty = true
+        }
+    }
+    if saved.archived.len() > 512 { saved.archived.clear();dirty = true }
+    remaining = saved.archived.len()
+    while remaining > 0 {
+        remaining -= 1
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let tab = saved.archived[remaining].tab
+        if !tab.can_snooze() || page_request(tab.url).is_none() {
+            let _ = saved.archived.try_remove(remaining)
             dirty = true
         }
     }
@@ -284,6 +297,7 @@ pub struct Profile {
 
 pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } {
     let p = Profile { folder:folder.clone(),fd:lock_directory(folder) }
+    w.archive_blocked = p.fd < 0
     if p.fd < 0 {
         w.downloads.blocked = true
         w.sessions_blocked = true
@@ -336,6 +350,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.restore_space_order(saved.space_name,saved.space_domains,saved.spaces,p.recovery != 0,saved.active_space)
         w.restore_styles(move saved.space_options)
         w.restore_snoozes(move saved.snoozed)
+        w.restore_archive(move saved.archived)
         if p.recovery == 0 {
             w.preview_pins = move saved.preview_pins
             w.trim_previews()
@@ -364,6 +379,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     if sessions is .Some(book) { w.sessions = move book }
     else if spare is .Some(book) { w.sessions = move book }
     else if p.sessions.bad_primary || p.sessions.bad_mirror { p.sessions.blocked = true }
+    w.archive_blocked = p.tabs.blocked
     if p.tabs.blocked || p.sessions.blocked {
         p.sessions.blocked = true
         p.sessions.repair = false
@@ -584,6 +600,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let quick = std.hot.with_box<Window,QuickLinks>(handle) { w => w.quick.clone() }
         let space_options = std.hot.with_box<Window,SpaceOptions>(handle) { w => w.space_options.clone() }
         let active_space = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
+        let archived = std.hot.with_box<Window,Vec<ArchivedTab>>(handle) { w => w.archived.clone() }
         let snoozed = std.hot.with_box<Window,Vec<SnoozedTab>>(handle) { w => w.snoozed.clone() }
         let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
         let space_name = std.hot.with_box<Window,str>(handle) { w =>
@@ -599,7 +616,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
-            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,snoozed:move snoozed,preview_pins:move preview_pins,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,site_styles:move site_styles,reader_look,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,snoozed:move snoozed,archived:move archived,preview_pins:move preview_pins,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,site_styles:move site_styles,reader_look,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true

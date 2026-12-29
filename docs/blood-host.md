@@ -1,4 +1,4 @@
-# Artery Blood 0.153.0 for macOS
+# Artery Blood 0.154.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -458,6 +458,19 @@ Click **Main** above the pins, choose **Browse → Workspaces…** or press **Co
 - **Undo** — Use **⌥⌘Z** in the original workspace to rewind the move. A workspace created for the move stays available. A moved pin keeps its home address. Moving a single tab takes it out of its folder, split or Side Trip.
 
 To close a workspace, use **⌘K → Close Workspace**. Private windows have no chooser. A sign-in callback cannot be moved with it.
+
+## Tab Archive
+
+Clear out a workspace and keep the links you want to revisit. Archiving is manual. It never runs on a timer.
+
+1. Choose **Library → Archive Idle Tabs…** or type **Archive Idle Tabs** in **⌘K**. Choose an hour, a day or a week. Only groups with matches appear. The clock starts when you switch away. **All background tabs** also includes links with no recorded idle time.
+2. [Review the selection](results/blood-host/0.154/review.png). Select a tab to change its checkmark. Typing narrows the group. The first row gives the number of checked matches. Choose it to run the safety checks. A smaller number may actually move.
+3. Open [Tab Archive](results/blood-host/0.154/archive.png) from **Library** or **⌘K**. Type words from the displayed title, hostname, folder or workspace. Choose **Open Now** to visit the link. Press **⇧⌘Return** on a result to return it to its workspace in the background.
+4. [Restore the group](results/blood-host/0.154/restore.png) to return all remaining tabs from the same archive action, including any hidden by the search. They load on selection. To discard a saved link, choose **Remove from Archive…** and confirm. Closing the original workspace redirects its archived tabs to the next workspace and drops the old folder names.
+
+Each regular profile stores up to 512 entries in its window file and recovery copy. New entries never displace old ones. Private windows have no archive. Like snoozed tabs, archived links are saved separately from history. A saved address can contain a query or fragment. Keep sensitive URLs out of the archive.
+
+**Save your work first.** Restoring a tab opens its URL again. The archive preserves names and folder membership, without form data, Back history or offline page content. Artery skips pins, visible tabs, splits, Side Trips, Keep Tab Live pages and recognized sign-in handoffs. Live pages must pass WebKit checks for edits, media, camera or microphone use, loading and other protected activity. Uncertain replies stay open. Web apps can keep unsaved work in JavaScript alone. Use **Keep Tab Live** for these.
 
 ## Snooze tabs
 
@@ -3047,3 +3060,12 @@ Artery Blood 0.153.0 (build 138) adds [Download Folders](#download-folders). Scr
 - Both [Blood runners](results/blood-host/0.153/core.log) passed 477 tests each. All 17 helper tests passed. The public C interface matched its baseline.
 - [720 offscreen checks and page loads](results/blood-host/0.153/detached.log) include [folder choices and restart](../tests/detached_webkit.blood.in) in a temporary profile. The folder tests supply synthetic response and file URLs, verify the directory selected for the Mac Save sheet and exercise stale decisions, changes, removal, filename conflicts and private isolation.
 - [Core tests](../core/download_folders_tests.blood) cover keyboard selection, cancellation, profile storage, capacity and legacy history. The visible system Save panel, actual folder availability and cross-app focus still need a foreground check.
+
+## 0.154 verification
+
+Artery Blood 0.154.0 (build 139) adds [Tab Archive](#tab-archive). The examples above use synthetic tabs in offscreen Blood windows.
+
+- Both [Blood runners](results/blood-host/0.154/core.log) passed 485 tests each. All 17 helper tests passed. The public C interface matched its baseline.
+- [723 offscreen checks and page loads](results/blood-host/0.154/detached.log) include [archiving and restoring 100 links](../tests/detached_webkit.blood.in) across a restart without loading any pages. A separate WebKit test retained a form and playing media, ignored an interrupted check and released only a clean page.
+- In the 100-tab checkpoint test, two paired saves wrote 78,160 JSON bytes with idle timestamps and archive metadata, up from 72,104 in 0.153. The save count stayed the same.
+- [Core tests](../core/tab_archive_tests.blood) cover age boundaries, protected tabs, filtering, keyboard actions, stale selection, recovery, removal and capacity. Native menu focus and real conferencing apps still need a foreground check.

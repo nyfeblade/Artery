@@ -1,0 +1,187 @@
+namespace artery
+
+priv fn archive_test_window(count:u64) -> Window {
+    let w = restore([])
+    for i in 0..count {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://travel.test/$i","Guide $i")
+        w.mark_idle(id,100)
+    }
+    move w
+}
+
+priv fn store_tabs(w:Window,move ids:Vec<u64>) -> ArchiveAction {
+    ArchiveAction { ticket:1,owner:1,origin:w.session.active,space:w.space_id,revision:w.tabs_revision,
+        now:100000,op:"store",seconds:86400,ids:move ids }
+}
+
+priv fn store_clean(mut w:Window,move ids:Vec<u64>) -> u64 {
+    let edit = store_tabs(w,move ids)
+    let .Some(plan) = w.plan_archive(edit,Set.new<u64>(),Set.new<u64>()) else { return 0 }
+    w.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>()).len()
+}
+
+test "archive ages exclude unknown and future times and reset on navigation" {
+    let w = archive_test_window(3)
+    assert w.session.tabs[1].idle_enough(3700,3600) && !w.session.tabs[1].idle_enough(3699,3600)
+    w.mark_idle(3,200000)
+    assert w.session.update(4,"https://new.test/","Later")
+    assert !w.session.tabs[2].idle_enough(100000,3600) && !w.session.tabs[3].idle_enough(100000,3600)
+    assert store_clean(mut w,[2,3,4]) == 1 && w.archived[0].tab.id == 2
+    assert w.closed.is_empty() && w.session.active == 1 && w.session.valid()
+}
+
+test "archive rejects pins, splits, active trips, auth handoffs and stale layouts" {
+    let w = archive_test_window(8)
+    w.session.pin(2)
+    w.pairs.push(TabSplit { left:3,right:4 })
+    w.trips.push(SideTrip { home:5,away:6 })
+    assert w.session.update(7,"https://shop.test/oauth/callback?code=abc&state=xyz","Callback")
+    w.mark_idle(7,100)
+    let edit = store_tabs(w,[1,2,3,4,5,6,7,8,9])
+    let held = Set.new<u64>()
+    let _ = held.insert(9)
+    let .Some(plan) = w.plan_archive(edit,Set.new<u64>(),held) else { assert false;return }
+    assert plan.targets.len() == 1 && plan.targets.contains(8)
+    w.tabs_revision += 1
+    assert w.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>()).is_empty()
+    assert w.plan_archive(edit,Set.new<u64>(),held).is_none() && w.archived.is_empty()
+}
+
+test "archive requires live approval and unchanged address and rejects newly awakened tabs" {
+    let w = archive_test_window(6)
+    let edit = store_tabs(w,[2,3,4,5,6,7])
+    let before = Set.new<u64>()
+    for id in [2u64,3,4] { let _ = before.insert(id) }
+    let .Some(plan) = w.plan_archive(edit,move before,Set.new<u64>()) else { assert false;return }
+    let live = Set.new<u64>()
+    for id in [2u64,3,5] { let _ = live.insert(id) }
+    let clean = Set.new<u64>()
+    let _ = clean.insert(3)
+    w.session.tabs[5].url = "https://travel.test/new"
+    let ids = w.apply_tab_close(plan,live,clean)
+    assert ids.len() == 2 && ids[0] == 3 && ids[1] == 7
+    assert w.session.valid() && w.archived[0].batch == w.archived[1].batch
+}
+
+test "archive restores a batch in order inside its parked folder then rehomes a single tab" {
+    let w = archive_test_window(3)
+    w.session.tabs[1].tab_folder = "Plans"
+    w.session.tabs[2].tab_folder = "Plans"
+    w.session.tabs[2].nickname = "Paris"
+    assert store_clean(mut w,[2,3]) == 2 && store_clean(mut w,[4]) == 1
+    let space = w.create_space("Work")
+    let active = w.session.active
+    let edit = ArchiveAction { owner:1,ticket:1,origin:active,space,now:100000,revision:w.tabs_revision,op:"batch",id:2,batch:1 }
+    assert w.change_archive(edit) == 2 && w.change_archive(edit) == 0 && w.space_id == space && w.session.active == active
+    assert w.archived.len() == 1 && w.switch_space(1) && w.session.valid()
+    assert w.session.tabs[1].id == 2 && w.session.tabs[2].nickname == "Paris" && w.session.tabs[2].tab_folder == "Plans"
+    let _ = w.close_active_space()
+    assert w.archived[0].space == space && w.archived[0].tab.tab_folder.is_empty()
+    edit.batch = 2
+    edit.id = 4
+    edit.revision = w.tabs_revision
+    edit.op = "open"
+    assert w.change_archive(edit) == 1 && w.session.active == 4 && w.archived.is_empty()
+}
+
+test "archive validates stored rows and rewind cannot duplicate an archive entry" {
+    let w = archive_test_window(2)
+    w.record_rewind("sort")
+    assert store_clean(mut w,[2]) == 1
+    let row = w.archived[0].clone()
+    let invalid = row.clone()
+    invalid.tab.url = "https://name:password@site.test/"
+    let missing = row.clone()
+    missing.space = 11
+    let live = row.clone()
+    live.tab.id = 3
+    w.restore_archive([invalid,missing,live,row.clone(),row])
+    assert w.archived.len() == 1 && w.rewind(Set.new<u64>()).is_some()
+    assert w.session.valid() && w.session.tabs.len() == 3 && w.archived.is_empty()
+}
+
+test "archive keyboard review only submits checked matching IDs and rejects stale clicks and private access" {
+    let w = archive_test_window(3)
+    let s = Chrome { session:w.session.clone(),page:true,tab_folders:true }
+    let search = build_search(s,Library {},false,0)
+    search.filter("archive idle tabs")
+    assert search.result(0).command == "archiveIdle"
+    search.filter("tab archive")
+    assert search.result(0).command == "tabArchive"
+    let data = ArchivePicker { owner:1,origin:1,space:1,now:100000,revision:1,room:512 }
+    for i in 1..4 { data.items.push(archive_item(w.session.tabs[i],if i == 3 { "Other" } else { "Work" },100000,0,0,"")) }
+    s.private_mode = true
+    assert !s.begin_archive(data.clone(),true)
+    s.private_mode = false
+    assert s.begin_archive(move data,true)
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 68 && s.palette.count() == 4
+    let stale = s.palette.search.click_ticket()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Work guide" },draw_chrome,on_intent)
+    assert s.palette.count() == 3 && s.palette.row(0).title == "Archive 2 tabs"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0,ticket:stale } },draw_chrome,on_intent)
+    assert s.archive_action.is_none()
+    let ticket = s.palette.search.click_ticket()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:1,ticket } },draw_chrome,on_intent)
+    assert s.palette.row(0).title == "Archive 1 tab"
+    s.palette.select(0)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    assert s.archive_action is .Some(edit) && edit.ids.len() == 1 && edit.ids[0] == 3 && edit.seconds == 86400
+    assert s.outbox.len() == 2 && s.outbox[1].name == "archiveAction" && s.outbox[1].value.is_empty()
+    scene.close()
+}
+
+test "archive shortcut restores just the match and removal requires a separate confirmation" {
+    let w = archive_test_window(2)
+    assert store_clean(mut w,[2,3]) == 2
+    let s = Chrome { session:w.session.clone(),page:true,tab_folders:true }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    for pass in 0..2 {
+        let data = ArchivePicker { owner:1,origin:1,space:1,revision:w.tabs_revision,room:510 }
+        for item in w.archived {
+            data.items.push(archive_item(item.tab,"Main",110000,item.batch,item.saved,"Today"))
+        }
+        assert s.begin_archive(move data,false)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if pass == 0 {
+            scene.input_with(mut s,.Commit { text:"guide 1" },draw_chrome,on_intent)
+            assert s.palette.count() == 1
+            scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true,shift:true } },draw_chrome,on_intent)
+        } else {
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+            assert s.palette.search.scope == 70 && s.palette.count() == 3
+            s.palette.select(2)
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+            assert s.palette.search.scope == 71 && s.palette.row(0).command == "cancel" && s.archive_action.is_none()
+            s.palette.select(1)
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        }
+        let .Some(edit) = std.mem.replace(mut s.archive_action,.None) else { assert false;return }
+        assert edit.op == (if pass == 0 { "queue" } else { "forget" }) && w.change_archive(edit) == 1
+        assert w.session.active == 1 && w.session.index(3).is_some() && w.session.index(2).is_none()
+    }
+    assert w.archived.is_empty()
+    scene.close()
+}
+
+test "full or unavailable archives leave tabs and existing entries intact" {
+    let w = archive_test_window(513)
+    let ids:Vec<u64> = []
+    for id in 2..514 { ids.push(id) }
+    w.archive_blocked = true
+    assert store_clean(mut w,[2]) == 0
+    w.archive_blocked = false
+    assert store_clean(mut w,move ids) == 512 && w.archived[0].tab.id == 2
+    assert store_clean(mut w,[514]) == 0 && w.archived.len() == 512
+    assert w.session.index(514).is_some() && w.session.valid()
+}

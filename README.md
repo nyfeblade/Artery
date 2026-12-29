@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.153.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.154.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -39,6 +39,8 @@ Sharing a trip plan? **⌘-click** your tabs, click the count and choose [Share�
 Want to show someone a few pages? **⌘-click** the tabs, click the count and choose [Present…](docs/blood-host.md#presentation-mode). For just the current site, press **⌃⌘P**. Artery hides the rest of that window. Share the window when you see the ready screen. End your screen share before bringing the sidebar back.
 
 Sorting out a busy sidebar? **⌘-click** a few tabs or **⇧-click** a range. Drag the selection to a folder or click the count to [review the tabs](docs/blood-host.md#select-tabs-in-the-sidebar), save them together or close background tabs. **⌥⌘Z** undoes the whole move or close.
+
+Too many tabs after planning a trip? Choose **⌘K → [Archive Idle Tabs](docs/blood-host.md#tab-archive)**. Review the list, uncheck what you still need, then archive the rest. Search **Tab Archive** to reopen one link or return the whole group to its workspace without loading every page.
 
 Want a tab back after lunch? Right-click it and choose [Snooze Tab](docs/blood-host.md#snooze-tabs). Type **2h** and press Return. It comes back to its workspace without interrupting you. Use **⌘K → Snoozed Tabs** to change the time or open it early.
 

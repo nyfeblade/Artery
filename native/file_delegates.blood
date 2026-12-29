@@ -20,7 +20,12 @@ pub fn register_file_delegates(cls:ObjcClass) needs { Apple } {
 
 pub fn NativeWindow.record_selection(b:NativeWindow) needs { Apple } {
     let key = Apple.selector(c"arteryFileTab")
-    if associated_number(b.window,key) != b.active {
+    let previous = associated_number(b.window,key)
+    if previous != b.active {
+        if !b.temporary && !b.little_only && b.handle != 0 {
+            let now = wall_seconds()
+            std.hot.with_box_mut<Window,()>(b.handle) { mut w => w.mark_idle(previous,now) }
+        }
         set_associated_number(b.window,key,b.active)
         let epoch = Apple.selector(c"arteryFileEpoch")
         set_associated_number(b.window,epoch,associated_number(b.window,epoch)+1)
