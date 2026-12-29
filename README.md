@@ -10,13 +10,15 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.126.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.127.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+Save a project for later with **⌘K → Save Tabs as Session**. Name it, exclude any pages you don’t want and press Return on **Save Session**. Press **⇧⌘U** to [search saved sessions](docs/blood-host.md#saved-sessions) and reopen a project in its own workspace. Your original tabs stay open.
 
 Type a few letters in **⌘L** or **New Tab** to [find a page](docs/blood-host.md#address-suggestions). Press **↓** and **Return** to switch to a matching tab or open a bookmark or recent page. **Tab** puts the address in the field for editing. Plain **Return** uses what you typed.
 

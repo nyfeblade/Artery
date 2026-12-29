@@ -1,4 +1,4 @@
-# Artery Blood 0.126.0 for macOS
+# Artery Blood 0.127.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,24 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Saved Sessions
+
+Finish a morning of research, then come back to the same layout later. A saved session is a named copy of the tabs in one workspace. You can close or rearrange the original tabs after saving and reopen the copy as often as you like.
+
+1. Choose **Browse → Save Tabs as Session…** or search for it with **⌘K**. Name the session. The list shows which pages will be saved. Click a row or press Return on it to include or exclude that page. Press Return on **Save Session** to finish.
+2. For a smaller set, open **Group Tabs**. Filter and mark individual tabs with Return or all matching tabs with **⇧Return**. Press **⇧⌘Return** to save the marked tabs without filing or moving them.
+3. Press **⇧⌘U** or choose **Saved Sessions…**. Search by session, site, page title, custom tab name or folder. Choose a session and **Open in New Workspace**. Your original workspace stays open. Artery restores the selected tab, pin homes, labels, folders, layout order and split widths. A split needs both members. Other pages wait to load until selected.
+4. To open a single page, choose the session and search inside it. Return opens the page in a new tab. **⇧⌘Return** queues it in the background. When all eight workspace slots are in use these individual actions still work.
+5. Choose **Manage Session…** to rename a set, replace it with a reviewed copy of the current tabs or delete the saved copy. Replacement and deletion start with Cancel selected. Both leave existing tabs open. **Copy Links as Markdown** copies the session’s page links in order.
+
+### What stays on this Mac
+
+Regular profiles store sessions separately in `sessions-v1.json` and its recovery copy. An edit uses the profile writer. Check for a save warning before relying on it. Saved sessions remain when you clear history. Anyone with access to the profile can open them. Review the full URLs before sharing links. A saved address can contain a private query or fragment even when the preview shortens it. Markdown export uses the browser’s tracking-link cleanup and can retain other URL parameters.
+
+Private windows, Little Artery and special sign-in windows have no session picker. Blank tabs, live popup children, uncommitted views and recognized sign-in handoffs are skipped. Detection cannot identify every sensitive address. Sessions save links and layout only. They omit form data, scroll positions, browsing history, live media, Side Trip queues and unsent text. Save drafts in the original site first.
+
+Allow up to 64 sessions, 500 eligible pages per session and 3,000 pages across the profile, subject to an 8 MiB encoded payload limit. Names allow 48 UTF-8 bytes. For a larger workspace use Group Tabs to choose a subset.
 
 ## Address suggestions
 
@@ -2421,3 +2439,12 @@ Artery Blood 0.126.0 (build 111) adds [local address suggestions](#address-sugge
 - [Headless input tests](../core/location_tests.blood) cover the two editors in all three layouts, pointer selection, keyboard completion and Undo, Escape, literal Return, destination shortcuts, alias matching, workspace switches, private isolation and a disappearing selection. A synthetic 1,000-bookmark library exercised index reuse with ⌘K.
 - The [547 offscreen checks](results/blood-host/0.126/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) delivered the letters of a tab title, Down and Return in a single input batch. Artery resolved the matching background tab once. The fixture stopped before switching, with only the original web view loaded. It also exercised suggestion settings through export, import, reset and profile reopen.
 - The [local executable](results/blood-host/0.126/linkage.txt) uses system WebKit. No browser window was shown. Real keyboard and trackpad input, VoiceOver and placement over a live website still need a user-approved interaction pass.
+
+## 0.127 verification
+
+Artery Blood 0.127.0 (build 112) adds [Saved Sessions](#saved-sessions). Each named layout belongs to the regular profile that saved it.
+
+- The two [Blood 0.0.26 runners](results/blood-host/0.127/core.log) each passed 352 tests. The 17 helpers passed, the public C interface matched and only the existing two large-struct notices remained.
+- [Headless tests](../core/named_sessions_tests.blood) cover repeated restores with fresh IDs, selection across filters, partial pairs, session editing, name collisions, workspace limits, skipped handoffs, privacy and stale actions.
+- The [554 offscreen checks](results/blood-host/0.127/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) saved 100 tabs, checked profile isolation, damaged a disposable primary file and reopened its recovery copy. Opening the saved set created two live panes and kept the original editor. A separate queue action left the active page unchanged. The [local server](../tests/detached_webkit.py) counted one request each for the editor and the visible pair and none for the other 98 pages. Removing the session survived another restart with the open tabs retained.
+- The [local executable](results/blood-host/0.127/linkage.txt) uses system WebKit. No visible browser windows opened. Live keyboard shortcuts, VoiceOver and actual menu interaction remain unverified.

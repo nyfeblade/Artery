@@ -1,0 +1,196 @@
+namespace artery
+
+// IDs in a named session are local ordinals (1..n). A restore always
+// allocates new browser IDs. No history, DOM, page state, drafts, cookie
+// data or permission settings belong to this archive.
+@derive(std.Json)
+pub struct NamedSession {
+    name:str = ""
+    pages:Session = Session {}
+    pairs:Vec<TabSplit> = []
+}
+
+@derive(std.Json)
+pub struct SessionBook {
+    version:u64 = 1
+    items:Vec<NamedSession> = []
+}
+
+fn valid_session_name(name:str) -> bool {
+    valid_space_name(name) && valid_tab_name(name)
+}
+
+priv fn restorable_page(tab:Tab) -> bool {
+    !tab.url.is_empty() && restorable_address(tab.url) && !login_handoff(tab.url) &&
+        (tab.home_url.is_empty() || (restorable_address(tab.home_url) && !login_handoff(tab.home_url)))
+}
+
+fn NamedSession.valid(item:NamedSession) -> bool {
+    let n = item.pages.tabs.len()
+    if n == 0 || n > 500 || !valid_session_name(item.name) || item.pages.next != n+1 ||
+        !item.pages.valid() || item.pages.restorable_pairs(item.pairs).len() != item.pairs.len() { return false }
+    for i in 0..n {
+        let page = item.pages.tabs[i]
+        if page.id != i+1 || !restorable_page(page) { return false }
+    }
+    true
+}
+
+fn SessionBook.valid(book:SessionBook) -> bool {
+    if book.version != 1 || book.items.len() > 64 { return false }
+    let seen = Set.new<str>()
+    let total = 0u64
+    for item in book.items {
+        total += item.pages.tabs.len()
+        if total > 3000 || !item.valid() || !seen.insert(search_key(item.name)) { return false }
+    }
+    true
+}
+
+fn SessionBook.available(book:SessionBook,name:str,except:u64) -> bool {
+    if !valid_session_name(name) { return false }
+    let key = search_key(name)
+    for i in 0..book.items.len() {
+        if i+1 != except && search_key(book.items[i].name) == key { return false }
+    }
+    true
+}
+
+pub struct SessionCapture {
+    item:NamedSession = NamedSession {}
+    skipped:u64 = 0
+    limit:bool = false
+}
+
+// An uncommitted popup or a temporary sign-in must not become a reusable
+// link. A partial selection keeps a split only when both members made it.
+fn Window.capture_session(w:Window,excluded:Set<u64>,selection:Set<u64>) -> SessionCapture {
+    capture_pages(w.session,w.pairs,excluded,selection)
+}
+
+fn capture_pages(s:Session,pairs:Vec<TabSplit>,excluded:Set<u64>,selection:Set<u64>) -> SessionCapture {
+    let result = SessionCapture {}
+    let ids = Map.new<u64,u64>()
+    for tab in s.tabs {
+        if !selection.is_empty() && !selection.contains(tab.id) { continue }
+        if excluded.contains(tab.id) || !restorable_page(tab) {
+            result.skipped += 1
+            continue
+        }
+        if result.item.pages.tabs.len() >= 500 { return SessionCapture { limit:true } }
+        let id = result.item.pages.next
+        ids.insert(tab.id,id)
+        let copy = tab.clone()
+        copy.id = id
+        result.item.pages.tabs.push(move copy)
+        result.item.pages.next += 1
+        if tab.id == s.active || result.item.pages.active == 0 { result.item.pages.active = id }
+    }
+    for pair in pairs {
+        let .Some(left) = ids.get_cloned(pair.left) else { continue }
+        let .Some(right) = ids.get_cloned(pair.right) else { continue }
+        result.item.pairs.push(TabSplit { left,right,share:pair.share })
+    }
+    move result
+}
+
+priv fn Window.session_space_name(w:Window,name:str) -> str {
+    let used = w.space_names()
+    let label = name.clone()
+    for n in 2..12 {
+        let key = search_key(label)
+        let taken = for existing in used { if search_key(existing) == key { break true } } else { false }
+        if !taken { return label }
+        label = "$name ($n)"
+        if !valid_space_name(label) { break }
+    }
+    default_space_name(used)
+}
+
+// The current workspace, including its live views and drafts, is parked
+// by the standard switch path. Only visible members wake on activation.
+pub fn Window.restore_named(mut w:Window,slot:u64) -> bool {
+    if slot == 0 || slot > w.sessions.items.len() || w.parked_spaces.len() >= 7 { return false }
+    let item = w.sessions.items[slot-1].clone()
+    let n = item.pages.tabs.len()
+    if w.total_tabs()+n > 20000 || !item.valid() { return false }
+    w.sync_next_id()
+    let offset = w.session.next-1
+    if offset+n+1 > std.u64.MAX/2 { return false }
+    let label = w.session_space_name(item.name)
+    for i in 0..n { item.pages.tabs[i].id += offset }
+    item.pages.active += offset
+    item.pages.next += offset
+    for i in 0..item.pairs.len() {
+        item.pairs[i].left += offset
+        item.pairs[i].right += offset
+    }
+    if w.create_space(label) == 0 { return false }
+    w.session = move item.pages
+    w.pairs = move item.pairs
+    w.sync_next_id()
+    true
+}
+
+fn NamedSession.markdown(item:NamedSession) -> str {
+    let text = ""
+    for tab in item.pages.tabs {
+        let title = if tab.title == tab.url && tab.nickname.is_empty() { visit_host(tab.url) } else { tab.row_title() }
+        let link = markdown_link(title,tab.url)
+        if link.is_empty() { return "" }
+        if !text.is_empty() { text.push("\n") }
+        text.push("- $link")
+    }
+    text
+}
+
+// The picker owns one preview. Only the one-shot ticket crosses the
+// command queue. The snapshot cannot silently change while the user types.
+pub struct SessionAction {
+    ticket:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    origin:u64 = 0
+    revision:u64 = 0
+    slot:u64 = 0
+    page:u64 = 0
+    operation:str = ""
+    name:str = ""
+    draft:NamedSession = NamedSession {}
+}
+
+fn Window.session_action_current(w:Window,r:SessionAction) -> bool {
+    r.ticket != 0 && r.origin == w.session.active && r.space == w.space_id &&
+        w.sessions_revision == r.revision && !w.sessions_blocked && r.slot <= w.sessions.items.len() &&
+        (if r.operation == "storeSession" { r.slot == 0 } else { r.slot != 0 })
+}
+
+pub fn Window.change_sessions(mut w:Window,move r:SessionAction) -> bool {
+    if !w.session_action_current(r) { return false }
+    let i = if r.slot == 0 { 0u64 } else { r.slot-1 }
+    if r.operation == "deleteSession" {
+        let _ = w.sessions.items.try_remove(i)
+    } else if r.operation == "renameSession" {
+        if !w.sessions.available(r.name,r.slot) { return false }
+        w.sessions.items[i].name = move r.name
+    } else if r.operation == "storeSession" || r.operation == "replaceSession" {
+        if r.slot == 0 && w.sessions.items.len() >= 64 { return false }
+        if r.slot != 0 { r.name = w.sessions.items[i].name.clone() }
+        if !w.sessions.available(r.name,r.slot) { return false }
+        r.draft.name = move r.name
+        if !r.draft.valid() { return false }
+        let total = r.draft.pages.tabs.len()
+        let bytes = std.json.encode(r.draft).len()
+        for j in 0..w.sessions.items.len() {
+            if r.slot != j+1 {
+                total += w.sessions.items[j].pages.tabs.len()
+                bytes += std.json.encode(w.sessions.items[j]).len()
+            }
+        }
+        if total > 3000 || bytes > 8388608 { return false }
+        if r.slot == 0 { w.sessions.items.push(move r.draft) }
+        else { w.sessions.items[i] = move r.draft }
+    } else { return false }
+    w.sessions_revision = std.sync.next_unique_id()
+    true
+}

@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.126.0 · Build 111 · Apple Silicon · macOS 15+**
+**0.127.0 · Build 112 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -49,6 +49,11 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Rewind Window** — ⌥⌘Z reverses layout changes, including pinning, filing, sorting, group closing and split changes. Up to 24 steps stay in memory. Tab names and drag moves are reversible too. A reopened page can lose unsaved edits.
 
 ## Profiles, workspaces and other apps
+
+- **Saved Sessions** — ⌘K → Save Tabs as Session captures a named set of pages. Review the list and toggle individual tabs before saving. The full addresses, names, pins, folders and splits stay in this profile. Form contents and live page state aren’t saved.
+- **Save selected tabs** — Use Group Tabs to mark pages across multiple searches. Press ⇧⌘Return to review and save just those tabs without moving them.
+- **Reopen a project** — ⇧⌘U finds sessions by name, page title, tab label, folder or site. Open one in a fresh workspace. Only the selected page and its split partner load immediately. Open a single result in a new tab or queue it with ⇧⌘Return.
+- **Manage a session** — Rename, replace or delete a saved copy while leaving the live workspace alone. Copy Links as Markdown puts a source list on the clipboard. URLs can include queries and fragments.
 
 - **Profiles** — Create, rename and switch among up to eight local profiles. Each has separate WebKit site data, bookmarks, visits, tabs, workspaces and settings. Anyone who can use the app can switch profiles.
 - **Workspaces** — Keep up to eight workspaces per regular window. Create, switch or close one from ⌘K. Move tabs between them. Workspaces in a profile share logins and site storage.
@@ -124,4 +129,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.126/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.127/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

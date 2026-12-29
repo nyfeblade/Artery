@@ -16,6 +16,13 @@ pub fn scope_name(scope: u64) -> str {
         24 => "Open in Profile",
         25 => "Rename Bookmark",
         29 => "Rename Tab",
+        30 => "Saved Sessions",
+        31 => "Session",
+        32 => "Save Session",
+        33 => "Rename Session",
+        34 => "Delete Session",
+        35 => "Replace Session",
+        36 => "Manage Session",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -55,6 +62,7 @@ pub struct SavedRows {
 }
 
 pub struct Search {
+    sessions:SessionPicker = SessionPicker {}
     folders:bool = false
     bookmark_ticket:u64 = 0
     can_file_tabs:bool = false
@@ -215,6 +223,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope >= 30 && search.scope <= 36 { search.session_rows(input);return }
     if search.scope >= 16 && search.scope <= 18 { search.filter_profiles(input); return }
     while !search.rows.is_empty() {
         let source = search.rows[search.rows.len()-1].source
@@ -922,6 +931,12 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Rename Profile…",command:"renameProfile",symbol:"pencil" },"change profile name")
     }
     if !s.private_mode {
+        if s.can_use_sessions() {
+            search.command(Choice { title:"Saved Sessions…",command:"sessions",symbol:"rectangle.stack",
+                detail:"Open a workspace or find a saved tab",hint:"⇧⌘U" },"saved sessions restore snapshot project sets collections")
+            search.command(Choice { title:"Save Tabs as Session…",command:"saveSession",symbol:"plus.square.on.square",
+                detail:"Keep tabs, pins, folders and splits together" },"save session all tabs save workspace snapshot project")
+        }
         if s.spaces.len() < 8 {
             search.command(Choice { title:"New Workspace",command:"newSpace",symbol:"square.stack.badge.plus",
                 detail:"Create a named group of tabs and pins" },"workspace space new group")

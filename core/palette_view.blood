@@ -3,7 +3,7 @@ namespace artery
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
 priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, t: Look) {
-    let inactive = item.command == "loginUnavailable"
+    let inactive = item.command == "loginUnavailable" || item.command == "sessionHint"
     let style = v.style(ui.Style {
         bg: if current { .Some(t.tone(0.073)) } else { .None }
         hover_bg: if inactive { .None } else { .Some(t.tone(0.048)) }, radius: 10.0, clip_children:true
@@ -41,6 +41,10 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         else if item.command == "refreshPractice" { "Refresh Demo Login for $site without signing in" }
         else if item.command == "enterFolder" { "Open folder $name, $site" }
         else if item.command == "moveBookmark" { "$name, $site" }
+        else if item.command == "includeSessionPage" {
+            if item.symbol == "circle" { "Include $name, $site" } else { "Included, exclude $name, $site" }
+        }
+        else if scope >= 30 && scope <= 36 { "$name, $site, $hint" }
         else if item.source == 8 { "Reopen $name, $site" }
         else if item.command == "openProfileSite" { "Open $site in $name in a new tab" }
         else if item.command == "chooseProfileSite" { "$name, $site" }
@@ -60,6 +64,11 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 30 { "Find a session, page or site" }
+        else if p.search.scope == 31 { "Find a page or action" }
+        else if p.search.scope == 32 || p.search.scope == 33 { "Session name" }
+        else if p.search.scope == 34 || p.search.scope == 35 { "Choose an action below" }
+        else if p.search.scope == 36 { "Filter session actions" }
         else if p.search.scope == 29 { "Tab name" }
         else if p.search.scope == 25 { "Bookmark name" }
         else if p.search.scope == 23 { "Filter tabs by title, site or folder" }
@@ -126,10 +135,24 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.describe_click_label(if all { "Deselect matching tabs" } else { "Select matching tabs" })
             }
             if n > 0 {
-                v.text("next","Choose Folder  ⌘↵",strong)
+                if p.search.library_owner != 0 {
+                    v.text("session","Save  ⇧⌘↵",strong)
+                    v.on_click(pick(.Quick { destination:.Background }))
+                    v.describe_click_label("Save selected tabs as a session")
+                }
+                v.text("next","Folder  ⌘↵",strong)
                 v.on_click(pick(.GroupDestination))
                 v.describe_click_label("Choose a folder for selected tabs")
             }
+        } else if p.search.scope >= 30 && p.search.scope <= 36 {
+            let panel = p.search.sessions
+            let path = if p.search.scope == 32 || p.search.scope == 35 { "Includes full URLs · Select pages to toggle" }
+                else if p.search.scope == 31 && !panel.room { "8 workspaces open · Open an individual tab" }
+                else if p.search.scope == 31 && total > 0 && p.row(at-1).command == "visitSessionPage" { "⇧⌘Return to queue in background" }
+                else if p.search.scope == 30 { "Saved in this profile · $at / $total" }
+                else if panel.slot > 0 && panel.slot <= panel.book.items.len() { panel.book.items[panel.slot-1].name.clone() }
+                else { "" }
+            v.text_box("session",path,.Fill,.Fixed(18.0),muted)
         } else if p.search.scope == 29 {
             let help = if p.search.filing_tab.previous.is_empty() { "Name this tab" } else { "Clear to use the website title" }
             v.text_box("tip",help,.Fill,.Fixed(18.0),muted)
@@ -172,7 +195,16 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "enterFolder" { "Open" }
+            let verb = if selected.command == "includeSessionPage" { "Toggle" }
+                else if selected.command == "storeSession" { "Save" }
+                else if selected.command == "renameSession" { "Rename" }
+                else if selected.command == "deleteSession" { "Delete" }
+                else if selected.command == "replaceSession" { "Replace" }
+                else if selected.command == "copySession" { "Copy" }
+                else if selected.command == "cancelSession" { "Back" }
+                else if selected.command == "restoreSession" || selected.command == "visitSessionPage" { "Open" }
+                else if p.search.scope >= 30 && p.search.scope <= 36 { "Continue" }
+                else if selected.command == "enterFolder" { "Open" }
                 else if selected.command == "queueFolder" { "Queue" }
                 else if selected.command == "tabFolderPicker" || selected.command == "renameTabFolder" { "Continue" }
                 else if selected.command == "fileTab" || selected.command == "groupTabs" { "Move" }
@@ -219,7 +251,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     v.describe_click_label("Open Beside Current Tab")
                 }
             }
-            if selected.command != "loginUnavailable" {
+            if selected.command != "loginUnavailable" && selected.command != "sessionHint" {
                 v.text("choose","$verb  ↵",strong)
                 v.on_click(pick(.Choose))
             }
@@ -269,6 +301,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.queued { "No matching queued tabs" }
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
+                        else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
                         else if p.search.scope == 29 {
                             if !valid_tab_name(p.query.value.trim()) { "Use one line up to 192 bytes" } else { "Enter a new name" }

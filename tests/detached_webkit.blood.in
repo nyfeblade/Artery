@@ -1027,8 +1027,143 @@ priv fn check_media_and_inspector(app:Cocoa,loop_ref:Cocoa,base:str)
 // Custom search engines, quick keywords and portable settings export/import must
 // validate strictly, refuse overwrites, apply live zoom immediately without disturbing
 // open tabs, round-trip through window-v1.json and reset cleanly to defaults.
+// Exercise the real profile writer, ticket consumption and the wake path
+// without presenting a browser window or making a request outside the fixture.
+priv fn finish_sessions(mut p:Profile,mut b:NativeWindow) needs { Apple,Archive } {
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let _ = p.checkpoint(mut b,Apple.clock(8),true,input,output)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    assert p.fd < 0 && p.warning.is_empty() && !p.sessions.dirty
+}
+
+priv fn project_session_test(b:NativeWindow) {
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.session = std.hot.with_box<Window,Session>(b.handle) { w => w.session.clone() }
+    d.state.location_space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+    d.state.tab_folders = true
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn check_saved_sessions(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let dir = "$root/named"
+    let w = restore([])
+    let p = open_profile(dir,mut w)
+    assert p.fd >= 0 && w.sessions.items.is_empty()
+    assert w.session.update(1,"$local/session-left","Left")
+    let peer = w.session.open(true)
+    assert w.session.update(peer,"$local/session-right","Right")
+    w.pairs.push(TabSplit { left:1,right:peer,share:630 })
+    for i in 0..98 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"$local/session-idle#$i","Waiting $i")
+    }
+    let b = detached_model(std.hot.box_new(move w),false)
+    project_session_test(b)
+    assert b.prepare_sessions(Request { name:"saveSession" })
+    let ticket = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        d.state.palette.query.set("Launch week")
+        d.state.palette.search.filter("Launch week")
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].name == "sessionAction" && d.state.outbox[1].value.is_empty()
+        d.state.outbox[1].id
+    }
+    b.perform_session(ticket)
+    assert b.take_session_action(ticket).is_none()
+    finish_sessions(mut p,mut b)
+    assert p.sessions.primary_written && p.sessions.primary.data == p.sessions.mirror.data
+    close_model(move b)
+
+    let foreign = restore([])
+    let other = open_profile("$root/other-named",mut foreign)
+    assert other.fd >= 0 && foreign.sessions.items.is_empty()
+    assert commit_file("$root/other-named/window.open",[]) && Archive.release(other.fd) == 0
+    let private_window = detached_model(std.hot.box_new(restore([])),true)
+    project_session_test(private_window)
+    assert !private_window.prepare_sessions(Request { name:"sessions" })
+    close_model(move private_window)
+
+    // The recovery copy remains valid if the primary is interrupted.
+    assert commit_file("$dir/sessions-v1.json",std.bytes.of_str("incomplete"))
+    let recovered = restore([])
+    let reopened = open_profile(dir,mut recovered)
+    assert reopened.fd >= 0 && reopened.sessions.repair && recovered.sessions.items.len() == 1
+    assert recovered.sessions.items[0].name == "Launch week" && recovered.sessions.items[0].pages.tabs.len() == 100
+    assert recovered.create_space("Editor") != 0
+    let editor = recovered.session.active
+    assert recovered.session.update(editor,"$local/session-editor","Keep editing")
+    let host = detached_model(std.hot.box_new(move recovered),false)
+    host.active = editor
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    host.wake_tab(editor,frame)
+    assert host.pages.len() == 1
+    let original = host.pages[0].view
+    await_title(app,loop_ref,original,"session-editor")
+    let _ = host.pages[0].refresh(host.handle)
+    project_session_test(host)
+    assert host.prepare_sessions(Request { name:"sessions" })
+    let choice = std.hot.with_box_mut<Desktop,u64>(host.slot) { mut d =>
+        d.state.palette.query.set("waiting 91")
+        d.state.palette.search.filter("waiting 91")
+        assert d.state.palette.count() == 1 && d.state.palette.row(0).title == "Launch week"
+        for i in 0..2 { ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent) }
+        d.state.outbox[1].id
+    }
+    let .Some(action) = host.take_session_action(choice) else { assert false; return }
+    assert host.restore_session(action,frame) && host.pages.len() == 3 && host.split.share == 630
+    await_title(app,loop_ref,host.pages[1].view,"session-left")
+    await_title(app,loop_ref,host.pages[2].view,"session-right")
+    assert host.pages[0].view.raw == original.raw && host.pages[0].id == editor
+    assert (std.hot.with_box<Window,bool>(host.handle) { model =>
+        model.session.tabs.len() == 100 && model.parked_spaces.len() == 2 && model.session.active == host.active
+    })
+    project_session_test(host)
+    assert host.prepare_sessions(Request { name:"sessions" })
+    let queue = std.hot.with_box_mut<Desktop,u64>(host.slot) { mut d =>
+        d.state.outbox.clear()
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        d.state.palette.query.set("waiting 91")
+        d.state.palette.search.filter("waiting 91")
+        assert d.state.palette.count() == 1
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Quick { destination:.Background } },draw_chrome,on_intent)
+        d.state.outbox[1].id
+    }
+    let before = host.active
+    host.perform_session(queue)
+    assert host.pages.len() == 3 && host.active == before
+    assert (std.hot.with_box<Window,bool>(host.handle) { model =>
+        model.session.tabs.len() == 101 && model.session.tabs[100].url.ends_with("session-idle#91")
+    })
+    std.sys.Stdio.eprintln("PASS queued one matching session page with no WebKit view, focus change or network request")
+    finish_sessions(mut reopened,mut host)
+    assert reopened.sessions.primary.data == reopened.sessions.mirror.data && !reopened.sessions.repair
+    close_model(move host)
+
+    let final_window = restore([])
+    let final_profile = open_profile(dir,mut final_window)
+    assert final_profile.fd >= 0 && !final_profile.sessions.repair && final_window.sessions.items.len() == 1
+    let count = final_window.total_tabs()
+    assert final_window.change_sessions(SessionAction { ticket:1,space:final_window.space_id,
+        origin:final_window.session.active,revision:final_window.sessions_revision,operation:"deleteSession",slot:1 })
+    let last = detached_model(std.hot.box_new(move final_window),false)
+    finish_sessions(mut final_profile,mut last)
+    close_model(move last)
+    let clean = restore([])
+    let check = open_profile(dir,mut clean)
+    assert check.fd >= 0 && clean.sessions.items.is_empty() && clean.total_tabs() == count
+    assert check.sessions.primary.data == check.sessions.mirror.data
+    assert commit_file("$dir/window.open",[]) && Archive.release(check.fd) == 0
+    std.sys.Stdio.eprintln("PASS session deletion survived reopening both saved copies without closing any restored tabs")
+    std.sys.Stdio.eprintln("PASS saved sessions persisted 100 tabs, isolated profiles and private windows, repaired a damaged primary and preserved the live editor")
+}
+
 priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    check_saved_sessions(app,loop_ref,local,root)
     let w1 = restore([])
     assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" })
     assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"docs",name:"Local Docs",template:"https://docs.example.test/search?q=%s" })

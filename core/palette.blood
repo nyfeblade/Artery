@@ -217,6 +217,10 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
+    if s.palette.search.scope >= 30 && s.palette.search.scope <= 36 {
+        s.choose_session(selected,false,mut cmds)
+        return
+    }
     let name = selected.command.clone()
     if s.palette.search.scope == 23 {
         s.palette.search.toggle_group(false)
@@ -378,7 +382,12 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
-            if s.palette.search.scope == 23 && (destination is .NewTab) {
+            if s.palette.search.scope == 23 && (destination is .Background) {
+                s.save_marked_session(mut cmds)
+            } else if s.palette.search.scope == 31 && (destination is .Background) && s.palette.count() > 0 {
+                let selected = s.palette.row(s.palette.cursor())
+                s.choose_session(selected,true,mut cmds)
+            } else if s.palette.search.scope == 23 && (destination is .NewTab) {
                 s.group_destination()
             } else {
                 if !s.palette.quick_action(destination) { return }

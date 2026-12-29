@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -733,6 +733,8 @@ def main():
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1
     expected[("settings-zoom", "site", "")] = 1
+    for stage in ("session-editor", "session-left", "session-right"):
+        expected[(stage, "site", "")] = 1
     expected[("history-1", "site", "")] = 1
     expected[("history-2", "site", "")] = 1
     expected[("export-page", "site", "")] = 1
@@ -804,6 +806,7 @@ def main():
     print("PASS original requested once across the Side Trip and two resizes")
     print("PASS one editor load and one request per visited source across three Side Trips in each window mode")
     print("PASS regular and private shelf Rewind fetched only the discarded page again, two queued links stayed unloaded")
+    print("PASS saved session fetched both panes and the original editor once each, leaving 98 other pages unloaded")
     print("PASS external launch fetched only the selected links once, with no listed resources")
     print("PASS bookmark and history switches reused one editor request and only selected the cold tab once")
     print("PASS Recently Closed fetched only the requested page once, leaving its workspace neighbor and background restore unloaded")

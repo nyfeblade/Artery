@@ -21,6 +21,8 @@ pub fn shortcuts() -> Vec<Shortcut> {
         Shortcut { title:"Close Tabs Below",command:"closeBelow" },
         Shortcut { title:"Move Tab Up",command:"moveTabUp" },
         Shortcut { title:"Move Tab Down",command:"moveTabDown" },
+        Shortcut { title:"Saved Sessions…",command:"sessions",key:"U",mods:1179648 },
+        Shortcut { title:"Save Tabs as Session…",command:"saveSession" },
         Shortcut { title:"New Workspace",command:"newSpace" },
         Shortcut { title:"Next Workspace",command:"nextSpace",key:"]",mods:1310720 },
         Shortcut { title:"Previous Workspace",command:"prevSpace",key:"[",mods:1310720 },
@@ -349,6 +351,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 } else if cmd == "exportSettings" || cmd == "importSettings" {
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != b.temporary { Apple.hide(item,b.temporary) }
+                } else if cmd == "sessions" || cmd == "saveSession" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.covered || b.temporary || b.recovery != 0 || b.little_only ||
+                        std.hot.with_box<Desktop,bool>(b.slot) { d => !d.state.can_use_sessions() }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "chooseGroup" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.covered || b.recovery != 0 || b.little_only || std.hot.with_box<Desktop,bool>(b.slot) { d =>

@@ -1,0 +1,304 @@
+namespace artery
+
+// Dedicated palette levels keep the saved page index out of the normal
+// command and address searches. Build the index once per explicit opening.
+pub struct SessionPicker {
+    person:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    book:SessionBook = SessionBook {}
+    keys:Vec<Vec<str>> = []
+    capture:SessionCapture = SessionCapture {}
+    slot:u64 = 0
+    room:bool = false
+    omitted:Vec<bool> = []
+}
+
+@derive(std.Json)
+pub struct SessionSelection {
+    space:u64
+    origin:u64
+    ids:Vec<u64>
+}
+
+fn Chrome.can_use_sessions(s:Chrome) -> bool {
+    !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 && s.person != 0 && s.tab_folders
+}
+
+fn Chrome.save_marked_session(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    if !s.can_use_sessions() || s.palette.search.scope != 23 { return }
+    let q = s.palette.search
+    if q.group.count == 0 || q.group.revision == 0 { return }
+    let ids:Vec<u64> = []
+    for i in 0..q.group.marks.len() {
+        if q.group.marks[i] { ids.push(q.rows[i].id) }
+    }
+    let selection = SessionSelection { space:q.group.space,origin:s.session.active,ids:move ids }
+    let r = Request { name:"saveSelectedSession",id:q.group.revision,value:std.json.encode(selection) }
+    palette_dismiss(mut s,mut cmds)
+    s.outbox.push(move r)
+}
+
+fn Window.session_picker(w:Window,person:u64,excluded:Set<u64>,r:Request) -> Option<SessionPicker> {
+    if w.sessions_blocked || person == 0 || w.session.active == 0 { return .None }
+    let selection = Set.new<u64>()
+    if r.name == "saveSelectedSession" {
+        if r.id != w.tabs_revision || r.value.len() > 524288 { return .None }
+        let chosen = std.json.decode_bytes<SessionSelection>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return .None } }
+        if chosen.space != w.space_id || chosen.origin != w.session.active || chosen.ids.is_empty() { return .None }
+        for id in chosen.ids {
+            if !selection.insert(id) || w.session.index(id).is_none() { return .None }
+        }
+    }
+    let result = SessionPicker { person,origin:w.session.active,space:w.space_id,revision:w.sessions_revision,
+        room:w.parked_spaces.len() < 7,
+        book:w.sessions.clone(),capture:w.capture_session(excluded,selection) }
+    result.omitted = Vec.filled<bool>(result.capture.item.pages.tabs.len(),false)
+    for item in w.sessions.items {
+        let terms:Vec<str> = []
+        for tab in item.pages.tabs {
+            let site = search_detail(tab.url)
+            let title = if tab.title.contains("://") { "" } else { tab.title.clone() }
+            terms.push(search_key("${tab.nickname} $title ${tab.tab_folder} $site"))
+        }
+        result.keys.push(move terms)
+    }
+    .Some(move result)
+}
+
+fn Chrome.begin_sessions(mut s:Chrome,move panel:SessionPicker,save:bool) -> bool {
+    if !s.can_use_sessions() || panel.person != s.person || panel.origin != s.session.active || panel.space != s.location_space { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:if save { 32 } else { 30 },sessions:move panel } }
+    s.palette.search.filter("")
+    true
+}
+
+priv fn session_count(n:u64) -> str { if n == 1 { "1 tab" } else { "$n tabs" } }
+
+fn SessionCapture.summary(c:SessionCapture) -> str {
+    if c.limit { return "Choose up to 500 tabs in Group Tabs" }
+    let n = c.item.pages.tabs.len()
+    if n == 0 { return "No eligible web pages" }
+    let result = session_count(n)
+    let skipped = c.skipped
+    let pairs = c.item.pairs.len()
+    if pairs == 1 { result.push(" · 1 split") }
+    else if pairs > 1 { result.push(" · $pairs splits") }
+    if skipped > 0 { result.push(" · $skipped skipped") }
+    result
+}
+
+fn Search.session_message(q:Search,value:str) -> str {
+    let panel = q.sessions
+    if q.scope == 32 || q.scope == 33 {
+        if q.scope == 32 {
+            if panel.capture.limit || panel.capture.item.pages.tabs.is_empty() { return panel.capture.summary() }
+            if panel.book.items.len() >= 64 { return "64 sessions saved · Remove one to make room" }
+        }
+        let name = value.trim()
+        if name.is_empty() { return "Name this session" }
+        if !valid_session_name(name) { return "Choose a short name · Up to 48 UTF-8 bytes" }
+        if q.scope == 33 && panel.slot != 0 && panel.slot <= panel.book.items.len() &&
+            name == panel.book.items[panel.slot-1].name { return "Enter a different name" }
+        if !panel.book.available(name,if q.scope == 33 { panel.slot } else { 0 }) { return "That name is already taken" }
+        return ""
+    }
+    if q.scope == 30 { "No matching sessions" } else { "No matching tabs or actions" }
+}
+
+priv fn Search.session_row(mut q:Search,move choice:Choice) {
+    choice.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move choice)
+}
+
+priv fn NamedSession.description(item:NamedSession) -> str {
+    let first = item.pages.tabs[item.pages.active-1]
+    let site = visit_host(first.url)
+    let n = session_count(item.pages.tabs.len())
+    "$n · $site"
+}
+
+priv fn Search.session_list(mut q:Search,needle:str) {
+    let n = q.sessions.book.items.len()
+    if needle.is_empty() || "save tabs as session".contains(needle) {
+        q.session_row(Choice { command:"newSessionName",title:"Save Tabs as Session…",symbol:"plus.square.on.square",
+            detail:q.sessions.capture.summary() })
+    }
+    for i in 0..n {
+        let slot = n-i
+        let item = q.sessions.book.items[slot-1]
+        let title = item.name.clone()
+        let detail = item.description()
+        if !needle.is_empty() && !search_key(title).contains(needle) {
+            let pos = for j in 0..item.pages.tabs.len() {
+                if q.sessions.keys[slot-1][j].contains(needle) { break j }
+            } else { continue }
+            let site = search_detail(item.pages.tabs[pos].url)
+            let count = session_count(item.pages.tabs.len())
+            detail = "$count · $site"
+        }
+        q.session_row(Choice { command:"viewSession",title,symbol:"rectangle.stack",detail,id:slot })
+    }
+    if n > 0 && needle.is_empty() { q.cursor = 1 }
+}
+
+priv fn Search.session_detail(mut q:Search,needle:str) {
+    let slot = q.sessions.slot
+    if needle.is_empty() || "open restore new workspace".contains(needle) {
+        if q.sessions.room {
+            q.session_row(Choice { command:"restoreSession",title:"Open in New Workspace",symbol:"square.stack.badge.plus",
+                detail:q.sessions.book.items[slot-1].description(),id:slot })
+        } else {
+            q.session_row(Choice { command:"sessionHint",title:"Workspace limit reached",symbol:"rectangle.stack",
+                detail:"Close a workspace to restore this set, or open an individual tab",id:slot })
+        }
+    }
+    if needle.is_empty() || "copy links markdown".contains(needle) {
+        q.session_row(Choice { command:"copySession",title:"Copy Links as Markdown",symbol:"doc.on.doc",
+            detail:"Includes query strings and fragments",id:slot })
+    }
+    if needle.is_empty() || "manage rename update replace delete remove".contains(needle) {
+        q.session_row(Choice { command:"manageSession",title:"Manage Session…",symbol:"ellipsis.circle",
+            detail:"Rename, replace or delete",id:slot })
+    }
+    for j in 0..q.sessions.book.items[slot-1].pages.tabs.len() {
+        if !needle.is_empty() && !q.sessions.keys[slot-1][j].contains(needle) { continue }
+        let tab = q.sessions.book.items[slot-1].pages.tabs[j]
+        let site = search_detail(tab.url)
+        let title = if tab.nickname.is_empty() && (tab.title.is_empty() || tab.title.contains("://")) { visit_host(tab.url) }
+            else { tab.row_title() }
+        let detail = if tab.tab_folder.is_empty() { site.clone() } else { "${tab.tab_folder} · $site" }
+        let symbol = if tab.pinned { "pin.fill" } else { "globe" }
+        q.session_row(Choice { command:"visitSessionPage",title,symbol,detail,hint:"New tab",id:j+1 })
+    }
+}
+
+fn Search.session_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    let slot = q.sessions.slot
+    if q.scope == 30 { q.session_list(search_key(input)); return }
+    if q.scope == 32 {
+        q.session_review(input,false)
+        return
+    }
+    if slot == 0 || slot > q.sessions.book.items.len() { return }
+    if q.scope == 33 {
+        if q.session_message(input).is_empty() {
+            q.session_row(Choice { command:"renameSession",title:"Rename Session",symbol:"checkmark",
+                detail:q.sessions.book.items[slot-1].name.clone(),id:slot })
+        }
+        return
+    }
+    if q.scope == 31 { q.session_detail(search_key(input)); return }
+    let name = q.sessions.book.items[slot-1].name.clone()
+    if q.scope == 36 {
+        let needle = search_key(input)
+        if "rename session".contains(needle) { q.session_row(Choice { command:"editSessionName",title:"Rename Session…",symbol:"pencil",
+     detail:name.clone(),id:slot }) }
+        if !q.sessions.capture.item.pages.tabs.is_empty() && "replace update session".contains(needle) {
+            q.session_row(Choice { command:"reviewReplace",title:"Replace with Current Tabs…",symbol:"arrow.triangle.2.circlepath",
+                detail:q.sessions.capture.summary(),id:slot })
+        }
+        if "delete remove session".contains(needle) {
+            q.session_row(Choice { command:"reviewDelete",title:"Delete Session…",symbol:"trash",
+                detail:"Open tabs stay in place",id:slot })
+        }
+        return
+    }
+    q.session_row(Choice { command:"cancelSession",title:"Cancel",symbol:"arrow.uturn.backward",
+        detail:"Keep the existing session",id:slot })
+    if q.scope == 34 {
+        q.session_row(Choice { command:"deleteSession",title:"Delete “$name”",symbol:"trash",
+            detail:"Deletes the saved copy only",id:slot })
+    } else {
+        q.session_review(input,true)
+    }
+}
+
+fn Chrome.choose_session(mut s:Chrome,selected:Choice,background:bool,mut cmds:ui.Cmds<Intent>) {
+    if !s.can_use_sessions() || selected.source != 10 { return }
+    let name = selected.command
+    if background && name != "visitSessionPage" { return }
+    if name == "sessionHint" { return }
+    if name == "includeSessionPage" {
+        if selected.id == 0 || selected.id > s.palette.search.sessions.omitted.len() { return }
+        let i = selected.id-1
+        let cursor = s.palette.search.cursor
+        s.palette.search.sessions.omitted[i] = !s.palette.search.sessions.omitted[i]
+        s.palette.search.filter(s.palette.query.value)
+        s.palette.select(cursor)
+        return
+    }
+    if name == "viewSession" {
+        s.palette.search.sessions.slot = selected.id
+        s.palette.descend(31,"")
+        return
+    }
+    if name == "cancelSession" { let _ = s.palette.ascend();return }
+    if name == "newSessionName" { s.palette.search.sessions.slot = 0;s.palette.descend(32,"");return }
+    if name == "manageSession" { s.palette.descend(36,"");return }
+    if name == "reviewDelete" { s.palette.descend(34,"");return }
+    if name == "reviewReplace" { s.palette.descend(35,"");return }
+    if name == "editSessionName" {
+        let label = s.palette.search.sessions.book.items[selected.id-1].name.clone()
+        s.palette.descend(33,label)
+        s.palette.query.select_all()
+        return
+    }
+    let panel = s.palette.search.sessions
+    if panel.person != s.person || panel.space != s.location_space || panel.origin != s.session.active { return }
+    let ticket = std.sync.next_unique_id()
+    let r = SessionAction { ticket,person:panel.person,space:panel.space,origin:panel.origin,
+        revision:panel.revision,slot:panel.slot,name:s.palette.query.value.trim().clone(),
+        operation:if background { "queueSessionPage" } else { name.clone() } }
+    if name == "visitSessionPage" { r.page = selected.id }
+    if name == "storeSession" || name == "replaceSession" {
+        let skip = Set.new<u64>()
+        for i in 0..panel.omitted.len() {
+            if panel.omitted[i] { let _ = skip.insert(i+1) }
+        }
+        let source = panel.capture.item
+        let filtered = capture_pages(source.pages,source.pairs,skip,Set.new<u64>())
+        if filtered.item.pages.tabs.is_empty() { return }
+        r.draft = move filtered.item
+    }
+    palette_dismiss(mut s,mut cmds)
+    s.session_action = .Some(move r)
+    s.outbox.push(Request { name:"sessionAction",id:ticket })
+}
+
+// Show the eligible pages before writing anything. Excluding one side of
+// a split keeps its other member as an ordinary tab.
+priv fn Search.session_review(mut q:Search,input:str,replacing:bool) {
+    let n = q.sessions.omitted.len()
+    let count = 0u64
+    for omitted in q.sessions.omitted { if !omitted { count += 1 } }
+    let summary = session_count(count)
+    let skipped = q.sessions.capture.skipped
+    if count < n { summary.push(" of $n") }
+    if skipped > 0 { summary.push(" · $skipped skipped") }
+    let message = if replacing { "" } else { q.session_message(input) }
+    if n > 0 && count == 0 { message = "Include at least one page" }
+    if !message.is_empty() {
+        q.session_row(Choice { command:"sessionHint",title:message,symbol:"info.circle",detail:summary })
+    } else if replacing {
+        let slot = q.sessions.slot
+        let label = q.sessions.book.items[slot-1].name.clone()
+        q.session_row(Choice { command:"replaceSession",title:"Replace “$label”",symbol:"arrow.triangle.2.circlepath",
+            detail:summary,id:slot })
+    } else {
+        q.session_row(Choice { command:"storeSession",title:"Save Session",symbol:"checkmark",detail:summary })
+    }
+    for i in 0..n {
+        let tab = q.sessions.capture.item.pages.tabs[i]
+        let title = if tab.nickname.is_empty() && (tab.title.is_empty() || tab.title.contains("://")) { visit_host(tab.url) }
+            else { tab.row_title() }
+        let detail = search_detail(tab.url)
+        let symbol = if q.sessions.omitted[i] { "circle" } else { "checkmark.circle.fill" }
+        let hint = if q.sessions.omitted[i] { "Excluded" } else if tab.pinned { "Pin" } else { tab.tab_folder.clone() }
+        q.session_row(Choice { command:"includeSessionPage",title,symbol,detail,hint,id:i+1 })
+    }
+}

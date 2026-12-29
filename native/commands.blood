@@ -593,6 +593,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
+    if cmd == "sessions" || cmd == "saveSession" || cmd == "saveSelectedSession" {
+        if b.prepare_sessions(r) { b.overlay(true) }
+        else if !b.temporary { b.notify("Saved sessions unavailable") }
+        return
+    }
+    if cmd == "sessionAction" { b.perform_session(id);return }
     if cmd == "chooseGroup" {
         if !b.covered && !b.little_only && b.recovery == 0 && (std.hot.with_box<Desktop,bool>(b.slot) { d =>
             d.state.tab_folders && !d.state.sign_in && d.state.session.can_group_tabs()

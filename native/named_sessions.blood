@@ -1,0 +1,92 @@
+namespace artery
+
+fn NativeWindow.session_allowed(b:NativeWindow) -> bool {
+    b.running && !b.covered && !b.temporary && !b.little_only && b.recovery == 0 &&
+        !b.files.closing && b.active != 0 && b.prompt.ticket == 0 &&
+        std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.can_use_sessions() && d.state.person == b.person && d.state.session.active == b.active
+        }
+}
+
+fn NativeWindow.prepare_sessions(b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if !b.session_allowed() { return false }
+    let excluded = Set.new<u64>()
+    for page in b.pages {
+        if page.opener != 0 || !page.committed || login_handoff(page.address) { let _ = excluded.insert(page.id) }
+    }
+    let panel = std.hot.with_box<Window,Option<SessionPicker>>(b.handle) { w => w.session_picker(b.person,excluded,r) }
+    let .Some(preview) = panel else { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = d.state.begin_sessions(move preview,r.name != "sessions")
+    if ok {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+fn NativeWindow.take_session_action(b:NativeWindow,ticket:u64) -> Option<SessionAction> needs { Apple } {
+    let action = std.hot.with_box_mut<Desktop,Option<SessionAction>>(b.slot) { mut d =>
+        std.mem.replace(mut d.state.session_action,.None)
+    }
+    let .Some(r) = action else { return .None }
+    if ticket != r.ticket || b.active != r.origin || b.person != r.person || !b.session_allowed() ||
+        !(std.hot.with_box<Window,bool>(b.handle) { w => w.session_action_current(r) }) { return .None }
+    .Some(move r)
+}
+
+// Reuse the native workspace transition and wake just the visible panes.
+fn NativeWindow.restore_session(mut b:NativeWindow,r:SessionAction,frame:Rect) -> bool needs { Apple } {
+    if !b.session_allowed() || r.operation != "restoreSession" || r.person != b.person { return false }
+    let allowed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        if !w.session_action_current(r) { return false }
+        for tab in w.sessions.items[r.slot-1].pages.tabs {
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            if page_request(tab.url).is_none() || (!tab.home_url.is_empty() && page_request(tab.home_url).is_none()) { return false }
+        }
+        w.restore_named(r.slot)
+    }
+    if !allowed { return false }
+    b.activate_workspace(frame)
+    true
+}
+
+fn NativeWindow.perform_session(mut b:NativeWindow,ticket:u64) needs { Apple } {
+    let .Some(r) = b.take_session_action(ticket) else { b.notify("Session changed · Choose again");return }
+    let op = r.operation.clone()
+    if op == "restoreSession" {
+        let frame = b.frame()
+        if !b.restore_session(r,frame) { b.notify("Couldn’t open another workspace");return }
+        b.present()
+        let name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+        b.notify("Workspace · $name")
+        return
+    }
+    if op == "visitSessionPage" || op == "queueSessionPage" || op == "copySession" {
+        let value = std.hot.with_box<Window,str>(b.handle) { w =>
+            let item = w.sessions.items[r.slot-1]
+            if op == "copySession" { return item.markdown() }
+            if r.page == 0 || r.page > item.pages.tabs.len() { return "" }
+            item.pages.tabs[r.page-1].url.clone()
+        }
+        if value.is_empty() { b.notify("Session unavailable");return }
+        if op == "copySession" {
+            copy_plain_text(value)
+            b.notify("Copied session links")
+        } else if op == "queueSessionPage" {
+            if b.queue_link(r.origin,value) { b.notify("Opened in background") }
+            else { b.notify("Couldn’t queue tab") }
+        } else if b.prepare_submission(value,true) is .Some(request) { b.navigate(request) }
+        return
+    }
+    let w = std.hot.box_take<Window>(b.handle)
+    let changed = w.change_sessions(move r)
+    std.hot.box_put(b.handle,move w)
+    if !changed { b.notify("Couldn’t save changes · Check session limits"); return }
+    let message = if op == "deleteSession" { "Session deleted" }
+        else if op == "renameSession" { "Session renamed" }
+        else if op == "replaceSession" { "Session updated" } else { "Session saved" }
+    b.notify(message)
+}

@@ -220,6 +220,8 @@ Version 0.125.0 adds [tab menus, custom names and drag reordering](blood-host.md
 
 Version 0.126.0 adds [local address suggestions](blood-host.md#address-suggestions) to ⌘L and New Tab. The two fields can switch workspaces, complete URLs, queue pages, open a split or start a Side Trip. Each profile controls which sources appear. Private windows exclude the regular library and workspaces.
 
+Version 0.127.0 adds [Saved Sessions](blood-host.md#saved-sessions) for local project layouts. Capture all eligible tabs or a selection, review the pages and restore a copy into a fresh workspace. Each regular profile has its own recoverable archive. Opening a session leaves other workspaces and drafts in place.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.
