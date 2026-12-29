@@ -20,7 +20,7 @@ priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
 // Use the installed items for early key handling. Keep the live modifier
 // mask, key equivalent, visibility and enabled state authoritative.
 fn early_shortcut(cmd:str) -> bool {
-    cmd == "commands" || cmd == "findAcross" || cmd == "tabOverview" || cmd == "workspaces" || cmd == "location" || cmd == "new" || cmd == "bringBack" || step_shortcut(cmd)
+    cmd == "commands" || cmd == "searchLibrary" || cmd == "findAcross" || cmd == "tabOverview" || cmd == "workspaces" || cmd == "location" || cmd == "new" || cmd == "bringBack" || step_shortcut(cmd)
 }
 
 fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
@@ -33,7 +33,7 @@ fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
     if key.command == "bringBack" {
         set_associated_number(item,Apple.selector(c"arteryQuoteShortcut"),1)
     }
-    if key.command == "commands" || key.command == "findAcross" || key.command == "tabOverview" || key.command == "workspaces" || key.command == "lastTab" || key.command == "bringBack" {
+    if key.command == "commands" || key.command == "searchLibrary" || key.command == "findAcross" || key.command == "tabOverview" || key.command == "workspaces" || key.command == "lastTab" || key.command == "bringBack" {
         set_associated_number(item,Apple.selector(c"arterySinglePress"),1)
     }
 }
@@ -108,10 +108,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 }
                 if b.keys[i].library {
                     let item = Apple.menu_entry(b.menus.library,position)
-                    let unavailable = (cmd == "readingList" || cmd == "readLater" || cmd == "notebooks") &&
+                    let unavailable = (cmd == "searchLibrary" || cmd == "readingList" || cmd == "readLater" || cmd == "notebooks") &&
                         (b.covered || b.temporary || b.recovery != 0 || b.little_only ||
                          (std.hot.with_box<Desktop,bool>(b.slot) { d =>
-                             if cmd == "notebooks" { !d.state.can_notebook() }
+                             if cmd == "searchLibrary" { !d.state.can_search_library() }
+                             else if cmd == "notebooks" { !d.state.can_notebook() }
                              else if cmd == "readLater" { !d.state.can_save_reading() } else { !d.state.can_read_later() }
                          }))
                     let hide = b.temporary || unavailable || (cmd == "restoreBookmark" && b.menu_bookmark_ticket == 0) || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)

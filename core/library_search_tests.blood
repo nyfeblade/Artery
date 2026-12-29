@@ -1,0 +1,132 @@
+namespace artery
+
+priv fn finder_test_state(w:Window) -> Chrome {
+    Chrome { session:w.session.clone(),live_tabs:.Some(Map.new<u64,LiveTab>()),location_space:w.space_id,
+        notebook_revision:1,quick_version:w.quick_version,quick:w.quick.clone() }
+}
+
+test "Library searches mixed sources but keeps excerpts and sensitive URL parts out of command suggestions" {
+    let w = restore([])
+    assert w.library.bookmark(Link { title:"Concert dates",folder:"Summer\nMusic",url:"https://shows.test/live?ticket=hiddenquery" })
+    assert w.library.bookmark(Link { title:"Callback",url:"https://shows.test/login?code=a&state=b" })
+    assert w.library.record(Link { title:"Live reviews",url:"https://history.test/reviews" })
+    w.reading.list.items.push(ReadingEntry { title:"Festival",url:"https://shows.test/day",note:"Pack lunch",quotes:["Portão 4"] })
+    w.notebooks.shelf.books.push(Notebook { name:"Weekends",cards:[ResearchCard { note:"Meet backstage" }] })
+    let s = finder_test_state(w)
+    assert w.begin_library(mut s) && s.palette.count() == 4
+    s.palette.search.filter("summer dates")
+    assert s.palette.count() == 1 && s.palette.row(0).title == "Concert dates"
+    s.palette.search.filter("hiddenquery")
+    assert s.palette.count() == 0
+    s.palette.search.filter("portÃo lunch")
+    assert s.palette.count() == 1
+    let index = s.palette.search.index(0)
+    s.palette.toggle_source(index)
+    s.palette.search.filter("weekends backstage")
+    let other = s.palette.search.index(0)
+    s.palette.toggle_source(other)
+    assert s.palette.search.library.active_count == 1 && s.palette.search.library.linkless == 1
+    s.palette.search.library.mode = 5
+    s.palette.search.filter("")
+    assert s.palette.count() == 2 && s.palette.search.index(0) == index && s.palette.search.index(1) == other
+    s.palette.toggle_source(index)
+    assert s.palette.count() == 1 && s.palette.search.index(0) == other
+    s.close_palette()
+    let commands = w.open_search(mut s,0)
+    commands.filter("backstage")
+    for row in commands.rows { assert !row.terms.contains("backstage") && !row.terms.contains("pack lunch") }
+    assert commands.saved.rows.is_empty() || commands.saved.rows.len() == 2
+}
+
+test "Library rejects delayed clicks and retired selections and restores address drafts" {
+    let w = restore([])
+    assert w.library.bookmark(Link { title:"Show",url:"https://show.test/watch?private=x#chapter" })
+    assert w.library.record(Link { title:"Tickets",url:"https://tickets.test/" })
+    let s = finder_test_state(w)
+    s.editing = true
+    s.field.set("draft address")
+    assert w.begin_library(mut s)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.eph.focus == palette_id()
+    let old = s.palette.search.library.ticket
+    scene.input_with(mut s,.Commit { text:"show" },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Library { ticket:old,op:"open",at:0 } },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.count() == 1
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "libraryAction" && s.outbox[1].value.is_empty()
+    assert s.editing && s.field.value == "draft address"
+    let .Some(action) = s.source_action else { assert false;return }
+    assert w.library_markdown(action,1) == "[Show](https://show.test/watch)"
+    assert w.library_markdown(action,2).is_empty()
+    w.invalidate_bookmarks()
+    assert w.library_markdown(action,1).is_empty()
+    s.private_mode = true
+    assert !w.begin_library(mut s)
+    s.private_mode = false
+    s.recovery = 1
+    assert !w.begin_library(mut s)
+}
+
+test "Library reuses cached bookmarks over 10000 records and limits a selection to 32" {
+    let w = restore([])
+    for i in 0..10000 {
+        w.library.saved.push(Link { title:"Track $i",url:"https://music.test/$i" })
+    }
+    let s = finder_test_state(w)
+    assert w.begin_library(mut s) && s.palette.count() == 10000
+    let rev = s.palette.search.saved.revision
+    for i in 0..33 { s.palette.toggle_source(i) }
+    assert s.palette.search.library.picked.len() == 32 && !s.palette.search.library.message.is_empty()
+    s.close_palette()
+    assert s.saved_cache.rows.len() == 10000
+    assert w.begin_library(mut s) && s.palette.search.saved.revision == rev
+    s.palette.search.filter("track 77")
+    assert s.palette.row(0).title == "Track 77" && s.palette.search.library.picked.is_empty()
+}
+
+test "Quick Links are private to a regular profile, follow order and reject stale edits and login callbacks" {
+    let w = restore([])
+    let version = w.quick_version
+    let add = QuickChange { ticket:2,name:"add",active:1,owner:1,version,space:1,slot:0,
+        address:"https://music.test/",value:"Music" }
+    assert !w.edit_quick(add,2) && w.edit_quick(add,1) && !w.edit_quick(add,1)
+    add.version = w.quick_version
+    add.address = "https://signin.test/callback?state=x&code=y"
+    assert !w.edit_quick(add,1)
+    add.address = "https://mail.test/"
+    add.value = "Mail"
+    assert w.edit_quick(add,1)
+    add.version = w.quick_version
+    add.slot = 2
+    add.name = "earlier"
+    assert w.edit_quick(add,1) && w.quick.items[0].title == "Mail"
+    let space = w.create_space("Home")
+    assert space != 0
+    let s = finder_test_state(w)
+    assert s.show_quick() && !w.edit_quick(add,1)
+    s.private_mode = true
+    assert !s.show_quick() && !s.begin_quick(Request { name:"quickLinks" })
+    s.private_mode = false
+    s.home_field.set("something I was typing")
+    assert !s.show_quick()
+    s.home_field.set("")
+    for j in 0..6 { w.quick.items.push(Link { title:"App $j",url:"https://app.test/$j" }) }
+    assert w.quick.valid() && !w.quick.can_add("https://next.test/")
+    w.quick.items.push(Link { title:"Too many",url:"https://too.test/" })
+    assert !w.quick.valid()
+}
+
+test "prior settings retain their own Control Command K shortcut after introducing Search Library" {
+    let settings = BrowserSettings { bindings:[KeyBinding { command:"saved",letter:"k",mods:1310720 }] }
+    let data = std.json.encode(settings)
+    let .Some(value) = decode_settings(std.bytes.of_str(data)) else { assert false;return }
+    assert value.bindings.len() == 2 && value.bindings[1].command == "searchLibrary" && value.bindings[1].letter.is_empty()
+    preserve_search_bindings(mut value.bindings)
+    assert value.bindings.len() == 2 && value.valid()
+}

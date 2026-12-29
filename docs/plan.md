@@ -268,3 +268,5 @@ Version 0.123.0 [keeps delayed sign-in popups from interrupting a draft](blood-h
 Version 0.135.0 adds [Tab Overview](blood-host.md#tab-overview). Find tabs across workspaces, mark matches, group them or review a saved session. [Windowless evidence](blood-host.md#0135-verification) covers a 1,000-tab grid and a 100-tab editor workflow. Check trackpad scrolling, resizing, focus and VoiceOver in a permitted foreground run.
 
 Version 0.136.0 adds the [workspace chooser](blood-host.md#workspace-chooser). Create and rename workspaces or move a background tab without leaving the current page. [Windowless checks](blood-host.md#0136-verification) cover a live editor and 99 parked pages. Check dragging onto the sidebar, keyboard focus and VoiceOver in an approved foreground run.
+
+Version 0.137.0 adds optional [Quick Links](blood-host.md#quick-links) on New Tab and [Search Library](blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. [Windowless evidence](blood-host.md#0137-verification) covers profile isolation, local icons, keyboard commands and preserving a live editor.

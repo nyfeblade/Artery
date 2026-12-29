@@ -1,0 +1,73 @@
+namespace artery
+
+fn Chrome.show_quick(s:Chrome) -> bool {
+    s.can_quick() && !s.quick.hidden && !s.quick.items.is_empty() &&
+        s.home_field.value.is_empty() && !s.editing && !s.page
+}
+
+priv fn quick_icon(s:Chrome,item:Link,index:u64) -> ui.ImageId {
+    if s.quick_version == s.quick_textures {
+        let stored = s.tab_image(std.u64.MAX-index)
+        if !stored.is_none() { return stored }
+    }
+    // Use only images the current window already holds. A navigated pin
+    // may display its home icon while its document belongs to another site.
+    for image in s.tab_images {
+        if image.id >= std.u64.MAX/2 { continue }
+        if s.session.index(image.id) is .Some(i) {
+            let tab = s.session.tabs[i]
+            if tab.url == item.url && !tab.drifted() { return image.image }
+        }
+    }
+    ui.ImageId.none()
+}
+
+priv fn quick_initial(name:str) -> str {
+    let first = name[0..std.text.next_grapheme(name,0)]
+    let i = letter_index(first)
+    if i < 26 { "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i..i+1].clone() } else { first.clone() }
+}
+
+fn quick_tiles(mut v:ui.View<Intent>,s:Chrome,width:f32) {
+    let t = s.look
+    if t.backdrop >= 4 && !s.art.wallpaper.image.is_none() { t.dark = true }
+    let tile = v.style(ui.Style { bg:.Some(if t.dark { ui.Color.srgb(22,22,22,0.94) } else { ui.Color.srgb(255,255,255,0.94) }),
+        hover_bg:.Some(t.paper()),pressed_bg:.Some(t.frame()),border:.Some(if t.contrast { t.ink() } else { t.tone(0.09) }),
+        border_w:1.0,radius:13.0,shadow_blur:8.0,shadow_dy:2.0,shadow_alpha:0.07,clip_children:true })
+    let font = ui.Font.sized(12.0,1)
+    let label = v.style(ui.Style { color:.Some(t.ink()),font })
+    let initial = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(16.0,2) })
+    let n = s.quick.items.len()
+    let w = (width-24.0)/4.0
+    v.col("favorites",ui.Box { w:.Fixed(width),h:.Hug,align:.Center,gap:8.0 }) { mut v =>
+        for row in 0..((n+3)/4) {
+            v.row_ix(row+1,ui.Box { h:.Fixed(60.0),align:.Center,justify:.Center,gap:8.0 }) { mut v =>
+                for i in row*4..std.num.min(n,row*4+4) {
+                    let item = s.quick.items[i]
+                    let name = item.title
+                    let host = visit_host(item.url)
+                    let caption = name.clone()
+                    if v.measure_text(name,font) > w-12.0 {
+                        let end = 0u64
+                        let room = w-12.0-v.measure_text("…",font)
+                        while end < name.len() {
+                            let next = std.text.next_grapheme(name,end)
+                            if v.measure_text(name[0..next],font) > room { break }
+                            end = next
+                        }
+                        caption = name[0..end].trim().clone()
+                        caption.push("…")
+                    }
+                    let icon = quick_icon(s,item,i)
+                    v.col("tile$i",ui.Box { w:.Fixed(w),h:.Fill,align:.Center,justify:.Center,gap:5.0,pad:ui.Insets.xy(5.0,0.0),style:tile }) { mut v =>
+                        if icon.is_none() { v.text("letter",quick_initial(name),initial) }
+                        else { v.image("icon",ui.Size { w:16.0,h:16.0 },icon) }
+                        v.text("label",caption,label)
+                    }
+                    v.on_click(.LaunchQuick { slot:i+1,version:s.quick_version,active:s.session.active,person:s.person })
+                    v.describe_click_label("Open $name, $host")
+                }
+            }
+        }
+    }
+}

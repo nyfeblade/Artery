@@ -1339,6 +1339,8 @@ priv fn check_profiles(root:str,pixels:str)
     first.session.pin(1)
     let pin = first.session.tabs[0].clone()
     assert first.remember_image(pin,"https://one.test/",pixels.clone())
+    first.quick.items.push(Link { title:"Home",url:"https://one.test/" })
+    first.quick_art.push(QuickArtwork { address:"https://one.test/",pixels:pixels.clone() })
     first.tabs_revision += 1
     second.tabs_revision += 1
     assert first.library.bookmark(Link { url:"https://one.test/old",title:"Original" })
@@ -1435,6 +1437,10 @@ priv fn check_profiles(root:str,pixels:str)
     assert Archive.release(p1.fd) == 0 && Archive.release(p2.fd) == 0
     reopened.close()
     assert x.pin_art.len() == 1 && x.pin_art[0].pixels == pixels && y.pin_art.is_empty()
+    assert x.quick.items.len() == 1 && x.quick.items[0].title == "Home" && x.quick.items[0].url == "https://one.test/"
+    assert x.quick_art.len() == 1 && x.quick_art[0].pixels == pixels && x.quick_art[0].address == x.quick.items[0].url
+    assert y.quick.items.is_empty() && y.quick_art.is_empty()
+    std.sys.Stdio.eprintln("PASS Quick Links and Retina artwork reopened only in their original profile")
     let cold = detached_model(std.hot.box_new(move x),false)
     prepare_icon_scene(mut cold)
     cold.project_icons(true)
@@ -2568,6 +2574,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_site_controls(app,loop_ref,local,profiles)
             check_tab_overview(app,loop_ref,local)
             check_workspace_picker(app,loop_ref,local)
+            check_library_search(app,loop_ref,local)
             check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
@@ -2717,6 +2724,7 @@ priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str,root:str) -> str
     let link = "$base/icon-ranked"
     std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
         assert w.session.update(1,link,"First")
+        w.quick.items.push(Link { title:"First",url:link.clone() })
         w.session.pin(1)
     }
     prepare_icon_scene(mut b)
@@ -2726,6 +2734,10 @@ priv fn check_pin_icons(app:Cocoa,loop_ref:Cocoa,base:str,root:str) -> str
     b.pages[j].icon = .Loaded
     b.project_icons(true)
     assert b.pin_art_dirty && icon_loaded(b,1)
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.quick_art.len() == 1 && w.quick_art[0].address == link && w.quick_art[0].pixels == w.pin_art[0].pixels
+    }
+    std.sys.Stdio.eprintln("PASS a Quick Link reused the original page icon without a second request")
     let pixels = std.hot.with_box<Window,str>(b.handle) { w => w.pin_art[0].pixels.clone() }
     assert pixels.len() == 5464
     read_fixture(app,loop_ref,view,base,"icon-root")
@@ -3682,5 +3694,96 @@ priv fn check_workspace_picker(app:Cocoa,loop_ref:Cocoa,base:str)
     let last = space_test_request(b,"workspaces",0,"main",false)
     assert b.commit_space(last,frame) == "Main" && b.active == 1 && b.pages[0].view.raw == view.raw
     std.sys.Stdio.eprintln("PASS explicit workspace creation opened an empty tab and returning to Main reused the WebKit view")
+    close_model(move b)
+}
+
+priv fn select_library_pair(b:NativeWindow,mods:ui.Mods) -> u64 needs { ui.WindowHost } {
+    assert b.prepare_library()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.scene.prefer(.Instant)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    assert d.scene.eph.focus == palette_id()
+    d.scene.input_with(mut d.state,.Commit { text:"summer" },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    assert d.state.palette.count() == 2
+    for i in 0..2 {
+        if i == 1 {
+            d.scene.input_with(mut d.state,.Key { key:.Down },draw_chrome,on_intent)
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        }
+        d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        assert d.state.palette.search.library.picked.len() == i+1
+    }
+    d.scene.input_with(mut d.state,.Key { key:.Enter,mods },draw_chrome,on_intent)
+    let requests = std.mem.replace(mut d.state.outbox,[])
+    assert requests.len() == 2 && requests[1].name == "libraryAction" && requests[1].value.is_empty()
+    std.hot.box_put(b.slot,move d)
+    requests[1].id
+}
+
+priv fn check_library_search(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/lookup-editor","Editor")
+    assert w.library.bookmark(Link { url:"$base/queued/lookup-1?hidden=yes",title:"Summer music" })
+    w.reading.list.items.push(ReadingEntry { url:"$base/queued/lookup-2",title:"Summer shows",note:"Main stage" })
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    let view = b.pages[0].view
+    await_title(app,loop_ref,view,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    project_session_test(b)
+    b.project_reading()
+    b.live_changed = true
+    b.project_live_tabs()
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let copy = select_library_pair(b,ui.Mods { cmd:true })
+    b.library_action(copy,.Some(board))
+    let text = read_test_board(board)
+    assert text.contains("Summer music") && text.contains("Main stage") && !text.contains("hidden")
+    let queue = select_library_pair(b,ui.Mods { cmd:true,shift:true })
+    b.library_action(copy,.Some(board))
+    b.library_action(queue,.Some(board))
+    b.library_action(queue,.Some(board))
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.session.tabs.len() == 3 && model.session.active == 1 }
+    std.sys.Stdio.eprintln("PASS Search Library copied two sources to a private board without query strings and queued them without waking either page")
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
+    await_title(app,loop_ref,view,"narrow")
+    project_session_test(b)
+    let collect = select_library_pair(b,ui.Mods { cmd:true,opt:true })
+    let .Some(action) = std.hot.with_box_mut<Desktop,Option<LibraryAction>>(b.slot) { mut d =>
+        std.mem.replace(mut d.state.source_action,.None)
+    } else { assert false;return }
+    assert action.ticket == collect && b.prepare_notebooks(NotebookCapture { library:.Some(move action) })
+    b.covered = true
+    let create = notebook_pick(b,"Concerts","createNotebook")
+    assert b.apply_notebook(create,.Some(board)) is .Close
+    notebook_close(mut b)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.notebooks.shelf.books[0].cards.len() == 2 }
+    assert b.prepare_quick(Request { name:"quickLinks" })
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    for value in ["https://festival.test/","Concerts"] {
+        d.scene.input_with(mut d.state,.Commit { text:value.clone() },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    }
+    let requests = std.mem.replace(mut d.state.outbox,[])
+    assert requests.len() == 2 && requests[1].name == "quickAction" && requests[1].value.is_empty()
+    std.hot.box_put(b.slot,move d)
+    b.run_quick(requests[1].id)
+    b.run_quick(requests[1].id)
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.quick.items.len() == 1 && model.quick.items[0].title == "Concerts" && model.quick.items[0].url == "https://festival.test/"
+    }
+    Apple.set_frame(view,frame)
+    await_title(app,loop_ref,view,"back")
+    assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1 && read_test_board(board) == text
+    std.sys.Stdio.eprintln("PASS collecting a mixed Library selection and adding a Quick Link kept the original draft and scroll intact")
     close_model(move b)
 }

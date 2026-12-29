@@ -483,7 +483,7 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == ads and name == "pin-external":
             data = b"<!doctype html><title>ready-pin-external</title>"
         elif stage == "queued" and host == origin:
-            data = EDITOR if name in ("source", "pin-editor", "folder-editor", "library-editor", "overview-editor", "space-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
+            data = EDITOR if name in ("source", "pin-editor", "folder-editor", "library-editor", "overview-editor", "space-editor", "lookup-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
             if stage == "controls" and host == origin:
                 data = b"""<!doctype html><title>ready-controls</title><script>
@@ -817,6 +817,7 @@ def main():
     expected[("queued", "site", "folder-editor")] = 1
     expected[("queued", "site", "overview-editor")] = 1
     expected[("queued", "site", "space-editor")] = 1
+    expected[("queued", "site", "lookup-editor")] = 1
     expected[("queued", "site", "overview-one")] = 1
     expected[("queued", "site", "library-editor")] = 1
     expected[("queued", "site", "library-cold")] = 1

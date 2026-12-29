@@ -1,0 +1,92 @@
+namespace artery
+
+fn NativeWindow.project_quick(b:NativeWindow) {
+    let version = if b.temporary || b.little_only || b.recovery != 0 { 0u64 }
+        else { std.hot.with_box<Window,u64>(b.handle) { w => w.quick_version } }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.quick_version != version {
+            d.state.quick = if version == 0 { QuickLinks {} } else {
+                std.hot.with_box<Window,QuickLinks>(b.handle) { w => w.quick.clone() }
+            }
+            d.state.quick_version = version
+            d.scene.invalidate()
+        }
+    }
+}
+
+fn NativeWindow.prepare_quick(b:NativeWindow,r:Request) -> bool {
+    if !b.library_ready() { return false }
+    b.project_quick()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ready = d.state.session.active == b.active && d.state.person == b.person && d.state.begin_quick(r)
+    if ready {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ready
+}
+
+priv fn NativeWindow.quick_page(b:NativeWindow,r:QuickChange) -> bool needs { Apple } {
+    let .Some(i) = b.index(r.active) else { return false }
+    let page = b.pages[i]
+    if !page.committed || page.failed || page.provisional || page.leaving || page.opener != 0 ||
+        page.addon.is_some() || page.address != r.address || Apple.loading(page.view) { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),65536) == r.address
+}
+
+fn NativeWindow.run_quick(mut b:NativeWindow,ticket:u64) needs { Apple } {
+    let .Some(r) = std.hot.with_box_mut<Desktop,Option<QuickChange>>(b.slot) { mut d =>
+        let .Some(job) = d.state.quick_action else { return .None }
+        if job.ticket != ticket { return .None }
+        let ok = !d.state.palette.visible() && d.state.can_quick() && job.active == d.state.session.active &&
+            job.owner == d.state.person && job.version == d.state.quick_version
+        let value = std.mem.replace(mut d.state.quick_action,.None)
+        if ok { move value } else { .None }
+    } else { return }
+    if !b.library_ready() || b.active != r.active || b.person != r.owner { return }
+    if r.name == "open" || r.name == "launch" || r.name == "queue" {
+        let rows = std.hot.with_box<Window,Vec<Link>>(b.handle) { w =>
+            if !w.current_quick(r,b.person) { return [] }
+            if r.name == "queue" { return w.quick.items.clone() }
+            if r.slot == 0 || r.slot > w.quick.items.len() { return [] }
+            if r.name == "launch" {
+                let .Some(i) = w.session.index(b.active) else { return [] }
+                if w.quick.hidden || !w.session.tabs[i].url.is_empty() { return [] }
+            }
+            [w.quick.items[r.slot-1].clone()]
+        }
+        if rows.is_empty() { return }
+        if r.name != "queue" {
+            let link = rows[0].url
+            let .Some(request) = b.resolved_link(link) else { b.notify("Address unavailable");return }
+            let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+                w.submission_tab(r.active,link,r.name == "open")
+            }
+            if id != 0 { b.active = id;b.navigate(request) }
+            return
+        }
+        for i in 0..rows.len() {
+            let .Some(url) = b.background_address(rows[i].url) else { b.notify("Couldn’t queue Quick Links");return }
+            rows[i].url = move url
+        }
+        let count = std.hot.with_box_mut<Window,Option<u64>>(b.handle) { mut w => w.queue_bookmarks(rows) }
+        let .Some(n) = count else { b.notify("Couldn’t queue Quick Links"); return }
+        b.notify(if n == 0 { "Already open" } else if n == 1 { "Queued 1 tab" } else { "Queued $n tabs" })
+        return
+    }
+    if r.name == "add" && (page_request(r.address).is_none() || (r.page && !b.quick_page(r))) {
+        b.notify("Check the address and try again")
+        return
+    }
+    if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.edit_quick(r,b.person) }) {
+        b.notify("Quick Links changed · Choose again")
+        return
+    }
+    b.dirty = true
+    b.project_quick()
+    if r.name == "add" { b.notify("Added to New Tab") }
+    else if r.name == "remove" { b.notify("Quick Link removed") }
+    else { b.notify("Quick Links updated") }
+}

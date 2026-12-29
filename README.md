@@ -10,13 +10,17 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.136.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.137.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a short name. Your [Quick Links](docs/blood-host.md#quick-links) appear below the search box across workspaces in this profile. Leave the list empty for a clean start page.
+
+Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 
 Click **Main** above your pins or press **Control–Command–Backslash** to [switch, create or rename workspaces](docs/blood-host.md#workspace-chooser). Drag a tab onto the workspace name to send it somewhere else without leaving your current workspace.
 
@@ -179,6 +183,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Reopen a closed page | ⇧⌘T |
 | Rewind window layout and tabs | ⌥⌘Z |
 | Next or previous reading shelf item | ⌥⌘] or ⌥⌘[ |
+| Search Library | ⌃⌘K |
 | Workspaces | Control–Command–Backslash |
 | Next or previous workspace | ⌃⌘] or ⌃⌘[ |
 | Back or forward | ⌘[ or ⌘] |
@@ -210,7 +215,7 @@ Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Fi
 
 Find a playing tab across workspaces with **⌘K → [Media Center](docs/blood-host.md#media-center)**. Choose **Solo** to keep one tab playing. Choose **Resume group** to bring the others back. A tab you suspended by itself stays suspended.
 
-[Customize 58 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
+[Customize 59 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
 
 In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 

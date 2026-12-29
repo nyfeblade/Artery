@@ -3,6 +3,7 @@ namespace artery
 // Messages produced by Blood's desktop widgets. The host handles page and OS
 // operations only after poll_inputs_with releases the scene.
 pub enum Intent {
+    LaunchQuick { slot:u64,version:u64,active:u64,person:u64 }
     Action { name: str, id: u64 = 0 }
     Folder { name:str,id:u64,folder:str }
     TabDrag { id:u64, event:ui.DragEvent, width:f32 }
@@ -65,6 +66,11 @@ pub struct Chrome {
     current_index: u64 = 0
     over_folder: u64 = 0
     sidebar_height: f32 = 760.0
+    quick:QuickLinks = QuickLinks {}
+    quick_version:u64 = 0
+    quick_textures:u64 = 0
+    quick_action:Option<QuickChange> = .None
+    source_action:Option<LibraryAction> = .None
     library_tab: Option<LibraryTab> = .None
     live_tabs: Option<Map<u64,LiveTab>> = .None
     look: Look = Look {}
@@ -263,6 +269,14 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
                 cmds.focus(ui.Id.none())
             }
         }
+        .LaunchQuick { slot,version,active,person } => {
+            if s.can_quick() && !s.page && !s.palette.visible() && !s.quick.hidden && active == s.session.active &&
+                version == s.quick_version && person == s.person && slot > 0 && slot <= s.quick.items.len() {
+                let id = std.sync.next_unique_id()
+                s.quick_action = .Some(QuickChange { name:"launch",ticket:id,version,active,owner:person,space:s.location_space,slot })
+                s.outbox.push(Request { name:"quickAction",id })
+            }
+        }
         .Action { name, id } => {
             s.outbox.push(Request { name, id })
         }
@@ -291,7 +305,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "tabFolderPicker" => "Move tab to folder", "tabFolderOptions" => "Tab folder options",
             "resumeAddressDraft" => "Resume address draft",
             "pinHome" => "Return pin to home",
-            "findAcross" => "Find Across Tabs",
+            "searchLibrary" => "Search Library", "findAcross" => "Find Across Tabs",
             "toggleMediaSuspend" => "Resume media in tab",
             "toggleReader" => "Exit Reader View",
             "reload" => if symbol == "xmark" { "Stop" } else { "Reload" },

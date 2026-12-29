@@ -1,4 +1,4 @@
-# Artery Blood 0.136.0 for macOS
+# Artery Blood 0.137.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 58 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 59 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -354,6 +354,35 @@ Press **⌘K** and enter a title, or part of one. Try `école` for **École**, `
 Accents still matter. Typing `cafe` and then adding an acute accent to the last letter finds **Café** just like typing the single letter `é`. The same applies to Japanese voiced kana and Korean syllables entered in parts. If the last character changes as you type, Artery checks previously missed results again.
 
 Only local matching uses [canonical Unicode composition and simple case folding](#0118-verification). Artery keeps the text in the field, the saved names and the exact destination. Two links with equivalent-looking addresses still open their own URLs. Exact login actions still require their original commands.
+
+## Quick Links
+
+Open a favorite page and choose **Add to New Tab…** from ⌘K. Type a name and press Return. Click its tile below the search field in a fresh tab to open it there. Choosing a shortcut leaves your pins and bookmarks alone.
+
+- **Add a site directly** in **Settings → General → Quick Links** or **⌘K → Quick Links**. Paste its full HTTPS address, choose **Add website…**, then confirm the name.
+- **Choose a shortcut** to open it in a new tab, rename it, move it earlier or later, or remove it. With two or more sites, **Queue All Quick Links** adds missing pages as background tabs. Each loads when you select it.
+- **Hide from New Tab** keeps the list in this profile. Choose **Show on New Tab** to bring it back. Adding a shortcut also shows the list again.
+
+The list starts empty. Up to eight sites follow you across workspaces in the same regular profile. Tiles disappear as you type. A site’s initial stands in when an icon is unavailable. Artery reuses local icons without fetching pages just to populate the grid. Quick Links stay out of private windows.
+
+## Search Library
+
+Press **⌃⌘K**, choose **Library → Search Library…** or find **Search Library** in ⌘K or Settings → Library. Search a regular profile’s bookmarks, history, Reading List and notebooks in one place. For example, type *Lisbon* to bring a transit page, a hotel bookmark and a restaurant note back together. Matching runs locally. The preview shows stored information without visiting sites.
+
+| Action | Default |
+| --- | --- |
+| Preview a result | Click the row or press ↑ or ↓ |
+| Change the filter | ⌥← or ⌥→ |
+| Open the highlighted page in a new tab | Return |
+| Open beside the current page when available | ⇧⌥Return |
+| Select or deselect a result | Click its circle or press ⌥Return |
+| Queue links for later | ⇧⌘Return |
+| Add sources to a notebook | ⌥⌘Return |
+| Copy Markdown | ⌘Return |
+
+Select up to 32 results across searches. Choose **Selected** to review them in selection order. Queue, notebook and copy actions use the selected items, or the highlighted item when nothing is marked. Queuing skips duplicate addresses in the current workspace. Copied source addresses omit query strings and fragments. Notes without links can be copied. Clear the selection or deselect those notes to queue pages or collect links.
+
+The search stays out of private windows. A saved custom shortcut takes priority if it already uses ⌃⌘K. You can assign Search Library a different key in **Settings → Shortcuts**.
 
 ## Workspace chooser
 
@@ -2658,3 +2687,11 @@ Artery Blood 0.136.0 (build 121) adds the [workspace chooser](#workspace-chooser
 Both [core runners](results/blood-host/0.136/core.log) passed 397 tests each. Coverage includes name collisions, moving a background pin, stale workspace and profile requests, address drafts and the eight-workspace limit. The active workspace ID is now saved with the archive. When loading an older archive, Artery picks an unused ID. The public C interface stayed the same. See [executable linkage](results/blood-host/0.136/linkage.txt).
 
 The [windowless checks](results/blood-host/0.136/detached.log) include a loopback editor, 99 parked pages, a workspace move, a rename and Rewind. The editor kept its draft, selection and scroll position. The server received one request for the editor and none for the parked pages. A separate restart fixture checked workspace order with a gap in the IDs. Physical dragging, native keyboard delivery and VoiceOver still need a foreground run.
+
+## 0.137 verification
+
+Artery Blood 0.137.0 (build 122) adds [Quick Links](#quick-links) and [Search Library](#search-library). The [New Tab grid](results/blood-host/0.137/quick-links.png) and the [light](results/blood-host/0.137/library-light.png) and [dark](results/blood-host/0.137/library-dark.png) Library panels use synthetic data rendered by Blood UI offscreen.
+
+Both [core runners](results/blood-host/0.137/core.log) passed 402 tests each, including a 10,000-bookmark search, selection limits, stale actions, shortcut migration and private isolation. The C interface check and 17 helper tests passed. [Linkage](results/blood-host/0.137/linkage.txt) shows system WebKit.
+
+The [651 windowless checks](results/blood-host/0.137/detached.log) include repeated page loads. A live editor retained its draft, selection and scroll while a mixed selection was copied to a private test pasteboard, queued and added to a notebook. The fixture saw a single editor request and no request for the queued sites. A separate profile test reopened Quick Links and Retina icon data only in their original profile. These checks do not establish foreground focus, actual pointer behavior or VoiceOver output.

@@ -1,0 +1,177 @@
+namespace artery
+
+// Only the Library builds an index of excerpts. Saved bookmarks reuse the
+// palette's revisioned cache. User notes never go into that cache.
+pub struct LibrarySource {
+    kind:u64
+    slot:u64
+    book:u64 = 0
+    text:str = ""
+}
+
+pub struct LibrarySearch {
+    owner:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    epoch:u64 = 0
+    reading:u64 = 0
+    notebooks:u64 = 0
+    ticket:u64 = 0
+    mode:u64 = 0
+    sources:Vec<LibrarySource> = []
+    picked:Vec<u64> = []
+    active_count:u64 = 0
+    linkless:u64 = 0
+    message:str = ""
+}
+
+fn Chrome.can_search_library(s:Chrome) -> bool {
+    !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 && s.person != 0 &&
+        s.session.active != 0 && s.location_space != 0 && s.live_tabs.is_some()
+}
+
+fn library_kind(i:u64) -> str {
+    match i { 1 => "Bookmarks", 2 => "Reading List", 3 => "Notebooks", 4 => "History", 5 => "Selected", _ => "All" }
+}
+
+fn library_title(row:Choice) -> str {
+    if !row.url.is_empty() && (row.title.contains("://") || row.title.is_empty() || row.title == row.url ||
+        !reading_text(row.title,512)) { return search_detail(row.url) }
+    row.title.clone()
+}
+
+priv fn Search.index_library_text(mut q:Search,move source:LibrarySource,title:str,url:str,info:str) {
+    let host = search_detail(url)
+    let caption = if host.is_empty() { info.clone() } else { "$info  ·  $host" }
+    let body = source.text
+    let label = if url.is_empty() { title.clone() }
+        else if title == url || title.contains("://") { host.clone() } else { title.clone() }
+    q.add(Choice { source:10,command:"libraryAction",title:move label,url:url.clone(),detail:caption.clone(),
+        hint:info.clone(),symbol:if source.kind == 2 { "book" } else if url.is_empty() { "note.text" } else { "books.vertical" } },
+        "$caption $body")
+    q.library.sources.push(move source)
+}
+
+fn Window.begin_library(mut w:Window,mut s:Chrome) -> bool {
+    if !s.can_search_library() || s.palette.visible() || s.location_space != w.space_id ||
+        s.session.active != w.session.active { return false }
+    s.close_palette()
+    let data = LibrarySearch { origin:s.session.active,space:w.space_id,owner:s.person,
+        reading:w.reading.revision,notebooks:w.notebooks.revision }
+    if s.page && !s.loading && s.split.left == 0 && !login_handoff(s.url) { data.epoch = s.address_epoch }
+    let q = Search { scope:58,saved:w.take_saved_rows(mut s),library:move data }
+    if q.saved.rows.is_empty() { add_links(mut q,w.library.saved,2) }
+    let n = w.library.saved.len()
+    for i in 0..n {
+        let url = w.library.saved[n-i-1].url
+        let allowed = restorable_address(url) && !login_handoff(url)
+        q.library.sources.push(LibrarySource { kind:if allowed { 1 } else { 0 },slot:n-i })
+    }
+    if !w.reading.blocked {
+        let count = w.reading.list.items.len()
+        for i in 0..count {
+            let row = w.reading.list.items[count-1-i]
+            let text = row.note.clone()
+            for quote in row.quotes {
+                if !text.is_empty() { text.push("\n") }
+                text.push("“$quote”")
+            }
+            q.index_library_text(LibrarySource { kind:2,slot:count-i,text:move text },row.title,row.url,
+                if row.finished { "Finished" } else { "Unread" })
+        }
+    }
+    if !w.notebooks.blocked {
+        for k in 0..w.notebooks.shelf.books.len() {
+            let book = w.notebooks.shelf.books[k]
+            for j in 0..book.cards.len() {
+                let card = book.cards[j]
+                let text = card.note.clone()
+                if !card.passage.is_empty() {
+                    if !text.is_empty() { text.push("\n") }
+                    let quote = card.passage
+                    text.push("“$quote”")
+                }
+                q.index_library_text(LibrarySource { kind:3,book:k+1,slot:j+1,text:move text },
+                    if card.url.is_empty() { card.note } else { card.title },card.url,book.name)
+            }
+        }
+    }
+    let count = w.library.history.len()
+    for i in 0..count {
+        let row = w.library.history[count-i-1]
+        if !restorable_address(row.url) || login_handoff(row.url) { continue }
+        q.rows.push(link_choice(row,3))
+        q.library.sources.push(LibrarySource { kind:4,slot:count-i })
+    }
+    q.filter("")
+    s.palette = Palette { panel:.Search,search:move q }
+    true
+}
+
+fn LibrarySearch.marked(info:LibrarySearch,index:u64) -> bool {
+    for i in info.picked { if index == i { return true } }
+    false
+}
+
+// Sort by exact title, prefix and then terms in the title or saved text.
+// Alternate sources at equal rank, preserving the order within each source.
+fn Search.filter_library(mut q:Search,input:str) {
+    q.library.ticket = std.sync.next_unique_id()
+    q.library.active_count = 0
+    q.library.message = ""
+    let key = search_key(input)
+    let words:Vec<str> = []
+    for word in key.split(" ") { if !word.is_empty() { words.push(word.clone()) } }
+    let mode = q.library.mode
+    let stride = q.library.sources.len()+1
+    let counts = Vec.filled<u64>(5,0)
+    let limit = if mode == 5 { q.library.picked.len() } else { q.library.sources.len() }
+    for pos in 0..limit {
+        let i = if mode == 5 { q.library.picked[pos] } else { pos }
+        let kind = q.library.sources[i].kind
+        if kind == 0 || (mode != 0 && mode != 5 && kind != mode) { continue }
+        let row = q.item(i)
+        let rank = 0u64
+        if !words.is_empty() {
+            let masked = kind == 1 && row.title.contains("://")
+            let valid = for word in words {
+                if !masked && row.label.contains(word) { continue }
+                if !row.terms.contains(word) { break false }
+                rank = 3
+            } else { true }
+            if !valid { continue }
+            if rank == 0 && row.label != key { rank = if row.label.starts_with(key) { 1 } else { 2 } }
+        }
+        if q.library.marked(i) { q.library.active_count += 1 }
+        let weight = if mode == 5 { pos } else { (rank*stride+counts[kind])*5+kind }
+        q.order.push(weight*stride+i)
+        counts[kind] += 1
+    }
+    if mode != 5 { q.order.sort() }
+}
+
+fn Palette.toggle_source(mut p:Palette,index:u64) {
+    let q = p.search
+    if index >= q.library.sources.len() || q.library.sources[index].kind == 0 { return }
+    let pos = for i in 0..q.library.picked.len() {
+        if q.library.picked[i] == index { break i }
+    } else { q.library.picked.len() }
+    let missing = q.item(index).url.is_empty()
+    let cursor = q.cursor
+    let selected = q.library.mode == 5
+    p.search.library.message = ""
+    if pos < p.search.library.picked.len() {
+        let _ = p.search.library.picked.try_remove(pos)
+        if missing { p.search.library.linkless -= 1 }
+        p.search.library.active_count -= 1
+    } else {
+        if pos >= 32 { p.search.library.message = "32 selected · Deselect one first";return }
+        p.search.library.picked.push(index)
+        if missing { p.search.library.linkless += 1 }
+        p.search.library.active_count += 1
+    }
+    if selected {
+        p.search.filter(p.query.value)
+        if p.count() != 0 { p.select(std.num.min(cursor,p.count()-1)) }
+    } else { p.search.library.ticket = std.sync.next_unique_id() }
+}

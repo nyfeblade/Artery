@@ -1,0 +1,236 @@
+namespace artery
+
+priv fn library_height(h:f32) -> f32 {
+    std.num.min(11.0,std.num.max(4.0,((h-190.0)/48.0).to_u64().to_f32()))*48.0
+}
+
+fn scroll_library(mut d:Desktop) {
+    let p = d.state.palette
+    let id = ui.key("window").child("palette").child("position").child("panel").child("body").child("results")
+    let h = library_height(d.scene.vp().h)
+    let limit = std.num.max(0.0,p.count().to_f32()*48.0-h)
+    let y = d.scene.scroll_of(id)
+    let top = p.cursor().to_f32()*48.0
+    let new_y = if !p.reveal { y } else if top < y { top } else { std.num.max(y,top+48.0-h) }
+    let target = std.num.max(0.0,std.num.min(limit,new_y))
+    if target != y {
+        let _ = d.scene.eph.scroll_by(id,target-y,limit,d.scene.now_ns)
+        d.scene.invalidate()
+    }
+    d.state.palette.reveal = false
+    let first = (target/48.0).to_u64()
+    if d.state.palette.first != first { d.state.palette.first = first;d.scene.invalidate() }
+}
+
+priv fn lib_key(move event:PickerEvent) -> Intent { .Pick { event:move event } }
+priv fn lib_click(p:Palette,op:str,at:u64) -> Intent {
+    lib_key(.Library { op:op.clone(),at,ticket:p.search.library.ticket })
+}
+
+priv fn library_head(mut v:ui.View<Intent>,s:Chrome,h:f32) {
+    let t = s.look
+    let p = s.palette
+    let n = p.count()
+    let ink = v.style(ui.Style { bg:.Some(t.paper()),color:.Some(t.ink()),font:ui.Font.sized(16.0,1),caret_ink:.Some(blood_red(1.0)) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.75)),font:ui.Font.sized(12.0,1) })
+    let mode = p.search.library.mode
+    let page = (h/48.0).to_u64()
+    let pos = p.cursor()
+    v.row("input",ui.Box { h:.Fixed(34.0),align:.Center,gap:10.0,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+        v.system_symbol("lens","magnifyingglass",23.0,16.0,1,.Color(t.tone(0.74)))
+        v.text_field("query","Search Library",p.query,ui.FieldSpec { w:.Fill,h:.Fixed(31.0),style:ink }) { move edit =>
+            lib_key(.Type { edit:move edit })
+        }
+        v.on_key(.Escape,ui.Mods {},lib_key(.Escape))
+        v.on_key(.Enter,ui.Mods {},lib_click(p,"open",pos))
+        v.on_key(.Enter,ui.Mods { opt:true },lib_click(p,"mark",pos))
+        v.on_key(.Enter,ui.Mods { shift:true,opt:true },lib_click(p,"trip",pos))
+        v.on_key(.Enter,ui.Mods { cmd:true },lib_click(p,"copy",pos))
+        v.on_key(.Enter,ui.Mods { shift:true,cmd:true },lib_click(p,"queue",pos))
+        v.on_key(.Enter,ui.Mods { opt:true,cmd:true },lib_click(p,"collect",pos))
+        v.on_key(.Tab,ui.Mods {},lib_key(.Step { next:true }))
+        v.on_key(.Tab,ui.Mods { shift:true },lib_key(.Step { next:false }))
+        v.on_key(.Down,ui.Mods {},lib_key(.Step { next:true }))
+        v.on_key(.Up,ui.Mods {},lib_key(.Step { next:false }))
+        v.on_key(.PageDown,ui.Mods {},lib_key(.Step { next:true,amount:page }))
+        v.on_key(.PageUp,ui.Mods {},lib_key(.Step { next:false,amount:page }))
+        v.on_key(.Left,ui.Mods { opt:true },lib_click(p,"filter",(mode+5)%6))
+        v.on_key(.Right,ui.Mods { opt:true },lib_click(p,"filter",(mode+1)%6))
+        v.text("count",if n == 1 { "1 result" } else { "$n results" },detail)
+        v.describe_live_polite()
+        v.system_symbol("close","xmark",24.0,12.5,1,.Color(t.tone(0.73)))
+        v.on_click(lib_key(.Dismiss))
+        v.describe_click_label("Close Library")
+    }
+    v.row("filters",ui.Box { h:.Fixed(28.0),align:.Center,gap:5.0 }) { mut v =>
+        for i in 0..6 {
+            let label = library_kind(i)
+            let count = p.search.library.picked.len()
+            if i == 5 {
+                v.spacer("gap",.Fill,.Fixed(1.0))
+                if count > 0 { label.push("  $count") }
+            }
+            overview_button(mut v,t,"filter$i",label,if mode == i { "$label, active filter" } else { label.clone() },
+                mode == i,lib_click(p,"filter",i))
+        }
+    }
+}
+
+priv fn library_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
+    let q = p.search
+    let row = q.result(i)
+    let index = q.index(i)
+    let title = library_title(row)
+    let marked = q.library.marked(index)
+    let focus = p.cursor() == i
+    let caption = if !row.url.is_empty() && title == row.detail { library_kind(q.library.sources[index].kind) } else { row.detail.clone() }
+    let style = v.style(ui.Style { radius:9.0,clip_children:true,hover_bg:.Some(t.tone(0.07)),
+        bg:if focus { .Some(t.tone(0.095)) } else if marked { .Some(blood_red(0.06)) } else { .None } })
+    let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,if focus { 2 } else { 1 }) })
+    let sub = v.style(ui.Style { color:.Some(t.tone(0.71)),font:ui.Font.sized(11.5,0) })
+    v.row_ix(i+1,ui.Box { h:.Fixed(48.0),align:.Center,pad:ui.Insets.xy(5.0,0.0),style }) { mut v =>
+        v.row("select",ui.Box { w:.Fixed(30.0),h:.Fixed(36.0),align:.Center,justify:.Center }) { mut v =>
+            v.system_symbol("mark",if marked { "checkmark.circle.fill" } else { "circle" },18.0,13.5,0,
+                .Color(if marked { blood_red(1.0) } else { t.tone(if t.contrast { 0.68 } else { 0.40 }) }))
+        }
+        v.on_click(lib_click(p,"mark",i))
+        v.describe_click_label(if marked { "Deselect $title" } else { "Select $title" })
+        v.row("preview",ui.Box { w:.Fill,h:.Fill,align:.Center,gap:8.0,pad:ui.Insets.xy(4.0,0.0) }) { mut v =>
+            v.system_symbol("kind",row.symbol,18.0,13.0,1,.Color(t.tone(0.76)))
+            v.col("text",ui.Box { w:.Fill,h:.Fill,justify:.Center,gap:2.0 }) { mut v =>
+                v.text_box("title",title,.Fill,.Fixed(17.0),ink)
+                v.text_box("detail",caption,.Fill,.Fixed(15.0),sub)
+            }
+        }
+        v.on_click(lib_click(p,"preview",i))
+        v.describe_click_label("Preview $title, $caption")
+        if focus { v.describe_live_polite() }
+    }
+}
+
+priv fn library_preview(mut v:ui.View<Intent>,s:Chrome,width:f32) {
+    let t = s.look
+    let p = s.palette
+    let pos = p.cursor()
+    let index = p.search.index(pos)
+    let item = p.search.result(pos)
+    let source = p.search.library.sources[index]
+    let title = if item.url.is_empty() { "Note" } else { library_title(item) }
+    let kind = library_kind(source.kind)
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.76)),font:ui.Font.sized(12.0,1) })
+    let name = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(18.0,2) })
+    let body = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.5,0) })
+    let panel = v.style(ui.Style { bg:.Some(t.tone(0.04)),radius:12.0,clip_children:true })
+    let cols = ((width-36.0)/8.5).to_u64()
+    let note = source.text
+    let link = !item.url.is_empty()
+    v.col("details",ui.Box { w:.Fixed(width),h:.Fill,pad:ui.Insets.all(16.0),gap:10.0,style:panel }) { mut v =>
+        v.row("source",ui.Box { h:.Fixed(17.0),align:.Center,gap:7.0 }) { mut v =>
+            v.system_symbol("icon",item.symbol,16.0,12.0,1,.Color(t.tone(0.72)))
+            let info = if source.kind == 2 || source.kind == 3 { item.hint.clone() } else { folder_label(item.folder) }
+            v.text_box("where",if info.is_empty() { kind.clone() } else { "$kind  ·  $info" },.Fill,.Fixed(16.0),muted)
+        }
+        v.scroll("preview$index",ui.Box { h:.Fill }) { mut v =>
+            let lines = wrapped_lines(title,((width-36.0)/11.0).to_u64())
+            for i in 0..std.num.min(3u64,lines.len()) { v.text_box("title$i",lines[i],.Fill,.Fixed(23.0),name) }
+            if link {
+                let detail = search_detail(item.url)
+                v.spacer("addressSpace",.Fill,.Fixed(4.0))
+                v.text_box("address",detail,.Fill,.Fixed(17.0),muted)
+            }
+            if !note.is_empty() {
+                let parts = note.split("\n")
+                for n in 0..parts.len() {
+                    v.spacer("gap$n",.Fill,.Fixed(10.0))
+                    let pieces = wrapped_lines(parts[n],cols)
+                    for j in 0..pieces.len() {
+                        v.text_box("line$n-$j",pieces[j],.Fill,.Fixed(19.0),body)
+                    }
+                }
+            }
+        }
+        if link {
+            v.row("open",ui.Box { h:.Fixed(28.0),align:.Center,gap:7.0 }) { mut v =>
+                overview_button(mut v,t,"open","Open  ↵","Open in a new tab",true,lib_click(p,"open",pos))
+                if p.search.library.epoch != 0 {
+                    overview_button(mut v,t,"trip","Side Trip  ⇧⌥↵","Open beside this page",false,lib_click(p,"trip",pos))
+                }
+            }
+        }
+    }
+}
+
+priv fn library_footer(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.palette
+    let t = s.look
+    let info = p.search.library
+    let n = info.picked.len()
+    let pos = p.cursor()
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.76)),font:ui.Font.sized(12.0,1) })
+    v.row("actions",ui.Box { h:.Fixed(30.0),gap:6.0,align:.Center }) { mut v =>
+        let hidden = n-info.active_count
+        let summary = if !info.message.is_empty() { info.message.clone() }
+            else if n == 0 { "⌥↵  Select     ⌥← →  Filter" }
+            else if hidden > 0 { "$n selected · $hidden hidden" } else { "$n selected" }
+        v.text_box("selection",summary,.Fill,.Fixed(18.0),muted)
+        v.describe_live_polite()
+        if n > 0 {
+            overview_button(mut v,t,"clear","Clear","Clear selection",false,lib_click(p,"clear",0))
+        }
+        if n != 0 || p.count() > 0 {
+            let links = if n != 0 { info.linkless == 0 } else { !p.search.result(pos).url.is_empty() }
+            if links {
+                overview_button(mut v,t,"queue","Queue  ⇧⌘↵","Queue pages without loading them",false,lib_click(p,"queue",pos))
+                if s.can_notebook() {
+                    overview_button(mut v,t,"save","Notebook…  ⌥⌘↵","Add sources to a notebook",false,lib_click(p,"collect",pos))
+                }
+            }
+            overview_button(mut v,t,"copy","Copy Markdown  ⌘↵","Copy notes and sources as Markdown",false,lib_click(p,"copy",pos))
+        }
+    }
+}
+
+fn draw_library(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.palette
+    let t = s.look
+    let n = p.count()
+    let h = library_height(v.height())
+    let width = std.num.min(980.0,v.width()-48.0)
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let panel = v.style(ui.Style { bg:.Some(t.paper()),radius:18.0,border:.Some(t.tone(0.12)),border_w:1.0,
+        shadow_blur:32.0,shadow_alpha:0.22,shadow_dy:10.0 })
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.78)),font:ui.Font.sized(14.0,1) })
+    v.stack("palette",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(lib_key(.Dismiss))
+        v.decorative()
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(h+150.0),pad:ui.Insets.all(14.0),gap:10.0,style:panel }) { mut v =>
+                v.describe_pane_title("Search Library")
+                library_head(mut v,s,h)
+                v.row("body",ui.Box { h:.Fixed(h),gap:12.0 }) { mut v =>
+                    if n == 0 {
+                        let label = if !p.query.value.trim().is_empty() { "No matches in this view" }
+                            else if p.search.library.mode == 5 { "Select sources with ⌥Return" }
+                            else { "No items here yet" }
+                        v.col("empty",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center,gap:10.0 }) { mut v =>
+                            v.system_symbol("icon","books.vertical",32.0,24.0,0,.Color(t.tone(0.65)))
+                            v.text("empty",label,muted)
+                            v.describe_live_polite()
+                        }
+                    } else {
+                        let start = std.num.min(p.first,n-1)
+                        let end = std.num.min(n,start+(h/48.0).to_u64()+2)
+                        v.scroll("results",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+                            if start > 0 { v.spacer("before",.Fill,.Fixed(start.to_f32()*48.0)) }
+                            for i in start..end { library_row(mut v,p,t,i) }
+                            if n > end { v.spacer("after",.Fill,.Fixed((n-end).to_f32()*48.0)) }
+                        }
+                        library_preview(mut v,s,(width-40.0)*0.50)
+                    }
+                }
+                library_footer(mut v,s)
+            }
+        }
+    }
+}

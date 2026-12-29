@@ -1,0 +1,62 @@
+namespace artery
+
+fn NativeWindow.library_ready(b:NativeWindow) -> bool {
+    b.running && !b.temporary && !b.little_only && !b.files.closing && !b.covered && b.person != 0 &&
+        b.recovery == 0 && b.prompt.ticket == 0 && b.active != 0
+}
+
+fn NativeWindow.prepare_library(b:NativeWindow) -> bool {
+    if !b.library_ready() { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = d.state.person == b.person && d.state.session.active == b.active &&
+        std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.begin_library(mut d.state) }
+    if ok {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+priv fn NativeWindow.queue_sources(mut b:NativeWindow,r:LibraryAction) needs { Apple } {
+    let links:Vec<Link> = []
+    for item in r.items {
+        let .Some(url) = b.background_address(item.address) else { b.notify("Couldn’t queue these pages"); return }
+        links.push(Link { title:item.title.clone(),url:move url })
+    }
+    let count = std.hot.with_box_mut<Window,Option<u64>>(b.handle) { mut w =>
+        if !w.current_library(r,b.person) { return .None }
+        w.queue_bookmarks(links)
+    }
+    let .Some(n) = count else { b.notify("Couldn’t queue these pages");return }
+    b.notify(if n == 0 { "Already open" } else if n == 1 { "Queued 1 tab" } else { "Queued $n tabs" })
+}
+
+fn NativeWindow.library_action(mut b:NativeWindow,ticket:u64,board:Option<Cocoa>) needs { Apple } {
+    let .Some(r) = std.hot.with_box_mut<Desktop,Option<LibraryAction>>(b.slot) { mut d =>
+        let .Some(action) = d.state.source_action else { return .None }
+        if ticket == 0 || action.ticket != ticket { return .None }
+        let ready = d.state.can_search_library() && !d.state.palette.visible() && d.state.person == action.person &&
+            d.state.location_space == action.space && d.state.session.active == action.origin
+        let consumed = std.mem.replace(mut d.state.source_action,.None)
+        if ready { move consumed } else { .None }
+    } else { return }
+    if !b.library_ready() || r.origin != b.active || r.person != b.person { return }
+    if !(std.hot.with_box<Window,bool>(b.handle) { w => w.current_library(r,b.person) }) {
+        b.notify("Library changed · Choose again")
+        return
+    }
+    if r.operation == "queue" {
+        b.queue_sources(r)
+    } else if r.operation == "collect" {
+        b.show_notebooks(NotebookCapture { library:.Some(move r) })
+    } else if r.operation == "copy" {
+        let value = std.hot.with_box<Window,str>(b.handle) { w => w.library_markdown(r,b.person) }
+        let target = if board is .Some(provided) { provided } else { Apple.clipboard(Apple.clipboard_class()) }
+        if !value.is_empty() && copy_text(target,value) { b.notify("Copied Markdown") }
+        else { b.notify("Couldn’t copy selection") }
+    } else if r.items.len() == 1 && !r.items[0].address.is_empty() {
+        if r.operation == "open" { b.open_saved_source(r.origin,r.items[0].address) }
+        else if r.operation == "trip" && !b.palette_trip(r.epoch,r.items[0].address) { b.notify("Cannot open Side Trip here") }
+    }
+}

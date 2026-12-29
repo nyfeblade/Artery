@@ -36,6 +36,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         let theme = match s.look.mode { 1 => "Light", 2 => "Dark", _ => "System" }
         rows.push(Choice { title:"Appearance & backgrounds",symbol:"paintbrush",command:"customize",hint:theme.clone() })
         if s.search_engine is .Some(engine) { rows.push(Choice { title:"Search engine",symbol:"magnifyingglass",command:"chooseEngine",hint:engine_name(engine) }) }
+        if s.can_quick() { rows.push(Choice { title:"Quick Links",symbol:"square.grid.2x2",command:"quickLinks",hint:"New Tab" }) }
         if regular && s.has_profiles() { rows.push(Choice { title:"Profiles",symbol:"person.crop.circle",command:"profiles",hint:s.profiles[s.person-1].clone() }) }
         if regular && s.person == 1 && s.little_links is .Some(on) {
             rows.push(Choice { title:"Open links in Little Artery",symbol:"macwindow",command:"toggleLittle",hint:on_off(on) })
@@ -79,6 +80,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
             if s.look.layout == 2 { "Leave compact mode" } else { "Enter compact mode" },symbol:"rectangle.compress.vertical",command:"compact",hint:"⌃⌘S" })
     } else if section == 3 {
         if regular {
+            if s.can_search_library() { rows.push(Choice { title:"Search Library",symbol:"books.vertical",command:"searchLibrary",hint:"⌃⌘K" }) }
             rows.push(Choice { title:"Bookmarks",symbol:"bookmark",command:"saved",hint:"⌥⌘B" })
             rows.push(Choice { title:"Import bookmarks…",symbol:"square.and.arrow.down",command:"importBookmarks",hint:"HTML" })
             rows.push(Choice { title:"Export bookmarks…",symbol:"square.and.arrow.up",command:"exportBookmarks",hint:"HTML" })
@@ -115,6 +117,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         rows.push(Choice { title:"Save page as PDF…",symbol:"doc.richtext",command:"exportPDF",hint:"⇧⌘P" })
         rows.push(Choice { title:"Save web archive…",symbol:"doc.zipper",command:"exportWebArchive",hint:"⌘S" })
         rows.push(Choice { title:"Print…",symbol:"printer",command:"print",hint:"⌘P" })
+        if s.can_add_quick() { rows.push(s.add_quick_choice()) }
         if s.can_save_reading() {
             rows.push(Choice { title:"Read later",symbol:"book.closed",command:"readLater",id:s.session.active,url:s.url.clone() })
         }

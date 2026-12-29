@@ -1,0 +1,225 @@
+namespace artery
+
+// Profile shortcuts live independently of tabs, workspaces and bookmarks.
+// Never use visits as suggestions or prefetch the sites on New Tab.
+@derive(std.Json)
+pub struct QuickLinks {
+    items:Vec<Link> = []
+    hidden:bool = false
+}
+
+fn quick_name(name:str) -> bool {
+    !name.is_empty() && name.trim() == name && reading_text(name,64) && !name.contains("://")
+}
+
+fn quick_url(url:str) -> bool {
+    url.len() <= 4096 && valid_home_page(url) && restorable_address(url) && reading_text(url,4096)
+}
+
+fn QuickLinks.valid(list:QuickLinks) -> bool {
+    if list.items.len() > 8 { return false }
+    let seen = Set.new<str>()
+    for item in list.items {
+        if !quick_name(item.title) || !quick_url(item.url) || !item.folder.is_empty() || item.imported ||
+            !seen.insert(item.url.clone()) { return false }
+    }
+    true
+}
+
+fn QuickLinks.can_add(list:QuickLinks,url:str) -> bool {
+    list.items.len() < 8 && quick_url(url) && link_index(list.items,url).is_none()
+}
+
+fn quick_label(url:str) -> str {
+    let host = visit_host(url)
+    if host.starts_with("www.") { host = host[4..host.len()].clone() }
+    if quick_name(host) { host } else { "Website" }
+}
+
+fn Chrome.can_quick(s:Chrome) -> bool {
+    s.quick_version != 0 && !s.private_mode && !s.little && !s.sign_in && s.person != 0 &&
+        s.recovery == 0 && s.session.active != 0
+}
+
+fn Chrome.can_add_quick(s:Chrome) -> bool {
+    s.can_quick() && s.page && !s.loading && s.quick.can_add(s.url)
+}
+
+fn Chrome.add_quick_choice(s:Chrome) -> Choice {
+    Choice { title:"Add to New Tab…",command:"addQuick",symbol:"plus.square",id:s.session.active,
+        url:s.url.clone(),detail:search_detail(s.url) }
+}
+
+pub struct QuickPicker {
+    links:QuickLinks = QuickLinks {}
+    version:u64 = 0
+    active:u64 = 0
+    space:u64 = 0
+    owner:u64 = 0
+    ticket:u64 = 0
+    slot:u64 = 0
+    address:str = ""
+    page:bool = false
+}
+
+pub struct QuickChange {
+    ticket:u64
+    name:str
+    version:u64
+    owner:u64
+    space:u64
+    active:u64
+    slot:u64
+    page:bool = false
+    value:str = ""
+    address:str = ""
+}
+
+fn Window.current_quick(w:Window,r:QuickChange,person:u64) -> bool {
+    r.ticket != 0 && r.owner == person && person != 0 && w.quick_version == r.version && r.version != 0 &&
+        r.space == w.space_id && r.active != 0 && r.active == w.session.active
+}
+
+fn Window.edit_quick(mut w:Window,r:QuickChange,person:u64) -> bool {
+    if !w.current_quick(r,person) { return false }
+    let op = r.name
+    let n = w.quick.items.len()
+    if op == "add" {
+        if !quick_name(r.value) || !w.quick.can_add(r.address) { return false }
+        w.quick.items.push(Link { title:r.value.clone(),url:r.address.clone() })
+        w.quick.hidden = false
+    } else if op == "toggle" && n != 0 {
+        w.quick.hidden = !w.quick.hidden
+    } else {
+        if r.slot == 0 || r.slot > n { return false }
+        let i = r.slot-1
+        if op == "rename" && quick_name(r.value) { w.quick.items[i].title = r.value.clone() }
+        else if op == "earlier" && i > 0 { w.quick.items.swap(i,i-1) }
+        else if op == "later" && i+1 < n { w.quick.items.swap(i,i+1) }
+        else if op == "remove" { let _ = w.quick.items.try_remove(i) }
+        else { return false }
+    }
+    if op == "remove" { w.trim_quick_art() }
+    w.quick_version += 1
+    w.tabs_revision += 1
+    true
+}
+
+fn Search.is_quick(q:Search) -> bool { q.scope >= 59 && q.scope <= 62 }
+
+priv fn Search.quick_row(mut q:Search,move row:Choice) {
+    row.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move row)
+}
+
+fn Search.quick_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.quick.ticket = std.sync.next_unique_id()
+    let n = q.quick.links.items.len()
+    let slot = q.quick.slot
+    if q.scope == 62 {
+        if quick_name(input) && q.quick.links.can_add(q.quick.address) {
+            q.quick_row(Choice { command:"add",title:"Add “$input” to New Tab",detail:search_detail(q.quick.address),symbol:"plus" })
+        }
+        return
+    }
+    if q.scope == 59 {
+        let key = search_key(input)
+        for i in 0..n {
+            let item = q.quick.links.items[i]
+            let text = item.title
+            let detail = search_detail(item.url)
+            if !key.is_empty() && !search_key("$text $detail").contains(key) { continue }
+            q.quick_row(Choice { command:"actions",title:text.clone(),detail:detail.clone(),symbol:"square.grid.2x2",id:i+1 })
+        }
+        if key.is_empty() {
+            if n > 1 { q.quick_row(Choice { command:"queue",title:"Queue All Quick Links",detail:"Load each site when selected",symbol:"square.stack" }) }
+            if n > 0 {
+                q.quick_row(Choice { command:"toggle",title:if q.quick.links.hidden { "Show on New Tab" } else { "Hide from New Tab" },detail:"Keep your links in this profile",symbol:"eye" })
+            }
+        } else if q.quick.links.can_add(input) {
+            q.quick_row(Choice { command:"start",title:"Add website…",detail:search_detail(input),symbol:"plus" })
+        }
+        return
+    }
+    if slot == 0 || slot > n { return }
+    let item = q.quick.links.items[slot-1]
+    let title = item.title
+    if q.scope == 61 {
+        if quick_name(input) && input != title { q.quick_row(Choice { command:"rename",title:"Rename to “$input”",detail:title.clone(),symbol:"pencil",id:slot }) }
+        return
+    }
+    let key = search_key(input)
+    if "open in new tab".contains(key) { q.quick_row(Choice { command:"open",title:"Open in New Tab",detail:search_detail(item.url),symbol:"arrow.up.right",id:slot }) }
+    if "rename".contains(key) { q.quick_row(Choice { command:"edit",title:"Rename…",detail:title.clone(),symbol:"pencil",id:slot }) }
+    if slot > 1 && "move earlier".contains(key) { q.quick_row(Choice { command:"earlier",title:"Move Earlier",detail:title.clone(),symbol:"arrow.left",id:slot }) }
+    if slot < n && "move later".contains(key) { q.quick_row(Choice { command:"later",title:"Move Later",detail:title.clone(),symbol:"arrow.right",id:slot }) }
+    if "remove".contains(key) { q.quick_row(Choice { command:"remove",title:"Remove Quick Link",detail:title.clone(),symbol:"minus.circle",id:slot }) }
+}
+
+fn Chrome.begin_quick(mut s:Chrome,r:Request) -> bool {
+    if !s.can_quick() || s.palette.visible() { return false }
+    let add = r.name == "addQuick"
+    if add && (r.id != s.session.active || !s.can_add_quick() || r.value != s.url) { return false }
+    let data = QuickPicker { links:s.quick.clone(),version:s.quick_version,owner:s.person,space:s.location_space,
+        active:s.session.active,page:add,address:if add { s.url.clone() } else { "" } }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:if add { 62 } else { 59 },quick:move data } }
+    if add { s.palette.query.set(quick_label(s.url));s.palette.query.select_all() }
+    s.palette.search.filter(s.palette.query.value)
+    true
+}
+
+fn Chrome.pick_quick(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    let data = s.palette.search.quick
+    if !s.can_quick() || data.owner != s.person || s.session.active != data.active || s.quick_version != data.version ||
+        data.space != s.location_space || (data.page && (!s.can_add_quick() || s.url != data.address)) {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if s.palette.count() == 0 { return }
+    let row = s.palette.row(s.palette.cursor())
+    let op = row.command
+    if op == "actions" {
+        s.palette.search.quick.slot = row.id
+        s.palette.descend(60,"")
+    } else if op == "start" {
+        let address = s.palette.query.value.trim().clone()
+        s.palette.search.quick.address = address.clone()
+        s.palette.descend(62,quick_label(address))
+        s.palette.query.select_all()
+    } else if op == "edit" && row.id > 0 && row.id <= data.links.items.len() {
+        let name = data.links.items[row.id-1].title.clone()
+        s.palette.descend(61,name)
+        s.palette.query.select_all()
+    } else {
+        let id = std.sync.next_unique_id()
+        let edit = QuickChange { ticket:id,version:data.version,owner:data.owner,space:data.space,active:data.active,
+            name:op.clone(),slot:row.id,page:data.page,address:data.address.clone(),value:s.palette.query.value.trim().clone() }
+        palette_dismiss(mut s,mut cmds)
+        s.quick_action = .Some(move edit)
+        s.outbox.push(Request { name:"quickAction",id })
+    }
+}
+
+// An exact-address match keeps an icon from one account or host from
+// silently becoming the icon of another link. Never persist texture IDs.
+@derive(std.Json)
+pub struct QuickArtwork { address:str,pixels:str }
+
+fn Window.trim_quick_art(mut w:Window) {
+    let seen = Set.new<str>()
+    let old = std.mem.replace(mut w.quick_art,[])
+    for item in move old {
+        if item.pixels.len() == pin_text_size() && link_index(w.quick.items,item.address).is_some() &&
+            seen.insert(item.address.clone()) { w.quick_art.push(move item) }
+        if w.quick_art.len() == 8 { break }
+    }
+}
+
+fn Window.need_quick_art(w:Window,url:str) -> bool {
+    if w.quick.items.is_empty() || link_index(w.quick.items,url).is_none() { return false }
+    for item in w.quick_art { if item.address == url { return false } }
+    true
+}

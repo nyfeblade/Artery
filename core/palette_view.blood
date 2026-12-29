@@ -78,6 +78,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 59 { "Find a site or enter an https:// address" }
+        else if p.search.scope == 60 { "Filter actions" }
+        else if p.search.scope == 61 || p.search.scope == 62 { "Name your Quick Link" }
         else if p.search.scope == 45 && !p.search.notebooks.collecting.is_empty() { "Choose or name a notebook" }
         else if p.search.scope == 45 { "Find a notebook or name a new one" }
         else if p.search.scope == 46 { "Search notes, sources and actions" }
@@ -156,7 +159,12 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.is_notebook() {
+        if p.search.is_quick() {
+            let n = p.search.quick.links.items.len()
+            let label = if p.search.scope == 59 { "$n of 8  ·  New Tab" }
+                else if p.search.scope == 60 { "Quick Link actions" } else { "Use a short name up to 64 bytes" }
+            v.text_box("status",label,.Fill,.Fixed(17.0),muted)
+        } else if p.search.is_notebook() {
             v.text_box("status",p.search.notebook_status(),.Fill,.Fixed(18.0),muted)
             if !p.search.notebooks.feedback.is_empty() { v.describe_live_polite() }
             if p.search.scope == 46 {
@@ -287,7 +295,13 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if p.search.is_notebook() { notebook_verb(selected.command) }
+            let verb = if p.search.is_quick() {
+                    match selected.command {
+                        "actions" => "Manage", "open" => "Open", "start" => "Name", "add" => "Add",
+                        "queue" => "Queue", "remove" => "Remove", "toggle" => "Change",
+                        "earlier" | "later" => "Move", "edit" => "Rename", _ => "Save"
+                    }
+                } else if p.search.is_notebook() { notebook_verb(selected.command) }
                 else if selected.command == "acrossSearch" { "Search" }
                 else if selected.command == "acrossJump" { "Find on Page" }
                 else if selected.command == "readingDetail" { "Actions" }
@@ -413,6 +427,9 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope == 59 && p.search.quick.links.items.len() >= 8 { "Remove a Quick Link to make room" }
+                        else if p.search.scope == 59 { "Enter a full website address or choose Add to New Tab on a page" }
+                        else if p.search.scope == 61 || p.search.scope == 62 { "Choose a short, different name" }
                         else if p.search.is_notebook() { p.search.notebook_empty(p.query.value) }
                         else if p.search.scope == 44 { p.search.across.message(p.query.value) }
                         else if p.search.scope >= 40 && p.search.scope <= 43 { p.search.reading_empty(p.query.value) }

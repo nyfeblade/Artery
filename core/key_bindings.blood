@@ -19,7 +19,7 @@ fn Shortcut.editable(key:Shortcut) -> bool {
         "duplicateCurrent" => true, "openHomePage" => true, "reload" => true, "customize" => true,
         "shortcuts" => true, "copyCleanCurrent" => true, "returnTrip" => true, "keepTrip" => true,
         "swapPanes" => true, "equalPanes" => true, "widenPane" => true, "narrowPane" => true,
-        "findAcross" => true, "find" => true, "findNext" => true, "findPrevious" => true, "downloads" => true,
+        "searchLibrary" => true, "findAcross" => true, "find" => true, "findNext" => true, "findPrevious" => true, "downloads" => true,
         "devices" => true, "sites" => true, "memorySaver" => true, "toggleKeepLive" => true,
         "sleepInactive" => true, "toggleMediaSuspend" => true, "pauseBackgroundMedia" => true, "toggleInspector" => true,
         "chooseEngine" => true, "tabs" => true, "pageTools" => true, "share" => true,
@@ -135,8 +135,16 @@ fn same_bindings(a:Vec<KeyBinding>,b:Vec<KeyBinding>) -> bool {
     true
 }
 
-// A profile created before Find Across Tabs could already own ⇧⌘F.
-fn preserve_find_binding(mut changes:Vec<KeyBinding>) {
+// Profiles may already use the default keys introduced by later builds.
+fn preserve_search_bindings(mut changes:Vec<KeyBinding>) {
+    if binding_index(changes,"searchLibrary").is_none() {
+        for i in 0..changes.len() {
+            if changes[i].letter == "k" && changes[i].mods == 1310720 {
+                changes.push(KeyBinding { command:"searchLibrary" })
+                break
+            }
+        }
+    }
     if binding_index(changes,"findAcross").is_some() { return }
     for i in 0..changes.len() {
         if changes[i].letter == "f" && changes[i].mods == 1179648 {

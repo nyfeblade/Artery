@@ -302,6 +302,22 @@ pub fn NativeWindow.project_icons(mut b:NativeWindow,changed:bool) needs { Apple
         } else if saved is .Some(index) { d.show_saved_icon(w.pin_art[index]) }
     }
     if overview != 0 { d.overview_icons(w,b,mut keep) }
+    if !b.temporary && !w.quick.items.is_empty() {
+        for page in b.pages {
+            if page.icon is .Loaded && page.committed && !page.failed && !page.provisional && !page.leaving &&
+                page.opener == 0 && page.addon.is_none() && w.need_quick_art(page.address) &&
+                Apple.attached(page.observer,Apple.selector(c"arteryIconText")) is .Some(text) {
+                let pixels = read_string(text,pin_text_size())
+                if pixels.len() == pin_text_size() {
+                    w.quick_art.push(QuickArtwork { address:page.address.clone(),pixels:move pixels })
+                    b.pin_art_dirty = true
+                }
+            }
+        }
+        if !d.state.page && d.state.can_quick() && !w.quick.hidden {
+            d.quick_icons(w,mut keep)
+        }
+    }
     let i = d.state.tab_images.len()
     while i > 0 {
         i -= 1
@@ -359,6 +375,28 @@ priv fn Desktop.overview_icons(mut d:Desktop,w:Window,b:NativeWindow,mut keep:Se
         if saved is .Some(k) { d.show_saved_icon(w.pin_art[k]) }
         else if live is .Some(i) && Apple.attached(b.pages[i].observer,Apple.selector(c"arteryIconPixels")) is .Some(data) {
             d.upload_icon(id,ticket,data)
+        }
+    }
+}
+
+// Restorable tab IDs use only the lower half of the ID range. These
+// eight texture slots are local to New Tab and never become tab IDs.
+priv fn Desktop.quick_icons(mut d:Desktop,w:Window,mut keep:Set<u64>) needs { Apple,ui.WindowHost } {
+    if d.state.quick_version != w.quick_version { return }
+    if d.state.quick_textures != w.quick_version {
+        let at = d.state.tab_images.len()
+        while at > 0 {
+            at -= 1
+            if d.state.tab_images[at].id >= std.u64.MAX/2 { d.remove_tab_image(at) }
+        }
+        d.state.quick_textures = w.quick_version
+    }
+    for art in w.quick_art {
+        let .Some(index) = link_index(w.quick.items,art.address) else { continue }
+        let id = std.u64.MAX-index
+        let _ = keep.insert(id)
+        if d.state.tab_image(id).is_none() {
+            d.show_saved_icon(PinArtwork { id,origin:"",pixels:art.pixels.clone() })
         }
     }
 }

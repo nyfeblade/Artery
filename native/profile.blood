@@ -31,6 +31,8 @@ pub struct SavedWindow {
     pin_art:Vec<PinArtwork> = []
     space_name:str = ""
     active_space:u64 = 0
+    quick:QuickLinks = QuickLinks {}
+    quick_art:Vec<QuickArtwork> = []
     space_domains:Vec<str> = []
     spaces:Vec<SavedSpace> = []
     site_zooms:Vec<SiteZoom> = []
@@ -73,6 +75,12 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
     }
     if !saved.home_page.is_empty() && (!valid_home_page(saved.home_page) || page_request(saved.home_page).is_none()) {
         saved.home_page = ""
+        dirty = true
+    }
+    if !saved.quick.valid() || (for link in saved.quick.items {
+        if page_request(link.url).is_none() { break true }
+    } else { false }) {
+        saved.quick = QuickLinks {}
         dirty = true
     }
     if saved.protect_handoffs(Map.new<u64,u64>()) { dirty = true }
@@ -297,9 +305,13 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.clean_links = saved.clean_links
         p.pause_history = saved.pause_history
         p.suggestion_mode = std.num.min(2u64,saved.suggestion_mode)
-        preserve_find_binding(mut saved.bindings)
+        preserve_search_bindings(mut saved.bindings)
         if valid_bindings(saved.bindings) { p.bindings = move saved.bindings }
         p.home_page = move saved.home_page
+        w.quick = move saved.quick
+        w.quick_art = move saved.quick_art
+        w.trim_quick_art()
+        w.quick_version += 1
         p.search_engine = if saved.search_engine <= 2 { saved.search_engine } else { 0 }
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
@@ -538,6 +550,8 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             w.pin_art.clone()
         }
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
+        let quick_art = std.hot.with_box<Window,Vec<QuickArtwork>>(handle) { w => w.quick_art.clone() }
+        let quick = std.hot.with_box<Window,QuickLinks>(handle) { w => w.quick.clone() }
         let active_space = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
         let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
         let space_name = std.hot.with_box<Window,str>(handle) { w =>
@@ -551,7 +565,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
-            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,active_space,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true

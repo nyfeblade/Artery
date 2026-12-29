@@ -3,6 +3,7 @@ namespace artery
 // Only transient identity is carried between opening the destination
 // list and choosing one. Resolve the actual source again at commit.
 struct NotebookCapture {
+    library:Option<LibraryAction> = .None
     selection:u64 = 0
     quote:u64 = 0
     page:PageIdentity = PageIdentity {}
@@ -10,7 +11,7 @@ struct NotebookCapture {
     slot:u64 = 0
 }
 
-fn NotebookCapture.collecting(c:NotebookCapture) -> bool { c.quote != 0 || c.page.id != 0 || c.reading != 0 }
+fn NotebookCapture.collecting(c:NotebookCapture) -> bool { c.quote != 0 || c.page.id != 0 || c.reading != 0 || c.library.is_some() }
 
 fn NativeWindow.offers_notebooks(b:NativeWindow) -> bool {
     b.running && !b.temporary && !b.little_only && !b.files.closing && b.recovery == 0 &&
@@ -24,6 +25,10 @@ fn NativeWindow.offers_notebooks(b:NativeWindow) -> bool {
 
 fn NativeWindow.notebook_source(b:NativeWindow,c:NotebookCapture) -> Vec<ResearchCard> needs { Apple } {
     if !b.offers_notebooks() || c.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return [] }
+    if c.library is .Some(action) {
+        if action.operation != "collect" || action.origin != b.active { return [] }
+        return std.hot.with_box<Window,Vec<ResearchCard>>(b.handle) { w => w.library_cards(action,b.person) }
+    }
     if c.quote != 0 {
         if b.quote.ticket != c.quote || b.quote.away.id != 0 || !b.quote_current(true) { return [] }
         return std.hot.with_box<Desktop,Vec<ResearchCard>>(b.slot) { d =>
@@ -60,7 +65,7 @@ fn NativeWindow.prepare_notebooks(mut b:NativeWindow,move c:NotebookCapture) -> 
         if items.is_empty() { return false }
         let n = items.len()
         let site = visit_host(items[0].url)
-        label = if n > 1 { "$n passages · $site" } else if !items[0].passage.is_empty() { "Quote · $site" }
+        label = if c.library.is_some() && n > 1 { "$n items · Library" } else if n > 1 { "$n passages · $site" } else if !items[0].passage.is_empty() { "Quote · $site" }
             else { "Source · $site" }
     }
     let panel = std.hot.with_box<Window,NotebookPicker>(b.handle) { w => w.notebook_picker(b.person,label) }

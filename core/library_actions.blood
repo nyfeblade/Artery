@@ -1,0 +1,151 @@
+namespace artery
+
+// Only a one-use ticket crosses the command queue. Resolve the exact saved
+// records again before writing to a notebook, pasteboard or tab strip.
+pub struct LibraryPick {
+    kind:u64
+    slot:u64
+    book:u64
+    address:str
+    title:str
+}
+
+pub struct LibraryAction {
+    ticket:u64
+    operation:str
+    person:u64
+    origin:u64
+    space:u64
+    epoch:u64
+    bookmarks:u64
+    reading:u64
+    notebooks:u64
+    items:Vec<LibraryPick> = []
+}
+
+fn Chrome.valid_library(s:Chrome) -> bool {
+    let info = s.palette.search.library
+    s.can_search_library() && s.palette.panel is .Search && s.palette.search.scope == 58 &&
+        info.owner == s.person && info.origin == s.session.active && info.space == s.location_space
+}
+
+priv fn Search.library_pick(q:Search,i:u64) -> LibraryPick {
+    let ref = q.library.sources[i]
+    let row = q.item(i)
+    LibraryPick { kind:ref.kind,book:ref.book,slot:ref.slot,address:row.url.clone(),title:row.title.clone() }
+}
+
+fn Chrome.library_event(mut s:Chrome,op:str,at:u64,ticket:u64,mut cmds:ui.Cmds<Intent>) {
+    if s.palette.search.scope != 58 || s.palette.search.library.ticket != ticket || ticket == 0 { return }
+    if !s.valid_library() { palette_dismiss(mut s,mut cmds); return }
+    if op == "filter" || op == "clear" {
+        if op == "filter" {
+            if at > 5 { return }
+            s.palette.search.library.mode = at
+        } else {
+            s.palette.search.library.picked.clear()
+            s.palette.search.library.linkless = 0
+            if s.palette.search.library.mode == 5 { s.palette.search.library.mode = 0 }
+        }
+        s.palette.search.filter(s.palette.query.value)
+        return
+    }
+    let counted = op == "queue" || op == "copy" || op == "collect"
+    if !counted && at >= s.palette.count() { return }
+    if op == "preview" || op == "mark" {
+        s.palette.select(at)
+        if op == "mark" {
+            let index = s.palette.search.index(at)
+            s.palette.toggle_source(index)
+        }
+        return
+    }
+    if !counted && op != "open" && op != "trip" { return }
+    let q = s.palette.search
+    let info = q.library
+    let action = LibraryAction { ticket:std.sync.next_unique_id(),operation:op.clone(),person:info.owner,origin:info.origin,
+        space:info.space,epoch:info.epoch,bookmarks:q.saved.revision,reading:info.reading,notebooks:info.notebooks }
+    if counted && !info.picked.is_empty() {
+        for i in info.picked { action.items.push(q.library_pick(i)) }
+    } else {
+        if at >= s.palette.count() { return }
+        action.items.push(q.library_pick(q.index(at)))
+    }
+    if op == "trip" && info.epoch == 0 { return }
+    if op == "collect" && !s.can_notebook() { return }
+    if op != "copy" {
+        for item in action.items {
+            if item.address.is_empty() {
+                s.palette.search.library.message = "Notes without a link can be copied"
+                return
+            }
+        }
+    }
+    let id = action.ticket
+    palette_dismiss(mut s,mut cmds)
+    s.source_action = .Some(move action)
+    s.outbox.push(Request { name:"libraryAction",id })
+}
+
+priv fn Window.library_record(w:Window,r:LibraryAction,item:LibraryPick) -> bool {
+    if item.slot == 0 || (!item.address.is_empty() && (!restorable_address(item.address) || login_handoff(item.address))) { return false }
+    let pos = item.slot-1
+    if item.kind == 1 {
+        return r.bookmarks != 0 && r.bookmarks == w.saved_revision && pos < w.library.saved.len() &&
+            w.library.saved[pos].url == item.address
+    }
+    if item.kind == 2 {
+        return !w.reading.blocked && r.reading == w.reading.revision && pos < w.reading.list.items.len() &&
+            w.reading.list.items[pos].url == item.address
+    }
+    if item.kind == 3 {
+        if w.notebooks.blocked || r.notebooks != w.notebooks.revision ||
+            item.book == 0 || item.book > w.notebooks.shelf.books.len() { return false }
+        let cards = w.notebooks.shelf.books[item.book-1].cards
+        return pos < cards.len() && cards[pos].url == item.address
+    }
+    if item.kind == 4 && pos < w.library.history.len() {
+        let page = w.library.history[pos]
+        return page.url == item.address && (page.title == item.title || (page.title.is_empty() && item.title == search_detail(page.url)))
+    }
+    false
+}
+
+fn Window.current_library(w:Window,r:LibraryAction,person:u64) -> bool {
+    if person == 0 || r.person != person || r.origin != w.session.active || r.space != w.space_id ||
+        r.items.is_empty() || r.items.len() > 32 || r.ticket == 0 { return false }
+    for item in r.items { if !w.library_record(r,item) { return false } }
+    true
+}
+
+fn Window.library_cards(w:Window,r:LibraryAction,person:u64) -> Vec<ResearchCard> {
+    if !w.current_library(r,person) || (r.operation != "copy" && r.operation != "collect") { return [] }
+    let out:Vec<ResearchCard> = []
+    for item in r.items {
+        if item.kind == 2 {
+            let cards = w.reading.list.items[item.slot-1].research_cards()
+            if cards.is_empty() { return [] }
+            for card in move cards { out.push(move card) }
+        } else if item.kind == 3 {
+            out.push(w.notebooks.shelf.books[item.book-1].cards[item.slot-1].clone())
+        } else {
+            let link = Link { title:item.title.clone(),url:item.address.clone() }
+            let .Some(card) = research_source(link,"","") else { return [] }
+            out.push(move card)
+        }
+    }
+    move out
+}
+
+fn Window.library_markdown(w:Window,r:LibraryAction,person:u64) -> str {
+    if r.operation != "copy" { return "" }
+    let out = std.text.Builder.new()
+    let cards = w.library_cards(r,person)
+    for i in 0..cards.len() {
+        let text = cards[i].markdown()
+        if text.is_empty() { return "" }
+        if i > 0 { out.push_str("\n\n") }
+        out.push_str(text)
+    }
+    out.finish()
+}

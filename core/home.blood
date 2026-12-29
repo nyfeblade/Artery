@@ -54,7 +54,8 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
         let axis = illustrated && t.backdrop == 3
         let crop = ui.Size { w:size.w,h:if s.clear_toolbar() { v.height() } else { size.h } }
         let field = start_position(crop,if illustrated { t.backdrop } else { 0 })
-        let balance = if illustrated { size.h*(if axis { 0.31f32 } else { 0.17 }) } else { 54.0 }
+        let show = s.show_quick()
+        let balance = if show { 0.0f32 } else if illustrated { size.h*(if axis { 0.31f32 } else { 0.17 }) } else { 54.0 }
         v.col("center",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:24.0,
             pad:ui.Insets { right:field.inset,bottom:balance } }) { mut v =>
           if !s.art.word.image.is_none() {
@@ -70,6 +71,7 @@ pub fn home(mut v: ui.View<Intent>, s: Chrome) {
           if s.art.available { home_search(mut v,s,field.width) }
           else if !s.editing { address_field(mut v,s,true) }
           else { v.spacer("space",.Fixed(450.0),.Fixed(54.0)) }
+          if show { quick_tiles(mut v,s,field.width) }
 
         }
       }
@@ -111,7 +113,7 @@ pub fn draw_chrome(s: Chrome, mut v: ui.View<Intent>) {
             .Site => draw_site_controls(mut v,s)
             .Permission => draw_permission(mut v,s)
             .Devices => draw_devices(mut v,s)
-            .Search => if s.palette.search.space_picker() { draw_spaces(mut v,s.palette,t) } else { draw_palette(mut v,s.palette,t) }
+            .Search => if s.palette.search.scope == 58 { draw_library(mut v,s) } else if s.palette.search.space_picker() { draw_spaces(mut v,s.palette,t) } else { draw_palette(mut v,s.palette,t) }
             .Preferences => draw_preferences(mut v,s)
             .Design => draw_design(mut v,s.palette,t,s.art)
             .Review => draw_access(mut v,s)

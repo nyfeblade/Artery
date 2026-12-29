@@ -34,7 +34,8 @@ pub fn scope_name(scope: u64) -> str {
         45 => "Notebooks", 46 => "Notebook", 47 => "Item", 48 => "New Notebook",
         49 => "Rename", 50 => "Note", 51 => "Delete Notebook", 52 => "Read",
         53 => "Workspaces", 54 => "Move Tab", 55 => "New Workspace",
-        56 => "Rename Workspace", 57 => "New Workspace",
+        56 => "Rename Workspace", 57 => "New Workspace", 58 => "Library",
+        59 => "Quick Links", 60 => "Quick Link", 61 => "Rename", 62 => "New Tab",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -74,6 +75,8 @@ pub struct SavedRows {
 }
 
 pub struct Search {
+    quick:QuickPicker = QuickPicker {}
+    library:LibrarySearch = LibrarySearch {}
     spaces:SpacePicker = SpacePicker {}
     can_send:bool = false
     sessions:SessionPicker = SessionPicker {}
@@ -242,6 +245,8 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.is_quick() { search.quick_rows(input);return }
+    if search.scope == 58 { search.filter_library(input);return }
     if search.space_picker() { search.space_rows(input);return }
     if search.is_notebook() { search.notebook_rows(input);return }
     if search.scope == 44 { search.across_rows(input);return }
@@ -620,6 +625,15 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             search.command(Choice { title:"Add Page to Notebook…",command:"notebookPage",id:s.session.active,url:s.url.clone(),
                 symbol:"plus.square",detail:"Save a link without the query or fragment" },"collect source for research")
         }
+    }
+    if s.can_quick() {
+        search.command(Choice { title:"Quick Links…",command:"quickLinks",symbol:"square.grid.2x2",
+            detail:"Manage favorite sites on New Tab" },"quick links shortcuts launch favorites speed dial")
+        if s.can_add_quick() { search.command(s.add_quick_choice(),"favorite website shortcut quick link add to new tab") }
+    }
+    if s.can_search_library() {
+        search.command(Choice { title:"Search Library",command:"searchLibrary",symbol:"books.vertical",hint:"⌃⌘K",
+            detail:"Bookmarks, reading, notebooks and history" },"library search notes passages sources research")
     }
     search.offer_reading = s.can_read_later()
     if search.offer_reading {

@@ -1,43 +1,10 @@
 # Artery Blood · Feature guide
 
-**0.136.0 · Build 121 · Apple Silicon · macOS 15+**
+**0.137.0 · Build 122 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
-**Try this first** — While writing, Shift-click a source. Select a passage on the right and press ⇧⌘B. You land back in your draft with the quote and its source ready to copy. Nothing goes into your draft until you paste.
-
-## Research and writing
-
-- **Side Trips** — Shift-click a link to explore it alongside the current page. Press Escape to return to the original and keep the source as a tab, or keep both in Split View.
-- **Start from search** — In ⌘K, press ⇧⌥Return on an address, web search, bookmark or visit to open a Side Trip.
-- **Read in Place** — Shift-click more links on the original page to queue up to 32 sources on a reading shelf. Unread pages wait to load. Step through with ⌥⌘[ and ⌥⌘], or discard a source without visiting it.
-- **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy, save or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
-- **Research Notebooks** — Open Library → Research Notebooks or use ⌘K. Create a named notebook for a project. Search by name, site, passage or annotation. Read your saved text offline. Each regular profile can hold 32 notebooks with up to 128 items each and 512 total.
-- **Collect sources** — Choose Add Page to Notebook in ⌘K, click the books icon on a returned quote, or choose Add to Notebook on a saved reading entry. Select a notebook or type a new name and choose Create. Source links omit queries and fragments, so some links can reopen on a different page.
-- **Markdown outlines** — Write a note or annotate a passage. Reorder items with ⌥↑ and ⌥↓. Read Outline previews the result. Copy a single item or press ⌘Return inside the notebook for the full numbered outline with sources. Undo Last Notebook Change can restore the latest edit or deletion in this window.
-- **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. The sidebar shows the unread count after the first save. Keep up to 500 pages in each regular profile.
-- **Reading notes** — Add a note or save a returned quote with its source. Search titles, sites, notes and quotes inside Reading List. Read Saved Text works offline for your notes and excerpts. Full pages still need to load.
-- **Reading progress** — Tab cycles through All, Unread, Finished and Notes. Mark a page finished or unread, remove it or restore the last removal in this window.
-- **Reading shortcuts** — Press Return on a saved page for actions. Use ⌘Return for a new tab, ⇧⌘Return for a background tab or ⇧⌥Return for a Side Trip. Copy a Markdown link or the notes, quotes and source together.
-- **Auto Side Trips** — Enable this for an individual pin. Links to another host open beside the pin, so a pinned inbox or reading list stays in place.
-- **Split View** — ⌘\ pairs two live pages. Choose an open tab, address, bookmark or history result. Switch away and return to either member to reopen the pair.
-- **Pane controls** — Focus the other pane with ⌥⌘\. Swap, replace, widen, narrow or equalize panes. Drag the divider or double-click to reset it. The focused pane gets navigation, Find, zoom and close.
-- **Reader View** — ⌥⌘R opens a simplified reading view on suitable articles. Exit without reloading the page.
-
-## Command palette and web search
-
-- **Address suggestions** — Type in ⌘L or New Tab to find open tabs across workspaces, bookmarks and history. Matching stays on this Mac. Click a result or use ↑ and ↓, then Return. The first row always uses what you typed.
-- **Complete and edit** — Tab fills the selected URL, or the first local match if you haven’t moved. ⌘Z undoes completion. Escape closes the list and keeps your draft.
-- **Choose where to open** — ⌘Return opens a new tab and ⇧⌘Return queues one in the background. From a page, ⌥Return opens beside it and ⇧⌥Return starts a Side Trip when there’s no split.
-
-- **Go anywhere** — ⌘K accepts URLs, commands and searches. Search open tabs across workspaces, folders, bookmarks, history and recent closures. Type queued to find pages waiting to load.
-- **Actions on a result** — Press ⌘K again to filter the actions for the selected result. Pin, file, split, copy, duplicate or keep a tab live where available. Escape returns to the previous results and selection.
-- **Reuse a page** — Switch to Open Tab finds an exact address match for a bookmark or history result. When several tabs match, Artery prefers a live page.
-- **Local matching** — Multilingual search supports Unicode composition, case folding and partial matches. Filtering runs locally without waking sleeping tabs or sending suggestion requests.
-- **Search engines** — DuckDuckGo is the initial default. Choose Google or Startpage instead, or type ? followed by a search and press Tab to choose once.
-- **Search shortcuts** — Use ?ddg, ?g or ?sp in ⌘K, ⌘L or New Tab. Add GitHub, MDN, Wikipedia and YouTube shortcuts. Portable settings support up to 16 custom HTTPS engines.
-- **Open in the background** — ⇧⌘Return queues an address, search, bookmark or history result while you keep reading.
-- **Resume unfinished input** — ⌘L selects the address. Switch tabs mid-edit and return via the pencil or Resume Address Draft. New Tab has its own draft. Escape from ⌘K can restore the previous edit and selection.
+**Try this first** — Open your favorite site, press ⌘K and choose Add to New Tab. Press ⌘T to see your shortcut. Press ⌃⌘K to find a place you visited or saved, even if you forgot where you filed it.
 
 ## Tabs, pins and folders
 
@@ -73,13 +40,68 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Little Artery** — Preview a single link from another app in a small window. ⌘Return keeps the live page in Artery. Escape or ⌘W dismisses it. This optional preview uses the original profile’s regular cookies and history settings.
 - **Home page** — Choose Use as home page in Page Tools or Settings. A house appears beside Reload. ⇧⌘H opens that profile’s home page and preserves a pin.
 
+## Appearance and settings
+
+- **Layouts** — Switch between the vertical sidebar, horizontal top tabs and Compact Mode. The page runs edge to edge with a borderless address area and adaptive toolbar color where supported.
+- **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
+- **Quick Links** — Choose Add to New Tab in ⌘K to save up to eight shortcuts per profile. Rename, reorder, hide or remove them in Settings → General → Quick Links. Tiles use saved icons or initials and never preload the sites.
+- **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
+- **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
+- **Personal keyboard shortcuts** — Customize 59 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
+- **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
+
+## Command palette and web search
+
+- **Address suggestions** — Type in ⌘L or New Tab to find open tabs across workspaces, bookmarks and history. Matching stays on this Mac. Click a result or use ↑ and ↓, then Return. The first row always uses what you typed.
+- **Complete and edit** — Tab fills the selected URL, or the first local match if you haven’t moved. ⌘Z undoes completion. Escape closes the list and keeps your draft.
+- **Choose where to open** — ⌘Return opens a new tab and ⇧⌘Return queues one in the background. From a page, ⌥Return opens beside it and ⇧⌥Return starts a Side Trip when there’s no split.
+
+- **Go anywhere** — ⌘K accepts URLs, commands and searches. Search open tabs across workspaces, folders, bookmarks, history and recent closures. Type queued to find pages waiting to load.
+- **Actions on a result** — Press ⌘K again to filter the actions for the selected result. Pin, file, split, copy, duplicate or keep a tab live where available. Escape returns to the previous results and selection.
+- **Reuse a page** — Switch to Open Tab finds an exact address match for a bookmark or history result. When several tabs match, Artery prefers a live page.
+- **Local matching** — Multilingual search supports Unicode composition, case folding and partial matches. Filtering runs locally without waking sleeping tabs or sending suggestion requests.
+- **Search engines** — DuckDuckGo is the initial default. Choose Google or Startpage instead, or type ? followed by a search and press Tab to choose once.
+- **Search shortcuts** — Use ?ddg, ?g or ?sp in ⌘K, ⌘L or New Tab. Add GitHub, MDN, Wikipedia and YouTube shortcuts. Portable settings support up to 16 custom HTTPS engines.
+- **Open in the background** — ⇧⌘Return queues an address, search, bookmark or history result while you keep reading.
+- **Resume unfinished input** — ⌘L selects the address. Switch tabs mid-edit and return via the pencil or Resume Address Draft. New Tab has its own draft. Escape from ⌘K can restore the previous edit and selection.
+
 ## Bookmarks and history
 
+- **Search Library** — Press ⌃⌘K to search bookmarks, history, Reading List and notebooks together. Preview saved text, filter with ⌥← or ⌥→ and press Return to open a page. ⇧⌥Return opens a Side Trip when available.
+- **Select sources** — Mark up to 32 results across searches with ⌥Return. ⇧⌘Return queues links, ⌥⌘Return collects sources in a notebook and ⌘Return copies Markdown. Notes without links support copying only.
 - **Bookmarks** — ⌘D saves or removes the current page. ⌥⌘B opens the searchable library. Store up to 10,000 bookmarks, rename entries and move them between nested folders.
 - **Queue Folder** — ⇧⌘Return on a bookmark folder queues up to 100 pages including subfolders. Pages load on selection.
 - **Undo removals** — Restore up to 25 consecutive bookmark removals while the window stays open. Additional library edits can reset this sequence.
 - **Import and export** — Review an HTML bookmark file before importing. Check folders, duplicates and unsupported links. Export to HTML. Undo the last import even after restarting.
 - **History** — ⌘Y opens up to 512 recent addresses. Search, pause recording, remove visits for a site or clear history. Visits omit queries and fragments. Saved tabs and bookmarks can contain full URLs.
+
+## Performance and recovery
+
+- **Memory Saver** — Limit how many recent pages stay ready to display. This setting is separate from explicitly sleeping inactive tabs.
+- **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits, playing media and tabs suspended by Artery. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
+- **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
+- **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
+- **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
+- **Crash recovery** — Separate recovery copies protect the window, library, Saved Sessions, Reading List and Research Notebooks. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
+
+## Research and writing
+
+- **Side Trips** — Shift-click a link to explore it alongside the current page. Press Escape to return to the original and keep the source as a tab, or keep both in Split View.
+- **Start from search** — In ⌘K, press ⇧⌥Return on an address, web search, bookmark or visit to open a Side Trip.
+- **Read in Place** — Shift-click more links on the original page to queue up to 32 sources on a reading shelf. Unread pages wait to load. Step through with ⌥⌘[ and ⌥⌘], or discard a source without visiting it.
+- **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy, save or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
+- **Research Notebooks** — Open Library → Research Notebooks or use ⌘K. Create a named notebook for a project. Search by name, site, passage or annotation. Read your saved text offline. Each regular profile can hold 32 notebooks with up to 128 items each and 512 total.
+- **Collect sources** — Choose Add Page to Notebook in ⌘K, click the books icon on a returned quote, or choose Add to Notebook on a saved reading entry. Select a notebook or type a new name and choose Create. Source links omit queries and fragments, so some links can reopen on a different page.
+- **Markdown outlines** — Write a note or annotate a passage. Reorder items with ⌥↑ and ⌥↓. Read Outline previews the result. Copy a single item or press ⌘Return inside the notebook for the full numbered outline with sources. Undo Last Notebook Change can restore the latest edit or deletion in this window.
+- **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. The sidebar shows the unread count after the first save. Keep up to 500 pages in each regular profile.
+- **Reading notes** — Add a note or save a returned quote with its source. Search titles, sites, notes and quotes inside Reading List. Read Saved Text works offline for your notes and excerpts. Full pages still need to load.
+- **Reading progress** — Tab cycles through All, Unread, Finished and Notes. Mark a page finished or unread, remove it or restore the last removal in this window.
+- **Reading shortcuts** — Press Return on a saved page for actions. Use ⌘Return for a new tab, ⇧⌘Return for a background tab or ⇧⌥Return for a Side Trip. Copy a Markdown link or the notes, quotes and source together.
+- **Auto Side Trips** — Enable this for an individual pin. Links to another host open beside the pin, so a pinned inbox or reading list stays in place.
+- **Split View** — ⌘\ pairs two live pages. Choose an open tab, address, bookmark or history result. Switch away and return to either member to reopen the pair.
+- **Pane controls** — Focus the other pane with ⌥⌘\. Swap, replace, widen, narrow or equalize panes. Drag the divider or double-click to reset it. The focused pane gets navigation, Find, zoom and close.
+- **Reader View** — ⌥⌘R opens a simplified reading view on suitable articles. Exit without reloading the page.
 
 ## Everyday browsing and page tools
 
@@ -116,25 +138,6 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Camera and microphone** — Review the requesting site, allow or block capture, inspect active devices and stop capture for a page or the whole window. Real calls still need broader testing.
 - **Sign-in links** — Recognized temporary sign-in URLs stay out of saved sessions, history, Recently Closed and Rewind. A late popup can wait in the background while you edit.
 
-## Performance and recovery
-
-- **Memory Saver** — Limit how many recent pages stay ready to display. This setting is separate from explicitly sleeping inactive tabs.
-- **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits, playing media and tabs suspended by Artery. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
-- **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
-- **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
-- **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
-- **Crash recovery** — Separate recovery copies protect the window, library, Saved Sessions, Reading List and Research Notebooks. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
-
-## Appearance and settings
-
-- **Layouts** — Switch between the vertical sidebar, horizontal top tabs and Compact Mode. The page runs edge to edge with a borderless address area and adaptive toolbar color where supported.
-- **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
-- **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
-- **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 58 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
-- **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
-- **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
-
 ## Sign-in and extensions · limited preview
 
 - **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
@@ -150,4 +153,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.136/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.137/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
