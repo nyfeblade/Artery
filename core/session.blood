@@ -40,6 +40,7 @@ pub struct Window {
     // Subset of tabs_revision caused solely by titles of hidden pages.
     background_titles: u64 = 0
     pin_art: Vec<PinArtwork> = []
+    preview_pins:Vec<PreviewPin> = []
     library: Library = Library {}
     sessions:SessionBook = SessionBook {}
     reading:ReadingState = ReadingState {}
@@ -199,6 +200,7 @@ pub fn Window.set_pin_home(mut w: Window, id: u64) -> bool {
     let changed_host = pin_host(tab.home_url) != pin_host(tab.url)
     w.session.tabs[i].home_url = tab.url.clone()
     w.forget_image(id)
+    w.forget_preview(id)
     if changed_host { w.session.tabs[i].pin_trips = false }
     w.tabs_revision += 1
     true
@@ -211,6 +213,7 @@ pub fn Window.close(mut w: Window, id: u64) -> u64 {
 fn Window.remove_tab(mut w: Window, id: u64, remember:bool) -> u64 {
     let .Some(i) = w.session.index(id) else { return w.session.active }
     let .Some(tab) = w.session.tabs.try_remove(i) else { return w.session.active }
+    w.forget_preview(id)
     let partner = w.separate(id)
     w.remove_from_shelves(id)
     if remember { w.remember_closed(move tab) }

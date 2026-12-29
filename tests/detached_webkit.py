@@ -151,7 +151,7 @@ ACROSS = {
 }
 TRIP = SHADOW + tuple(ACROSS) + PLAYERS + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("pin-glance", "pin-password", "pin-edit", "controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -523,6 +523,19 @@ class Fixture(BaseHTTPRequestHandler):
                       if (location.search === '?code=sample-flow&state=sample-session')
                         history.replaceState(null, '', '/editor?file=2#page-4');
                     };</script>"""
+            elif stage == "pin-glance":
+                data = b"""<!doctype html><meta charset=utf-8><title>ready-pin-glance</title>
+                    <style>body{margin:0;padding:40px 44px;background:#162c3a;color:#fff;font:600 19px -apple-system}
+                    b{font-size:55px;letter-spacing:-2px}small{display:block;font-size:18px;color:#a7c0d9;margin:12px 0 24px}
+                    header{display:flex;justify-content:space-between;margin-bottom:56px}
+                    span{color:#6fe5b9}footer{padding-top:20px;border-top:2px solid #395260;display:flex;justify-content:space-between}</style>
+                    <header>Rail&nbsp; / &nbsp;IC 520<span>On time</span></header>
+                    <b>Lisbon &rarr; Porto</b><small>Santa Apol&oacute;nia &nbsp; &bull; &nbsp; Campanh&atilde;</small>
+                    <footer>08:30 &ndash; 11:22<span>Platform 4</span></footer>"""
+            elif stage == "pin-password":
+                data = b"<title>ready-pin-password</title><input type=password>"
+            elif stage == "pin-edit":
+                data = b"<title>ready-pin-edit</title><textarea></textarea><script>document.querySelector('textarea').value='draft'</script>"
             elif stage == "export-page":
                 data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
             elif stage == "nav-3":
@@ -794,6 +807,8 @@ def main():
     expected[("controls", "site", "")] = 3
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1
+    for stage in ("pin-glance", "pin-password", "pin-edit"):
+        expected[stage, "target", ""] = 1
     expected[("zoom-c", "site", "")] = 1
     expected[("settings-zoom", "site", "")] = 1
     expected[("receipt", "site", "")] = 1

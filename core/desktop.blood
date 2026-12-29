@@ -133,6 +133,9 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
         let previous = d.state.session.index(active)
         let previous_row = if previous is .Some(i) { d.state.sidebar_row(i) } else { 0u64 }
         d.state.session = std.hot.with_box<Window,Session>(handle) { w => w.session.clone() }
+        d.state.preview_pins = if d.state.private_mode { [] } else {
+            std.hot.with_box<Window,Vec<PreviewPin>>(handle) { w => w.preview_pins.clone() }
+        }
         d.state.rebuild_tab_rows()
         d.source_revision = revision
         d.prune_drafts(handle)
@@ -300,6 +303,7 @@ pub fn end_desktop(slot: u64) {
 pub fn close_desktop(slot:u64) needs { ui.WindowHost } {
     let d = std.hot.box_into_inner<Desktop>(slot)
     d.release_art()
+    d.shell.release_image(d.state.preview_picture.image)
     for icon in d.state.tab_images { d.shell.release_image(icon.image) }
     d.scene.close()
     d.shell.close()

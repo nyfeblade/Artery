@@ -1,4 +1,4 @@
-# Artery Blood 0.141.0 for macOS
+# Artery Blood 0.142.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -407,6 +407,17 @@ Keep a tab out of the way until you need it. Right-click a regular tab and choos
 Each regular profile holds up to 64 snoozed tabs. Like an open tab, a snoozed tab saves its address, including the query, in the session. Clearing browsing history leaves it there. The profile also keeps the tab name, folder, workspace and return time. Back and forward state and scroll position can survive in the in-memory cache. They do not survive quitting. Reopening an address may show different content. Save any work on the site before leaving it.
 
 [Choose a time](results/blood-host/0.141/snooze-times.png) · [Type a duration](results/blood-host/0.141/snooze-short.png) · [Find a tab](results/blood-host/0.141/snooze-list.png) · [Open or reschedule](results/blood-host/0.141/snooze-actions.png)
+
+## Pin previews
+
+To check a timetable while you plan a trip, right-click the pinned timetable and choose **Turn On Pin Preview**. Or select the pin and search for **Pin Preview** in ⌘K. Switch to another tab and pause over the pin for about half a second. Artery shows a small snapshot of the current viewport. Move away to dismiss it. Hover again for a fresh look.
+
+- **Choose each pin.** Previews start off, even for two pins on the same site. The picture can include personal information visible on a page. Use this only on sites you’re comfortable showing to someone nearby. Right-click the pin to turn it off. **⌘K → Turn Off All Pin Previews** clears the choices across all workspaces in this profile.
+- **Stay on the page.** The picture appears below the pin grid and New Tab controls, temporarily covering some tab rows. In the icons-only sidebar it floats beside the icons. A hover never opens a new page, wakes a sleeping tab or plays a video. A page already running can still make its own requests. Click the pin to use the actual page.
+- **Expect a label when a picture is unavailable.** The tab must already be loaded in the background at the same origin as its pinned home. The feature works on HTTPS pages and local test pages. It skips private windows, visible panes, detected sign-in flows, camera or microphone capture, loading pages, frames and some forms. It cannot identify all sensitive content.
+- **Keep the choice local.** The profile stores up to 48 pin IDs with their origins. The preview itself stays in memory and is discarded when dismissed. Closing or unpinning a tab, changing its home, forgetting its site or resetting preferences clears its choice. Reopening, duplicating and saving a session do not grant access.
+
+[Enable on a pin](results/blood-host/0.142/pin-menu.png) · [Standard sidebar](results/blood-host/0.142/pin-wide.png) · [Six pins](results/blood-host/0.142/pin-small.png) · [Icons only](results/blood-host/0.142/pin-rail.png)
 
 ## Sidebar
 
@@ -2773,3 +2784,13 @@ Artery Blood 0.141.0 (build 126) adds [Snooze Tab](#snooze-tabs). The [start pag
 Both [core runners](results/blood-host/0.141/core.log) passed 422 tests each. All 17 helper tests passed and the public C interface matched the fixture. The [executable](results/blood-host/0.141/linkage.txt) links to system WebKit. Two existing large-copy advisories remain in login code.
 
 The [670 windowless checks](results/blood-host/0.141/detached.log) include repeated page loads. A synthetic profile kept a timer across restart. The picker accepted an early return and a changed time and rejected a stale request. Local WebKit pages with edits or playing media stayed open. The clean tab returned without another request or a focus change. These tests drove the picker and live page checks separately. Real menu clicks, system sleep, focus and VoiceOver remain unverified. The same-process File Shelf check passed with sandbox extension warnings. No foreground windows opened.
+
+## 0.142 verification
+
+Artery Blood 0.142.0 (build 127) adds [opt-in pin previews](#pin-previews). The examples use a local WebKit timetable, sample titles, a sample host and synthetic icons. Blood UI rendered these views offscreen without macOS window controls.
+
+Both [core runners](results/blood-host/0.142/core.log) passed 425 tests each. All 17 helper tests passed and the C interface matched the fixture. The [executable](results/blood-host/0.142/linkage.txt) links to system WebKit. Two existing large-copy advisories remain in login code.
+
+The [678 windowless checks](results/blood-host/0.142/detached.log) include repeated page loads. The pin fixture checked actual timetable pixels in both sidebar layouts, release on pointer exit, revocation, focus loss, timeout and document replacement. A cold tab, a password form and an edited text area produced no picture. An additional isolated run mounted the background WebKit view hidden in an unattached parent view. The timetable still reached both layouts. The server saw one request for each of the three test pages.
+
+The File Shelf pasteboard checks passed with two sandbox extension warnings. The fixtures simulate focus and pointer events. Live window interaction and VoiceOver remain untested for this change.

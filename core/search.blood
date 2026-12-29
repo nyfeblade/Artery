@@ -61,6 +61,7 @@ pub struct Choice {
     pinned: bool = false
     handoff: bool = false
     pin_trips: Option<bool> = .None
+    pin_preview:Option<bool> = .None
     live: LiveTab = LiveTab {}
     boost: u64 = 0
     label: str = ""
@@ -455,7 +456,7 @@ fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint, folder:tab.tab_folder.clone(),
-        id: tab.id, live, pin_trips, url: tab.url.clone(), home_url: move home, detail: move clean, pinned: tab.pinned, boost },
+        id: tab.id, live, pin_trips, pin_preview:s.preview_option(tab), url: tab.url.clone(), home_url: move home, detail: move clean, pinned: tab.pinned, boost },
         terms)
 }
 
@@ -879,10 +880,17 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 }
             }
         }
+        if s.preview_option(active_tab) is .Some(enabled) {
+            search.command(preview_choice(active_tab.id,pin_home_url,enabled),"pin hover preview thumbnail glance")
+        }
         if pinned && s.pin_trip_controls && !s.private_mode && !s.sign_in && !pin_host(pin_home_url).is_empty() {
             search.command(pin_trip_choice(active_tab.id,pin_home_url,active_tab.pin_trips),
                 "auto side trips pinned links peek preview external links open beside pin")
         }
+    }
+    if !s.private_mode && s.pin_trip_controls && !s.preview_pins.is_empty() && !s.sign_in && s.recovery == 0 {
+        search.command(Choice { title:"Turn Off All Pin Previews",symbol:"eye.slash",command:"clearPinPreviews",
+            detail:"All workspaces in this profile" },"clear disable pin preview hover thumbnail glance")
     }
     search.command(Choice { title:if pinned { "Unpin Tab" } else { "Pin Tab" },command:"pinCurrent",symbol:"pin",hint:"" },"keep tab")
     if drifted {

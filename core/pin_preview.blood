@@ -1,0 +1,114 @@
+namespace artery
+
+// An opt-in belongs to a pin in a single profile. Keep it out of Tab, so
+// copies, saved sessions, Recently Closed and Rewind never confer consent.
+@derive(std.Json)
+pub struct PreviewPin {
+    id:u64
+    origin:str
+}
+
+fn preview_origin(url:str) -> str {
+    if !can_share_link(url) || url.len() > 65536 { return "" }
+    let host = visit_host(url)
+    let port = 0u64
+    if host == "127.0.0.1" && url.starts_with("http://127.0.0.1:") {
+        let parts = url.split("/")[2].split("?")[0].split("#")[0].split(":")
+        if parts.len() == 2 { port = std.num.parse_u64(parts[1]) ?? 0 }
+    }
+    extension_origin(url,host,port)
+}
+
+fn preview_enabled(list:Vec<PreviewPin>,tab:Tab) -> bool {
+    if !tab.pinned { return false }
+    for entry in list {
+        if entry.id == tab.id && !entry.origin.is_empty() { return entry.origin == preview_origin(tab.home_url) }
+    }
+    false
+}
+
+fn Tab.previewable(tab:Tab) -> bool {
+    if !tab.pinned { return false }
+    let origin = preview_origin(tab.home_url)
+    !origin.is_empty() && origin == preview_origin(tab.url)
+}
+
+fn Chrome.preview_option(s:Chrome,tab:Tab) -> Option<bool> {
+    if !tab.pinned || s.private_mode || !s.pin_trip_controls || s.little || s.sign_in || s.recovery != 0 { return .None }
+    if preview_enabled(s.preview_pins,tab) { return .Some(true) }
+    if s.look.layout == 0 && tab.previewable() { .Some(false) } else { .None }
+}
+
+fn preview_choice(id:u64,home:str,enabled:bool) -> Choice {
+    let site = visit_host(home)
+    Choice { id,url:home.clone(),symbol:"eye",command:if enabled { "disablePinPreview" } else { "enablePinPreview" },
+        title:if enabled { "Turn Off Pin Preview" } else { "Turn On Pin Preview" },
+        detail:if enabled { "Show only the title and site" } else { "Show $site on hover when open" } }
+}
+
+fn Window.forget_preview(mut w:Window,id:u64) {
+    for i in 0..w.preview_pins.len() {
+        if w.preview_pins[i].id == id { let _ = w.preview_pins.try_remove(i);return }
+    }
+}
+
+priv fn Session.owns_preview(s:Session,p:PreviewPin) -> bool {
+    for tab in s.tabs {
+        if !tab.pinned { break }
+        if tab.id == p.id { return p.origin == preview_origin(tab.home_url) }
+    }
+    false
+}
+
+fn Window.trim_previews(mut w:Window) {
+    if w.preview_pins.is_empty() { return }
+    if w.preview_pins.len() > 48 { w.preview_pins.clear();return }
+    let seen = Set.new<u64>()
+    let grants = std.mem.replace(mut w.preview_pins,[])
+    for p in move grants {
+        if p.id == 0 || p.origin.is_empty() || p.origin.len() > 328 || seen.contains(p.id) { continue }
+        if w.session.owns_preview(p) || (for space in w.parked_spaces {
+            if space.session.owns_preview(p) { break true }
+        } else { false }) {
+            let _ = seen.insert(p.id)
+            w.preview_pins.push(move p)
+        }
+    }
+}
+
+fn Window.clear_previews(mut w:Window) {
+    if w.preview_pins.is_empty() { return }
+    w.preview_pins.clear()
+    w.tabs_revision += 1
+}
+
+fn Window.forget_site_previews(mut w:Window,hosts:Vec<str>) -> bool {
+    let before = w.preview_pins.len()
+    let i = before
+    while i > 0 {
+        i -= 1
+        let site = visit_host(w.preview_pins[i].origin)
+        for host in hosts {
+            if site == host { let _ = w.preview_pins.try_remove(i);break }
+        }
+    }
+    before != w.preview_pins.len()
+}
+
+fn Window.change_preview(mut w:Window,r:Request) -> Option<bool> {
+    if r.name == "clearPinPreviews" && r.id == 0 && r.value.is_empty() {
+        w.clear_previews()
+        return .Some(false)
+    }
+    w.trim_previews()
+    let .Some(i) = w.session.index(r.id) else { return .None }
+    let tab = w.session.tabs[i]
+    if !tab.pinned || r.value != tab.home_url { return .None }
+    let enabled = preview_enabled(w.preview_pins,tab)
+    if r.name == "enablePinPreview" && !enabled && tab.previewable() && w.preview_pins.len() < 48 {
+        w.preview_pins.push(PreviewPin { id:tab.id,origin:preview_origin(tab.home_url) })
+    } else if r.name == "disablePinPreview" && enabled { w.forget_preview(r.id) }
+    else { return .None }
+    w.tabs_revision += 1
+    .Some(!enabled)
+}

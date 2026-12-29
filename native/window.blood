@@ -5,6 +5,7 @@ namespace artery
 pub struct NativeWindow {
     slot:u64
     sidebar_due:u64 = 0
+    pin_preview:PinPreview = PinPreview {}
     handle:u64
     window:Cocoa
     root:Cocoa
@@ -176,6 +177,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    b.clear_pin_preview()
     b.side.dispose()
     b.file_tray.dispose(b.window)
     release_swipes(b.window,b.swipe_slot)
@@ -352,6 +354,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
     if b.little is .Some(preview) { wait = preview.preview_wait(wait,b.ads) }
     wait = wait_until(wait,now,b.sidebar_due)
+    wait = wait_until(wait,now,b.pin_preview.deadline)
     wait = wait_until(wait,now,b.warm.deadline())
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())

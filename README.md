@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.141.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.142.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -23,6 +23,8 @@ Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a s
 Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 
 Drag the sidebar’s right edge to fit longer titles. Pull farther left for [icons only](docs/results/blood-host/0.140/sidebar-hover.png). Click the sidebar icon at the bottom to restore your width. Double-click the edge to reset it.
+
+Want to check a train time while you plan a trip? Right-click an open pin and choose **Turn On Pin Preview**. Switch to another tab and pause over that pin to see a [snapshot](docs/blood-host.md#pin-previews). Choose sites carefully. A preview can show personal information.
 
 Want a tab back after lunch? Right-click it and choose [Snooze Tab](docs/blood-host.md#snooze-tabs). Type **2h** and press Return. It comes back to its workspace without interrupting you. Use **⌘K → Snoozed Tabs** to change the time or open it early.
 

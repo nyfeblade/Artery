@@ -874,6 +874,11 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
         let later = model.session.open(true)
         assert model.session.update(later,"$base/snooze-restart","Travel")
         assert model.snooze(later,"$base/snooze-restart",1810000000)
+        let pin = model.session.open(true)
+        let url = "https://rail.test/trip"
+        assert model.session.update(pin,url,"Train times")
+        model.session.pin(pin)
+        assert model.change_preview(Request { name:"enablePinPreview",id:pin,value:url }) == .Some(true)
         model.space_options.set(studio,travel)
         model.space_options.set(1,SpaceStyle { icon:1,color:1 })
         model.space_options.swipes = false
@@ -895,6 +900,8 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let p2 = open_profile("$root/spaces",mut reopened)
     assert p2.fd >= 0 && p2.recovery == 0
     assert reopened.space_name == "Writing" && reopened.space_id == studio && reopened.next_space == studio+1
+    assert reopened.preview_pins.len() == 1 && preview_enabled(reopened.preview_pins,reopened.session.tabs[0])
+    std.sys.Stdio.eprintln("PASS an individual pin preview preference survived profile restart without storing an image")
     assert reopened.space_options.get(studio) == travel && reopened.space_options.get(1).icon == 1
     assert reopened.space_options.sidebar == (SidebarOptions { width:312,icons:true,compact:true,first:6,second:4,third:1 })
     std.sys.Stdio.eprintln("PASS sidebar icon mode and last expanded width survived a profile restart")
@@ -2609,6 +2616,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_read_shelf(app,loop_ref,local,false)
             check_read_shelf(app,loop_ref,local,true)
             check_workspaces(app,loop_ref,local,profiles)
+            check_pin_previews(app,loop_ref,target)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_site_controls(app,loop_ref,local,profiles)
             check_tab_overview(app,loop_ref,local)
@@ -3838,4 +3846,147 @@ priv fn check_library_search(app:Cocoa,loop_ref:Cocoa,base:str)
     assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1 && read_test_board(board) == text
     std.sys.Stdio.eprintln("PASS collecting a mixed Library selection and adding a Quick Link kept the original draft and scroll intact")
     close_model(move b)
+}
+
+// Exercise actual pointer targeting and rendering in a headless Blood UI
+// scene. Only the foreground-window decision is supplied by this fixture.
+priv fn hover_preview(mut b:NativeWindow,index:u64) needs { Apple,ui.WindowHost,objc.BlockRuntime } {
+    let now = Apple.clock(8)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let key = d.state.tab_key(index)
+    let .Some(box) = d.scene.rect_of(key) else { assert false;return }
+    let _ = d.track_sidebar(now,false)
+    d.scene.input_with(mut d.state,.Move { x:box.x+box.w/2.0,y:box.y+box.h/2.0 },draw_chrome,on_intent)
+    let due = d.track_sidebar(now,true)
+    assert due == now+480000000 && d.state.sidebar_hint.ticket == 0
+    let _ = d.track_sidebar(due,true)
+    assert d.state.sidebar_hint.key == key && !d.state.sidebar_hint.title.is_empty()
+    std.hot.box_put(b.slot,move d)
+    b.poll_pin_preview(now,true)
+}
+
+priv fn finish_preview(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime } {
+    assert b.pin_preview.deadline != 0
+    while b.pin_preview.deadline != 0 {
+        tick(loop_ref,app)
+        b.poll_pin_preview(Apple.clock(8),true)
+    }
+}
+
+priv fn check_pin_previews(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,ImeCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    let stages = ["pin-glance","pin-password","pin-edit","pin-cold"]
+    for i in 0..4 {
+        let id = if i == 0 { 1u64 } else { w.session.open(false) }
+        let stage = stages[i]
+        assert w.session.update(id,"$base/$stage","Pin $id")
+        w.session.pin(id)
+    }
+    assert w.session.open(false) == 5
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.active = 5
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    for i in 0..3 {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:i+1,view,observer,committed:true }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,view,base,stages[i])
+        b.pages[i].read_events()
+        let _ = b.pages[i].refresh(b.handle)
+    }
+    prepare_icon_scene(mut b)
+    project_external_tab(b,"")
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.pin_trip_controls = true
+        d.state.tab_folders = true
+        d.state.person = 1
+    }
+    render_desktop(b.slot)
+    hover_preview(mut b,0)
+    assert b.pin_preview.ticket == 0
+    for i in 0..4 {
+        let stage = stages[i]
+        b.act(Request { name:"enablePinPreview",id:i+1,value:"$base/$stage" })
+    }
+    project_external_tab(b,"")
+    render_desktop(b.slot)
+    hover_preview(mut b,3)
+    assert b.pin_preview.ticket != 0 && b.pin_preview.deadline == 0 && b.index(4).is_none()
+    for i in 1..3 {
+        hover_preview(mut b,i)
+        finish_preview(mut b,app,loop_ref)
+        assert !b.pin_preview.shown
+    }
+    std.sys.Stdio.eprintln("PASS pin hover required opt-in and skipped a cold tab, password form and edited textarea")
+    b.pages[0].capture.devices = 1
+    hover_preview(mut b,0)
+    assert b.pin_preview.deadline == 0
+    b.pages[0].capture.devices = 0
+    hover_preview(mut b,0)
+    let first = b.pin_preview.ticket
+    assert b.pin_preview.deadline != 0
+    b.poll_pin_preview(Apple.clock(8),false)
+    assert b.pin_preview.ticket == 0
+    hover_preview(mut b,0)
+    b.poll_pin_preview(b.pin_preview.deadline,true)
+    assert !b.pin_preview.shown && b.pin_preview.deadline == 0
+    hover_preview(mut b,0)
+    let key = Apple.selector(c"arteryFileDocument")
+    let doc = associated_number(b.pages[0].observer,key)
+    set_associated_number(b.pages[0].observer,key,doc+1)
+    b.poll_pin_preview(Apple.clock(8),true)
+    assert b.pin_preview.deadline == 0 && !b.pin_preview.shown
+    std.sys.Stdio.eprintln("PASS pin preview canceled on focus loss, capture, timeout and same-address document replacement")
+    for icons in [false,true] {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.set_sidebar(SidebarOptions { icons }) }
+        render_desktop(b.slot)
+        hover_preview(mut b,0)
+        assert first != b.pin_preview.ticket
+        finish_preview(mut b,app,loop_ref)
+        assert b.pin_preview.shown && b.active == 5 && b.pages.len() == 3
+        render_desktop(b.slot)
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let pic = d.state.preview_picture
+        assert d.state.preview_ticket == b.pin_preview.ticket && !pic.image.is_none() && pic.width <= 816
+        let .Some(rect) = d.scene.rect_of(ui.key("window").child("sidebarHint").child("card").child("preview")) else { assert false;return }
+        if icons { assert rect.x > d.state.content_left(1024.0) }
+        else { assert rect.y > d.state.tabs_top() && rect.y+rect.h < 640.0 }
+        assert rect.w > 190.0 && rect.h > 100.0 && d.scene.hovered() == d.state.tab_key(0)
+        let size = d.shell.pixel_size()
+        let n = size.w.to_u64()*size.h.to_u64()*4
+        let bytes = Vec.filled<u8>(n,0)
+        assert n > 0 && d.shell.read_pixels(mut bytes.slice_mut(0,n)) == n
+        let pos = ((rect.y+12.0).to_u64()*2*size.w.to_u64()+(rect.x+12.0).to_u64()*2)*4
+        // The detached page's navy background, sampled in the BGRA frame.
+        assert bytes[pos] > 42 && bytes[pos] < 80 && bytes[pos+1] > 30 && bytes[pos+1] < 59 && bytes[pos+2] < 40
+        d.state.revision += 1
+        let again = d.track_sidebar(Apple.clock(8),true)
+        assert again != 0
+        let _ = d.track_sidebar(again,true)
+        assert d.state.sidebar_hint.ticket == 0
+        d.scene.input_with(mut d.state,.Move { x:500.0,y:350.0 },draw_chrome,on_intent)
+        let _ = d.track_sidebar(Apple.clock(8),true)
+        std.hot.box_put(b.slot,move d)
+        b.poll_pin_preview(Apple.clock(8),true)
+        assert !b.pin_preview.shown && b.pin_preview.ticket == 0
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.preview_picture.image.is_none() }
+    }
+    hover_preview(mut b,0)
+    assert b.pin_preview.deadline != 0
+    b.act(Request { name:"clearPinPreviews" })
+    b.poll_pin_preview(Apple.clock(8),true)
+    assert !b.pin_preview.shown && b.pin_preview.deadline == 0
+    assert Apple.attached(b.window,Apple.selector(c"arteryPreviewJob")).is_none()
+    project_external_tab(b,"")
+    render_desktop(b.slot)
+    hover_preview(mut b,0)
+    assert b.pin_preview.ticket == 0
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS revoking preview access dropped the pending image and title updates never triggered another capture")
+    std.sys.Stdio.eprintln("PASS real WebKit pin pixels reached both sidebar layouts and were released on pointer exit without changing tabs")
 }

@@ -1,0 +1,84 @@
+namespace artery
+
+test "pin previews bind to one pin, reject other origins and stale actions, and never enter Rewind" {
+    let w = restore([])
+    let home = "https://example.test/home"
+    assert w.session.update(1,home,"Tasks")
+    w.session.pin(1)
+    let b = w.session.open(false)
+    assert w.session.update(b,home,"Same site")
+    w.session.pin(b)
+    let on = Request { name:"enablePinPreview",id:1,value:home.clone() }
+    let off = Request { name:"disablePinPreview",id:1,value:home.clone() }
+    assert w.change_preview(off).is_none()
+    assert w.change_preview(on) == .Some(true) && w.change_preview(on).is_none()
+    assert preview_enabled(w.preview_pins,w.session.tabs[0]) && !preview_enabled(w.preview_pins,w.session.tabs[1])
+    assert w.session.update(1,"https://example.test/a","New title") && w.session.tabs[0].previewable()
+    for target in ["http://example.test/","https://www.example.test/","https://example.test:8080/",
+        "https://example.test.attacker.test/","https://name:pass@example.test/","https://example.test/oauth/callback?code=123&state=x"] {
+        assert w.session.update(1,target,"Away")
+        assert !w.session.tabs[0].previewable()
+    }
+    w.record_rewind("pin tab")
+    assert w.change_preview(off) == .Some(false)
+    assert w.change_preview(on).is_none()
+    assert w.session.update(1,"https://example.test/b","More")
+    assert w.change_preview(on) == .Some(true) && w.set_pin_home(1)
+    assert w.preview_pins.is_empty() && w.change_preview(on).is_none()
+    let _ = w.rewind(Set.new<u64>())
+    assert w.preview_pins.is_empty()
+}
+
+test "preview picks only the hovered background pin, including rail and overflow, without scanning cold pages" {
+    let s = Chrome { session:restore([]).session,pin_trip_controls:true,tab_folders:true }
+    for id in 1..9 {
+        if id != 1 { assert s.session.open(false) == id }
+        let site = "https://site$id.test"
+        assert s.session.update(id,site,"Pin $id")
+        s.session.pin(id)
+        s.preview_pins.push(PreviewPin { id,origin:site })
+    }
+    s.session.active = 8
+    for icons in [true,false] {
+        s.sidebar.icons = icons
+        for i in 0..7 { assert s.hover_pin(s.tab_key(i)) == i+1 }
+        assert s.hover_pin(s.tab_key(7)) == 0
+        s.split = TabSplit { left:8,right:3,share:500 }
+        assert s.hover_pin(s.tab_key(2)) == 0
+        s.split = TabSplit {}
+        s.private_mode = true
+        assert s.hover_pin(s.tab_key(0)) == 0 && s.preview_option(s.session.tabs[0]).is_none()
+        s.private_mode = false
+    }
+    assert s.begin_tab_menu(1,ui.Rect { x:0.0,y:0.0,w:64.0,h:36.0 })
+    assert (for action in s.palette.actions { if action.command == "disablePinPreview" { break action.id == 1 } } else { false })
+    s.close_palette()
+    let q = build_search(s,Library {},false,0)
+    q.filter("turn off all pin previews")
+    assert q.result(0).command == "clearPinPreviews"
+}
+
+test "preview grants survive a workspace switch and reject orphan, duplicate and malformed saved choices" {
+    let w = restore([])
+    let url = "https://site.test/news?token=xyz"
+    assert w.session.update(1,url,"News")
+    w.session.pin(1)
+    let enable = Request { name:"enablePinPreview",id:1,value:url }
+    assert w.change_preview(enable) == .Some(true)
+    assert w.create_space("Play") != 0
+    w.preview_pins.push(PreviewPin { id:1,origin:"https://site.test" })
+    w.preview_pins.push(PreviewPin { id:2,origin:"https://site.test" })
+    w.preview_pins.push(PreviewPin { id:90,origin:"https://site.test" })
+    w.trim_previews()
+    assert w.preview_pins.len() == 1 && !std.json.encode(w.preview_pins).contains("xyz")
+    assert w.switch_space(1)
+    assert !w.forget_site_previews(["child.site.test"]) && w.forget_site_previews(["site.test"])
+    assert w.preview_pins.is_empty() && w.change_preview(enable) == .Some(true)
+    assert w.change_preview(Request { name:"clearPinPreviews" }) == .Some(false)
+    assert w.preview_pins.is_empty()
+    assert w.change_preview(enable) == .Some(true)
+    let _ = w.close(1)
+    assert w.preview_pins.is_empty()
+    let _ = w.reopen()
+    assert w.preview_pins.is_empty()
+}

@@ -1,0 +1,191 @@
+namespace artery
+
+// One shot per deliberate hover. The asynchronous work owns a private
+// mailbox, never a borrowed window, surface, or a Blood UI texture.
+pub struct PinPreview {
+    ticket:u64 = 0
+    source:LiveDocument = LiveDocument {}
+    focus:u64 = 0
+    owner:u64 = 0
+    deadline:u64 = 0
+    shown:bool = false
+}
+
+fn NativeWindow.clear_pin_preview(mut b:NativeWindow) needs { Apple,ui.WindowHost } {
+    if b.pin_preview.ticket == 0 { return }
+    Apple.associate(b.window,Apple.selector(c"arteryPreviewJob"),.None,1)
+    if b.pin_preview.shown {
+        let d = std.hot.box_take<Desktop>(b.slot)
+        d.shell.release_image(d.state.preview_picture.image)
+        d.state.preview_ticket = 0
+        d.state.preview_picture = Picture {}
+        d.scene.invalidate()
+        std.hot.box_put(b.slot,move d)
+    }
+    b.pin_preview = PinPreview {}
+}
+
+// Recheck the exact pin, not a matching host or another tab with the same URL.
+priv fn NativeWindow.preview_page(b:NativeWindow,id:u64) -> Option<u64> needs { Apple } {
+    if id == 0 || b.person == 0 || b.active == id || b.split.left == id || b.split.right == id ||
+        !b.library_ready() || b.look.layout != 0 || b.pending.ticket != 0 || b.accounts.ticket != 0 { return .None }
+    let .Some(i) = b.index(id) else { return .None }
+    let page = b.pages[i]
+    if page.addon.is_some() || page.opener != 0 || !page.handoff_title.is_empty() || page.capture.devices != 0 ||
+        page.capture.granted != 0 || page.capture.stopping || Apple.loading(page.view) ||
+        associated_number(page.observer,Apple.selector(c"arteryFilePending")) != 0 { return .None }
+    let .Some(url) = Apple.url(page.view) else { return .None }
+    let .Some(host) = Apple.host(url) else { return .None }
+    if Apple.user(url).is_some() || Apple.password(url).is_some() || read_string(Apple.address(url),65536) != page.address ||
+        std.text.ascii_lower_str(read_string(host,256)) != visit_host(page.address) { return .None }
+    let granted = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if b.active != w.session.active { return false }
+        let .Some(pos) = w.session.index(id) else { return false }
+        let tab = w.session.tabs[pos]
+        tab.url == page.address && tab.previewable() && preview_enabled(w.preview_pins,tab)
+    }
+    if granted { .Some(i) } else { .None }
+}
+
+// Only a yes/no result crosses the isolated-world boundary. Check before
+// capturing and again before display. A site can still show personal content.
+priv fn preview_probe(view:Cocoa,address:str,box:Cocoa,stage:u64) needs { Apple,objc.BlockRuntime } {
+    let body = apple_string(r#"
+        if (!document.body || document.readyState !== 'complete' || location.href !== expected ||
+            document.contentType !== 'text/html' || document.designMode === 'on') return 0;
+        const sensitive = 'input[type=password i],input[type=file i],input[autocomplete~=username i],input[autocomplete~=one-time-code i],input[autocomplete~=current-password i],input[autocomplete~=new-password i],input[autocomplete*="cc-" i],iframe,object,embed';
+        if (document.querySelector(sensitive)) return 0;
+        const fields = document.querySelectorAll('input:not([type=hidden i]),textarea,[contenteditable]');
+        if (fields.length > 256) return 0;
+        for (const field of fields) {
+            if (field.isContentEditable || field.value !== field.defaultValue) return 0;
+        }
+        return 1;
+    "#)
+    let args = Apple.make(Apple.argument_class())
+    let name = apple_string("dev.artery.pin-preview")
+    let url = apple_string(address)
+    let key = apple_string("expected")
+    defer Apple.release(body)
+    defer Apple.release(args)
+    defer Apple.release(name)
+    defer Apple.release(url)
+    defer Apple.release(key)
+    Apple.argument(args,url,key)
+    let mailbox = Apple.retain(box)
+    let done = Apple.object_error_handler({ value,error =>
+        let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) && Apple.value(Cocoa { raw:value }) == 1
+        set_associated_number(mailbox,Apple.selector(c"arteryPreviewStep"),if ok { stage } else { 4 })
+        Apple.release(mailbox)
+        wake_app()
+    })
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),done)
+    objc.block_release(move done)
+}
+
+// Crop the current viewport, keeping the top edge. Bound both dimensions
+// before asking WebKit for pixels, even for a very tall split pane.
+priv fn preview_snapshot(view:Cocoa,box:Cocoa) -> bool needs { Apple,objc.BlockRuntime } {
+    let bounds = Apple.bounds(view)
+    if bounds.w < 64.0 || bounds.h < 48.0 { return false }
+    let w = std.num.min(bounds.w,bounds.h*16.0/9.0)
+    let config = Apple.make(Apple.snapshot_class())
+    defer Apple.release(config)
+    Apple.snapshot_rect(config,Rect { x:bounds.x+(bounds.w-w)/2.0,y:bounds.y,w,h:w*9.0/16.0 })
+    Apple.snapshot_width(config,Apple.number(Apple.number_class(),272))
+    Apple.snapshot_updates(config,false)
+    let mailbox = Apple.retain(box)
+    let done = Apple.object_error_handler({ value,error =>
+        let ok = value != 0 && error == 0 && Apple.kind(Cocoa { raw:value },Apple.image_class())
+        if ok { Apple.attach(mailbox,Apple.selector(c"arteryPreviewImage"),Cocoa { raw:value },1) }
+        set_associated_number(mailbox,Apple.selector(c"arteryPreviewStep"),if ok { 2 } else { 4 })
+        Apple.release(mailbox)
+        wake_app()
+    })
+    Apple.snapshot_view(view,.Some(config),done)
+    objc.block_release(move done)
+    true
+}
+
+priv fn preview_picture(mut shell:ui.Window,image:Cocoa) -> Picture needs { Apple,ui.WindowHost } {
+    let .Some(bitmap) = Apple.snapshot_bitmap(image,0,.None,.None) else { return Picture {} }
+    let width = Apple.image_w(bitmap)
+    let height = Apple.image_h(bitmap)
+    if width == 0 || width > 816 || height == 0 || height > 460 ||
+        height*2 < width || height*3 > width*2 { return Picture {} }
+    let pixels = Vec.filled<u8>(width*height*4,0)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(context) = Apple.bitmap(mut pixels.slice_mut(0,width*height*4),width,height,8,width*4,space,1) else { return Picture {} }
+    Apple.draw_bitmap(context,Rect { x:0.0,y:0.0,w:width.to_f64(),h:height.to_f64() },bitmap)
+    Apple.dispose(context)
+    Picture { image:shell.upload_image(pixels,width,height),width,height }
+}
+
+fn NativeWindow.update_pin_preview(mut b:NativeWindow,now:u64,enabled:bool) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+    let ticket = if enabled { std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.sidebar_hint.ticket } } else { 0u64 }
+    if ticket == 0 && b.pin_preview.ticket == 0 { return }
+    b.poll_pin_preview(now,ticket != 0 && foreground_window(b.window))
+}
+
+fn NativeWindow.poll_pin_preview(mut b:NativeWindow,now:u64,foreground:bool) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+    let (ticket,id) = std.hot.with_box<Desktop,(u64,u64)>(b.slot) { d =>
+        let h = d.state.sidebar_hint
+        if !foreground || h.ticket == 0 || h.revision != d.state.revision || d.state.person != b.person ||
+            d.state.session.active != b.active || h.key != d.scene.hovered() || d.state.private_mode ||
+            d.state.palette.visible() || d.state.drag_tab != 0 || d.state.suggesting() { return (0u64,0u64) }
+        (h.ticket,h.pin)
+    }
+    if ticket != b.pin_preview.ticket { b.clear_pin_preview() }
+    if ticket == 0 { return }
+    let key = Apple.selector(c"arteryPreviewJob")
+    if b.pin_preview.ticket == 0 {
+        // Even an unavailable page consumes the hover. Don't poll a cold
+        // tab or retry until the user hovers again.
+        b.pin_preview.ticket = ticket
+        let .Some(i) = b.preview_page(id) else { return }
+        let doc = b.pages[i].live_document()
+        if doc.id == 0 { return }
+        let box = Apple.make(Apple.array())
+        defer Apple.release(box)
+        Apple.attach(b.window,key,box,1)
+        b.pin_preview = PinPreview { ticket,source:doc,owner:b.person,focus:window_focus_epoch(b.window),
+            deadline:now+1500000000 }
+        preview_probe(b.pages[i].view,b.pages[i].address,box,1)
+        return
+    }
+    if !b.pin_preview.shown && b.pin_preview.deadline == 0 { return }
+    let i = b.preview_page(id)
+    let valid = if i is .Some(pos) {
+        b.pages[pos].live_document() == b.pin_preview.source && b.pin_preview.owner == b.person &&
+            b.pin_preview.focus == window_focus_epoch(b.window)
+    } else { false }
+    if !valid || (b.pin_preview.deadline != 0 && now >= b.pin_preview.deadline) {
+        b.clear_pin_preview()
+        b.pin_preview.ticket = ticket
+        return
+    }
+    if b.pin_preview.shown { return }
+    let .Some(pos) = i else { return }
+    let .Some(box) = Apple.attached(b.window,key) else { return }
+    let stage = associated_number(box,Apple.selector(c"arteryPreviewStep"))
+    if stage == 0 { return }
+    set_associated_number(box,Apple.selector(c"arteryPreviewStep"),0)
+    if stage == 1 && preview_snapshot(b.pages[pos].view,box) { return }
+    if stage == 2 {
+        preview_probe(b.pages[pos].view,b.pages[pos].address,box,3)
+        return
+    }
+    if stage == 3 && Apple.attached(box,Apple.selector(c"arteryPreviewImage")) is .Some(image) {
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let picture = preview_picture(mut d.shell,image)
+        if !picture.image.is_none() {
+            d.state.preview_ticket = ticket
+            d.state.preview_picture = picture
+            d.scene.invalidate()
+            b.pin_preview.shown = true
+        }
+        std.hot.box_put(b.slot,move d)
+    }
+    b.pin_preview.deadline = 0
+    Apple.associate(b.window,key,.None,1)
+}

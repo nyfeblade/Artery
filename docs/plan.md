@@ -278,3 +278,5 @@ Version 0.139.0 adds [sidebar customization](blood-host.md#sidebar) with ordered
 Version 0.140.0 adds a [resizable sidebar and icons-only layout](blood-host.md#sidebar). [Offscreen checks](blood-host.md#0140-verification) cover split geometry, drag cancellation and saved profile preferences. Verify the cursor, drag thresholds, shortcut dispatch and VoiceOver on an approved foreground run.
 
 Version 0.141.0 adds [Snooze Tab](blood-host.md#snooze-tabs) to the tab menu and command palette. [Windowless checks](blood-host.md#0141-verification) cover quiet returns, restart, interrupted checks and edited or playing pages. Confirm real system sleep, keyboard focus and VoiceOver during an approved foreground run.
+
+Version 0.142.0 adds [opt-in pin previews](blood-host.md#pin-previews) to both sidebar sizes. [Windowless tests](blood-host.md#0142-verification) check actual WebKit pixels and cancellation. Confirm pointer timing, the overlay over a live page, keyboard navigation and VoiceOver in an approved foreground run.

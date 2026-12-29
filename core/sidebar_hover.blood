@@ -1,6 +1,6 @@
 namespace artery
 
-// Wake once on a pause. No background snapshots or title index. A pointer
+// Wake once on a pause. No periodic snapshots or title index. A pointer
 // can only match a pin, a shortcut or one of the realized rows.
 pub struct SidebarHint {
     key:ui.Id = ui.Id.none()
@@ -9,12 +9,20 @@ pub struct SidebarHint {
     title:str = ""
     detail:str = ""
     y:f32 = 0.0
+    pin:u64 = 0
+    ticket:u64 = 0
+    anchor:f32 = 0.0
+    bottom:f32 = 0.0
+    search_bottom:f32 = 0.0
 }
 
 fn SidebarHint.track(mut h:SidebarHint,key:ui.Id,revision:u64,now:u64) -> bool {
     if key == h.key && (key.is_none() || h.revision == revision) { return false }
     let hide = !h.title.is_empty()
-    h = SidebarHint { key,revision,due:if key.is_none() { 0 } else { now+480000000 } }
+    // Title and layout revisions may refresh a caption while the pointer
+    // rests here. Only a new hover may request another WebKit snapshot.
+    let pin = if key == h.key { h.pin } else { 0u64 }
+    h = SidebarHint { key,revision,pin,due:if key.is_none() { 0 } else { now+480000000 } }
     hide
 }
 
@@ -74,6 +82,25 @@ fn Chrome.sidebar_label(s:Chrome,key:ui.Id,height:f32) -> (str,str) {
     ("","")
 }
 
+// Only an opted-in, inactive pin can start a request. Resolve the
+// real hit target, including pins beyond the six tiles.
+fn Chrome.hover_pin(s:Chrome,key:ui.Id) -> u64 {
+    if s.preview_pins.is_empty() || s.private_mode || s.sign_in || s.little ||
+        s.look.layout != 0 || s.drag_tab != 0 || s.palette.visible() || s.suggesting() { return 0 }
+    let count = s.session.tile_count()
+    for p in s.preview_pins {
+        if p.id == s.session.active || p.id == s.split.left || p.id == s.split.right { continue }
+        let row = key == tab_scroll_id().index(p.id)
+        if !row && !(for i in 0..count {
+            if s.session.tabs[i].id == p.id && key == s.tab_key(i) { break true }
+        } else { false }) { continue }
+        let .Some(i) = s.session.index(p.id) else { return 0 }
+        let tab = s.session.tabs[i]
+        if key == s.tab_key(i) && tab.previewable() && preview_origin(tab.home_url) == p.origin { return tab.id }
+    }
+    0
+}
+
 fn Desktop.track_sidebar(mut d:Desktop,now:u64,enabled:bool) -> u64 {
     let s = d.state
     let key = if !enabled || s.look.layout != 0 || s.drag_tab != 0 || s.sign_in || s.little ||
@@ -89,6 +116,17 @@ fn Desktop.track_sidebar(mut d:Desktop,now:u64,enabled:bool) -> u64 {
         let h = d.scene.vp().h
         let (title,detail) = d.state.sidebar_label(key,h)
         if !title.is_empty() {
+            let pin = d.state.hover_pin(key)
+            if pin != 0 && pin != d.state.sidebar_hint.pin {
+                d.state.sidebar_hint.pin = pin
+                d.state.sidebar_hint.ticket = std.sync.next_unique_id()
+                d.state.sidebar_hint.anchor = box.y
+                d.state.sidebar_hint.bottom = box.y+box.h
+                if d.state.rail() && !d.state.page &&
+                    d.scene.rect_of(page_root(0).child("home").child("center").child("search")) is .Some(field) {
+                    d.state.sidebar_hint.search_bottom = field.y+field.h
+                }
+            }
             d.state.sidebar_hint.title = move title
             d.state.sidebar_hint.detail = move detail
             d.state.sidebar_hint.y = if d.state.rail() { std.num.max(6.0,std.num.min(h-60.0,box.y+box.h*0.5-24.0)) }
@@ -114,12 +152,38 @@ fn sidebar_hint(mut v:ui.View<Intent>,s:Chrome) {
     let detail = v.style(ui.Style { color:.Some(t.tone(0.74)),font:sub })
     let side = s.content_left(v.width())
     let available = if s.rail() { 260.0f32 } else { side-24.0 }
-    let width = std.num.min(available,26.0+std.num.max(v.measure_text(h.title,font),v.measure_text(h.detail,sub)))
+    let preview = h.ticket != 0 && h.ticket == s.preview_ticket && !s.preview_picture.image.is_none() &&
+        h.revision == s.revision && !s.private_mode && !s.sign_in && !s.little
+    let width = if preview { std.num.min(available,268.0) }
+        else { std.num.min(available,26.0+std.num.max(v.measure_text(h.title,font),v.measure_text(h.detail,sub))) }
+    let y = h.y
+    let image_h = 0.0f32
+    if preview {
+        let label_h = if h.detail.is_empty() { 34.0f32 } else { 51.0f32 }
+        image_h = (width-2.0)*s.preview_picture.height.to_f32()/s.preview_picture.width.to_f32()
+        let total = image_h+label_h
+        if s.rail() {
+            y = std.num.max(6.0,std.num.min(h.anchor,v.height()-total-8.0))
+            if h.search_bottom > 0.0 && y < h.search_bottom && y+total > h.search_bottom-54.0 &&
+                h.search_bottom+total+22.0 <= v.height() { y = h.search_bottom+12.0 }
+        }
+        // Leave the other tiles and New Tab exposed. A preview is a
+        // transient overlay and must never move targets under the pointer.
+        else if h.bottom <= s.tabs_top() { y = s.tabs_top()+2.0 }
+        else if h.bottom+total+14.0 <= v.height() { y = h.bottom+6.0 }
+        else if h.anchor >= total+14.0 { y = h.anchor-total-6.0 }
+        else { image_h = 0.0 }
+    }
     v.col("sidebarHint",ui.Box { w:.Fixed(if s.rail() { side+width+8.0 } else { side }),h:.Fill,
-        align:if s.rail() { .End } else { .Center },pad:ui.Insets { top:h.y },style:over }) { mut v =>
-        v.col("card",ui.Box { w:.Fixed(width),h:.Hug,gap:2.0,pad:ui.Insets.xy(11.0,8.0),style:card }) { mut v =>
-            v.text_box("title",h.title,.Fill,.Fixed(16.0),title)
-            if !h.detail.is_empty() { v.text_box("host",h.detail,.Fill,.Fixed(15.0),detail) }
+        align:if s.rail() { .End } else { .Center },pad:ui.Insets { top:y },style:over }) { mut v =>
+        v.col("card",ui.Box { w:.Fixed(width),h:.Hug,pad:ui.Insets.xy(1.0,1.0),style:card }) { mut v =>
+            if image_h > 0.0 {
+                v.image("preview",ui.Size { w:width-2.0,h:image_h },s.preview_picture.image)
+            }
+            v.col("caption",ui.Box { w:.Fill,h:.Hug,gap:2.0,pad:ui.Insets.xy(10.0,7.0) }) { mut v =>
+                v.text_box("title",h.title,.Fill,.Fixed(16.0),title)
+                if !h.detail.is_empty() { v.text_box("host",h.detail,.Fill,.Fixed(15.0),detail) }
+            }
         }
         v.decorative()
     }

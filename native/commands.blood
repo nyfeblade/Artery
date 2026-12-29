@@ -29,6 +29,7 @@ fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
             w.record_rewind(if was_pinned { "unpin tab" } else { "pin tab" })
             w.session.pin(id)
             w.forget_image(id)
+            w.forget_preview(id)
         }
         w.tabs_revision += 1
     }
@@ -906,7 +907,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.begin_export(if cmd == "exportPDF" { .PDF } else { .WebArchive },false)
     } else if cmd == "resetPreferences" {
         if b.apply_settings(default_settings()) {
-            if !b.temporary && !b.little_only && b.recovery == 0 { b.set_side(SidebarOptions {},true) }
+            if !b.temporary && !b.little_only && b.recovery == 0 {
+                b.set_side(SidebarOptions {},true)
+                std.hot.with_box_mut<Window,()>(b.handle) { mut w => w.clear_previews() }
+            }
             b.notify("Preferences reset to defaults")
         }
     } else if cmd == "retryAds" || cmd == "disableAds" {
@@ -993,6 +997,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             if b.active != active { b.active = active; b.resume_page() }
             b.dirty = true
         }
+    } else if cmd == "enablePinPreview" || cmd == "disablePinPreview" || cmd == "clearPinPreviews" {
+        if !b.library_ready() { return }
+        let mode = std.hot.with_box_mut<Window,Option<bool>>(b.handle) { mut w => w.change_preview(r) }
+        if mode is .Some(enabled) {
+            b.dirty = true
+            b.notify(if enabled { "Hover to preview this pin" } else if cmd == "clearPinPreviews" { "Pin previews off" } else { "Preview off for this pin" })
+        } else { b.notify("Pin preview unavailable") }
     } else if cmd == "togglePinTrips" || cmd == "enablePinTrips" || cmd == "disablePinTrips" {
         if b.temporary { return }
         let mode = std.hot.with_box_mut<Window,Option<bool>>(b.handle) { mut w => w.change_pin_trips(r) }
