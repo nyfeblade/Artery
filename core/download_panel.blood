@@ -2,6 +2,7 @@ namespace artery
 
 pub struct DownloadPanel {
     all:Downloads = Downloads {}
+    folders:DownloadFolders = DownloadFolders {}
     mode:u64 = 0
     searching:bool = false
     history:bool = false
@@ -63,6 +64,7 @@ fn Chrome.answer_downloads(mut s:Chrome,accept:bool,mut cmds:ui.Cmds<Intent>) {
 
 fn download_action(mut s:Chrome,move event:DownloadEvent,mut cmds:ui.Cmds<Intent>) {
     if !(s.palette.panel is .Downloads) { return }
+    if s.palette.transfers.folders.open { s.folder_event(event,mut cmds);return }
     let n = s.palette.files.rows.len()
     let at = s.palette.control
     let state = s.palette.transfers
@@ -97,6 +99,20 @@ fn download_action(mut s:Chrome,move event:DownloadEvent,mut cmds:ui.Cmds<Intent
             s.palette.filter_downloads(false)
             if searching { cmds.focus(downloads_id()) }
         }
+        .Folders => {
+            if !searching && state.available && !s.private_mode && !s.sign_in && state.ticket != 0 {
+                s.outbox.push(Request { name:"showDownloadFolders",id:state.ticket })
+            }
+        }
+        .SelectedFolder => {
+            if searching || !state.available || s.private_mode || s.sign_in || state.ticket == 0 || at >= n { return }
+            let row = s.palette.files.rows[at]
+            if row.status == "saved" && row.can_remember_folder && row.id != 0 {
+                let id = row.id
+                s.outbox.push(Request { name:"selectedDownloadFolder",id:state.ticket,value:"$id" })
+            }
+        }
+        .FolderPick { .. } => {}
         .History => {
             if !s.private_mode && state.available { s.palette.review_downloads(if state.history { 2 } else { 1 },mut cmds) }
         }

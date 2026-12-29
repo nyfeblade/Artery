@@ -1,0 +1,131 @@
+namespace artery
+
+test "Folder suggestions read older receipts and stay independent of collection, deletion and disabling" {
+    let text = r#"{"version":1,"enabled":false,"items":[]}"#
+    let old = std.json.decode_bytes<DownloadHistory>(std.bytes.of_str(text)) catch {
+        std.json.Bad { .. } => { assert false;return }
+    }
+    assert old.valid() && old.folders.is_empty()
+    let s = DownloadStore { log:move old }
+    let folder = DownloadFolder { site:"https://files.test:8443",path:"/Samples/Trip/Tickets" }
+    assert s.change_folder(1,folder.clone()) && s.revision == 2 && !s.log.enabled && s.log.items.is_empty()
+    assert s.destination(folder.site) == folder.path && s.destination("https://files.test").is_empty()
+    assert s.destination("https://other.files.test:8443").is_empty()
+    assert s.edit("rememberDownload",0) && s.remember(receipt(17))
+    assert s.edit("clearDownloads",0) && s.remember(receipt(18)) && s.edit("disableDownload",0)
+    let saved = std.json.encode(s.log)
+    assert !saved.contains("File 18") && saved.contains(folder.path) && !s.log.enabled && s.log.valid()
+    let recovered = std.json.decode_bytes<DownloadHistory>(std.bytes.of_str(saved)) ?? DownloadHistory {}
+    assert recovered.valid() && recovered.items.is_empty() && recovered.folders[0].site == folder.site
+    assert s.change_folder(2,DownloadFolder { site:folder.site.clone(),path:"" })
+    assert s.destination(folder.site).is_empty() && !std.json.encode(s.log).contains("Tickets")
+}
+
+test "Only canonical HTTPS origins and absolute directories can become folder preferences" {
+    for site in ["", "files.test","http://files.test","https://files.test/","https://files.test:443",
+            "https://files.test?q=report","https://docs.test/#secret","https://u:p@docs.test","https://*.test","https://x"] {
+        assert !(DownloadFolder { site:site.clone(),path:"/Sample" }.valid())
+    }
+    for path in ["","relative","/","/sample/./a","/dir/../a","/x/..","/x/.","//volume/item","/bad\\name",
+        "/a/b/","/x\0y","/x\nz","/bad//name"] {
+        assert !(DownloadFolder { site:"https://files.test",path:path.clone() }.valid())
+    }
+    let folder = DownloadFolder { site:"https://cdn.test",path:"/Sample/Downloads/資料" }
+    assert folder.valid() && !valid_download_folders([folder.clone(),folder.clone()])
+    assert download_folder_label(folder.path) == "Downloads / 資料"
+    assert download_folder_label("/Users/test/Reports") == "Reports"
+    assert download_folder_label("/Example/Private/recent/final") == "recent / final"
+    let path = "/Example/long/資料資料資料資料資料資料資料資料資料資料資料資料資料資料資料資料資料資料"
+    assert download_folder_label(path).starts_with("…") && download_folder_label(path).ends_with("資料")
+}
+
+test "Folder capacity and stale choice checks still allow changing or forgetting an existing destination" {
+    let s = DownloadStore {}
+    for i in 0..32 {
+        assert s.change_folder(i+1,DownloadFolder { site:"https://f$i.test",path:"/Sample/Reports" })
+    }
+    let next = DownloadFolder { site:"https://extra.test",path:"/Sample/Plans" }
+    assert !s.change_folder(33,next.clone())
+    let site = "https://f1.test"
+    let change = DownloadFolder { site:site.clone(),path:next.path.clone() }
+    assert !s.change_folder(32,change.clone()) && s.change_folder(33,change.clone())
+    assert !s.change_folder(34,change.clone()) && s.log.valid()
+    assert s.destination(site) == next.path
+    assert s.change_folder(34,DownloadFolder { site:site.clone(),path:"" }) && s.change_folder(35,next.clone())
+    s.blocked = true
+    assert !s.change_folder(36,DownloadFolder { site:next.site.clone(),path:"" })
+    assert s.destination(next.site).is_empty()
+}
+
+priv fn sample_folders() -> Chrome {
+    let folders = DownloadFolders { open:true,owner:31,revision:1 }
+    for i in 1..7 {
+        folders.rows.push(FolderOption { ticket:100+i,site:"https://files$i.test",label:"Reports / Trip",source:if i == 1 { 0 } else { i } })
+    }
+    Chrome { palette:Palette { panel:.Downloads,transfers:DownloadPanel { ticket:31,folders:move folders,available:true } } }
+}
+
+test "Download Folders pages at minimum size, cancels by default and sends a single opaque ticket" {
+    let s = sample_folders()
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.transfers.folders.cursor == 4
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.transfers.folders.reviewing && !s.palette.transfers.folders.accept
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && !s.palette.transfers.folders.reviewing
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.transfers.folders.accept
+    for _ in 0..2 { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+    assert s.outbox.len() == 1 && s.outbox[0].name == "applyDownloadFolder" && s.outbox[0].id == 106 && s.outbox[0].value.is_empty()
+}
+
+test "Download Folders ignores stale row actions and private windows and restores the Downloads panel on back" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let s = sample_folders()
+    for restricted in [true,false] {
+        s.private_mode = restricted
+        let results = build_search(s,Library {},false,0)
+        let found = for row in results.rows { if row.command == "downloadFolders" { break true } } else { false }
+        assert found != restricted
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.FolderPick { ticket:101 } },draw_chrome,on_intent)
+        assert s.palette.transfers.folders.reviewing != restricted
+    }
+    ui.dispatch_with(mut scene,mut s,Intent.File { event:.Answer { ticket:102,yes:true } },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.transfers.folders.reviewing
+    for _ in 0..2 { ui.dispatch_with(mut scene,mut s,Intent.File { event:.Close },draw_chrome,on_intent) }
+    assert !s.palette.transfers.folders.open && s.palette.panel is .Downloads
+    ui.dispatch_with(mut scene,mut s,Intent.File { event:.Folders },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "showDownloadFolders" && s.outbox[0].id == 31
+}
+
+test "Download Folders opens from command search and needs explicit review before forgetting" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let s = Chrome {}
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"download folders" },draw_chrome,on_intent)
+    assert s.palette.row(0).command == "downloadFolders"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() > 0 && s.outbox[s.outbox.len()-1].name == "downloadFolders"
+    s = sample_folders()
+    s.palette.transfers.folders.direct = true
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    ui.dispatch_with(mut scene,mut s,Intent.File { event:.FolderPick { ticket:101 } },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.transfers.folders.reviewing
+    ui.dispatch_with(mut scene,mut s,Intent.File { event:.Answer { ticket:101,yes:true } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].id == 101 && s.outbox[0].value.is_empty()
+}

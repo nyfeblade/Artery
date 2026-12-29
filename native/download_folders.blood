@@ -1,0 +1,136 @@
+namespace artery
+
+// The final WKDownload response decides the site. A page can redirect
+// its download to a different server. Never infer HTTPS from a filename,
+// a tab's current address, or a host-only history record.
+fn download_site(obj:Cocoa) -> str needs { Apple } {
+    let .Some(response) = Apple.attached(obj,Apple.selector(c"arteryResponse")) else { return "" }
+    let .Some(url) = Apple.url(response) else { return "" }
+    let origin = grant_origin(url)
+    if origin.is_empty() || profile_origin(origin) != origin { return "" }
+    move origin
+}
+
+// The Save sheet receives a directory URL, never a full destination.
+// No security-scoped bookmark, implicit write or disk probe is involved.
+fn NativeWindow.suggest_folder(b:NativeWindow,choice:FileChoice) needs { Apple } {
+    if choice.upload || choice.completed != 0 || choice.number != 0 || !b.downloads_available() { return }
+    let site = download_site(choice.target)
+    if site.is_empty() { return }
+    let path = std.hot.with_box<Window,str>(b.handle) { w => w.downloads.destination(site) }
+    if !download_directory(path) { return }
+    let name = apple_string(path)
+    defer Apple.release(name)
+    let url = Apple.package_url(Apple.url_class(),name,true)
+    Apple.attach(choice.target,Apple.selector(c"arterySuggestedFolder"),url,1)
+}
+
+fn FileChoice.initial_folder(choice:FileChoice) -> Option<Cocoa> needs { Apple } {
+    if choice.upload { return .None }
+    if Apple.attached(choice.target,Apple.selector(c"arteryConflictFolder")) is .Some(url) { return .Some(url) }
+    if choice.completed != 0 || choice.number != 0 { return .None }
+    Apple.attached(choice.target,Apple.selector(c"arterySuggestedFolder"))
+}
+
+priv fn Transfer.saved_folder(file:Transfer) -> str needs { Apple } {
+    if file.id == 0 || file.status != "saved" || file.site.is_empty() { return "" }
+    let .Some(url) = file.url else { return "" }
+    let .Some(directory) = Apple.containing_folder(url) else { return "" }
+    file_path(directory)
+}
+
+priv fn NativeWindow.folder_choices(b:NativeWindow,direct:bool,notice:str,source:u64) -> DownloadFolders needs { Apple } {
+    let result = DownloadFolders { open:true,direct,owner:b.files.ticket,notice:notice.clone() }
+    let saved = std.hot.with_box<Window,Vec<DownloadFolder>>(b.handle) { w => w.downloads.log.folders.clone() }
+    result.revision = std.hot.with_box<Window,u64>(b.handle) { w => w.downloads.folder_revision }
+    result.full = saved.len() >= 32
+    let preferred = ""
+    if source != 0 {
+        for file in b.files.items {
+            if file.id != source { continue }
+            let path = file.saved_folder()
+            let site = file.site
+            if !path.is_empty() { preferred = "$site$path" }
+            break
+        }
+        if preferred.is_empty() { result.notice = "That download is no longer available." }
+    }
+    let seen = Set.new<str>()
+    for folder in saved {
+        let site = folder.site
+        let path = folder.path
+        if preferred == "$site$path" {
+            result.cursor = result.rows.len()
+            result.notice = "Already remembered for this site."
+        }
+        let _ = seen.insert("$site$path")
+        result.rows.push(FolderOption { ticket:std.sync.next_unique_id(),site:site.clone(),label:download_folder_label(path) })
+    }
+    let i = b.files.items.len()
+    while i > 0 {
+        i -= 1
+        let file = b.files.items[i]
+        let path = file.saved_folder()
+        if !download_directory(path) { continue }
+        let site = file.site
+        let selected = preferred == "$site$path"
+        if selected && file.id != source { continue }
+        if !seen.insert("$site$path") { continue }
+        let previous = for row in saved {
+            if row.site == site { break download_folder_label(row.path) }
+        } else { "" }
+        if selected {
+            result.cursor = result.rows.len()
+            if result.full && previous.is_empty() { result.notice = "Forget a folder first. You have 32." }
+            else { result.reviewing = true }
+        }
+        result.rows.push(FolderOption { ticket:std.sync.next_unique_id(),source:file.id,filename:file.label.clone(),
+            site:site.clone(),label:download_folder_label(path),previous:move previous })
+    }
+    move result
+}
+
+fn NativeWindow.show_folders(mut b:NativeWindow,direct:bool,notice:str,source:u64) needs { Apple } {
+    if !b.files.visible || !b.covered || b.files.closing || b.files.ticket == 0 || !b.downloads_available() { return }
+    let options = b.folder_choices(direct,notice,source)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let p = d.state.palette
+        if !(p.panel is .Downloads) || p.transfers.confirm != 0 || p.transfers.searching ||
+            d.state.private_mode || d.state.sign_in || d.state.recovery != 0 { return }
+        d.state.palette.transfers.available = true
+        d.state.palette.transfers.folders = move options
+        d.scene.invalidate()
+    }
+    b.dirty = true
+}
+
+// Resolve the approved option again after polling. A different profile,
+// closed panel, cleared transfer or changed rule must never be retargeted.
+fn NativeWindow.apply_folder(mut b:NativeWindow,ticket:u64) needs { Apple } {
+    if ticket == 0 || !b.files.visible || !b.covered || b.files.closing || !b.downloads_available() { return }
+    let p = std.hot.with_box<Desktop,DownloadFolders>(b.slot) { d =>
+        if d.state.palette.panel is .Downloads && !d.state.private_mode && !d.state.sign_in && d.state.recovery == 0 {
+            d.state.palette.transfers.folders.clone()
+        } else { DownloadFolders {} }
+    }
+    if !p.open || p.owner != b.files.ticket || !p.reviewing || p.pending != ticket || p.cursor >= p.rows.len() { return }
+    let row = p.rows[p.cursor]
+    if row.ticket != ticket || p.limited(row) { return }
+    let path = ""
+    if row.source != 0 {
+        for item in b.files.items {
+            if item.id == row.source && item.site == row.site { path = item.saved_folder();break }
+        }
+        if path.is_empty() || download_folder_label(path) != row.label {
+            b.show_folders(p.direct,"That download is no longer available.",0)
+            return
+        }
+    }
+    let change = DownloadFolder { site:row.site.clone(),path:move path }
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        w.downloads.change_folder(p.revision,move change)
+    }
+    let notice = if !changed { "Folders changed. Choose again." } else if row.source == 0 { "Folder forgotten" }
+        else { "Folder remembered" }
+    b.show_folders(p.direct,notice,0)
+}

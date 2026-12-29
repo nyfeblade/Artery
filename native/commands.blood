@@ -677,7 +677,16 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.review_site(r.id,cmd)
         return
     }
-    if cmd == "downloads" || cmd == "searchDownloads" {
+    if cmd == "applyDownloadFolder" { b.apply_folder(r.id);return }
+    if cmd == "showDownloadFolders" || cmd == "selectedDownloadFolder" {
+        if r.id == b.files.ticket {
+            let source = if cmd == "selectedDownloadFolder" { std.num.parse_u64(r.value) ?? 0 } else { 0 }
+            b.show_folders(false,"",source)
+        }
+        return
+    }
+    if cmd == "downloads" || cmd == "searchDownloads" || cmd == "downloadFolders" {
+        if cmd == "downloadFolders" && !b.downloads_available() { b.notify("Download folders unavailable");return }
         b.overlay(true)
         show_palette(b.slot,b.handle,7)
         if cmd == "searchDownloads" {
@@ -687,6 +696,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
         b.files.ticket = std.sync.next_unique_id()
         b.files.visible = true
+        if cmd == "downloadFolders" { b.show_folders(true,"",0) }
         b.files.changed = true
         b.dirty = true
         return

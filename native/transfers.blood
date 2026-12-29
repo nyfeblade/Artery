@@ -14,6 +14,7 @@ pub struct Transfer {
     status:str = "saving"
     detail:str = ""
     host:str = ""
+    site:str = ""
     date:str = ""
     source:LiveDocument = LiveDocument {}
     retry:str = ""
@@ -330,10 +331,12 @@ pub fn NativeWindow.project_files(mut b:NativeWindow) needs { Apple } {
     b.files.changed = false
     b.files.sampled = Apple.clock(8)
     let list = Downloads {}
+    let available = b.downloads_available()
     let i = b.files.items.len()
     while i > 0 {
         i -= 1
         let row = b.files.items[i].row()
+        row.can_remember_folder = available && row.status == "saved" && !b.files.items[i].site.is_empty() && b.files.items[i].url.is_some()
         row.can_shelve = b.allows_shelf() && row.status == "saved" && b.files.items[i].url.is_some()
         if b.can_retry(b.files.items[i]) {
             row.status = "retry"
@@ -342,7 +345,6 @@ pub fn NativeWindow.project_files(mut b:NativeWindow) needs { Apple } {
         list.rows.push(move row)
     }
     b.project_history(mut list)
-    let available = b.downloads_available()
     let enabled = available && (std.hot.with_box<Window,bool>(b.handle) { w => w.downloads.log.enabled })
     let d = std.hot.box_take<Desktop>(b.slot)
     if d.state.palette.panel is .Downloads {

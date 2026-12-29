@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.152.0 · Build 137 · Apple Silicon · macOS 15+**
+**0.153.0 · Build 138 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -129,6 +129,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
 - **File Shelf** — In ⌘K choose Show File Shelf for up to 12 files per regular window. It floats on New Tab and collects downloads and saves. Clearing it keeps files on disk.
 - **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
+- **Download Folders** — Press ⇧Return on a recent HTTPS download to reuse its folder. Review, change or forget suggestions in ⌘K. You approve each save.
 - **Search Downloads** — Use ⌘K → Search Downloads or press Space in Downloads. Filter by file or site. Switch among All, Active, Saved and Needs attention with ⌥← and ⌥→.
 - **Download history** — Turn on Remember downloads to keep 200 file paths per regular profile. Private windows and paused history skip recording. Removing entries keeps the files.
 - **Retry downloads** — Retry an eligible interrupted or cancelled HTTPS download from the original page. Choose a destination again. This starts over. Incomplete transfers do not survive a restart.
@@ -170,4 +171,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.152/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.153/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

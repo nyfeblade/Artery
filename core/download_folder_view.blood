@@ -1,0 +1,113 @@
+namespace artery
+
+priv fn folder_intent(event:DownloadEvent) -> Intent { .File { event } }
+
+fn draw_download_folders(mut v:ui.View<Intent>,p:DownloadFolders,t:Look,card:ui.StyleId) {
+    let title = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
+    let normal = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,1) })
+    let sub = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(12.0,0) })
+    let n = p.rows.len()
+    let first = p.cursor/4*4
+    let review = p.reviewing && p.cursor < n
+    let h = if review {
+        let row = p.rows[p.cursor]
+        let lines = (row.site.len()+39)/40
+        254.0f32+15.0*lines.to_f32()+if row.previous.is_empty() { 0.0 } else { 20.0 }
+    } else { 137.0f32+61.0*std.num.min(4u64,std.num.max(2u64,n)).to_f32() }
+    v.key(.Left,ui.Mods {},folder_intent(.Move { next:false,page:true }))
+    v.key(.Right,ui.Mods {},folder_intent(.Move { next:true,page:true }))
+    v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
+        v.col("panel",ui.Box { w:.Fixed(590.0),h:.Fixed(h),pad:ui.Insets.all(22.0),gap:13.0,style:card }) { mut v =>
+            v.describe_pane_title("Download Folders")
+            v.row("heading",ui.Box { h:.Fixed(30.0),gap:9.0,align:.Center }) { mut v =>
+                if review || !p.direct { panel_icon(mut v,t,"back","chevron.left","Back",folder_intent(.Close)) }
+                v.text("title","Download Folders",title)
+                v.spacer("push",.Fill,.Fixed(1.0))
+                if n > 4 && !review {
+                    let start = first+1
+                    let end = std.num.min(first+4,n)
+                    v.text("count","$start–$end of $n",sub)
+                    panel_icon(mut v,t,"prev","chevron.left","Previous folders",folder_intent(.Move { next:false,page:true }))
+                    panel_icon(mut v,t,"next","chevron.right","Next folders",folder_intent(.Move { next:true,page:true }))
+                }
+                if p.direct && !review { panel_icon(mut v,t,"close","xmark","Close",folder_intent(.Close)) }
+            }
+            if review {
+                let item = p.rows[p.cursor]
+                let remove = item.source == 0
+                let text = if remove { "Forget this folder?" } else if item.previous.is_empty() { "Use this folder for future downloads?" }
+                    else { "Change the suggested folder?" }
+                v.text("question",text,normal)
+                let surface = v.style(ui.Style { radius:12.0,bg:.Some(t.tone(0.052)) })
+                v.row("choice",ui.Box { h:.Fill,gap:13.0,align:.Center,pad:ui.Insets.xy(15.0,5.0),style:surface }) { mut v =>
+                    v.system_symbol("icon","folder",26.0,21.0,1,.Color(t.tone(0.78)))
+                    v.col("address",ui.Box { w:.Fill,h:.Fill,gap:4.0,justify:.Center }) { mut v =>
+                        v.text_box("folder",item.label,.Fill,.Fixed(21.0),normal)
+                        v.col("origin",ui.Box { w:.Fill,h:.Hug }) { mut v =>
+                            for i in 0..((item.site.len()+39)/40) {
+                                let end = std.num.min(item.site.len(),i*40+40)
+                                v.row_ix(i+1,ui.Box { h:.Fixed(15.0) }) { mut v =>
+                                    v.text("site",item.site[i*40..end],sub)
+                                }
+                            }
+                        }
+                        if !remove {
+                            let file = item.filename
+                            v.text_box("source","From  $file",.Fill,.Fixed(17.0),sub)
+                        }
+                        if !item.previous.is_empty() {
+                            let before = item.previous
+                            v.text_box("old","Currently  $before",.Fill,.Fixed(17.0),sub)
+                        }
+                    }
+                }
+                v.text("note",if remove { "This removes the suggestion. Your files stay where they are." }
+                    else { "Saved in this profile. You’ll still approve each file in the Save dialog." },sub)
+                v.row("buttons",ui.Box { h:.Fixed(30.0),align:.Center,gap:8.0 }) { mut v =>
+                    v.spacer("push",.Fill,.Fixed(1.0))
+                    overview_button(mut v,t,"cancel","Cancel","Cancel",!p.accept,folder_intent(.Answer { yes:false,ticket:item.ticket }))
+                    overview_button(mut v,t,"yes",item.action(),item.action(),p.accept,folder_intent(.Answer { yes:true,ticket:item.ticket }))
+                }
+                return
+            }
+            v.col("list",ui.Box { h:.Fill,gap:3.0,justify:if n == 0 { .Center } else { .Start } }) { mut v =>
+                if n == 0 {
+                    v.col("empty",ui.Box { gap:7.0,align:.Center }) { mut v =>
+                        v.system_symbol("icon","folder",32.0,25.0,1,.Color(t.tone(0.6)))
+                        v.text("title","Save a file from a secure site first",normal)
+                        v.text("hint","Recent folders from this window will appear here.",sub)
+                    }
+                }
+                for i in first..std.num.min(n,first+4) {
+                    let item = p.rows[i]
+                    let active = p.cursor == i
+                    let saved = item.source == 0
+                    let host = item.site[8..item.site.len()]
+                    let place = item.label
+                    let file = item.filename
+                    let note = if saved { "Remembered  ·  $place" } else { "$place  ·  $file" }
+                    let fill = v.style(ui.Style { radius:10.0,bg:if active { .Some(t.tone(0.07)) } else { .None },hover_bg:.Some(t.tone(0.05)) })
+                    v.row_ix(item.ticket,ui.Box { h:.Fixed(58.0),gap:12.0,pad:ui.Insets.xy(12.0,0.0),align:.Center,style:fill }) { mut v =>
+                        v.system_symbol("folder",if saved { "folder.fill" } else { "folder" },21.0,17.0,1,
+                            .Color(if active && saved { blood_red(1.0) } else { t.tone(0.74) }))
+                        v.col("body",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
+                            v.text_box("site",host,.Fill,.Fixed(20.0),normal)
+                            v.text_box("detail",note,.Fill,.Fixed(17.0),sub)
+                        }
+                        v.text("action",item.action(),sub)
+                        v.system_symbol("arrow","chevron.right",12.0,11.0,1,.Color(t.tone(0.63)))
+                    }
+                    v.on_click(folder_intent(.FolderPick { ticket:item.ticket }))
+                    let action = item.action()
+                    v.describe_click_label("$action $place for $host")
+                    if active { v.describe_live_polite() }
+                }
+            }
+            v.row("footer",ui.Box { h:.Fixed(25.0),align:.Center,gap:8.0 }) { mut v =>
+                let hint = if !p.notice.is_empty() { p.notice } else { "Choose where the Save dialog starts for each site." }
+                v.text_box("hint",hint,.Fill,.Fixed(18.0),sub)
+                if n > 0 { v.text("enter","↵  Review",sub) }
+            }
+        }
+    }
+}

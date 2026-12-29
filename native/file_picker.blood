@@ -87,7 +87,7 @@ fn FileChoice.present(mut choice:FileChoice,window:Cocoa,origin:str) needs { App
         Apple.choose_files(picker,!choice.folders)
         if choice.folders { "Share a folder and its contents with $origin" } else { "Choose files to share with $origin" }
     } else {
-        if Apple.attached(choice.target,Apple.selector(c"arteryConflictFolder")) is .Some(folder) {
+        if choice.initial_folder() is .Some(folder) {
             Apple.set_folder(picker,folder)
         }
         let name = apple_string(choice.proposal())
@@ -203,7 +203,7 @@ fn NativeWindow.finish_choice(mut b:NativeWindow,selection:Option<Cocoa>) needs 
     if !file_path(value).is_empty() && file_present(value) && b.choose_another_name(choice,value,label) { return }
     b.files.serial += 1
     let file = Transfer { id:b.files.serial,label:move label,host:visit_host(file_origin(obj)),
-        record:b.keeps_downloads(),retry:b.capture_retry(obj) }
+        site:if b.temporary { "" } else { download_site(obj) },record:b.keeps_downloads(),retry:b.capture_retry(obj) }
     if !file.retry.is_empty() && b.index(b.active) is .Some(i) { file.source = b.pages[i].live_document() }
     file.prepare(obj,value)
     if file.target.is_none() {
@@ -253,6 +253,7 @@ pub fn NativeWindow.poll_files(mut b:NativeWindow) needs { Apple,FileReply,objc.
             b.notify("File request blocked")
             continue
         }
+        b.suggest_folder(choice)
         choice.target = Apple.retain(obj)
         Apple.pop(inbox,i)
         set_associated_number(b.window,Apple.selector(c"arteryChoiceTicket"),choice.ticket)

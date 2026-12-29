@@ -2877,6 +2877,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_products(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
+            check_download_folders(profiles)
             check_download_library(app,loop_ref,local,profiles)
             check_engines_and_settings(app,loop_ref,local,profiles)
             let pixels = check_pin_icons(app,loop_ref,local,profiles)
@@ -4737,4 +4738,164 @@ priv fn check_products(app:Cocoa,loop_ref:Cocoa,base:str)
     }
     std.sys.Stdio.eprintln("PASS Compare Products read local JSON-LD and Open Graph in regular and private windows and skipped ambiguous products and forms")
     std.sys.Stdio.eprintln("PASS Product Reviews prepared only the confirmed product terms, rejected reused and stale tickets and retired late replies without contacting a provider")
+}
+
+// Substitute the final response URL and user-selected file URL. No picker,
+// network connection, security-scoped grant or user folder is involved.
+priv fn test_download_response(address:str) -> Cocoa needs { Apple } {
+    let obj = Apple.make(Apple.array())
+    if page_request(address) is .Some(request) {
+        Apple.attach(obj,Apple.selector(c"arteryResponse"),request,1)
+    }
+    obj
+}
+
+priv fn saved_sample(id:u64,site:str,folder:str) -> Transfer needs { Apple } {
+    let path = apple_string("$folder/Receipt $id.pdf")
+    defer Apple.release(path)
+    let url = Apple.file_url(Apple.url_class(),path)
+    Transfer { id,label:"Receipt $id.pdf",url:.Some(Apple.retain(url)),host:visit_host(site),site:site.clone(),status:"saved" }
+}
+
+priv fn review_folder(b:NativeWindow,source:u64) -> Request {
+    std.hot.with_box_mut<Desktop,Request>(b.slot) { mut d =>
+        let p = d.state.palette.transfers.folders
+        assert p.open && !p.reviewing && p.pending == 0
+        let ticket = for row in p.rows { if row.source == source { break row.ticket } } else { 0u64 }
+        assert ticket != 0
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.File { event:.FolderPick { ticket } },draw_chrome,on_intent)
+        assert d.state.palette.transfers.folders.reviewing && d.state.outbox.is_empty()
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.File { event:.Answer { yes:true,ticket } },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].id == ticket && d.state.outbox[0].value.is_empty()
+        let result = d.state.outbox[0].clone()
+        d.state.outbox.clear()
+        move result
+    }
+}
+
+priv fn check_download_folders(root:str) needs { Apple,Archive,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let dir = "$root/folder-settings"
+    let first = "$dir/Invoices"
+    let second = "$dir/Reports"
+    let w = restore([])
+    let p = open_profile(dir,mut w)
+    assert p.fd >= 0 && !w.downloads.log.enabled
+    let address = "https://downloads.example:8443/file?ticket=transient#notes"
+    let obj = test_download_response(address)
+    defer Apple.release(obj)
+    let site = download_site(obj)
+    assert site == "https://downloads.example:8443"
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.session_folder = dir.clone()
+    download_test_panel(mut b)
+    let first_choice = FileChoice { target:obj,ticket:32 }
+    b.suggest_folder(first_choice)
+    assert first_choice.initial_folder().is_none()
+    b.files.items.push(saved_sample(1,site,first))
+    b.files.items.push(saved_sample(2,site,first))
+    let failed = saved_sample(3,site,second)
+    failed.status = "failed"
+    b.files.items.push(move failed)
+    b.act(Request { name:"downloadFolders" })
+    b.project_files()
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let panel = d.state.palette.transfers.folders
+        panel.direct && panel.rows.len() == 1 && panel.rows[0].source == 2 && !panel.rows[0].label.contains(root)
+    }
+    b.act(Request { name:"downloads" })
+    b.project_files()
+    let shortcut = std.hot.with_box_mut<Desktop,Request>(b.slot) { mut d =>
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.File { event:.Select { id:1 } },draw_chrome,on_intent)
+        d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].value == "1"
+        let result = d.state.outbox[0].clone()
+        d.state.outbox.clear()
+        move result
+    }
+    b.act(shortcut)
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let f = d.state.palette.transfers.folders
+        f.reviewing && f.rows.len() == 1 && f.rows[0].source == 1 && !f.accept
+    }
+    b.act(Request { name:"downloadFolders" })
+    let save = review_folder(b,2)
+    b.act(save)
+    b.act(save)
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.downloads.destination(site) == first && model.downloads.log.folders.len() == 1 &&
+            model.downloads.log.items.is_empty() && !model.downloads.log.enabled && model.downloads.folder_revision == 2
+    }
+    b.suggest_folder(first_choice)
+    let .Some(preferred) = first_choice.initial_folder() else { assert false;return }
+    assert file_path(preferred) == first
+    b.files.items.push(saved_sample(4,site,second))
+    b.act(Request { name:"downloadFolders" })
+    let change = review_folder(b,4)
+    b.file_command("forgetDownload",4)
+    b.act(change)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.downloads.destination(site) == first }
+    b.files.items.push(saved_sample(5,site,second))
+    b.act(Request { name:"downloadFolders" })
+    let cancelled = review_folder(b,5)
+    b.act(Request { name:"downloads" })
+    b.act(cancelled)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.downloads.destination(site) == first }
+    b.act(Request { name:"showDownloadFolders",id:b.files.ticket })
+    let replacement = review_folder(b,5)
+    b.act(replacement)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.downloads.destination(site) == second }
+    b.file_command("clearDownloads",0)
+    assert b.files.items.is_empty()
+    finish_sessions(mut p,mut b)
+    assert p.downloads.primary_written && p.downloads.primary.data == p.downloads.mirror.data
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS Download Folders deduplicated saved choices, verified Shift-Return selection, rejected stale confirmations and persisted a replacement without history")
+    let loaded = restore([])
+    let q = open_profile(dir,mut loaded)
+    let log = std.json.encode(loaded.downloads.log)
+    assert !log.contains("transient") && !log.contains("Receipt") && !log.contains("Invoices") && log.contains("Reports")
+    let host = detached_model(std.hot.box_new(move loaded),false)
+    host.session_folder = dir.clone()
+    download_test_panel(mut host)
+    for link in ["http://downloads.example:8443/file","https://downloads.example/file",
+        "https://sub.downloads.example:8443/file","https://downloads.example:8444/file"] {
+        let other = test_download_response(link)
+        let choice = FileChoice { target:other,ticket:54 }
+        host.suggest_folder(choice)
+        assert choice.initial_folder().is_none()
+        Apple.release(other)
+    }
+    let fresh = test_download_response("https://downloads.example:8443/next")
+    defer Apple.release(fresh)
+    let next = FileChoice { target:fresh,ticket:45 }
+    host.temporary = true
+    host.suggest_folder(next)
+    assert next.initial_folder().is_none()
+    host.temporary = false
+    next.upload = true
+    host.suggest_folder(next)
+    assert next.initial_folder().is_none()
+    next.upload = false
+    host.suggest_folder(next)
+    let .Some(suggested) = next.initial_folder() else { assert false;return }
+    assert file_path(suggested) == second
+    next.number = 2
+    assert next.initial_folder().is_none()
+    Apple.attach(fresh,Apple.selector(c"arteryConflictFolder"),preferred,1)
+    let .Some(conflict) = next.initial_folder() else { assert false;return }
+    assert file_path(conflict) == first && next.proposal() == "Download 2"
+    std.sys.Stdio.eprintln("PASS Restored the exact HTTPS Save suggestion and let numbered retries override it, excluding private, upload, HTTP, subdomain and port mismatches")
+    host.act(Request { name:"downloadFolders" })
+    let forget = review_folder(host,0)
+    host.act(forget)
+    finish_sessions(mut q,mut host)
+    close_model(move host)
+    let after = restore([])
+    let r = open_profile(dir,mut after)
+    assert after.downloads.log.folders.is_empty() && after.downloads.log.items.is_empty() && !after.downloads.log.enabled
+    let last = detached_model(std.hot.box_new(move after),false)
+    finish_sessions(mut r,mut last)
+    close_model(move last)
+    std.sys.Stdio.eprintln("PASS Forgetting the last download folder survived restart without any file write to either suggested directory")
 }

@@ -1,0 +1,159 @@
+namespace artery
+
+// A remembered directory is only a starting point for a future Save
+// sheet. It is never a grant to create files or enumerate the folder.
+@derive(std.Json)
+pub struct DownloadFolder {
+    site:str
+    path:str
+}
+
+fn download_directory(path:str) -> bool {
+    if !reading_text(path,4096) || !path.starts_with("/") || path.ends_with("/") ||
+        path.contains("\\") || path.contains("//") { return false }
+    for segment in path.split("/") {
+        if segment == "." || segment == ".." { return false }
+    }
+    true
+}
+
+fn DownloadFolder.valid(folder:DownloadFolder) -> bool {
+    !folder.site.is_empty() && rule_site(folder.site) == folder.site && download_directory(folder.path)
+}
+
+fn valid_download_folders(folders:Vec<DownloadFolder>) -> bool {
+    if folders.len() > 32 { return false }
+    let seen = Set.new<str>()
+    for folder in folders {
+        if !folder.valid() || !seen.insert(folder.site.clone()) { return false }
+    }
+    true
+}
+
+fn DownloadStore.destination(store:DownloadStore,site:str) -> str {
+    if !store.blocked && !site.is_empty() {
+        for folder in store.log.folders {
+            if folder.site == site { return folder.path.clone() }
+        }
+    }
+    ""
+}
+
+fn DownloadStore.change_folder(mut store:DownloadStore,revision:u64,move folder:DownloadFolder) -> bool {
+    if store.blocked || revision == 0 || revision != store.folder_revision ||
+        folder.site.is_empty() || rule_site(folder.site) != folder.site { return false }
+    let remove = folder.path.is_empty()
+    if !remove && !folder.valid() { return false }
+    let n = store.log.folders.len()
+    let index = for i in 0..n { if store.log.folders[i].site == folder.site { break i } } else { n }
+    if index == n {
+        if remove || n >= 32 { return false }
+        store.log.folders.push(move folder)
+    } else if remove {
+        let _ = store.log.folders.try_remove(index)
+    } else {
+        if store.log.folders[index].path == folder.path { return false }
+        store.log.folders[index] = move folder
+    }
+    store.folder_revision += 1
+    store.revision += 1
+    true
+}
+
+// The panel sees a short label. Full paths stay with the profile and
+// native transfer. A command carries only a single-use option ID.
+fn download_folder_label(path:str) -> str {
+    if !download_directory(path) { return "" }
+    let parts = path.split("/")
+    let last = parts.len()-1
+    let leaf = parts[last]
+    let label = if last > 2 && parts[last-2] != "Users" {
+        let parent = parts[last-1]
+        "$parent / $leaf"
+    } else { leaf.clone() }
+    if label.len() <= 58 { return move label }
+    let start = label.floor_char_boundary(label.len()-54)
+    let suffix = label[start..label.len()]
+    "…$suffix"
+}
+
+pub struct FolderOption {
+    ticket:u64
+    site:str
+    label:str
+    source:u64 = 0
+    filename:str = ""
+    previous:str = ""
+}
+
+pub struct DownloadFolders {
+    open:bool = false
+    direct:bool = false
+    owner:u64 = 0
+    revision:u64 = 0
+    rows:Vec<FolderOption> = []
+    cursor:u64 = 0
+    reviewing:bool = false
+    accept:bool = false
+    pending:u64 = 0
+    full:bool = false
+    notice:str = ""
+}
+
+fn FolderOption.action(row:FolderOption) -> str {
+    if row.source == 0 { "Forget" } else if row.previous.is_empty() { "Use folder" } else { "Change" }
+}
+
+fn DownloadFolders.limited(p:DownloadFolders,row:FolderOption) -> bool {
+    p.full && row.source != 0 && row.previous.is_empty()
+}
+
+fn Chrome.folder_event(mut s:Chrome,event:DownloadEvent,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.transfers.folders
+    if !p.open || s.private_mode || s.sign_in || !s.palette.transfers.available || p.pending != 0 { return }
+    let n = p.rows.len()
+    let at = p.cursor
+    let current = if at < n { p.rows[at].ticket } else { 0u64 }
+    if event is .Close || event is .Done {
+        if p.reviewing {
+            s.palette.transfers.folders.reviewing = false
+            s.palette.transfers.folders.accept = false
+        } else if p.direct { palette_dismiss(mut s,mut cmds) }
+        else { s.palette.transfers.folders = DownloadFolders {} }
+        return
+    }
+    if n == 0 || current == 0 { return }
+    if event is .Move { next,page } {
+        if p.reviewing { s.palette.transfers.folders.accept = !p.accept }
+        else if page {
+            let count = (n+3)/4
+            s.palette.transfers.folders.cursor = ((at/4+if next { 1 } else { count-1 })%count)*4
+        } else {
+            s.palette.transfers.folders.cursor = (at+if next { 1 } else { n-1 })%n
+        }
+        return
+    }
+    let enter = event is .Run { id:0,remove:false }
+    if !p.reviewing {
+        let i = if event is .FolderPick { ticket } {
+            for index in 0..n { if p.rows[index].ticket == ticket { break index } } else { return }
+        } else if enter { at } else { return }
+        if p.limited(p.rows[i]) {
+            s.palette.transfers.folders.notice = "Forget a folder first. You have 32."
+            return
+        }
+        s.palette.transfers.folders.notice = ""
+        s.palette.transfers.folders.cursor = i
+        s.palette.transfers.folders.reviewing = true
+        s.palette.transfers.folders.accept = false
+        return
+    }
+    let yes = if event is .Answer { yes,ticket } {
+        if ticket != current { return }
+        yes
+    } else if enter { p.accept } else { return }
+    if yes {
+        s.palette.transfers.folders.pending = current
+        s.outbox.push(Request { name:"applyDownloadFolder",id:current })
+    } else { s.palette.transfers.folders.reviewing = false }
+}

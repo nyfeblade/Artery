@@ -65,6 +65,7 @@ pub struct DownloadRow {
     detail: str = ""
     percent: u64 = 101
     can_shelve:bool = false
+    can_remember_folder:bool = false
 }
 
 @derive(std.Json)
@@ -108,6 +109,9 @@ pub enum DownloadEvent {
     Search
     Filter { mode:u64 }
     History
+    Folders
+    SelectedFolder
+    FolderPick { ticket:u64 }
     Answer { yes:bool,ticket:u64 }
     Clear
     Close
@@ -259,6 +263,11 @@ priv fn download_head(mut v:ui.View<Intent>,p:Palette,t:Look,first:u64,end:u64) 
             v.system_symbol("arrow","arrow.down.circle.fill",24.0,20.0,1,.Color(blood_red(1.0)))
             v.text("title","Downloads",heading)
             v.spacer("space",.Fill,.Fixed(1.0))
+            if p.transfers.available {
+                v.text("folders","Folders",detail)
+                v.on_click(file_action(.Folders))
+                v.describe_click_label("Download Folders")
+            }
             v.system_symbol("search","magnifyingglass",26.0,15.0,1,.Color(t.tone(0.85)))
             v.on_click(file_action(.Search))
             v.describe_click_label("Search downloads")
@@ -296,18 +305,25 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.decorative()
         v.key(.Escape,ui.Mods {},file_action(.Close))
         v.key(.Enter,ui.Mods {},file_action(.Run {}))
-        v.key(.Enter,ui.Mods { cmd:true },file_action(.Shelve {}))
-        v.key(.Left,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+3)%4 }))
-        v.key(.Right,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+1)%4 }))
-        v.key(.Enter,ui.Mods { opt:true },file_action(.History))
-        if !p.transfers.searching && !confirm {
-            v.key(.Space,ui.Mods {},file_action(.Search))
-            v.key(.Backspace,ui.Mods {},file_action(.Run { remove:true }))
-        }
         v.key(.Down,ui.Mods {},file_action(.Move { next:true }))
         v.key(.Up,ui.Mods {},file_action(.Move { next:false }))
         v.key(.Tab,ui.Mods {},file_action(.Move { next:true }))
         v.key(.Tab,ui.Mods { shift:true },file_action(.Move { next:false }))
+        if p.transfers.folders.open {
+            draw_download_folders(mut v,p.transfers.folders,t,card)
+            return
+        }
+        v.key(.Enter,ui.Mods { cmd:true },file_action(.Shelve {}))
+        v.key(.Left,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+3)%4 }))
+        v.key(.Right,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+1)%4 }))
+        v.key(.Enter,ui.Mods { opt:true },file_action(.History))
+        if p.transfers.available && !p.transfers.searching && !confirm {
+            v.key(.Enter,ui.Mods { shift:true },file_action(.SelectedFolder))
+        }
+        if !p.transfers.searching && !confirm {
+            v.key(.Space,ui.Mods {},file_action(.Search))
+            v.key(.Backspace,ui.Mods {},file_action(.Run { remove:true }))
+        }
         if !p.transfers.searching || confirm {
             v.key(.Left,ui.Mods {},file_action(.Move { next:false,page:true }))
             v.key(.Right,ui.Mods {},file_action(.Move { next:true,page:true }))
@@ -347,6 +363,9 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if status == "retry" { v.text("hint","↵  Retry",detail) }
                         else if status == "saving" { v.text("hint","⌫  Cancel",detail) }
                         else if status == "rename" { v.text("hint","⌫  Discard     ↵  Save As…",detail) }
+                        else if status == "saved" && p.files.rows[selected].can_remember_folder {
+                            v.text("hint","⇧↵  Folder    ↵  Show in Finder",detail)
+                        }
                         else if status == "saved" && p.files.rows[selected].can_shelve { v.text("hint","⌘↵  Add to Shelf     ↵  Show in Finder",detail) }
                         else if status == "saved" { v.text("hint","Space  Search     ↵  Show in Finder",detail) }
                         else if status != "stopping" { v.text("hint","⌫  Remove",detail) }

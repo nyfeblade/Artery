@@ -1,4 +1,4 @@
-# Artery Blood 0.152.0 for macOS
+# Artery Blood 0.153.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -875,6 +875,16 @@ Open **Downloads** with **⌥⌘L**, Browse, Settings → Library, ⌘K or the a
 If another file takes your chosen name during a download, select the **Name in use** row and press **Return** or click **Save As…**. Choose a new name on the same disk. The completed file is ready to save without another request. Cancelling this sheet or using **Clear finished** keeps the copy available. **Delete** discards the unsaved copy and leaves the existing file untouched.
 
 Each window keeps eight active transfers and the most recent 32 finished downloads in memory. Files waiting for a name count toward the active limit. Closing a window or quitting asks before stopping transfers or discarding unsaved files. Incomplete transfers do not survive a restart.
+
+### Download Folders
+
+If you save train tickets in a Travel folder, choose that folder when saving the first ticket. After the download finishes, open **⌥⌘L**, select the file and press **⇧Return**. Check the HTTPS site, folder and example filename. Choose **Use folder**. The next download from that site starts with your preferred folder in the Mac Save dialog. Check the location and filename each time. A moved or unavailable directory may cause macOS to offer another location.
+
+- Choose **⌘K → [Download Folders](results/blood-host/0.153/folders.png)** or click **Folders** in Downloads. The list pairs remembered sites with folders and offers recent choices from this window’s successful HTTPS transfers. The site is the server that delivered the file, which can differ from the page you visited. The host and port must match exactly.
+- To [change a suggestion](results/blood-host/0.153/change.png), save another file from the site to a different folder. Review that entry and choose **Change**. To [forget it](results/blood-host/0.153/forget.png), select the remembered entry and confirm **Forget**. Files stay in place. A recent folder can still appear as a choice until you clear the row or close the window.
+- Use ↑ and ↓ to select, ← and → to page and Return to review. Confirmation starts on Cancel. Press Tab and Return to accept or Escape to go back.
+- Each regular profile can remember 32 sites. The local download settings and recovery copy store the site and directory path in plain text. This is a separate choice from remembering or clearing download history. Older history entries alone cannot create a suggestion. The folder list stays out of general search and exported preferences.
+- Private windows, uploads, HTTP and blob URLs skip these suggestions. A collision keeps the folder you chose for the current file while Artery suggests a numbered name. The preference gives Artery no standing permission to write to the folder.
 
 ### Find a download
 
@@ -3029,3 +3039,11 @@ Artery Blood 0.152.0 (build 137) adds [Link Rules](#link-rules). The screenshots
 - The [717 detached checks and page loads](results/blood-host/0.152/detached.log) include synthetic Mac link events, a legacy profile index, a rename and reopen, blocked delivery, mixed origins, later arrivals and removal during a burst. No default browser settings changed.
 - A separate [capacity check](results/blood-host/0.152/capacity.log) created rules through the command palette and native handler. It accepted 256 simulated app links, rejected the overflow event and kept 32 links in order for each of eight profiles. It made no page requests.
 - [Core tests](../core/link_rules_tests.blood) cover the keyboard flow, the 64-rule limit, stale edits, private windows and batches across workspaces. Launch Services, live window focus and real inter-app handoff still need a separate visible test.
+
+## 0.153 verification
+
+Artery Blood 0.153.0 (build 138) adds [Download Folders](#download-folders). Screenshots use synthetic names in an offscreen Blood window.
+
+- Both [Blood runners](results/blood-host/0.153/core.log) passed 477 tests each. All 17 helper tests passed. The public C interface matched its baseline.
+- [720 offscreen checks and page loads](results/blood-host/0.153/detached.log) include [folder choices and restart](../tests/detached_webkit.blood.in) in a temporary profile. The folder tests supply synthetic response and file URLs, verify the directory selected for the Mac Save sheet and exercise stale decisions, changes, removal, filename conflicts and private isolation.
+- [Core tests](../core/download_folders_tests.blood) cover keyboard selection, cancellation, profile storage, capacity and legacy history. The visible system Save panel, actual folder availability and cross-app focus still need a foreground check.

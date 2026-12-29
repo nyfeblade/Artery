@@ -300,3 +300,5 @@ Version 0.150.0 adds [Reader settings and Site Styles](blood-host.md#reading-an-
 Version 0.151.0 adds [Product Reviews](blood-host.md#product-reviews) as a source search beside a listing and [Compare Products](blood-host.md#compare-products) for up to six loaded pages. [Windowless checks](blood-host.md#0151-verification) use local storefronts.
 
 Version 0.152.0 adds [Link Rules](blood-host.md#link-rules) for links from Mac apps. [Windowless checks](blood-host.md#0152-verification) cover profile routing followed by per-link workspace selection. Check cold launch, foreground window order and return to the sending app with permission.
+
+Version 0.153.0 adds [Download Folders](blood-host.md#download-folders). Each profile can suggest a save location per HTTPS site. [Offscreen checks](blood-host.md#0153-verification) cover site and directory matching and profile persistence. Check the system Save dialog on a moved or disconnected volume with permission.
