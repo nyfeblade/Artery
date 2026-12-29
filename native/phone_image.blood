@@ -1,0 +1,67 @@
+namespace artery
+
+// Ask Core Image only for the QR modules. Enlarge with whole pixels and
+// a four-module quiet zone. Screen and PNG use the same opaque raster.
+pub struct PhoneRaster {
+    side:u64
+    pixels:Vec<u8>
+}
+
+fn phone_raster(url:str) -> Option<PhoneRaster> needs { Apple } {
+    if !phone_url(url) { return .None }
+    let text = apple_string(url)
+    defer Apple.release(text)
+    let .Some(bytes) = Apple.encoded_string(text,4) else { return .None }
+    let .Some(filter) = Apple.qr_filter(Apple.filter_class()) else { return .None }
+    let level = apple_string("M")
+    defer Apple.release(level)
+    // Core Image and NSAlert share the setMessage: selector.
+    Apple.panel_message(filter,bytes)
+    Apple.qr_correction(filter,level)
+    let .Some(output) = Apple.filter_output(filter) else { return .None }
+    let rect = Apple.extent(output)
+    if rect.w != rect.h || rect.w < 21.0 || rect.w > 185.0 { return .None }
+    let n = rect.w.to_u64()
+    let .Some(renderer) = Apple.ci_context(Apple.ci_class(),.None) else { return .None }
+    let .Some(image) = Apple.render_ci(renderer,output,rect) else { return .None }
+    defer Apple.dispose(image)
+    let modules = Vec.filled<u8>(n*n*4,0)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(ctx) = Apple.bitmap(mut modules.slice_mut(0,n*n*4),n,n,8,n*4,space,1) else { return .None }
+    Apple.draw_bitmap(ctx,Rect { x:0.0,y:0.0,w:n.to_f64(),h:n.to_f64() },image)
+    Apple.dispose(ctx)
+    let scale = std.num.max(4u64,464/(n+8))
+    let side = (n+8)*scale
+    let pixels = Vec.filled<u8>(side*side*4,255)
+    let count = 0u64
+    for y in 0..n {
+        for x in 0..n {
+            if modules[(y*n+x)*4] > 127 { continue }
+            count += 1
+            for row in 0..scale {
+                let offset = (((y+4)*scale+row)*side+(x+4)*scale)*4
+                for col in 0..scale {
+                    let i = offset+col*4
+                    pixels[i] = 0
+                    pixels[i+1] = 0
+                    pixels[i+2] = 0
+                }
+            }
+        }
+    }
+    if count < 100 || count == n*n { return .None }
+    .Some(PhoneRaster { side,pixels:move pixels })
+}
+
+fn phone_png(url:str) -> Option<Cocoa> needs { Apple } {
+    let .Some(a) = phone_raster(url) else { return .None }
+    let n = a.side
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(ctx) = Apple.bitmap(mut a.pixels.slice_mut(0,n*n*4),n,n,8,n*4,space,1) else { return .None }
+    defer Apple.dispose(ctx)
+    let .Some(image) = Apple.bitmap_image(ctx) else { return .None }
+    defer Apple.dispose(image)
+    let .Some(rep) = Apple.qr_rep(Apple.alloc(Apple.bitmap_class()),image) else { return .None }
+    defer Apple.release(rep)
+    Apple.encode_bitmap(rep,4,Apple.empty_dict(Apple.dict_class()))
+}

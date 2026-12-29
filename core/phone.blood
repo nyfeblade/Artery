@@ -1,0 +1,138 @@
+namespace artery
+
+// Only serialized web links. The 2,048 byte ceiling fits QR byte mode
+// with medium error correction. Review never cuts a Unicode scalar.
+fn phone_url(url:str) -> bool {
+    if url.len() > 2048 || !restorable_address(url) || !can_share_link(url) { return false }
+    for i in 0..url.len() { if url.byte(i) > 126 { return false } }
+    true
+}
+
+fn Chrome.phone_choice(s:Chrome) -> Choice {
+    Choice { title:"Open on Phone…",symbol:"qrcode",command:"phone",id:s.session.active,url:s.url.clone(),
+        detail:"Review a link and show a QR code",hint:binding_hint(s.bindings,"phone","") }
+}
+
+priv fn phone_sensitive(url:str,start:u64) -> bool {
+    let key = start
+    for i in start..url.len() {
+        let b = url.byte(i)
+        if b == 38 || b == 35 || b == 63 || b == 59 { key = i+1 }
+        if b != 61 { continue }
+        let name = handoff_key(url[key..i].clone())
+        if name.contains("token") || name.contains("secret") || name.contains("session") ||
+            name.contains("password") || name.contains("signature") || name == "key" ||
+            name == "api_key" || name == "apikey" || name == "auth" || name == "code" ||
+            name == "sig" || name == "pass" || name == "pwd" { return true }
+        key = i+1
+    }
+    false
+}
+
+pub struct PhoneLink {
+    ticket:u64 = 0
+    origin:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    temporary:bool = false
+    source:Request = Request { name:"" }
+    links:Vec<str> = []
+    labels:Vec<str> = []
+    sensitive:bool = false
+    index:u64 = 0
+    page:u64 = 0
+    showing:bool = false
+    copied:bool = false
+    failed:bool = false
+}
+
+fn PhoneLink.address(a:PhoneLink) -> str { a.links[a.index].clone() }
+fn PhoneLink.pages(a:PhoneLink) -> u64 { (a.links[a.index].len()+159)/160 }
+fn PhoneLink.from_tab(a:PhoneLink) -> bool { a.source.name == "phoneTab" }
+
+fn PhoneLink.current(a:PhoneLink,w:Window,person:u64,temporary:bool) -> bool {
+    if a.ticket == 0 || a.person != person || a.temporary != temporary ||
+        a.origin != w.session.active || a.space != w.space_id { return false }
+    let r = a.source
+    if a.from_tab() {
+        let .Some(i) = w.session.index(r.id) else { return false }
+        return w.session.tabs[i].url == r.value
+    }
+    if temporary { return false }
+    if r.name == "phoneBookmark" {
+        return r.id != 0 && r.id == w.saved_revision && link_index(w.library.saved,r.value).is_some()
+    }
+    r.name == "phoneHistory" && link_index(w.library.history,r.value).is_some()
+}
+
+fn Window.plan_phone(w:Window,r:Request,person:u64,temporary:bool) -> Option<PhoneLink> {
+    let origin = w.session.active
+    if origin == 0 || person == 0 { return .None }
+    let source = r.clone()
+    if r.name == "phone" {
+        let .Some(i) = w.session.index(origin) else { return .None }
+        if r.id != 0 && (r.id != origin || r.value != w.session.tabs[i].url) { return .None }
+        source = Request { name:"phoneTab",id:origin,value:w.session.tabs[i].url.clone() }
+    }
+    let a = PhoneLink { ticket:std.sync.next_unique_id(),origin,person,temporary,space:w.space_id,source:move source }
+    if !a.current(w,person,temporary) || !phone_url(a.source.value) { return .None }
+    let url = a.source.value.clone()
+    let end = for i in 0..url.len() { if url.byte(i) == 63 || url.byte(i) == 35 { break i } } else { url.len() }
+    a.links.push(url.clone())
+    a.labels.push("Original")
+    if end < url.len() {
+        let path = url[0..end].clone()
+        let clean = clean_tracking_url(url)
+        a.sensitive = phone_sensitive(url,end)
+        if clean.removed != 0 && clean.url != path && phone_url(clean.url) {
+            a.links.push(clean.url.clone())
+            a.labels.push("Clean")
+            a.index = 1
+        }
+        a.links.push(path)
+        a.labels.push("Path only")
+        if a.sensitive || (clean.removed != 0 && clean.url.len() == end) { a.index = a.links.len()-1 }
+    }
+    .Some(move a)
+}
+
+@derive(Copy)
+pub enum PhoneEvent { Cancel, Back, Next, Choose { index:u64 }, Copy }
+
+fn Chrome.phone_event(mut s:Chrome,ticket:u64,event:PhoneEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Phone) || ticket == 0 || s.palette.phone.ticket != ticket { return }
+    if event is .Cancel || s.palette.phone.origin != s.session.active || s.palette.phone.person != s.person ||
+        s.palette.phone.space != s.location_space {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    let a = s.palette.phone
+    match event {
+        .Choose { index } => {
+            if a.showing || index >= a.links.len() || index == a.index { return }
+            s.palette.phone.index = index
+            s.palette.phone.page = 0
+        }
+        .Back => {
+            if a.showing { s.palette.phone.showing = false }
+            else if a.page > 0 { s.palette.phone.page -= 1 }
+            else { return }
+        }
+        .Next => {
+            if a.showing { return }
+            if a.page+1 == a.pages() {
+                s.outbox.push(Request { name:"showQR",id:ticket })
+                return
+            }
+            s.palette.phone.page += 1
+        }
+        .Copy => {
+            if a.showing { s.outbox.push(Request { name:"copyQR",id:ticket }) }
+            return
+        }
+        .Cancel => { return }
+    }
+    s.palette.phone.copied = false
+    s.palette.phone.failed = false
+    s.palette.phone.ticket = std.sync.next_unique_id()
+}

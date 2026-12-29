@@ -125,6 +125,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         if s.can_save_reading() {
             rows.push(Choice { title:"Read later",symbol:"book.closed",command:"readLater",id:s.session.active,url:s.url.clone() })
         }
+        if phone_url(s.url) { rows.push(s.phone_choice()) }
         if s.can_set_home_page() { rows.push(s.home_page_choice()) }
     }
     apply_key_hints(mut rows,s.bindings)
@@ -194,7 +195,7 @@ priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64,sections:Vec<u
     }
 }
 
-priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool,compact:bool) {
+priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool,height:f32) {
     let style = v.style(ui.Style {
         bg:if focus { .Some(t.tone(0.095)) } else { .None }
         hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.12)),radius:8.0
@@ -205,7 +206,7 @@ priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool
     let toggle = inline_preference(item.command)
     let name = item.title
     let hint = item.hint
-    v.row_ix(i+1,ui.Box { h:.Fixed(if compact { 33.0 } else { 37.0 }),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:9.0,style }) { mut v =>
+    v.row_ix(i+1,ui.Box { h:.Fixed(height),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:9.0,style }) { mut v =>
         v.system_symbol("symbol",item.symbol,17.0,13.0,0,.Color(t.tone(0.76)))
         v.text_box("label",name,.Fill,.Fixed(19.0),label)
         if toggle {
@@ -237,7 +238,11 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
     let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(17.0,2) })
     let close = v.style(ui.Style { hover_bg:.Some(t.tone(0.09)),radius:13.0 })
     let width:f32 = if tools { 368.0 } else { 608.0 }
-    let height:f32 = if section == 6 { 414.0 } else if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*(if rows.len() > 9 { 33.0 } else { 37.0 }) } else { 382.0 }
+    let normal = if section == 6 || rows.len() > 9 { 33.0f32 } else { 37.0f32 }
+    let row_h = if tools && !rows.is_empty() {
+        std.num.min(normal,(v.height()-100.0)/rows.len().to_f32())
+    } else { normal }
+    let height:f32 = if section == 6 { 414.0 } else if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*row_h } else { 382.0 }
     v.stack("preferences",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("outside",ui.Box { w:.Fill,h:.Fill })
         v.on_click(pref(.Close))
@@ -282,7 +287,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                                     else { "Three shortcuts selected. Turn one off to swap it." },muted)
                             }
                         }
-                        preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,section == 6 || rows.len() > 9)
+                        preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,row_h)
                     }
                 }
             }

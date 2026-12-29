@@ -26,11 +26,12 @@ pub enum PickerEvent {
 }
 
 @derive(Copy)
-pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins, Site, Playback, Overview, TabSet }
+pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins, Site, Playback, Overview, TabSet, Phone }
 
 pub struct Palette {
     context:TabContext = TabContext {}
     playback:PlaybackList = PlaybackList {}
+    phone:PhoneLink = PhoneLink {}
     shared:SharedTabs = SharedTabs {}
     overview:TabOverview = TabOverview {}
     controls:SiteControls = SiteControls {}
@@ -192,6 +193,11 @@ fn Palette.build_actions(mut p: Palette, item: Choice) {
                 command:if item.source == 1 { "pairTab" } else { "pairURL" }, id:item.id, url:item.url.clone(), hint:"⌥↵" })
         }
         p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
+    }
+    if (item.source == 1 || item.source == 2 || item.source == 3) && !item.handoff && phone_url(item.url) {
+        let command = if item.source == 1 { "phoneTab" } else if item.source == 2 { "phoneBookmark" } else { "phoneHistory" }
+        p.actions.push(Choice { title:"Open on Phone…",symbol:"qrcode",command,
+            id:if item.source == 2 { p.search.saved.revision } else { item.id },url:item.url.clone() })
     }
     if p.search.offer_reading && (item.source == 1 || item.source == 2 || item.source == 3) &&
         !item.handoff && reading_url(item.url) {

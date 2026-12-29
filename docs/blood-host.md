@@ -1,4 +1,4 @@
-# Artery Blood 0.145.0 for macOS
+# Artery Blood 0.146.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 63 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 64 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -450,6 +450,17 @@ The count and actions temporarily replace **New tab**. Your tabs stay in place. 
 - **Undo.** Press **⌥⌘Z** once to reverse the entire move or close. A reopened page may need to load again. Rewind does not restore unsaved site data.
 
 [Selection](results/blood-host/0.143/sidebar-selected.png) · [Narrow window](results/blood-host/0.143/sidebar-narrow.png) · [Icons only](results/blood-host/0.143/sidebar-rail.png) · [Review](results/blood-host/0.143/sidebar-review.png) · [Confirmation](results/blood-host/0.143/sidebar-confirm.png)
+
+## Open on Phone
+
+1. Type **QR** in **⌘K** or choose **Open on Phone…** in Browse or Page Tools. You can also right-click a tab or pin, or press **⌘K** again on a tab, bookmark or history result to search its actions. A background tab stays in place.
+2. [Review the exact address](results/blood-host/0.146/phone-review.png). Use Tab or the arrow keys to choose a version. **Original** keeps the whole address. **Clean** removes recognized tracking fields. **Path only** removes everything from the first question mark or hash onward. Artery shows only distinct choices. Removing parts can change where the link opens.
+3. Check for private details, including in the path. Anyone who sees the code can use the link. Artery favors Path only for some account or token fields. It cannot identify every sensitive link. Return advances through long links and then shows the [QR code](results/blood-host/0.146/phone-code.png).
+4. Scan with your phone’s camera. Use **Back** to review, **Copy QR** or **⌘Return** to copy the image, and **Esc** to close. Clipboard history and other devices may keep copies.
+
+Blood builds the review and uses the Mac’s Core Image QR generator locally. No account, remote QR service or link shortener is involved. The code contains only the selected address. Scanning opens it with the phone’s own browser session. The original page remains unchanged.
+
+Artery accepts serialized HTTP and HTTPS addresses up to 2,048 ASCII bytes. It excludes embedded credentials, known sign-in callbacks and addresses macOS would rewrite. Private windows can use their own tabs. Very dense codes may be harder to scan. Shorten the link if needed.
 
 ## Presentation Mode
 
@@ -2859,3 +2870,12 @@ Artery Blood 0.145.0 (build 130) simplifies [sidebar hover](#sidebar) and adds [
 - Both [Blood runners](results/blood-host/0.145/core.log) passed 446 tests each. All 17 helper tests passed. The C interface matched the fixture. The [arm64 executable](results/blood-host/0.145/linkage.txt) links system WebKit.
 - [690 windowless checks](results/blood-host/0.145/detached.log) include repeated loads. Three isolated WebKit pages exercised presentation order, the hidden native view, delayed controls, a background navigation and original tab and shelf restoration.
 - These checks use no visible browser windows. Foreground menu handling, accessibility, a real meeting share and its transition frames need hands-on testing. The build remains ad hoc signed and unnotarized. Use synthetic data.
+
+## 0.146 verification
+
+Artery Blood 0.146.0 (build 131) adds [Open on Phone](#open-on-phone). The [address review](results/blood-host/0.146/phone-review.png) and [scan view](results/blood-host/0.146/phone-code.png) use synthetic data and the existing sidebar.
+
+- Both [Blood runners](results/blood-host/0.146/core.log) passed 450 tests each. The 17 helper tests passed. The C interface matched the fixture. Tests covered pin actions, command search, paging the entire address, changed bookmarks and private windows. The Page Tools panel fit at 720 × 440 points with the extra action.
+- [692 offscreen checks](results/blood-host/0.146/detached.log) include repeated loads. A WebKit tab stayed in the background. The host rejected a changed URL, provisional navigation and a changed route. A private test pasteboard and a QR reader recovered all the bytes of a link containing an escaped space, encoded characters, query and fragment.
+- A separate Vision check read the 40-byte cleaned link from rendered pixels. The first dense sample failed to scan. After increasing its size, Vision read all 2,032 bytes of the [long example](results/blood-host/0.146/phone-long.png) from the original 1,440 × 880 pixel frame. This does not establish physical camera reliability.
+- [Linked frameworks](results/blood-host/0.146/linkage.txt) include system WebKit and Core Image. All checks ran without activating a browser window. Physical devices, VoiceOver and foreground menu interaction remain untested.

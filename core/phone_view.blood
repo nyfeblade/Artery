@@ -1,0 +1,119 @@
+namespace artery
+
+priv fn phone_action(a:PhoneLink,event:PhoneEvent) -> Intent { .Phone { ticket:a.ticket,event } }
+
+priv fn phone_review(mut v:ui.View<Intent>,t:Look,a:PhoneLink) {
+    let url = a.address()
+    let pages = a.pages()
+    let last = a.page+1 == pages
+    let start = a.page*160
+    let lines = std.num.min(4u64,(url.len()-start+39)/40)
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:10.0 })
+    let ink = v.style(ui.Style { font:ui.Font.sized(12.0,1),color:.Some(t.ink()) })
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.76)) })
+    let n = a.links.len()
+    if n > 1 {
+        let next = phone_action(a,.Choose { index:(a.index+1)%n })
+        let prev = phone_action(a,.Choose { index:(a.index+n-1)%n })
+        v.key(.Right,ui.Mods {},next.clone())
+        v.key(.Left,ui.Mods {},prev.clone())
+        v.key(.Tab,ui.Mods {},next)
+        v.key(.Tab,ui.Mods { shift:true },prev)
+        v.row("options",ui.Box { w:.Fill,h:.Fixed(28.0),gap:4.0,align:.Center }) { mut v =>
+            for i in 0..n {
+                let label = a.labels[i]
+                overview_button(mut v,t,"filter$i",label,label,i == a.index,phone_action(a,.Choose { index:i }))
+            }
+        }
+    }
+    v.col("link",ui.Box { w:.Fill,h:.Fixed(24.0+lines.to_f32()*18.0),pad:ui.Insets.all(12.0),style }) { mut v =>
+        for i in 0..lines {
+            let from = start+i*40
+            let end = std.num.min(url.len(),from+40)
+            v.text_box("line$i",url[from..end].clone(),.Fill,.Fixed(18.0),ink)
+        }
+    }
+    v.describe_live_polite()
+    let label = a.labels[a.index]
+    let note = if a.failed { "Couldn’t create the QR code. Try a shorter link." }
+        else if label == "Path only" { "Query and fragment removed. Check the path for private details." }
+        else if a.sensitive { "This link may grant access to your account. Check before sharing." }
+        else if label == "Clean" { "Known tracking fields removed. Check for private details." }
+        else { "Anyone who scans the code gets this link. Check for private details." }
+    v.text("hint",note,hint)
+    v.key(.Enter,ui.Mods {},phone_action(a,.Next))
+    if !last { v.key(.Down,ui.Mods {},phone_action(a,.Next)) }
+    v.key(.Up,ui.Mods {},phone_action(a,.Back))
+    v.row("footer",ui.Box { w:.Fill,h:.Fixed(28.0),gap:8.0,align:.Center }) { mut v =>
+        if pages > 1 {
+            let page = a.page+1
+            v.text("count","$page of $pages",hint)
+            if a.page > 0 { overview_button(mut v,t,"prev","Previous","Previous part",false,phone_action(a,.Back)) }
+        }
+        v.spacer("space",.Fill,.Fixed(1.0))
+        overview_button(mut v,t,"cancel","Cancel","Cancel",false,phone_action(a,.Cancel))
+        let action = if last { "Show QR code" } else { "Next" }
+        overview_button(mut v,t,"show",action,action,true,phone_action(a,.Next))
+    }
+}
+
+priv fn phone_code(mut v:ui.View<Intent>,t:Look,a:PhoneLink,picture:Picture) {
+    let size = picture.width.to_f32()/2.0
+    let large = size > 232.0
+    let hint = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.tone(0.8)) })
+    v.key(.Enter,ui.Mods {},phone_action(a,.Cancel))
+    v.key(.Enter,ui.Mods { cmd:true },phone_action(a,.Copy))
+    v.key(.Left,ui.Mods {},phone_action(a,.Back))
+    v.col("code",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center,gap:14.0 }) { mut v =>
+        v.image("qr",ui.Size { w:size,h:size },picture.image)
+        let url = a.address()
+        v.describe_image("QR code for $url")
+        let host = visit_host(url)
+        if large { v.describe_pane_title(host) }
+        else if host.len() <= 20 { v.text("host",host,hint) }
+        else { v.text_box("host",host,.Fixed(264.0),.Fixed(20.0),hint) }
+    }
+    v.row("footer",ui.Box { w:.Fill,h:.Fixed(28.0),gap:6.0,align:.Center }) { mut v =>
+        overview_button(mut v,t,"back","Back","Review address",false,phone_action(a,.Back))
+        v.spacer("space",.Fill,.Fixed(1.0))
+        let label = if a.copied { "Copied" } else if a.failed { "Retry copy" } else { "Copy QR" }
+        overview_button(mut v,t,"copy",label,"Copy QR image to clipboard",false,phone_action(a,.Copy))
+        v.describe_live_polite()
+        overview_button(mut v,t,"done","Done","Close QR code",true,phone_action(a,.Cancel))
+    }
+}
+
+fn draw_phone(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let a = s.palette.phone
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),radius:20.0,shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0,
+        border:.Some(t.tone(0.12)),border_w:1.0 })
+    let main = v.style(ui.Style { font:ui.Font.sized(19.0,2),color:.Some(t.ink()) })
+    let title = if a.showing { "Scan to open" } else { "Open on Phone" }
+    let size = s.phone_picture.width.to_f32()/2.0
+    let large = a.showing && size > 232.0
+    let width = if large { std.num.max(336.0f32,size+24.0) } else if a.showing { 336.0f32 } else { 552.0f32 }
+    let options = if a.links.len() > 1 { 44.0f32 } else { 0.0f32 }
+    let lines = std.num.min(4u64,(a.links[a.index].len()-a.page*160+39)/40)
+    let height = if large { size+60.0 } else if a.showing { 398.0f32 } else { 198.0f32+options+lines.to_f32()*18.0 }
+    v.stack("phone",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(phone_action(a,.Cancel))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},phone_action(a,.Cancel))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),pad:ui.Insets.all(if large { 12.0 } else { 24.0 }),gap:if large { 8.0 } else { 16.0 },style:card }) { mut v =>
+                v.describe_pane_title(title)
+                if !large {
+                    v.row("header",ui.Box { w:.Fill,h:.Fixed(26.0),align:.Center,gap:10.0 }) { mut v =>
+                        v.system_symbol("symbol","qrcode",22.0,18.0,1,.Color(t.ink()))
+                        v.text("title",title,main)
+                    }
+                }
+                if a.showing { phone_code(mut v,t,a,s.phone_picture) }
+                else { phone_review(mut v,t,a) }
+            }
+        }
+    }
+}

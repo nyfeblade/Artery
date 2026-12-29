@@ -1,0 +1,95 @@
+namespace artery
+
+priv fn NativeWindow.phone_ready(b:NativeWindow) -> bool {
+    b.running && !b.files.closing && !b.presenting() && !b.little_only && b.little.is_none() &&
+        b.active != 0 && b.recovery == 0 && b.prompt.ticket == 0 && b.pending.ticket == 0 &&
+        b.settings.phase == 0 && b.accounts.ticket == 0 && b.sleep.ticket == 0 &&
+        b.quote.ticket == 0 && b.side.drag.grab == 0 && !b.open_editor
+}
+
+// A cold tab is allowed to stay cold. A live tab must still own the
+// same committed document and route when the user reveals or copies it.
+priv fn NativeWindow.phone_live(b:NativeWindow,a:PhoneLink) -> Option<LiveDocument> needs { Apple } {
+    if !a.from_tab() { return .Some(LiveDocument {}) }
+    if !b.ready_page(ShowPage { id:a.source.id,url:a.source.value.clone() }) { return .None }
+    let .Some(i) = b.index(a.source.id) else { return .Some(LiveDocument {}) }
+    let doc = b.pages[i].live_document()
+    if doc.id == 0 { return .None }
+    .Some(doc)
+}
+
+fn NativeWindow.prepare_phone(mut b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if b.covered || !b.phone_ready() { return false }
+    let plan = std.hot.with_box<Window,Option<PhoneLink>>(b.handle) { w => w.plan_phone(r,b.person,b.temporary) }
+    let .Some(a) = move plan else { return false }
+    if a.origin != b.active { return false }
+    let .Some(doc) = b.phone_live(a) else { return false }
+    for link in a.links {
+        let .Some(url) = share_target(link,false) else { return false }
+        if read_string(Apple.address(url),4096) != link { return false }
+    }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = !d.state.palette.visible() && d.state.session.active == a.origin && !d.state.sign_in &&
+        d.state.person == a.person && d.state.location_space == a.space
+    if ok {
+        d.state.close_palette()
+        d.state.palette = Palette { panel:.Phone,phone:move a }
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+        b.phone_document = doc
+    }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+fn NativeWindow.phone_current(b:NativeWindow,a:PhoneLink) -> bool needs { Apple } {
+    if !b.covered || !b.phone_ready() || a.origin != b.active ||
+        !(std.hot.with_box<Window,bool>(b.handle) { w => a.current(w,b.person,b.temporary) }) { return false }
+    let .Some(doc) = b.phone_live(a) else { return false }
+    doc == b.phone_document
+}
+
+fn NativeWindow.dismiss_stale_phone(mut b:NativeWindow) needs { Apple } {
+    if !b.covered { return }
+    let stale = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.palette.panel is .Phone && !b.phone_current(d.state.palette.phone)
+    }
+    if stale {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.close_palette()
+            d.scene.invalidate()
+        }
+        b.overlay(false)
+    }
+}
+
+fn NativeWindow.phone_image(mut b:NativeWindow,r:Request) needs { Apple,ui.WindowHost } {
+    let copy = r.name == "copyQR"
+    let current = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let a = d.state.palette.phone
+        d.state.palette.panel is .Phone && r.id != 0 && r.id == a.ticket && copy == a.showing &&
+            a.page+1 == a.pages() && b.phone_current(a)
+    }
+    if !current { return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let url = d.state.palette.phone.address()
+    let ok = false
+    if copy {
+        let board = Apple.clipboard(Apple.clipboard_class())
+        let revision = Apple.clipboard_revision(board)
+        if phone_png(url) is .Some(data) { ok = copy_page_png(board,revision,data) }
+        d.state.palette.phone.copied = ok
+    } else if phone_raster(url) is .Some(image) {
+        let n = image.side
+        d.shell.release_image(d.state.phone_picture.image)
+        let texture = d.shell.upload_image(image.pixels,n,n)
+        ok = !texture.is_none()
+        d.state.phone_picture = Picture { image:texture,width:n,height:n }
+        d.state.palette.phone.showing = ok
+    }
+    d.state.palette.phone.ticket = std.sync.next_unique_id()
+    d.state.palette.phone.failed = !ok
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+}

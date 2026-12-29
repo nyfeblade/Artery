@@ -286,3 +286,5 @@ Version 0.143.0 adds [direct sidebar selection](blood-host.md#select-tabs-in-the
 Version 0.144.0 adds [shared tab sets](blood-host.md#shared-tab-sets) to selection review and ⌘K. The File Shelf floats on New Tab. [Windowless checks](blood-host.md#0144-verification) cover file exchange, workspace separation and file drag targets during sidebar resizing. Native file dialogs and cross-app dragging still need a foreground trial.
 
 Version 0.145.0 gives ordinary sidebar tabs one close target at the default width and adds [Presentation Mode](blood-host.md#presentation-mode) for a page or selected tabs. [Offscreen checks](blood-host.md#0145-verification) cover both layouts and detached WebKit views. A real screen share remains unverified.
+
+Version 0.146.0 adds [Open on Phone](blood-host.md#open-on-phone) through existing menus and ⌘K. [Offscreen checks](blood-host.md#0146-verification) cover decoded links and stale documents. Check a real camera on screens with different scale factors, particularly for long URLs.

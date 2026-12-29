@@ -3,6 +3,12 @@ namespace artery
 // This is the only entry point in the test program. There is no Artery
 // window, personal profile, activation, event monitor or external service.
 extern service LoadCheck {
+    @objc_class("CIDetector") fn decoder_class() -> ObjcClass
+    @objc_class("CIImage") fn ci_image_class() -> ObjcClass
+    @objc("detectorOfType:context:options:") fn detector(cls:ObjcClass,kind:Cocoa,ctx:Option<Cocoa>,options:Option<Cocoa>) -> Option<Cocoa>
+    @objc("imageWithData:") fn ci_image(cls:ObjcClass,data:Cocoa) -> Option<Cocoa>
+    @objc("featuresInImage:") fn detect(reader:Cocoa,image:Cocoa) -> Cocoa
+    @objc("messageString") fn payload(feature:Cocoa) -> Option<Cocoa>
     @objc("postNotificationName:object:") fn post_notice(center:Cocoa,name:Cocoa,window:Cocoa)
     @objc("urlForWebExtensionContext:") fn provider_url(target:Cocoa,context:Cocoa) -> Option<Cocoa>
     @c_symbol("artery_test_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>
@@ -219,6 +225,39 @@ priv fn check_trip(app:Cocoa,loop_ref:Cocoa,home:Cocoa,base:str)
 
 // Return Pin to Home must load the saved home URL once while moving the live
 // drifted WebKit document (draft, selection and scroll) to a regular tab with zero reloads.
+priv fn check_phone(mut b:NativeWindow,base:str) needs { Apple,LoadCheck,ui.WindowHost,std.sys.Stdio } {
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let kind = apple_string("CIDetectorTypeQRCode")
+    defer Apple.release(kind)
+    let mime = apple_string("public.png")
+    defer Apple.release(mime)
+    let .Some(reader) = LoadCheck.detector(LoadCheck.decoder_class(),kind,.None,.None) else { assert false;return }
+    let url = "https://example.test/a%20b?q=caf%C3%A9&lang=en#top"
+    let .Some(png) = phone_png(url) else { assert false;return }
+    assert copy_page_png(board,Apple.clipboard_revision(board),png)
+    let .Some(data) = LoadCheck.pasted_data(board,mime) else { assert false;return }
+    let .Some(image) = LoadCheck.ci_image(LoadCheck.ci_image_class(),data) else { assert false;return }
+    let list = LoadCheck.detect(reader,image)
+    assert Apple.count(list) == 1
+    let .Some(message) = LoadCheck.payload(Apple.at_index(list,0)) else { assert false;return }
+    assert read_string(message,4096) == url
+    std.sys.Stdio.eprintln("PASS phone QR image round-tripped the exact link through a private clipboard and QR reader")
+    assert !b.prepare_phone(Request { name:"phoneTab",id:1,value:"$base/changed" })
+    assert b.prepare_phone(Request { name:"phoneTab",id:1,value:"$base/present-1" })
+    b.covered = true
+    let review = std.hot.with_box<Desktop,PhoneLink>(b.slot) { d => d.state.palette.phone.clone() }
+    assert review.address() == "$base/present-1" && b.active == 2 && b.phone_current(review)
+    b.pages[0].provisional = true
+    assert !b.phone_current(review)
+    b.pages[0].provisional = false
+    b.phone_document.route += 1
+    assert !b.phone_current(review)
+    b.covered = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    std.sys.Stdio.eprintln("PASS phone review kept the background tab inactive and rejected changed URLs, loads and routes")
+}
+
 priv fn check_presentation(app:Cocoa,loop_ref:Cocoa,base:str)
     needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let w = Window {}
@@ -245,6 +284,7 @@ priv fn check_presentation(app:Cocoa,loop_ref:Cocoa,base:str)
         b.pages.push(move page)
     }
     project_external_tab(b,"$base/present-2")
+    check_phone(mut b,base)
     b.file_tray.visible = true
     b.arrange()
     let bounds = b.frame()

@@ -1,0 +1,136 @@
+namespace artery
+
+priv fn phone_sample(url:str) -> Window {
+    let w = restore([])
+    assert w.session.update(1,url,"Sample")
+    move w
+}
+
+test "phone review preserves the original, cleans tracking and offers the bare path exactly once" {
+    let url = "https://example.test/walk?q=abc%20def&utm_campaign=x&lang=en#map"
+    let w = phone_sample(url)
+    let .Some(a) = w.plan_phone(Request { name:"phone" },1,false) else { assert false;return }
+    assert a.address() == "https://example.test/walk?q=abc%20def&lang=en#map"
+    assert a.links.len() == 3 && a.links[0] == url && a.links[2] == "https://example.test/walk"
+    assert !a.sensitive && a.current(w,1,false) && w.session.tabs[0].url == url
+    for link in ["https://example.test/?utm_source=demo","https://example.test/?%74oKeN=x",
+        "https://example.test/#/reset?session_id=1","https://example.test/?X-Amz-Signature=x"] {
+        let model = phone_sample(link)
+        let .Some(p) = model.plan_phone(Request { name:"phone" },1,true) else { assert false;return }
+        assert p.address() == "https://example.test/" && p.links.len() == 2 && p.links[0] == link
+        assert p.sensitive == !link.contains("utm_source")
+    }
+    for link in ["javascript:alert(1)","file:///tmp/item","https://user:pass@host.test/a",
+        "https://example.test/callback?code=abc&state=phone","http://a.test/#access_token=x",
+        "https://example.test/über","https://example.test/a b"] { assert !phone_url(link) }
+}
+
+test "phone review binds background tabs and saved links to their original window and profile" {
+    let url = "https://site.test/news"
+    let w = phone_sample("https://example.test/")
+    let id = w.session.open(true)
+    assert w.session.update(id,url,"News")
+    w.session.pin(id)
+    w.session.active = 1
+    let r = Request { name:"phoneTab",id,value:url.clone() }
+    let .Some(a) = w.plan_phone(r,2,false) else { assert false;return }
+    assert a.links.len() == 1 && a.address() == url && a.current(w,2,false)
+    assert !a.current(w,3,false) && !a.current(w,2,true)
+    w.space_id += 1
+    assert !a.current(w,2,false)
+    w.space_id -= 1
+    assert w.session.update(id,"https://changed.test/","Other")
+    assert !a.current(w,2,false) && w.plan_phone(r,2,false).is_none()
+    w.saved_revision = 9
+    w.library.saved.push(Link { url:url.clone(),title:"News" })
+    w.library.history.push(Link { url:url.clone(),title:"News" })
+    for name in ["phoneBookmark","phoneHistory"] {
+        let request = Request { name:name.clone(),id:9,value:url.clone() }
+        let .Some(p) = w.plan_phone(request,2,false) else { assert false;return }
+        assert w.plan_phone(request,2,true).is_none() && p.current(w,2,false)
+        if name == "phoneBookmark" { w.saved_revision += 1 } else { w.library.history.clear() }
+        assert !p.current(w,2,false)
+    }
+}
+
+test "phone keyboard review pages the entire link, ignores stale controls and never auto copies" {
+    let url = "https://example.test/route?q="
+    while url.len() < 2048 { url.push("W") }
+    assert phone_url(url) && !phone_url("$url+")
+    let w = phone_sample(url)
+    let .Some(a) = w.plan_phone(Request { name:"phone" },1,false) else { assert false;return }
+    assert a.pages() == 13
+    let ticket = a.ticket
+    let s = Chrome { session:w.session.clone(),page:true,url:url.clone(),location_space:w.space_id,
+        palette:Palette { panel:.Phone,phone:move a } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("phone").child("position").child("panel")
+    let .Some(bounds) = scene.rect_of(panel) else { assert false;return }
+    assert bounds.y > 0.0 && bounds.y+bounds.h < 440.0
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.phone.pages() == 1
+    ui.dispatch_with(mut scene,mut s,Intent.Phone { ticket,event:.Next },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert s.palette.phone.address() == url
+    for i in 0..13 {
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.palette.phone.page == i && s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    }
+    assert s.outbox.len() == 1 && s.outbox[0].name == "showQR" && s.outbox[0].value.is_empty()
+    let key = s.palette.phone.ticket
+    ui.dispatch_with(mut scene,mut s,Intent.Phone { ticket:key,event:.Copy },draw_chrome,on_intent)
+    assert s.outbox.len() == 1
+    ui.dispatch_with(mut scene,mut s,Intent.Phone { ticket:key,event:.Cancel },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.palette.phone.links.is_empty()
+}
+
+test "QR search targets the selected background tab, pin menu and current page tools at minimum size" {
+    let url = "https://example.test/news?q=open"
+    let w = phone_sample(url)
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://site.test/guide","Travel guide")
+    let s = Chrome { page:true,session:w.session.clone(),url:url.clone(),reading_revision:1,quick_version:1,tab_folders:true }
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Travel guide" },draw_chrome,on_intent)
+    assert s.palette.row(0).id == id
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.More },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"qr" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "phoneTab"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].id == id && s.outbox[1].value == "https://site.test/guide"
+    assert w.plan_phone(s.outbox[1],1,false).is_some() && s.session.active == 1
+    s.session.pin(id)
+    assert s.begin_tab_menu(id,ui.Rect { x:10.0,y:40.0,w:80.0,h:36.0 })
+    let pin = for row in s.palette.actions { if row.command == "phoneTab" { break row.id } } else { 0u64 }
+    assert pin == id
+    s.close_palette()
+    s.palette = Palette { panel:.Preferences,section:5 }
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("preferences").child("position").child("panel")
+    let .Some(bounds) = scene.rect_of(panel) else { assert false;return }
+    let .Some(last) = scene.rect_of(panel.child("body").index(preference_rows(s,5).len())) else { assert false;return }
+    assert last.y+last.h <= bounds.y+bounds.h
+    assert bounds.y >= 7.0 && bounds.y+bounds.h <= 433.0
+    let phone = for row in preference_rows(s,5) { if row.command == "phone" { break row.id } } else { 0u64 }
+    assert phone == 1
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"qr code" },draw_chrome,on_intent)
+    assert s.palette.row(0).command == "phone" && s.palette.row(0).url == url
+}

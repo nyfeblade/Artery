@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.145.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.146.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -19,6 +19,8 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 ## Using the Blood browser
 
 Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a short name. Your [Quick Links](docs/blood-host.md#quick-links) appear below the search box across workspaces in this profile. Leave the list empty for a clean start page.
+
+Taking directions or a recipe with you? Type **QR** in ⌘K, choose [Open on Phone](docs/blood-host.md#open-on-phone) and check the link before showing the code. You can also right-click a background tab or pin.
 
 Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 

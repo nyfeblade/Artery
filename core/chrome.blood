@@ -24,6 +24,7 @@ pub enum Intent {
     Menu { event: ControlEvent }
     Playback { ticket:u64,event:PlaybackEvent }
     FocusOverview
+    Phone { ticket:u64,event:PhoneEvent }
     TabSet { ticket:u64,event:TabSetEvent }
     Overview { ticket:u64,event:OverviewEvent }
     Site { ticket:u64,event:ControlEvent }
@@ -163,6 +164,7 @@ pub struct Chrome {
     sidebar_hint:SidebarHint = SidebarHint {}
     preview_pins:Vec<PreviewPin> = []
     preview_ticket:u64 = 0
+    phone_picture:Picture = Picture {}
     preview_picture:Picture = Picture {}
     sidebar:SidebarOptions = SidebarOptions {}
     sidebar_swipes:bool = true
@@ -191,6 +193,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
         .FocusOverview => cmds.focus(overview_id())
+        .Phone { ticket,event } => s.phone_event(ticket,event,mut cmds)
         .TabSet { ticket,event } => s.tab_set_event(ticket,event,mut cmds)
         .Overview { ticket,event } => s.overview_event(ticket,move event,mut cmds)
         .Folder { name,id,folder } => s.outbox.push(Request { name,id,value:std.json.encode(TabFolderEdit { before:move folder }) })
