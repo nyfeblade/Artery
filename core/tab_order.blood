@@ -57,7 +57,7 @@ priv fn Chrome.find_edge(s:Chrome,i:u64,ev:ui.DragEvent,width:f32) -> DropEdge {
     }
     if ev.x < 12.0 || ev.x >= page_left(0).to_f32()-12.0 { return DropEdge {} }
     let tiles = s.session.tile_count()
-    let top = 86.0+pin_grid_height(tiles)+(if s.private_mode { 0.0 } else { 37.0 })
+    let top = s.tabs_top()
     if s.session.tabs[i].pinned && ev.y >= 45.0 && ev.y < 45.0+pin_grid_height(tiles) {
         let col = ((ev.x-12.0)/74.0).to_u64()
         let row = ((ev.y-45.0)/50.0).to_u64()
@@ -65,11 +65,11 @@ priv fn Chrome.find_edge(s:Chrome,i:u64,ev:ui.DragEvent,width:f32) -> DropEdge {
         if slot < tiles { return s.edge(i,slot,ev.x-12.0-col.to_f32()*74.0 >= 33.0) }
         if col < 3 && row*3 < tiles { return s.edge(i,tiles-1,true) }
     }
-    if i < tiles || ev.y < top || ev.y >= s.sidebar_height-59.0-s.space_strip_height() { return DropEdge {} }
-    let y = ev.y-ev.rect.y+s.sidebar_row(i).to_f32()*37.0
+    if i < tiles || ev.y < top || ev.y >= s.tabs_bottom(s.sidebar_height) { return DropEdge {} }
+    let y = ev.y-ev.rect.y+s.sidebar_row(i).to_f32()*s.tab_step()
     if y < 0.0 { return DropEdge {} }
-    let pos = (y/37.0).to_u64()
-    let after = y-pos.to_f32()*37.0 >= 17.5
+    let pos = (y/s.tab_step()).to_u64()
+    let after = y-pos.to_f32()*s.tab_step() >= (s.tab_step()-2.0)/2.0
     if s.tab_rows.is_empty() { return s.edge(i,pos+tiles,after) }
     if pos >= s.tab_rows.len() || s.tab_rows[pos].count != 0 { return DropEdge {} }
     s.edge(i,s.tab_rows[pos].index,after)
@@ -104,7 +104,7 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
     let destination = s.look.layout == 0 && ev.x >= 86.0 && ev.x < page_left(0).to_f32()-12.0 &&
         ev.y >= 7.0 && ev.y < 36.0 && s.can_send_tab(id)
     let inside = !destination && !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
-        ev.y >= 32.0 && ev.y < 77.0+pin_grid_height(s.session.tile_count())
+        ev.y >= 32.0 && ev.y < s.tabs_top()-9.0
     let folder:Option<u64> = if s.look.layout == 0 && !inside { s.folder_drop(id,ev) } else { .None }
     let next = if inside || folder.is_some() { DropEdge {} } else { s.find_edge(i,ev,width) }
     if ev.kind is .Move {

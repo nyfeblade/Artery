@@ -1,0 +1,140 @@
+namespace artery
+
+test "sidebar shortcuts keep their selection order, support an empty strip and bound corrupt state" {
+    let p = SidebarOptions {}
+    assert p.change("sidebarDownloads") && !p.change("sidebarMedia")
+    assert p.change("sidebarBookmarks") && p.first == 2 && p.second == 4 && p.third == 0
+    assert p.change("sidebarReading") && p.change("sidebarDownloads") && p.second == 5 && p.third == 0
+    assert p.change("sidebarOverview") && p.change("sidebarReading") && p.first == 0
+    assert !p.change("sidebarUnknown") && p.change("sidebarDensity")
+    let w = restore([])
+    w.restore_styles(SpaceOptions { sidebar:p })
+    assert w.space_options.sidebar == p
+    for bad in [SidebarOptions { third:2 }, SidebarOptions { first:0 }, SidebarOptions { second:7 }] {
+        w.restore_styles(SpaceOptions { sidebar:bad })
+        assert w.space_options.sidebar == (SidebarOptions {})
+    }
+    assert (Chrome { private_mode:true }).settings_sections().len() == 5
+    assert preference_rows(Chrome { sign_in:true },6).is_empty()
+    assert preference_rows(Chrome { recovery:1 },6).is_empty()
+}
+
+test "tools, reading count and new tab share one fixed row without stealing tab space" {
+    let s = Chrome { tab_folders:true,reading_revision:1,reading_total:5,reading_unread:3,page:true }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let side = ui.key("window").child("root").child("sidebar")
+    let strip = side.child("actions")
+    for slots in [SidebarOptions { third:5 },SidebarOptions { first:3,second:4,third:6 },SidebarOptions { first:0,second:0 }] {
+        s.sidebar = slots
+        s.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(add) = scene.rect_of(strip.child("add")) else { assert false;return }
+        let .Some(box) = scene.rect_of(tab_scroll_id()) else { assert false;return }
+        assert add.w >= 118.0 && box.y == s.tabs_top() && box.y+box.h == s.tabs_bottom(440.0)
+        let last = add.x+add.w
+        for i in [slots.first,slots.second,slots.third] {
+            if i == 0 { continue }
+            let item = sidebar_tool(i)
+            let key = strip.child(item.command)
+            let .Some(row) = scene.rect_of(key) else { assert false;return }
+            assert row.x >= last && row.x+row.w <= 226.0 && row.w >= 28.0 && row.h >= 28.0
+            last = row.x+row.w
+            let (title,detail) = s.sidebar_label(key,440.0)
+            assert title == item.title && (i != 5 || detail == "3 unread")
+            let x = row.x+15.0
+            let y = row.y+15.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == item.command
+            s.outbox.clear()
+        }
+        if slots.first == 0 { assert add.w == 214.0 && scene.rect_of(strip.child("saved")).is_none() }
+    }
+    scene.close()
+}
+
+test "compact and standard folders and reordering use the rendered positions after six pins" {
+    let s = Chrome { page:true,tab_folders:true,sidebar_height:440.0 }
+    for i in 1..101 {
+        let id = s.session.open(true)
+        assert s.session.update(id,"https://notes.test/private?detail=$i","Document $i")
+        if i <= 6 { s.session.pin(id) }
+    }
+    s.session.tabs[8].tab_folder = "Travel"
+    s.rebuild_tab_rows()
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let root = tab_scroll_id()
+    for small in [true,false] {
+        s.sidebar.compact = small
+        s.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(one) = scene.rect_of(root.index(7)) else { assert false;return }
+        let .Some(two) = scene.rect_of(root.index(8)) else { assert false;return }
+        let .Some(head) = scene.rect_of(root.index(std.u64.MAX-9)) else { assert false;return }
+        assert one.y == 195.0 && two.y == one.y+s.tab_step() && head.y == two.y+s.tab_step()
+        assert one.h == s.tab_step()-2.0 && scene.rect_of(root.index(100)).is_none()
+        let (title,host) = s.sidebar_label(s.tab_key(3),440.0)
+        assert title == "Document 4" && host == "notes.test"
+        let x = one.x+40.0
+        let y = one.y+11.0
+        scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x,y:two.y+two.h-3.0 },draw_chrome,on_intent)
+        assert s.drag_tab == 7 && s.drop_edge.id == 8 && s.drop_edge.after
+        scene.input_with(mut s,.Move { x,y:head.y+4.0 },draw_chrome,on_intent)
+        assert s.over_folder == 9 && s.drop_edge.id == 0
+        scene.input_with(mut s,.Cancel,draw_chrome,on_intent)
+        assert s.drag_tab == 0 && s.outbox.is_empty()
+    }
+    scene.close()
+}
+
+test "sidebar settings are keyboard accessible and keep the palette open while editing" {
+    let s = Chrome { palette:Palette { panel:.Preferences,section:2,control:0 } }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.section == 6
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "sidebarDensity" && s.palette.visible()
+    s.sidebar.third = 6
+    ui.dispatch_with(mut scene,mut s,.Preferences { event:.Run { name:"sidebarDownloads" } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1
+    ui.dispatch_with(mut scene,mut s,.Preferences { event:.Run { name:"sidebarMedia" } },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "sidebarMedia"
+    scene.close()
+}
+
+test "a blank start page has a single search, preserves device access and reveals the editor on demand" {
+    let s = Chrome { art:Art { available:true } }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(512,880.0,520.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let bar = toolbar_id(0)
+    for device in [1u64,2u64] {
+        s.media.rows = [DeviceUse { id:1,origin:"https://call.test",devices:device,muted:0 }]
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(bar.child("locationStrip")).is_none() && scene.rect_of(bar.child("reload")).is_none()
+        assert scene.rect_of(start_query(s)).is_some() && scene.rect_of(bar.child("capture")).is_some()
+    }
+    ui.dispatch_with(mut scene,mut s,.FocusAddress,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(address_id(s)).is_some() && scene.rect_of(bar.child("capture")).is_some()
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert !s.editing && scene.rect_of(start_query(s)).is_some()
+    scene.close()
+}

@@ -31,8 +31,15 @@ pub fn page_bar(mut v: ui.View<Intent>, s: Chrome) {
     let style = v.style(ui.Style { bg:.Some(s.bar_color()) })
     let h = page_top(0).to_f32()
     v.row("bar",ui.Box { w:.Fill,h:.Fixed(h),gap:3.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style }) { mut v =>
-        navigation_tools(mut v,s)
-        location_strip(mut v,s)
+        // The start page already has a search field. Keep the window drag region
+        // and any live capture indicator, and reveal the URL field on Command-L.
+        if !s.page && s.art.available && !s.editing && !s.back && !s.forward && !s.loading && s.recovery == 0 {
+            if s.has_home_page() { icon_button(mut v,s.bar_look(),"openHomePage","house",true,0) }
+            v.spacer("drag",.Fill,.Fill)
+        } else {
+            navigation_tools(mut v,s)
+            location_strip(mut v,s)
+        }
         device_indicator(mut v,s)
     }
 }

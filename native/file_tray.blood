@@ -1,0 +1,252 @@
+namespace artery
+
+// Keep the user's URL, never another copy of the payload or a persistent
+// sandbox grant. The drag view receives a URL only while the tray is visible.
+pub struct ShelfFile {
+    id:u64
+    url:Cocoa
+    scoped:bool
+    stamp:str
+    label:str
+    size:str
+}
+
+pub struct FileTray {
+    owner:u64 = 0
+    ticket:u64 = 0
+    visible:bool = false
+    rows:Vec<ShelfFile> = []
+    picker:Option<Cocoa> = .None
+    request:u64 = 0
+    targets:Vec<Cocoa> = []
+    mounted_w:f64 = 0.0
+    mounted_h:f64 = 0.0
+    mounted_layout:u64 = 0
+}
+
+fn NativeWindow.allows_shelf(b:NativeWindow) -> bool {
+    b.running && !b.temporary && !b.little_only && b.recovery == 0 && !b.files.closing && b.person != 0 &&
+        (b.file_tray.owner == 0 || b.file_tray.owner == b.person)
+}
+
+fn shelf_stamp(url:Cocoa) -> str needs { Apple } {
+    let (stamp,_) = shelf_identity(url)
+    move stamp
+}
+
+fn shelf_identity(url:Cocoa) -> (str,i64) needs { Apple } {
+    let path = file_path(url)
+    if path.is_empty() || Apple.user(url).is_some() || Apple.password(url).is_some() { return ("",0) }
+    if Apple.host(url) is .Some(h) && Apple.length(h,4) != 0 { return ("",0) }
+    let info = FileInfo {}
+    let bytes = std.bytes.of_str("$path\0")
+    if Apple.shelf_info(bytes,mut info) != 0 || (info.mode & 0xf000) != 0x8000 || info.size < 0 ||
+        Apple.shelf_readable(bytes,4) != 0 { return ("",0) }
+    let dev = info.device
+    let ino = info.inode
+    let size = info.size
+    let sec = info.mtime
+    let ns = info.mnanos
+    let born = info.birth
+    let sub = info.bnanos
+    ("$dev/$ino/$born/$sub/$sec/$ns/$size",size)
+}
+
+fn ShelfFile.release(f:ShelfFile) needs { Apple } {
+    if f.scoped { Apple.end_access(f.url) }
+    Apple.release(f.url)
+}
+
+fn FileTray.clear(mut t:FileTray) needs { Apple } {
+    for f in t.rows { f.release() }
+    t.rows.clear()
+    t.visible = false
+}
+
+fn FileTray.dispose(mut t:FileTray,window:Cocoa) needs { Apple } {
+    t.unmount()
+    if t.request != 0 {
+        Apple.associate(window,Apple.selector(c"arteryShelfPanel"),.None,1)
+        Apple.associate(window,Apple.selector(c"arteryShelfResult"),.None,1)
+    }
+    if t.picker is .Some(panel) { Apple.release(panel) }
+    t.clear()
+    t = FileTray {}
+}
+
+fn NativeWindow.tray_changed(mut b:NativeWindow) needs { Apple } {
+    b.file_tray.unmount()
+    b.file_tray.owner = b.person
+    b.file_tray.ticket = std.sync.next_unique_id()
+    b.dirty = true
+}
+
+fn NativeWindow.keep_file(mut b:NativeWindow,url:Cocoa) -> bool needs { Apple } {
+    if !b.allows_shelf() || !Apple.is_file(url) { return false }
+    let scoped = Apple.begin_access(url)
+    let (stamp,n) = shelf_identity(url)
+    let name = read_string(Apple.nfc(Apple.leaf(url)),4096)
+    if stamp.is_empty() || name.is_empty() || suggested_file(name) != name {
+        if scoped { Apple.end_access(url) }
+        return false
+    }
+    for i in 0..b.file_tray.rows.len() {
+        if file_path(b.file_tray.rows[i].url) == file_path(url) {
+            if b.file_tray.rows.try_remove(i) is .Some(old) { old.release() }
+            break
+        }
+    }
+    if b.file_tray.rows.len() >= 12 {
+        if scoped { Apple.end_access(url) }
+        return false
+    }
+    let size = byte_count(n)
+    let item = ShelfFile { id:std.sync.next_unique_id(),url:Apple.retain(url),scoped,stamp:move stamp,label:move name,size:move size }
+    b.file_tray.rows.push(move item)
+    b.file_tray.visible = true
+    b.tray_changed()
+    true
+}
+
+fn NativeWindow.project_file_tray(b:NativeWindow) {
+    let tray = b.file_tray
+    if tray.ticket == 0 { return }
+    let allowed = b.allows_shelf()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if !allowed {
+            if d.state.file_shelf.ticket != 0 { d.state.file_shelf = FileShelfView {};d.scene.invalidate() }
+            return
+        }
+        if d.state.file_shelf.ticket == tray.ticket { return }
+        let next = FileShelfView { ticket:tray.ticket,visible:tray.visible,slots:d.state.file_shelf.slots }
+        let i = tray.rows.len()
+        while i > 0 {
+            i -= 1
+            let f = tray.rows[i]
+            next.rows.push(ShelfLabel { id:f.id,name:f.label.clone(),detail:f.size.clone() })
+        }
+        d.state.file_shelf = move next
+        d.scene.invalidate()
+    }
+}
+
+fn NativeWindow.pick_shelf_files(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.file_tray.request != 0 || b.files.choice.is_some() || Apple.sheet(b.window).is_some() || b.files.fixture { return }
+    let picker = Apple.open_panel(Apple.open_class())
+    Apple.allow_many(picker,true)
+    Apple.choose_folders(picker,false)
+    Apple.choose_files(picker,true)
+    let text = apple_string("Add files to this window’s File Shelf. Nothing is uploaded.")
+    Apple.panel_message(picker,text)
+    Apple.release(text)
+    let ticket = std.sync.next_unique_id()
+    let number = Apple.window_number(b.window)
+    b.file_tray.owner = b.person
+    b.file_tray.picker = .Some(Apple.retain(picker))
+    b.file_tray.request = ticket
+    set_associated_number(b.window,Apple.selector(c"arteryShelfPanel"),ticket)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
+            associated_number(w,Apple.selector(c"arteryShelfPanel")) == ticket {
+            set_associated_number(w,Apple.selector(c"arteryShelfResult"),if code == 1 { 1 } else { 2 })
+            wake_app()
+        }
+    })
+    Apple.present_sheet(picker,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.accept_shelf_files(mut b:NativeWindow,items:Cocoa) needs { Apple } {
+    if !b.allows_shelf() || b.covered { return }
+    let count = Apple.count(items)
+    let kept = 0u64
+    for i in 0..std.num.min(count,12u64) {
+        let url = Apple.at_index(items,i)
+        if Apple.kind(url,Apple.url_class()) && b.keep_file(url) { kept += 1 }
+    }
+    if kept < count {
+        b.notify(if b.file_tray.rows.len() >= 12 || count > 12 { "File Shelf holds 12 files" } else { "Some files weren’t available" })
+    }
+}
+
+fn NativeWindow.poll_file_tray(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.file_tray.picker is .Some(panel) {
+        let result = associated_number(b.window,Apple.selector(c"arteryShelfResult"))
+        if result == 0 { return }
+        let valid = associated_number(b.window,Apple.selector(c"arteryShelfPanel")) == b.file_tray.request
+        b.file_tray.request = 0
+        b.file_tray.picker = .None
+        Apple.associate(b.window,Apple.selector(c"arteryShelfPanel"),.None,1)
+        Apple.associate(b.window,Apple.selector(c"arteryShelfResult"),.None,1)
+        if valid && result == 1 { b.accept_shelf_files(Apple.choices(panel)) }
+        Apple.release(panel)
+    }
+    if b.file_tray.targets.is_empty() { return }
+    let target = b.file_tray.targets[0]
+    if Apple.attached(target,Apple.selector(c"arteryShelfDrop")) is .Some(items) {
+        let kept = Apple.retain(items)
+        Apple.associate(target,Apple.selector(c"arteryShelfDrop"),.None,1)
+        b.accept_shelf_files(kept)
+        Apple.release(kept)
+    } else if associated_number(target,Apple.selector(c"arteryShelfPick")) != 0 {
+        set_associated_number(target,Apple.selector(c"arteryShelfPick"),0)
+        b.file_tray_action("shelfPick",b.file_tray.ticket,.None)
+    } else {
+        for view in b.file_tray.targets {
+            if associated_number(view,Apple.selector(c"arteryDragFailed")) != 0 {
+                set_associated_number(view,Apple.selector(c"arteryDragFailed"),0)
+                b.notify("File changed or moved · Add it again")
+                return
+            }
+        }
+    }
+}
+
+fn NativeWindow.file_tray_action(mut b:NativeWindow,cmd:str,id:u64,board:Option<Cocoa>) needs { Apple,objc.BlockRuntime } {
+    if !b.allows_shelf() || b.covered || b.file_tray.request != 0 || Apple.sheet(b.window).is_some() { return }
+    if cmd == "fileShelf" {
+        b.file_tray.visible = !b.file_tray.visible
+        b.tray_changed()
+    } else if cmd == "shelfPick" {
+        if id == 0 || id == b.file_tray.ticket { b.pick_shelf_files() }
+    } else if cmd == "shelfSaved" && id != 0 {
+        for i in 0..b.files.items.len() {
+            if b.files.items[i].id != id || b.files.items[i].status != "saved" { continue }
+            let .Some(url) = b.files.items[i].url else { return }
+            if b.files.items[i].stamp.is_empty() || b.files.items[i].stamp != shelf_stamp(url) || !b.keep_file(url) {
+                b.notify("Add the file from Finder")
+            }
+            return
+        }
+    } else if cmd == "shelfCopy" || cmd == "shelfRemove" {
+        for i in 0..b.file_tray.rows.len() {
+            if b.file_tray.rows[i].id != id { continue }
+            if cmd == "shelfRemove" && b.file_tray.visible {
+                if b.file_tray.rows.try_remove(i) is .Some(f) { f.release() }
+                if b.file_tray.rows.is_empty() { b.file_tray.visible = false }
+                b.tray_changed()
+            } else if cmd == "shelfCopy" {
+                if board.is_none() && (b.files.fixture || !foreground_window(b.window)) { return }
+                let f = b.file_tray.rows[i]
+                if shelf_stamp(f.url) != f.stamp { b.notify("File changed or moved · Add it again");return }
+                let dest = if board is .Some(sample) { sample } else { Apple.clipboard(Apple.clipboard_class()) }
+                let _ = Apple.clear(dest)
+                let ok = Apple.write_files(dest,Apple.single(Apple.list_class(),f.url))
+                b.notify(if ok { "File copied" } else { "Couldn’t copy file" })
+            }
+            return
+        }
+    } else if id == b.file_tray.ticket && id != 0 {
+        if cmd == "shelfClear" { b.file_tray.clear(); b.tray_changed() }
+        else if cmd == "shelfHide" { b.file_tray.visible = false; b.tray_changed() }
+        else if b.file_tray.visible && (cmd == "shelfPrev" || cmd == "shelfNext") {
+            b.file_tray.unmount()
+            std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+                if d.state.file_shelf.ticket == id {
+                    d.state.file_shelf.page(cmd == "shelfNext")
+                    d.scene.invalidate()
+                }
+            }
+        }
+    }
+}

@@ -258,6 +258,14 @@ pub fn render_desktop(slot:u64) needs { ui.WindowHost } {
     let d = std.hot.box_take<Desktop>(slot)
     {
         update_tab_window(mut d)
+        if d.state.has_file_shelf() {
+            let slots = shelf_slots(d.scene.vp().w-page_left(d.state.look.layout).to_f32())
+            if slots != d.state.file_shelf.slots {
+                d.state.file_shelf.slots = slots
+                d.state.file_shelf.first = (d.state.file_shelf.first/slots)*slots
+                d.scene.invalidate()
+            }
+        }
         if d.state.palette.panel is .Search && d.state.palette.search.scope == 58 { scroll_library(mut d) }
         else if d.state.palette.panel is .Search && !d.state.palette.search.space_picker() { scroll_palette(mut d) }
         if d.state.palette.panel is .Overview { scroll_overview(mut d.state.palette.overview,mut d.scene) }
@@ -313,22 +321,31 @@ pub fn frame(slot: u64, mut pixels: [u8]) -> u64 {
     count
 }
 
-// Keep keyboard-selected rows in view even when the current tab changes
-// through a menu, a command, or reopening a saved window.
+fn Desktop.set_sidebar(mut d:Desktop,p:SidebarOptions) {
+    if p == d.state.sidebar { return }
+    let resize = p.compact != d.state.sidebar.compact || p.switcher != d.state.sidebar.switcher
+    d.state.sidebar = p
+    d.state.revision += 1
+    d.state.clear_tab_drag()
+    if resize && d.state.look.layout == 0 {
+        reveal_tab(mut d,d.state.session.tile_count(),true)
+        update_tab_window(mut d)
+    }
+    d.scene.invalidate()
+}
+
+// Menu, keyboard and session restores should reveal the selected row.
 priv fn reveal_tab(mut d: Desktop, tiles: u64, resized: bool) {
     let id = tab_scroll_id()
     let .Some(index) = d.state.session.index(d.state.session.active) else { return }
     if index < tiles && !resized { return }
     let count = if d.state.tab_rows.is_empty() { d.state.session.tabs.len()-tiles } else { d.state.tab_rows.len() }
-    // Private windows omit the bookmark row and its 9 pt gap.
-    let grid = pin_grid_height(tiles)
-    let reading = if d.state.can_read_later() && d.state.reading_total > 0 { 37.0f32 } else { 0.0 }
-    let height = std.num.max(1.0,d.scene.vp().h-145.0-grid-d.state.space_strip_height()-reading-
-        (if d.state.private_mode { 0.0 } else { 37.0 }))
-    let limit = std.num.max(0.0,count.to_f32()*37.0-2.0-height)
-    let top = d.state.sidebar_row(index).to_f32()*37.0
+    let step = d.state.tab_step()
+    let height = std.num.max(1.0,d.state.tabs_bottom(d.scene.vp().h)-d.state.tabs_top())
+    let limit = std.num.max(0.0,count.to_f32()*step-2.0-height)
+    let top = d.state.sidebar_row(index).to_f32()*step
     let y = d.scene.scroll_of(id)
-    let target = if top < y { top } else { std.num.max(y,top+35.0-height) }
+    let target = if top < y { top } else { std.num.max(y,top+step-2.0-height) }
     if y != target {
         let _ = d.scene.eph.scroll_by(id,target-y,limit,d.scene.now_ns)
     }

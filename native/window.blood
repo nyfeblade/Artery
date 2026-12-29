@@ -4,6 +4,7 @@ namespace artery
 // objects stay on the main thread, outside the serializable session.
 pub struct NativeWindow {
     slot:u64
+    sidebar_due:u64 = 0
     handle:u64
     window:Cocoa
     root:Cocoa
@@ -87,6 +88,7 @@ pub struct NativeWindow {
     peer_tint:u64 = 0
     extension_supported:bool = false
     passkey_build:bool = false
+    file_tray:FileTray = FileTray {}
     files:Transfers
     pending:ExtensionImport = ExtensionImport {}
     accounts:AccountAccess = AccountAccess {}
@@ -169,6 +171,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    b.file_tray.dispose(b.window)
     release_swipes(b.window,b.swipe_slot)
     stop_window_focus(Apple.default_center(Apple.notification_center()),b.window)
     bind_resize(b.window,0)
@@ -220,7 +223,7 @@ pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
     let bounds = Apple.bounds(b.root)
     let x = page_left(b.look.layout).to_f64()
     let top = page_top(b.look.layout).to_f64()
-    page_area(bounds.w,bounds.h,x,top,Apple.flipped(b.root))
+    page_with_shelf(bounds.w,bounds.h,x,top,Apple.flipped(b.root),b.file_tray.visible && b.allows_shelf())
 }
 
 // Restore a parked pair together. A page can own a live document even
@@ -342,6 +345,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     if b.dirty || b.defer_keys || b.has_commands() { return 0 }
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
     if b.little is .Some(preview) { wait = preview.preview_wait(wait,b.ads) }
+    wait = wait_until(wait,now,b.sidebar_due)
     wait = wait_until(wait,now,b.warm.deadline())
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())
@@ -400,6 +404,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.expire_views()
     b.receive_pages()
     b.receive_files()
+    b.poll_file_tray()
     b.poll_capture()
     if b.sleep.shelf.trip.away != 0 && b.poll_shelf_discard(Apple.clock(8),foreground_window(b.window),b.frame()) != 0 {
         b.present()
@@ -536,6 +541,9 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
     let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+    let sidebar = if b.temporary { SidebarOptions {} } else {
+        std.hot.with_box<Window,SidebarOptions>(b.handle) { w => w.space_options.sidebar }
+    }
     let swipes = !b.temporary && std.hot.with_box<Window,bool>(b.handle) { w => w.space_options.swipes }
     let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
@@ -555,6 +563,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.route_host = route_host.clone()
         d.state.host_route_space = host_route_space.clone()
         d.state.spaces = spaces.clone()
+        d.set_sidebar(sidebar)
         d.state.zoom_level = zoom_level
         d.state.media_suspended = media_suspended
         d.state.inspectable = inspectable
@@ -586,6 +595,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.project_fill()
     if b.practice.ticket != 0 || practice_site(url).is_some() { b.project_practice() }
     b.project_files()
+    b.project_file_tray()
     b.project_icons(true)
     b.prepare_art()
     if b.open_editor {

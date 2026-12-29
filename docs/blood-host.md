@@ -1,4 +1,4 @@
-# Artery Blood 0.138.0 for macOS
+# Artery Blood 0.139.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -6,7 +6,7 @@ This is a working development build of Artery with a Blood entry point and a Blo
 
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
-Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click the **Bookmarks** shortcut beside **New tab** or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
 
 ## Research Notebooks
 
@@ -66,7 +66,7 @@ Use Tab or ↑ and ↓ to move, Return or Space to choose, → to inspect record
 ## Reading List
 
 1. On a page, open **⌘K** and choose **Read Later**. It’s also in Library, Page Tools and the tab menu. In ⌘K, select a tab in this workspace, a bookmark or a history result and press **⌘K** again for **Read Later**. Saving a waiting tab leaves it asleep.
-2. Open **Reading List** in Library, in ⌘K or in the sidebar after your first save. Search by title, site, note or passage. Click a filter or press **Tab** to cycle between All, Unread, Finished and Notes. The Notes filter includes pages with a saved quote.
+2. Open **Reading List** in Library, in ⌘K or with its optional sidebar shortcut. Search by title, site, note or passage. Click a filter or press **Tab** to cycle between All, Unread, Finished and Notes. The Notes filter includes pages with a saved quote.
 3. Press **Return** on a result to add or edit a one-line note, mark the page finished, move it back to unread or remove it. Clear a note and confirm to delete it. **Restore Last Removed Page** brings back one removed entry during this window’s lifetime. If you remove the last item, reopen the list from Library to undo.
 4. Use **⌘Return** to open a page in a new tab or **⇧⌘Return** to queue it. On an eligible page with no split, **⇧⌥Return** opens a [Side Trip](#side-trips). Opening a page leaves its reading status alone.
 5. To keep a selection, use [Bring Back](#bring-back) and choose **Save** on the returned card. **Read Saved Text** shows notes and excerpts offline. Search within them or choose **Copy Notes, Quotes and Source**. **Copy Markdown Link** copies just the title and link.
@@ -396,13 +396,29 @@ Click **Main** above the pins, choose **Browse → Workspaces…** or press **Co
 
 To close a workspace, use **⌘K → Close Workspace**. Private windows have no chooser. A sign-in callback cannot be moved with it.
 
+## Sidebar
+
+The start page keeps one search field in view. Press **⌘L** to edit the address in the toolbar. **Esc** brings you back to the start page field.
+
+Right-click **New tab** or a shortcut beside it, press **⌘K** and search for **Customize Sidebar**, or open **Settings → Sidebar**. The starting pair is Bookmarks and Tab Overview. You can also choose History, Downloads, Reading List and Media Center. Turn them on in the order you want. To replace one of three shortcuts, turn one off first. Switch them all off to leave New tab and its keyboard hint. The profile keeps the choices across workspaces. Private windows hide the shortcut strip and this settings section.
+
+Standard rows are spaced 43 points apart. **Compact tab rows** reduces that to 30 points. The scroll area stays the same size with or without shortcuts. A small accent marks the active tab, using your workspace color when you choose one. A pause over a pin or tab shows its name and site. Hover over a Reading List shortcut for the unread count. The hover card never loads a page.
+
+[Start page at 880 × 520](results/blood-host/0.139/sidebar-start.png) · [Standard spacing](results/blood-host/0.139/sidebar-light.png) · [Compact spacing](results/blood-host/0.139/sidebar-dark.png) · [One tab](results/blood-host/0.139/sidebar-focus.png) · [Hover](results/blood-host/0.139/sidebar-hover.png) · [Settings](results/blood-host/0.139/sidebar-settings.png)
+
+## File Shelf
+
+In a regular window, press **⌘K** and choose **Show File Shelf** or **Add Files to Shelf**. Use **+** to pick files or as a drop target. The [shelf](results/blood-host/0.139/file-shelf.png) lives below the page and stays with this window across workspaces. It holds up to twelve files. When visible it also collects completed downloads, screenshots saved to disk, PDFs and web archives. To add a completed download from this window later, use its tray button in Downloads or press **⌘Return** on the selected row.
+
+Drag from a tile, click its copy button or search for the filename in ⌘K to copy it. Remove one file with its × button. Hiding the shelf retains its list. Clearing it or closing the window releases the file references and leaves the originals alone. If a file changes or moves, add it again. This feature is unavailable in private and Little Artery windows. Finder drag and drop still needs a real desktop test.
+
 ## Workspace styles and swipes
 
 Give Work a blue briefcase and Travel a teal airplane. Click **Main** or your current workspace name, then the pencil beside any workspace. **⌘K → Edit Workspace** opens the current one. Choose from ten symbols, eight accent colors and six New Tab backgrounds. **Profile** follows the default in Appearance. A workspace with its own background keeps that choice when you change the default.
 
 Click a choice, or press Tab and Shift–Tab to move between the name, icon, accent and background. Use ← and → within a row. Press Return to save or Escape to discard the draft. The color appears on workspace controls. Website colors and your profile stay the same.
 
-With two or more workspaces, click an icon above the profile to switch, or click the active icon to open the chooser. Swipe sideways with two fingers over the sidebar and lift to move one workspace. The first and last wrap around. Swipes need 52 points of horizontal travel and a clear sideways direction. Vertical scrolling and gestures over the page stay with their original views.
+Turn on **Workspace icons above profile** in Settings → Sidebar. With two or more workspaces, click an icon above the profile to switch, or click the active icon to open the chooser. Swipe sideways with two fingers over the sidebar and lift to move one workspace. The first and last wrap around. Swipes need 52 points of horizontal travel and a clear sideways direction. Vertical scrolling and gestures over the page stay with their original views.
 
 **Settings → Tabs → Swipe between workspaces** controls the gesture for this profile. It starts on. **⌃⌘]** and **⌃⌘[** also work with the gesture disabled or the sidebar hidden.
 
@@ -2715,3 +2731,11 @@ Artery Blood 0.138.0 (build 123) adds [workspace styles and swipes](#workspace-s
 Both [core runners](results/blood-host/0.138/core.log) passed 407 tests each. The new tests cover pointer and keyboard input, simultaneous name and style changes, private windows, closed workspaces, invalid style values and cancelled or stale gestures. All 17 helper tests passed. The public C interface matched the fixture. Two existing lint advisories concern the size of copies in the login preview. [Linkage](results/blood-host/0.138/linkage.txt) records the local arm64 build.
 
 The [654 windowless checks](results/blood-host/0.138/detached.log) include repeated page loads. A simulated round trip between two workspaces kept both WebKit views, a live editor’s draft, selection and scroll position. The queued page stayed unloaded. A profile restart restored workspace styles and the gesture preference. A separate event fixture checked the sidebar boundary, wheel input, momentum and window teardown. A physical trackpad, foreground keyboard focus and VoiceOver remain untested in this build.
+
+## 0.139 verification
+
+Artery Blood 0.139.0 (build 124) adds [sidebar controls](#sidebar) and an on-demand [File Shelf](#file-shelf). The screenshots above use Blood UI with synthetic tabs, icon samples and filenames. The host drew the views offscreen without macOS window controls. No foreground tests ran.
+
+Both [core runners](results/blood-host/0.139/core.log) passed 415 tests each. They cover the collapsed and expanded folder geometry, drag targets with six pins, private windows, keyboard access, live capture controls on the simplified start page and the 720 × 440 minimum layout. The public C interface matched the fixture and all 17 helper tests passed.
+
+The [659 windowless checks](results/blood-host/0.139/detached.log) include repeated page loads. A 100-tab session kept the active tab in view through a density change. A synthetic profile retained shortcut order after restart. A local WebKit download reached the shelf and survived a workspace switch. Clearing the shelf retained the original file. During the same-process private pasteboard test macOS logged sandbox extension consumption failures. The sample file was accessible to the test process and the checks passed. This does not establish that transfers between apps work. Finder, physical drags into a site, keyboard focus and VoiceOver need separate interactive verification.

@@ -9,9 +9,13 @@ pub struct TabRange {
 }
 
 pub fn tab_range(n: u64, first: u64, height: f32) -> TabRange {
+    tab_range_for_step(n,first,height,43.0)
+}
+
+fn tab_range_for_step(n:u64,first:u64,height:f32,step:f32) -> TabRange {
     // Height uses the whole viewport as a conservative bound, including
     // during live resizing. Keep three extra rows above and below.
-    let capacity = (std.num.max(0.0,height)/37.0).to_u64() + 7
+    let capacity = (std.num.max(0.0,height)/step).to_u64() + 7
     let start = if first > 3 { first-3 } else { 0 }
     if capacity >= n { return TabRange { start:0, end:n } }
     start = std.num.min(start,n-capacity)
@@ -21,10 +25,10 @@ pub fn tab_range(n: u64, first: u64, height: f32) -> TabRange {
 pub fn tab_strip(mut v: ui.View<Intent>, s: Chrome) {
     let offset = s.session.tile_count()
     let n = if s.tab_rows.is_empty() { s.session.tabs.len()-offset } else { s.tab_rows.len() }
-    let rows = tab_range(n,s.tab_first,v.height())
-    // A spacer replaces a block of 35 pt rows and their internal 2 pt gaps.
+    let rows = tab_range_for_step(n,s.tab_first,v.height(),s.tab_step())
+    // A spacer replaces a block of rows and their internal 2 pt gaps.
     // The scroll container supplies the gap next to a realized row.
-    if rows.start > 0 { v.spacer("before",.Fill,.Fixed(rows.start.to_f32()*37.0-2.0)) }
+    if rows.start > 0 { v.spacer("before",.Fill,.Fixed(rows.start.to_f32()*s.tab_step()-2.0)) }
     for i in rows.start..rows.end {
         if !s.tab_rows.is_empty() && s.tab_rows[i].count != 0 {
             folder_heading(mut v,s,s.tab_rows[i])
@@ -33,7 +37,7 @@ pub fn tab_strip(mut v: ui.View<Intent>, s: Chrome) {
             tab_row(mut v,s,s.session.tabs[pos],s.look,.Fill)
         }
     }
-    if rows.end < n { v.spacer("after",.Fill,.Fixed((n-rows.end).to_f32()*37.0-2.0)) }
+    if rows.end < n { v.spacer("after",.Fill,.Fixed((n-rows.end).to_f32()*s.tab_step()-2.0)) }
 }
 
 pub fn tab_scroll_id() -> ui.Id {
@@ -44,7 +48,8 @@ pub fn update_tab_window(mut d: Desktop) {
     d.state.sidebar_height = d.scene.vp().h
     if d.state.look.layout != 0 { return }
     let y = std.num.max(0.0,d.scene.scroll_of(tab_scroll_id()))
-    let first = (y/37.0).to_u64()
+    d.state.tab_scroll = y
+    let first = (y/d.state.tab_step()).to_u64()
     if first != d.state.tab_first {
         d.state.tab_first = first
         d.state.revision += 1

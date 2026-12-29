@@ -24,6 +24,31 @@ pub struct KeychainRef { raw:u64 = 0 }
 @repr(C)
 pub struct KeychainLength { length:u32 = 0 }
 
+// Darwin arm64 struct stat, with the timestamp and reserved fields opaque.
+@repr(C)
+pub struct FileInfo {
+    device:i32 = 0
+    mode:u16 = 0
+    links:u16 = 0
+    inode:u64 = 0
+    owner:u64 = 0
+    special:u64 = 0
+    atime:u64 = 0
+    ananos:u64 = 0
+    mtime:u64 = 0
+    mnanos:u64 = 0
+    ctime:u64 = 0
+    cnanos:u64 = 0
+    birth:u64 = 0
+    bnanos:u64 = 0
+    size:i64 = 0
+    blocks:u64 = 0
+    block:u64 = 0
+    flags:u64 = 0
+    reserved:u64 = 0
+    spare:u64 = 0
+}
+
 extern service Apple {
     @c_symbol("NSWindowDidResignKeyNotification") fn resign_key_name() -> std.ffi.Ptr<Cocoa>
     @objc_class("NSNotificationCenter") fn notification_center() -> ObjcClass
@@ -508,6 +533,27 @@ extern service Apple {
     @objc("setPageZoom:") fn set_zoom(page:Cocoa,amount:f64)
     @objc("setAllowsBackForwardNavigationGestures:") fn gestures(page:Cocoa,on:bool)
     @objc("setAllowsMagnification:") fn magnify(page:Cocoa,on:bool)
+    fn shelf_info(@ptr path:[u8],mut data:FileInfo) -> i32 = "lstat"
+    fn shelf_readable(@ptr path:[u8],mode:i32) -> i32 = "access"
+    @objc("writeObjects:") fn write_files(board:Cocoa,items:Cocoa) -> bool
+    @objc("arrayWithObject:") fn class_list(cls:ObjcClass,item:ObjcClass) -> Cocoa
+    @objc("readObjectsForClasses:options:") fn read_urls(board:Cocoa,classes:Cocoa,opts:Option<Cocoa>) -> Option<Cocoa>
+    @objc("draggingPasteboard") fn drag_board(info:Cocoa) -> Cocoa
+    @objc("draggingSource") fn source_view(info:Cocoa) -> Option<Cocoa>
+    @objc("draggingSourceOperationMask") fn source_ops(info:Cocoa) -> u64
+    @objc("registerForDraggedTypes:") fn register_drop(obj:Cocoa,types:Cocoa)
+    @objc_class("NSDraggingItem") fn drag_item_class() -> ObjcClass
+    @objc("initWithPasteboardWriter:") fn init_drag(item:Cocoa,writer:Cocoa) -> Cocoa
+    @objc("setDraggingFrame:contents:") fn drag_image(item:Cocoa,move frame:Rect,image:Cocoa)
+    @objc("beginDraggingSessionWithItems:event:source:") fn start_drag(view:Cocoa,items:Cocoa,event:Cocoa,source:Cocoa) -> Option<Cocoa>
+    @objc("iconForFile:") fn file_icon(ws:Cocoa,path:Cocoa) -> Cocoa
+    @objc("openHandCursor") fn open_hand(cls:ObjcClass) -> Cocoa
+    @c_symbol("artery_shelf_mouse") fn shelf_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("artery_shelf_cursor") fn hand_imp() -> std.ffi.CFn<fn(u64,u64) -> ()>
+    @c_symbol("artery_shelf_mask") fn mask_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> u64>
+    @c_symbol("artery_shelf_enter") fn enter_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> u64>
+    @c_symbol("artery_shelf_drop") fn drop_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> bool>
+    fn add_drop(cls:ObjcClass,sel:Cocoa,method:std.ffi.CFn<fn(u64,u64,u64) -> bool>,types:std.ffi.CStr) -> bool = "class_addMethod"
     @objc("generalPasteboard") fn clipboard(cls:ObjcClass) -> Cocoa
     @objc("changeCount") fn clipboard_revision(board:Cocoa) -> u64
     @objc("setData:forType:") fn copy_data(board:Cocoa,data:Cocoa,kind:Cocoa) -> bool

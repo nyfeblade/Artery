@@ -8,6 +8,7 @@ pub struct Transfer {
     id:u64
     target:Option<Cocoa> = .None
     url:Option<Cocoa> = .None
+    stamp:str = ""
     folder:str = ""
     label:str
     status:str = "saving"
@@ -333,6 +334,7 @@ pub fn NativeWindow.project_files(mut b:NativeWindow) needs { Apple } {
     while i > 0 {
         i -= 1
         let row = b.files.items[i].row()
+        row.can_shelve = b.allows_shelf() && row.status == "saved" && b.files.items[i].url.is_some()
         if b.can_retry(b.files.items[i]) {
             row.status = "retry"
             row.detail = download_detail("Retry from the start",b.files.items[i].host,"")
@@ -362,9 +364,11 @@ pub fn NativeWindow.receive_files(mut b:NativeWindow) needs { Apple,FileReply,ob
                 if saved { b.complete_download(i) }
                 let failed = b.files.items[i].status == "failed"
                 let rename = b.files.items[i].status == "rename"
-                b.notify(if saved { "Download complete" } else if rename { "Name in use. Choose another in Downloads." }
-                    else if failed { "Download interrupted" } else { "Download cancelled" })
-                b.notice_kind = if saved { 2 } else { 0 }
+                if !saved {
+                    b.notify(if rename { "Name in use. Choose another in Downloads." }
+                        else if failed { "Download interrupted" } else { "Download cancelled" })
+                    b.notice_kind = 0
+                }
                 b.files.changed = true
             }
         }

@@ -874,6 +874,7 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
         model.space_options.set(studio,travel)
         model.space_options.set(1,SpaceStyle { icon:1,color:1 })
         model.space_options.swipes = false
+        model.space_options.sidebar = SidebarOptions { compact:true,first:6,second:4,third:1 }
         model.tabs_revision += 1
     }
     // Persist the active and parked workspaces through the real profile.
@@ -892,6 +893,8 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert p2.fd >= 0 && p2.recovery == 0
     assert reopened.space_name == "Writing" && reopened.space_id == studio && reopened.next_space == studio+1
     assert reopened.space_options.get(studio) == travel && reopened.space_options.get(1).icon == 1
+    assert reopened.space_options.sidebar == (SidebarOptions { compact:true,first:6,second:4,third:1 })
+    std.sys.Stdio.eprintln("PASS sidebar density and ordered shortcuts survived a profile restart")
     assert !reopened.space_options.swipes && reopened.space_options.get(work_id).background(4) == 4
     std.sys.Stdio.eprintln("PASS active and parked workspace icons, accents, wallpaper inheritance and swipe preference survived a profile restart")
     assert reopened.parked_spaces.len() == 2
@@ -2483,6 +2486,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     check_login_offers(app,loop_ref)
                     check_login_recovery(app,loop_ref)
                     check_practice_guards(app,loop_ref)
+                    provide { Archive,InputCheck,ImeCheck } { check_file_tray() }
                 }
             }
         }
@@ -3462,6 +3466,7 @@ priv fn check_download_library(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let .Some(original) = Apple.original_download(task) else { assert false;return }
     let .Some(method) = Apple.method(original) else { assert false;return }
     assert read_string(method,16) == "GET"
+    b.file_tray.visible = true
     let dest = test_file(dir,"Summary.txt")
     let file = Transfer { id:2,label:"Summary.txt",host:visit_host(file_origin(obj)),record:b.keeps_downloads() }
     file.prepare(obj,dest)
@@ -3475,6 +3480,18 @@ priv fn check_download_library(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert b.files.items[0].status == "saved" && !b.files.items[0].date.is_empty()
     let .Some(payload) = snapshot("$dir/Summary.txt",256) else { assert false;return }
     assert payload.exists && payload.data == std.bytes.of_str("Selected report")
+    assert b.file_tray.rows.len() == 1 && file_path(b.file_tray.rows[0].url) == file_path(dest)
+    let same = b.file_tray.rows[0].id
+    let other = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.create_space("Attachments") }
+    assert other > 1
+    b.project_file_tray()
+    assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.file_shelf.rows.len() == 1 && d.state.file_shelf.rows[0].id == same && d.state.file_shelf.rows[0].name == "Summary.txt"
+    })
+    assert (std.hot.with_box_mut<Window,bool>(b.handle) { mut model => model.switch_space(1) })
+    b.file_tray.dispose(b.window)
+    assert payload.unchanged("$dir/Summary.txt")
+    std.sys.Stdio.eprintln("PASS a real loopback WebKit download reached File Shelf, survived a workspace switch and stayed on disk after clearing")
     assert (std.hot.with_box<Window,bool>(b.handle) { model =>
         let log = model.downloads.log
         let text = std.json.encode(log)
@@ -3483,7 +3500,7 @@ priv fn check_download_library(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     download_test_panel(mut b)
     b.project_files()
     assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
-        d.state.palette.files.rows.len() == 1 && d.state.palette.transfers.history &&
+        d.state.palette.files.rows.len() == 1 && d.state.palette.transfers.history && d.state.palette.files.rows[0].can_shelve &&
         !std.json.encode(d.state.palette.files).contains(dir)
     })
     finish_sessions(mut p,mut b)

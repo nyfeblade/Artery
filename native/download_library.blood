@@ -35,9 +35,16 @@ fn NativeWindow.keeps_downloads(b:NativeWindow) -> bool {
 
 fn NativeWindow.complete_download(mut b:NativeWindow,index:u64) needs { Apple } {
     if index >= b.files.items.len() || b.files.items[index].status != "saved" { return }
+    let message = "Download complete"
     let now = Apple.clock(0)/1000000000
     b.files.items[index].date = download_date(now)
     b.files.items[index].retry = ""
+    if b.allows_shelf() && b.files.items[index].url is .Some(saved) {
+        b.files.items[index].stamp = shelf_stamp(saved)
+        if b.file_tray.visible && !b.keep_file(saved) { message = "Saved outside File Shelf" }
+    }
+    b.notify(message)
+    b.notice_kind = 2
     let file = b.files.items[index]
     if !file.record || !b.keeps_downloads() { return }
     let .Some(url) = file.url else { return }

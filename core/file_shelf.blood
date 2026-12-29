@@ -1,0 +1,99 @@
+namespace artery
+
+// The desktop receives only labels and one-window tokens. File URLs
+// and sandbox access never enter the session or command history.
+pub struct ShelfLabel {
+    id:u64
+    name:str
+    detail:str
+}
+
+pub struct FileShelfView {
+    visible:bool = false
+    ticket:u64 = 0
+    rows:Vec<ShelfLabel> = []
+    slots:u64 = 1
+    first:u64 = 0
+}
+
+fn Chrome.can_shelve(s:Chrome) -> bool {
+    !s.private_mode && !s.sign_in && !s.little && s.recovery == 0
+}
+
+fn Chrome.has_file_shelf(s:Chrome) -> bool { s.file_shelf.visible && s.can_shelve() }
+fn file_shelf_height() -> f32 { 62.0 }
+
+fn shelf_slots(width:f32) -> u64 {
+    if width >= 1120.0 { 5 } else if width >= 940.0 { 4 }
+    else if width >= 755.0 { 3 } else if width >= 565.0 { 2 } else { 1 }
+}
+
+fn shelf_origin(layout:u64) -> ui.Id {
+    page_root(layout).child("fileShelf")
+}
+
+fn FileShelfView.limit(s:FileShelfView) -> u64 { std.num.min(s.rows.len(),s.first+s.slots) }
+
+fn FileShelfView.page(mut s:FileShelfView,next:bool) {
+    if s.rows.len() <= s.slots { s.first = 0;return }
+    if next { s.first = if s.limit() < s.rows.len() { s.limit() } else { 0 } }
+    else if s.first == 0 { s.first = ((s.rows.len()-1)/s.slots)*s.slots }
+    else { s.first = if s.first < s.slots { 0 } else { s.first-s.slots } }
+}
+
+fn shelf_icon(name:str) -> str {
+    let lower = search_key(name)
+    for ext in [".jpg",".jpeg",".heic",".png",".gif",".webp"] { if lower.ends_with(ext) { return "photo" } }
+    if lower.ends_with(".pdf") { "doc.richtext" }
+    else if lower.ends_with(".zip") { "doc.zipper" }
+    else if lower.ends_with(".mp4") || lower.ends_with(".mov") { "film" }
+    else if lower.ends_with(".mp3") || lower.ends_with(".wav") { "music.note" }
+    else { "doc" }
+}
+
+priv fn shelf_tool(mut v:ui.View<Intent>,t:Look,command:str,glyph:str,desc:str,id:u64) {
+    let style = v.style(ui.Style { radius:7.0,hover_bg:.Some(t.tone(0.09)),pressed_bg:.Some(t.tone(0.14)) })
+    v.row(command,ui.Box { w:.Fixed(24.0),h:.Fixed(28.0),align:.Center,justify:.Center,style }) { mut v =>
+        v.system_symbol("icon",glyph,16.0,12.0,1,.Color(t.tone(0.78)))
+    }
+    v.on_click(.Action { name:command.clone(),id })
+    v.describe_click_label(desc)
+}
+
+fn draw_file_shelf(mut v:ui.View<Intent>,s:Chrome) {
+    if !s.has_file_shelf() { return }
+    let t = s.look
+    let bar = v.style(ui.Style { bg:.Some(t.paper()),clip_children:true })
+    let card = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:11.0,clip_children:true })
+    let name = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.5,1) })
+    let files = s.file_shelf
+    let count = files.rows.len()
+    let more = count > files.slots
+    let drop = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(0.045)),hover_bg:.Some(t.tone(0.08)) })
+    v.row("fileShelf",ui.Box { w:.Fill,h:.Fixed(file_shelf_height()),align:.Center,gap:8.0,pad:ui.Insets.xy(14.0,10.0),style:bar }) { mut v =>
+        v.row("drop",ui.Box { w:if count == 0 { .Fill } else { .Fixed(42.0) },h:.Fill,align:.Center,justify:.Center,gap:6.0,style:drop }) { mut v =>
+            v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
+            if count == 0 { v.text("caption","Drop files here or choose files…",name) }
+        }
+        v.on_click(.Action { name:"shelfPick",id:files.ticket })
+        v.describe_click_label("Add files to File Shelf")
+        if more { shelf_tool(mut v,t,"shelfPrev","chevron.left","Previous files",files.ticket) }
+        for i in files.first..files.limit() {
+            let f = files.rows[i]
+            let title = f.name
+            v.row_ix(f.id,ui.Box { w:.Fill,max_w:252.0,h:.Fill,pad:ui.Insets { left:10.0,right:7.0 },align:.Center,style:card }) { mut v =>
+                v.row("drag",ui.Box { w:.Fill,h:.Fill,align:.Center,gap:5.0 }) { mut v =>
+                    v.system_symbol("icon",shelf_icon(title),24.0,17.0,1,.Color(t.tone(0.8)))
+                    v.text_box("name",title,.Fill,.Fixed(18.0),name)
+                    let detail = f.detail
+                    v.describe(0u8,"$title, $detail")
+                }
+                shelf_tool(mut v,t,"shelfCopy","doc.on.doc","Copy $title",f.id)
+                shelf_tool(mut v,t,"shelfRemove","xmark","Remove $title from shelf",f.id)
+            }
+        }
+        if count > 0 && count < files.slots { v.spacer("rest",.Fill,.Fixed(1.0)) }
+        if more { shelf_tool(mut v,t,"shelfNext","chevron.right","Next files",files.ticket) }
+        shelf_tool(mut v,t,"shelfHide","chevron.down","Hide File Shelf",files.ticket)
+    }
+}

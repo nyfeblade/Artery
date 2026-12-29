@@ -12,6 +12,16 @@ fn page_area(width:f64,height:f64,left:f64,top:f64,flipped:bool) -> Rect {
     Rect { x:left,y:if flipped { top } else { 0.0 },w:std.num.max(1.0,width-left),h:std.num.max(1.0,height-top) }
 }
 
+priv fn page_with_shelf(width:f64,height:f64,left:f64,top:f64,flipped:bool,visible:bool) -> Rect {
+    let box = page_area(width,height,left,top,flipped)
+    if visible {
+        let bottom = file_shelf_height().to_f64()
+        if !flipped { box.y += bottom }
+        box.h = std.num.max(1.0,box.h-bottom)
+    }
+    box
+}
+
 fn editor_area(area:Rect,find_bar:u64,flipped:bool) -> Rect {
     let frame = area
     if find_bar > 0 {
@@ -28,7 +38,7 @@ fn size_mounted(root:Cocoa,s:Chrome,width:f64,height:f64) needs { Apple } {
     let flipped = Apple.flipped(root)
     let inset = if s.little { little_top() } else if s.sign_in { sign_in_height() } else { page_top(s.look.layout) }
     let x = if s.little || s.sign_in { 0.0f64 } else { page_left(s.look.layout).to_f64() }
-    let area = page_area(width,height,x,inset.to_f64(),flipped)
+    let area = page_with_shelf(width,height,x,inset.to_f64(),flipped,s.has_file_shelf())
     let members = Apple.children(root)
     let pair = s.split.left != 0 && !s.little && !s.sign_in
     let left = if pair { split_width(area.w.to_u64(),s.split.share).to_f64() } else { area.w }

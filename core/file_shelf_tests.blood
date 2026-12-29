@@ -1,0 +1,80 @@
+namespace artery
+
+test "File Shelf follows the page edge in all layouts and restores the full page on hide" {
+    for w in [720.0f32,980.0f32,1450.0f32] {
+        let s = Chrome { page:true,file_shelf:FileShelfView { visible:true,ticket:50 } }
+        let scene = ui.Scene.open<Intent>(512,w,440.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for id in 1..13 { s.file_shelf.rows.push(ShelfLabel { id,name:"Confirmation $id.pdf",detail:"1.5 MB" }) }
+        for layout in [0u64,1u64,2u64] {
+            s.look = Look { layout,dark:layout == 2 }
+            s.file_shelf.slots = shelf_slots(w-page_left(layout).to_f32())
+            s.file_shelf.visible = true
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let key = shelf_origin(layout)
+            let .Some(box) = scene.rect_of(key) else { assert false;return }
+            let .Some(web) = scene.rect_of(page_root(layout).child("web")) else { assert false;return }
+            assert box.y+box.h == 440.0 && box.y == web.y+web.h && box.w == web.w
+            let .Some(hide) = scene.rect_of(key.child("shelfHide")) else { assert false;return }
+            assert hide.x+hide.w <= w
+            for id in 1..s.file_shelf.slots+1 {
+                let .Some(body) = scene.rect_of(key.index(id).child("drag")) else { assert false;return }
+                assert body.w > 62.0 && body.x+body.w < hide.x
+            }
+            let .Some(btn) = scene.rect_of(key.index(1).child("shelfRemove")) else { assert false;return }
+            scene.input_with(mut s,.Down { x:btn.x+5.0,y:btn.y+5.0 },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:btn.x+5.0,y:btn.y+5.0 },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "shelfRemove" && s.outbox[0].id == 1
+            s.outbox.clear()
+            s.file_shelf.visible = false
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.rect_of(key).is_none()
+            let .Some(full) = scene.rect_of(page_root(layout).child("web")) else { assert false;return }
+            assert full.h == web.h+file_shelf_height()
+        }
+    }
+}
+
+test "File Shelf paging wraps, filenames stay in their regular window and Copy targets a stable token" {
+    let s = Chrome { file_shelf:FileShelfView { visible:true,slots:2,ticket:52 } }
+    for id in 1..6 { s.file_shelf.rows.push(ShelfLabel { id,name:"ticket $id.PDF",detail:"2 KB" }) }
+    s.file_shelf.page(false)
+    assert s.file_shelf.first == 4 && s.file_shelf.limit() == 5
+    s.file_shelf.page(true)
+    assert s.file_shelf.first == 0
+    s.file_shelf.page(true)
+    assert s.file_shelf.first == 2 && shelf_icon(s.file_shelf.rows[2].name) == "doc.richtext"
+    let q = build_search(s,Library {},false,0)
+    q.filter("ticket 4.pdf")
+    assert q.result(0).command == "shelfCopy" && q.result(0).id == 4
+    s.private_mode = true
+    assert !s.has_file_shelf()
+    let private_search = build_search(s,Library {},false,0)
+    for item in private_search.rows {
+        assert !item.title.contains("ticket") && item.command != "fileShelf" && !item.command.starts_with("shelf")
+    }
+}
+
+test "Downloads adds only eligible window files to File Shelf with Command Return" {
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { palette:Palette { panel:.Downloads,control:0 } }
+    let row = DownloadRow { id:76,label:"Boarding pass.pdf",status:"saved",can_shelve:true }
+    s.palette.files.rows.push(row)
+    for i in 0..4 {
+        s.private_mode = i == 0
+        s.palette.files.rows[0].can_shelve = i != 1
+        s.palette.files.rows[0].status = if i == 2 { "saving" } else { "saved" }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+        if i < 3 { assert s.outbox.is_empty() }
+    }
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].id == 76 && s.outbox[1].name == "shelfSaved"
+}

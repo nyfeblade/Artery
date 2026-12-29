@@ -754,11 +754,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         show_palette(b.slot,b.handle,37)
         return
     }
-    if cmd == "settings" || cmd == "shortcuts" || cmd == "pageTools" {
+    if cmd == "settings" || cmd == "shortcuts" || cmd == "pageTools" || cmd == "customizeSidebar" {
+        if cmd == "customizeSidebar" && (b.temporary || b.little_only || b.recovery != 0 ||
+            !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_sidebar() })) { return }
         if cmd == "pageTools" && b.web().is_none() { return }
         b.files.visible = false
         b.overlay(true)
-        show_palette(b.slot,b.handle,if cmd == "settings" { 26 } else if cmd == "pageTools" { 27 } else { 28 })
+        show_palette(b.slot,b.handle,if cmd == "customizeSidebar" { 63 } else if cmd == "settings" { 26 } else if cmd == "pageTools" { 27 } else { 28 })
         return
     }
     if cmd == "chooseSplit" && b.web().is_none() { return }
@@ -819,6 +821,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             return
         }
         b.uncover(cmd == "location" || cmd == "anotherAccount" || cmd == "openProfileSite" || cmd == "clearBrowserCache" || files_tabs(cmd))
+    }
+    if cmd == "fileShelf" || cmd == "shelfPick" || cmd == "shelfHide" || cmd == "shelfPrev" || cmd == "shelfNext" ||
+        cmd == "shelfClear" || cmd == "shelfCopy" || cmd == "shelfSaved" || cmd == "shelfRemove" {
+        b.file_tray_action(cmd,r.id,.None)
+        return
     }
     if cmd == "addProfile" || cmd == "openProfile" || cmd == "openProfileSite" || cmd == "nameProfile" {
         if !b.temporary && b.profile_request.is_none() && !b.files.closing && r.id != 0 {
@@ -1082,6 +1089,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if login_handoff(link) { b.notify("Finish signing in before duplicating"); return }
         tab_change(mut b,"new",0)
         if page_request(link) is .Some(request) { b.navigate(request) }
+    } else if sidebar_preference(cmd) {
+        if b.temporary || b.little_only || b.recovery != 0 || !preference ||
+            !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_sidebar() && d.state.palette.section == 6 }) { return }
+        let options = std.hot.with_box_mut<Window,SidebarOptions>(b.handle) { mut w =>
+            if w.space_options.sidebar.change(cmd) { w.tabs_revision += 1 }
+            w.space_options.sidebar
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.set_sidebar(options) }
+        b.dirty = true
     } else if cmd == "toggleSpaceSwipes" && !b.temporary && !b.little_only && b.recovery == 0 {
         let enabled = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
             w.space_options.swipes = !w.space_options.swipes

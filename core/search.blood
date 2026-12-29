@@ -978,6 +978,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             "mute pause audio video background media silence")
     }
     search.command(Choice { title:if s.look.layout == 2 { "Leave Compact Mode" } else { "Enter Compact Mode" },command:"compact",symbol:"rectangle.compress.vertical",hint:"⌃⌘S" },"minimal focus hide sidebar")
+    if s.can_edit_sidebar() {
+        search.command(Choice { title:"Customize Sidebar…",command:"customizeSidebar",symbol:"sidebar.left",
+            detail:"Tab spacing and shortcuts" },"customize sidebar settings compact tabs density tools bookmarks")
+    }
     if s.look.layout != 0 { search.command(Choice { title:"Use Sidebar",command:"layout",url:"0",symbol:"sidebar.left" },"vertical tabs") }
     if s.look.layout != 1 { search.command(Choice { title:"Use Top Tabs",command:"layout",url:"1",symbol:"rectangle.topthird.inset.filled" },"horizontal tabs") }
     if s.look.mode != 0 { search.command(Choice { title:"Use System Appearance",command:"appearance",url:"0",symbol:"circle.lefthalf.filled" },"automatic theme") }
@@ -1004,6 +1008,21 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:"Find playing tabs and control playback" },"now playing audio sound video playing tabs music solo")
     }
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files download history retry")
+    if s.can_shelve() {
+        search.command(Choice { title:if s.has_file_shelf() { "Hide File Shelf" } else { "Show File Shelf" },
+            command:"fileShelf",symbol:"tray",detail:"Drag files between tabs and apps" },"file shelf downloads uploads attachments")
+        search.command(Choice { title:"Add Files to Shelf…",command:"shelfPick",symbol:"plus",
+            detail:"Choose files on this Mac" },"file shelf attach upload")
+        if !s.file_shelf.rows.is_empty() {
+            search.command(Choice { title:"Clear File Shelf",command:"shelfClear",id:s.file_shelf.ticket,
+                symbol:"clear",detail:"Keep the files on disk" },"empty tray")
+            for f in s.file_shelf.rows {
+                let label = f.name
+                search.command(Choice { title:"Copy $label",detail:"File Shelf",symbol:shelf_icon(f.name),
+                    command:"shelfCopy",id:f.id },"file shelf copy attachment")
+            }
+        }
+    }
     search.command(Choice { title:"Search Downloads",command:"searchDownloads",symbol:"magnifyingglass",
         detail:"Filter by file or site" },"find downloaded file")
     search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"⇧⌘A" },"switch tabs")

@@ -1,0 +1,206 @@
+namespace artery
+
+// Blood UI paints the cards. Transparent AppKit siblings let WebKit,
+// Finder and other apps negotiate a normal file drag. No DOM injection.
+fn register_file_tray() needs { Apple } {
+    let cls = Apple.subclass(Apple.view_class(),c"ArteryShelfDragView",0)
+    if Apple.protocol_named(c"NSDraggingSource") is .Some(proto) { let _ = Apple.add_protocol(cls,proto) }
+    for name in [c"mouseDown:",c"mouseDragged:",c"mouseUp:"] {
+        assert Apple.add_event(cls,Apple.selector(name),Apple.shelf_imp(),c"v@:@")
+    }
+    assert Apple.add_reset(cls,Apple.selector(c"resetCursorRects"),Apple.hand_imp(),c"v@:")
+    assert Apple.add_windows(cls,Apple.selector(c"draggingSession:sourceOperationMaskForDraggingContext:"),Apple.mask_imp(),c"Q@:@q")
+    assert Apple.add_info(cls,Apple.selector(c"draggingEntered:"),Apple.enter_imp(),c"Q@:@")
+    assert Apple.add_drop(cls,Apple.selector(c"performDragOperation:"),Apple.drop_imp(),c"B@:@")
+    Apple.register(cls)
+}
+
+@c_fn("artery_shelf_mask")
+pub fn shelf_mask(_view:u64,_sel:u64,_session:u64,_context:u64) -> u64 { 1 }
+
+@c_fn("artery_shelf_cursor")
+pub fn shelf_cursor(raw:u64,_sel:u64) {
+    provide { Apple } {
+        let view = Cocoa { raw }
+        if Apple.attached(view,Apple.selector(c"arteryDragFile")).is_some() {
+            Apple.add_cursor(view,Apple.bounds(view),Apple.open_hand(Apple.cursor_class()))
+        }
+    }
+}
+
+fn usable_target(view:Cocoa) -> bool needs { Apple } {
+    let .Some(window) = Apple.event_window(view) else { return false }
+    !Apple.hidden(view) && Apple.sheet(window).is_none() && Apple.parent(view).is_some()
+}
+
+fn shelf_drag_item(view:Cocoa,at:Point) -> Option<Cocoa> needs { Apple } {
+    let .Some(file) = Apple.attached(view,Apple.selector(c"arteryDragFile")) else { return .None }
+    let .Some(stamp) = Apple.attached(view,Apple.selector(c"arteryDragStamp")) else { return .None }
+    let actual = shelf_stamp(file)
+    if actual.is_empty() || actual != read_string(stamp,256) { return .None }
+    let .Some(path) = Apple.path(file) else { return .None }
+    let item = Apple.init_drag(Apple.alloc(Apple.drag_item_class()),file)
+    let image = Apple.file_icon(Apple.workspace(Apple.workspace_class()),path)
+    Apple.drag_image(item,Rect { x:at.x-18.0,y:at.y-18.0,w:36.0,h:36.0 },image)
+    .Some(item)
+}
+
+@c_fn("artery_shelf_mouse")
+pub fn shelf_mouse(raw:u64,sel:u64,event:u64) {
+    provide { Apple } {
+        let view = Cocoa { raw }
+        let e = Cocoa { raw:event }
+        if !usable_target(view) { return }
+        let key = Apple.selector(c"arteryShelfDown")
+        if sel == Apple.selector(c"mouseDown:").raw { Apple.attach(view,key,e,1);return }
+        let .Some(down) = Apple.attached(view,key) else { return }
+        let here = Apple.relative(view,Apple.position(e),.None)
+        if sel == Apple.selector(c"mouseUp:").raw {
+            Apple.associate(view,key,.None,1)
+            let box = Apple.bounds(view)
+            if here.x >= 0.0 && here.x < box.w && here.y >= 0.0 && here.y < box.h &&
+                Apple.attached(view,Apple.selector(c"arteryDragFile")).is_none() {
+                set_associated_number(view,Apple.selector(c"arteryShelfPick"),1)
+                wake_app()
+            }
+            return
+        }
+        let at = Apple.relative(view,Apple.position(down),.None)
+        let x = here.x-at.x
+        let y = here.y-at.y
+        if x*x+y*y < 16.0 { return }
+        let start = Apple.retain(down)
+        defer Apple.release(start)
+        Apple.associate(view,key,.None,1)
+        if Apple.attached(view,Apple.selector(c"arteryDragFile")).is_none() { return }
+        if shelf_drag_item(view,at) is .Some(item) {
+            defer Apple.release(item)
+            if Apple.start_drag(view,Apple.single(Apple.list_class(),item),start,view).is_some() { return }
+        }
+        set_associated_number(view,Apple.selector(c"arteryDragFailed"),1)
+        wake_app()
+    }
+}
+
+@c_fn("artery_shelf_enter")
+pub fn shelf_enter(raw:u64,_sel:u64,sender:u64) -> u64 {
+    provide { Apple } {
+        let info = Cocoa { raw:sender }
+        // Only receive files dragged into the app. Do not accept a file
+        // URL originating from a page or another profile in this process.
+        if !usable_target(Cocoa { raw }) || Apple.source_view(info).is_some() { return 0 }
+        Apple.source_ops(info) & 1
+    }
+}
+
+fn queue_shelf_drop(view:Cocoa,board:Cocoa) -> bool needs { Apple } {
+    let key = Apple.selector(c"arteryShelfDrop")
+    if Apple.attached(view,key).is_some() { return false }
+    let classes = Apple.class_list(Apple.list_class(),Apple.url_class())
+    let .Some(items) = Apple.read_urls(board,classes,.None) else { return false }
+    if !accept_upload(items,true) { return false }
+    Apple.attach(view,key,items,1)
+    true
+}
+
+@c_fn("artery_shelf_drop")
+pub fn shelf_drop(raw:u64,sel:u64,sender:u64) -> bool {
+    provide { Apple } {
+        if shelf_enter(raw,sel,sender) == 0 { return false }
+        let view = Cocoa { raw }
+        if !queue_shelf_drop(view,Apple.drag_board(Cocoa { raw:sender })) { return false }
+        wake_app()
+        true
+    }
+}
+
+fn FileTray.unmount(mut t:FileTray) needs { Apple } {
+    for view in t.targets {
+        Apple.associate(view,Apple.selector(c"arteryShelfDown"),.None,1)
+        Apple.associate(view,Apple.selector(c"arteryDragFile"),.None,1)
+        Apple.remove(view)
+        Apple.release(view)
+    }
+    t.targets.clear()
+}
+
+fn FileTray.target(t:FileTray,id:u64) -> Option<Cocoa> needs { Apple } {
+    if id == 0 {
+        let view = Apple.make(Apple.class_named(c"ArteryShelfDragView"))
+        let kind = apple_string("public.file-url")
+        Apple.register_drop(view,Apple.single(Apple.list_class(),kind))
+        Apple.release(kind)
+        let tip = apple_string("Choose files or drop them here")
+        Apple.tip(view,tip)
+        Apple.release(tip)
+        return .Some(view)
+    }
+    for file in t.rows {
+        if file.id != id { continue }
+        let view = Apple.make(Apple.class_named(c"ArteryShelfDragView"))
+        let stamp = apple_string(file.stamp)
+        Apple.attach(view,Apple.selector(c"arteryDragStamp"),stamp,1)
+        Apple.release(stamp)
+        Apple.attach(view,Apple.selector(c"arteryDragFile"),file.url,1)
+        let name = file.label
+        let tip = apple_string("Drag $name to a page or another app")
+        Apple.tip(view,tip)
+        Apple.release(tip)
+        set_associated_number(view,Apple.selector(c"arteryShelfItem"),id)
+        return .Some(view)
+    }
+    .None
+}
+
+fn NativeWindow.sync_file_targets(mut b:NativeWindow) needs { Apple } {
+    if !b.file_tray.visible || !b.allows_shelf() || b.covered || Apple.sheet(b.window).is_some() {
+        if !b.file_tray.targets.is_empty() { b.file_tray.unmount() }
+        return
+    }
+    let bounds = Apple.bounds(b.root)
+    // Changing shelf contents or pages unmounts the targets immediately.
+    // Reuse their native frames until layout changes or another layer covers them.
+    let visible = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let s = d.state
+        s.has_file_shelf() && s.file_shelf.ticket == b.file_tray.ticket && !s.palette.visible() && !s.suggesting()
+    }
+    if !visible { b.file_tray.unmount();return }
+    if !b.file_tray.targets.is_empty() && b.file_tray.mounted_w == bounds.w &&
+        b.file_tray.mounted_h == bounds.h && b.file_tray.mounted_layout == b.look.layout { return }
+    let flipped = Apple.flipped(b.root)
+    let height = bounds.h
+    let rects = std.hot.with_box<Desktop,Vec<(u64,Rect)>>(b.slot) { d =>
+        let s = d.state
+        let out:Vec<(u64,Rect)> = []
+        let origin = shelf_origin(s.look.layout)
+        for i in 0..1+s.file_shelf.limit()-s.file_shelf.first {
+            let id = if i == 0 { 0u64 } else { s.file_shelf.rows[s.file_shelf.first+i-1].id }
+            let key = if id == 0 { origin.child("drop") } else { origin.index(id).child("drag") }
+            let .Some(box) = d.scene.rect_of(key) else { return [] }
+            if box.w <= 0.0 || box.h <= 0.0 { return [] }
+            let y = if flipped { box.y.to_f64() } else { height-(box.y+box.h).to_f64() }
+            out.push((id,Rect { x:box.x.to_f64(),y,w:box.w.to_f64(),h:box.h.to_f64() }))
+        }
+        move out
+    }
+    b.file_tray.mounted_w = bounds.w
+    b.file_tray.mounted_h = height
+    b.file_tray.mounted_layout = b.look.layout
+    if rects.len() != b.file_tray.targets.len() { b.file_tray.unmount() }
+    for i in 0..b.file_tray.targets.len() {
+        let (id,_) = rects[i]
+        if associated_number(b.file_tray.targets[i],Apple.selector(c"arteryShelfItem")) != id {
+            b.file_tray.unmount()
+            break
+        }
+    }
+    for i in 0..rects.len() {
+        let (id,box) = rects[i]
+        if i >= b.file_tray.targets.len() {
+            let .Some(view) = b.file_tray.target(id) else { b.file_tray.unmount();return }
+            Apple.set_frame(view,box)
+            Apple.add(b.root,view)
+            b.file_tray.targets.push(view)
+        } else { Apple.set_frame(b.file_tray.targets[i],box) }
+    }
+}

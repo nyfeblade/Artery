@@ -1820,3 +1820,137 @@ priv fn check_sidebar_wheel(cls:ObjcClass) needs { Apple,ui.WindowHost,objc.Bloc
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS sidebar accepted one precise swipe and left the page edge, regular wheel, momentum and retired window untouched")
 }
+
+// Use an unmounted NSView and a private pasteboard. No NSWindow,
+// file panel, general clipboard or actual drag session is involved.
+priv fn check_file_tray() needs { Apple,Archive,LoadCheck,InputCheck,ImeCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let cls = key_fixture()
+    check_sidebar_options(cls)
+    register_file_tray()
+    let temp = file_path(Apple.temporary_dir(Apple.manager(Apple.files_class())))
+    let nonce = std.sync.next_unique_id()
+    let now = Apple.clock(8)
+    let root = "$temp/Files-$now-$nonce"
+    assert !temp.is_empty() && (Archive.directory(std.bytes.of_str("$root\0"),448) ?? -1) == 0
+    defer { let _ = Apple.remove_empty(std.bytes.of_str("$root\0")) }
+    let b = keyboard_model(cls,1)
+    let owner = b.root
+    let root_view = Apple.make(Apple.view_class())
+    Apple.set_frame(root_view,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    b.root = root_view
+    b.files.fixture = true
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    let path = "$root/Trip ticket.txt"
+    defer { let _ = Apple.unlink_payload(std.bytes.of_str("$path\0")) }
+    let text = apple_string(path)
+    defer Apple.release(text)
+    let url = Apple.file_url(Apple.url_class(),text)
+    assert commit_file(path,std.bytes.of_str("local sample"))
+    assert !b.keep_file(url)
+    b.temporary = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    let dir = apple_string(root)
+    defer Apple.release(dir)
+    assert !b.keep_file(Apple.file_url(Apple.url_class(),dir))
+    b.act(Request { name:"fileShelf" })
+    assert b.file_tray.visible && b.file_tray.rows.is_empty()
+    b.project_file_tray()
+    render_desktop(b.slot)
+    b.sync_file_targets()
+    assert b.file_tray.targets.len() == 1
+    assert Apple.write_files(board,Apple.single(Apple.list_class(),url))
+    assert queue_shelf_drop(b.file_tray.targets[0],board) && !queue_shelf_drop(b.file_tray.targets[0],board)
+    b.poll_file_tray()
+    assert b.file_tray.rows.len() == 1 && b.file_tray.rows[0].label == "Trip ticket.txt"
+    let first = b.file_tray.rows[0].id
+    let stale = b.file_tray.ticket
+    b.act(Request { name:"shelfHide",id:stale })
+    assert !b.file_tray.visible && b.file_tray.rows.len() == 1
+    b.files.items.push(Transfer { id:14,url:.Some(Apple.retain(url)),label:"Trip ticket.txt",status:"saved" })
+    b.complete_download(0)
+    b.act(Request { name:"shelfSaved",id:14 })
+    assert b.file_tray.rows.len() == 1 && b.file_tray.visible && b.file_tray.rows[0].id != first
+    b.act(Request { name:"shelfClear",id:stale })
+    b.act(Request { name:"shelfRemove",id:first })
+    assert b.file_tray.rows.len() == 1
+    b.project_file_tray()
+    render_desktop(b.slot)
+    b.sync_file_targets()
+    assert b.file_tray.targets.len() == 2
+    let target = b.file_tray.targets[1]
+    let token = b.file_tray.rows[0].id
+    assert Apple.parent(target).is_some() && Apple.event_window(target).is_none()
+    let .Some(item) = shelf_drag_item(target,Point { x:22.0,y:20.0 }) else { assert false;return }
+    Apple.release(item)
+    let _ = Apple.clear(board)
+    b.file_tray_action("shelfCopy",token,.Some(board))
+    let .Some(files) = Apple.read_urls(board,Apple.class_list(Apple.list_class(),Apple.url_class()),.None) else { assert false;return }
+    assert Apple.count(files) == 1 && file_path(Apple.at_index(files,0)) == path
+    std.sys.Stdio.eprintln("PASS File Shelf handled a private pasteboard drop, saved download, drag item and explicit copy without opening a window")
+    let revision = Apple.clipboard_revision(board)
+    b.person = 2
+    b.file_tray_action("shelfCopy",token,.Some(board))
+    assert Apple.clipboard_revision(board) == revision
+    b.person = 1
+    assert commit_file(path,std.bytes.of_str("new contents"))
+    b.file_tray_action("shelfCopy",token,.Some(board))
+    assert Apple.clipboard_revision(board) == revision && shelf_drag_item(target,Point { x:1.0,y:1.0 }).is_none()
+    b.act(Request { name:"shelfClear",id:b.file_tray.ticket })
+    b.act(Request { name:"shelfSaved",id:14 })
+    assert !b.file_tray.visible && b.file_tray.rows.is_empty() && b.file_tray.targets.is_empty()
+    let .Some(copy) = snapshot(path,20) else { assert false;return }
+    assert copy.data == std.bytes.of_str("new contents")
+    for flipped in [false,true] {
+        let box = page_with_shelf(920.0,600.0,238.0,44.0,flipped,true)
+        assert box.h == 494.0 && box.y == (if flipped { 44.0 } else { 62.0 })
+    }
+    b.file_tray.dispose(b.window)
+    b.files.prune(0)
+    Apple.release(root_view)
+    b.root = owner
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS File Shelf refused private windows, stale commands, another profile and replaced files, and clearing preserved the file")
+}
+
+priv fn check_sidebar_options(cls:ObjcClass) needs { Apple,Archive,InputCheck,ImeCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,100)
+    b.act(Request { name:"customizeSidebar" })
+    assert !b.covered
+    b.temporary = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    render_desktop(b.slot)
+    b.act(Request { name:"customizeSidebar" })
+    assert b.covered
+    for cmd in ["sidebarDensity","sidebarBookmarks","sidebarDownloads","sidebarMedia","sidebarHistory"] {
+        b.act(Request { name:cmd.clone() })
+    }
+    let expected = SidebarOptions { compact:true,first:2,second:4,third:6 }
+    assert std.hot.with_box<Window,bool>(b.handle) { w => w.space_options.sidebar == expected }
+    assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.sidebar == expected && d.state.palette.section == 6 }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        ui.dispatch_with(mut d.scene,mut d.state,.Preferences { event:.Close },draw_chrome,on_intent)
+    }
+    let closing = std.hot.with_box_mut<Desktop,Request>(b.slot) { mut d => d.state.outbox.try_remove(0) ?? Request { name:"" } }
+    assert closing.name == "restoreFocus"
+    b.act(closing)
+    assert !b.covered
+    render_desktop(b.slot)
+    b.act(Request { name:"sidebarDensity" })
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let key = tab_scroll_id()
+        let .Some(list) = d.scene.rect_of(key) else { assert false;return }
+        let .Some(row) = d.scene.rect_of(key.index(100)) else { assert false;return }
+        assert row.h == 28.0 && row.y >= list.y && row.y+row.h <= list.y+list.h+0.01 && d.state.sidebar == expected
+        let x = row.x+50.0
+        let y = row.y+12.0
+        d.scene.input_with(mut d.state,.Move { x,y },draw_chrome,on_intent)
+        let due = d.track_sidebar(1000,true)
+        assert due == 480001000 && d.track_sidebar(due-1,true) == due && d.state.sidebar_hint.title.is_empty()
+        assert d.track_sidebar(due,true) == 0 && d.state.sidebar_hint.detail == "notes.test"
+        let _ = d.track_sidebar(due+1,false)
+        assert d.state.sidebar_hint.title.is_empty()
+    }
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS sidebar settings retained tab 100 in view and delayed hover details cancelled on blur")
+}

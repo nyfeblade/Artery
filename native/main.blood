@@ -33,6 +33,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             if media_test { register_capture_fixture() }
             let target = native_class()
             register_divider()
+            register_file_tray()
             let supported = register_extension_target()
             let receiver = listener(target)
             defer Apple.release(receiver)
@@ -219,7 +220,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             // Give AppKit a chance to commit the full update together.
                             let opening = windows[i].covered && !windows[i].overlay_presented
                             if opening { Apple.start_frame(Apple.transaction()) }
+                            let hints = !windows[i].covered && windows[i].look.layout == 0 && Apple.key(windows[i].window)
+                            let tick = Apple.clock(8)
+                            windows[i].sidebar_due = std.hot.with_box_mut<Desktop,u64>(current) { mut d => d.track_sidebar(tick,hints) }
                             render(current)
+                            windows[i].sync_file_targets()
                             if opening { Apple.commit_frame(Apple.transaction()) }
                             windows[i].overlay_presented = windows[i].covered
                             windows[i].capture_rendered()

@@ -10,7 +10,7 @@ pub enum PreferenceEvent {
 }
 
 pub fn inline_preference(cmd:str) -> bool {
-    cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
+    sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
         cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "toggleTrackerPreset"
 }
 
@@ -19,19 +19,20 @@ priv fn on_off(on:bool) -> str { if on { "On" } else { "Off" } }
 
 priv fn section_title(i:u64) -> str {
     match i {
-        0 => "General", 1 => "Privacy", 2 => "Tabs", 3 => "Library", 4 => "Shortcuts", _ => "Page Tools"
+        0 => "General", 1 => "Privacy", 2 => "Tabs", 3 => "Library", 4 => "Shortcuts", 6 => "Sidebar", _ => "Page Tools"
     }
 }
 
 priv fn section_icon(i:u64) -> str {
     match i {
-        0 => "gearshape", 1 => "hand.raised", 2 => "square.on.square", 3 => "books.vertical", _ => "keyboard"
+        0 => "gearshape", 1 => "hand.raised", 2 => "square.on.square", 3 => "books.vertical", 6 => "sidebar.left", _ => "keyboard"
     }
 }
 
 pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
     let rows:Vec<Choice> = []
     let regular = !s.private_mode && !s.sign_in && s.recovery == 0
+    if section == 6 && s.can_edit_sidebar() { return s.sidebar_rows() }
     if section == 0 {
         let theme = match s.look.mode { 1 => "Light", 2 => "Dark", _ => "System" }
         rows.push(Choice { title:"Appearance & backgrounds",symbol:"paintbrush",command:"customize",hint:theme.clone() })
@@ -138,7 +139,7 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
     match move event {
         .Close => palette_dismiss(mut s,mut cmds)
         .Section { index } => {
-            if section == 5 || index >= 5 { return }
+            if section == 5 || (index >= 5 && !(index == 6 && s.can_edit_sidebar())) { return }
             s.palette.section = index
             s.palette.control = 0
             s.palette.key_focus = true
@@ -148,11 +149,15 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
             let pos = s.palette.control
             s.palette.control = if !s.palette.key_focus { if forward { 0 } else { n-1 } }
                 else if forward { (pos+1)%n } else { (pos+n-1)%n }
+            for _ in 0..n {
+                if rows[s.palette.control].hint != "Full" { break }
+                s.palette.control = if forward { (s.palette.control+1)%n } else { (s.palette.control+n-1)%n }
+            }
             s.palette.key_focus = true
         }
         .Run { name } => {
             for i in 0..n {
-                if rows[i].command != name { continue }
+                if rows[i].command != name || rows[i].hint == "Full" { continue }
                 if inline_preference(name) { s.palette.control = i }
                 else { palette_dismiss(mut s,mut cmds) }
                 s.outbox.push(Request { name:name.clone(),id:rows[i].id,value:rows[i].url.clone() })
@@ -162,7 +167,12 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
     }
 }
 
-priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64) {
+// Section 5 belongs to the stand-alone Page Tools panel.
+fn Chrome.settings_sections(s:Chrome) -> Vec<u64> {
+    if s.can_edit_sidebar() { [0,1,2,6,3,4] } else { [0,1,2,3,4] }
+}
+
+priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64,sections:Vec<u64>) {
     let rail = v.style(ui.Style { bg:.Some(t.tone(0.042)),radius:13.0 })
     let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(17.0,2) })
     let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
@@ -170,7 +180,7 @@ priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64) {
         v.row("head",ui.Box { h:.Fixed(43.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
             v.text("settings","Settings",heading)
         }
-        for i in 0..5 {
+        for i in sections {
             let active = i == section
             let style = v.style(ui.Style { bg:if active { .Some(t.paper()) } else { .None },hover_bg:.Some(t.tone(0.07)),radius:8.0 })
             let title = section_title(i)
@@ -189,7 +199,8 @@ priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool
         bg:if focus { .Some(t.tone(0.095)) } else { .None }
         hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.12)),radius:8.0
     })
-    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let full = item.hint == "Full" && sidebar_preference(item.command)
+    let label = v.style(ui.Style { color:.Some(if full { t.tone(0.55) } else { t.ink() }),font:ui.Font.sized(13.0,1) })
     let muted = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(12.0,1) })
     let toggle = inline_preference(item.command)
     let name = item.title
@@ -208,7 +219,7 @@ priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool
             v.text_box("value",hint,.Fixed(100.0),.Fixed(18.0),muted)
         } else { v.system_symbol("more","chevron.right",14.0,10.0,1,.Color(t.tone(0.55))) }
     }
-    v.on_click(pref(.Run { name:item.command.clone() }))
+    if !full { v.on_click(pref(.Run { name:item.command.clone() })) }
     v.describe_click_label(if hint.is_empty() { name.clone() } else { "$name, $hint" })
     if focus { v.describe_live_polite() }
 }
@@ -217,6 +228,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
     let t = s.look
     let section = s.palette.section
     let tools = section == 5
+    let sections = s.settings_sections()
     let rows = preference_rows(s,section)
     let title = section_title(section)
     let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
@@ -225,7 +237,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
     let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(17.0,2) })
     let close = v.style(ui.Style { hover_bg:.Some(t.tone(0.09)),radius:13.0 })
     let width:f32 = if tools { 368.0 } else { 608.0 }
-    let height:f32 = if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*(if rows.len() > 9 { 33.0 } else { 37.0 }) } else { 382.0 }
+    let height:f32 = if section == 6 { 414.0 } else if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*(if rows.len() > 9 { 33.0 } else { 37.0 }) } else { 382.0 }
     v.stack("preferences",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("outside",ui.Box { w:.Fill,h:.Fill })
         v.on_click(pref(.Close))
@@ -236,8 +248,13 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
         v.key(.Tab,ui.Mods {},pref(.Step { forward:true }))
         v.key(.Tab,ui.Mods { shift:true },pref(.Step { forward:false }))
         if !tools {
-            v.key(.Left,ui.Mods {},pref(.Section { index:(section+4)%5 }))
-            v.key(.Right,ui.Mods {},pref(.Section { index:(section+1)%5 }))
+            let n = sections.len()
+            for i in 0..n {
+                if sections[i] == section {
+                    v.key(.Left,ui.Mods {},pref(.Section { index:sections[(i+n-1)%n] }))
+                    v.key(.Right,ui.Mods {},pref(.Section { index:sections[(i+1)%n] }))
+                }
+            }
         }
         let at = s.palette.control
         if at < rows.len() {
@@ -247,7 +264,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
         v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
             v.row("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),pad:ui.Insets.all(8.0),style:panel }) { mut v =>
                 v.describe_pane_title(if tools { "Page Tools" } else { "Settings" })
-                if !tools { settings_sidebar(mut v,t,section) }
+                if !tools { settings_sidebar(mut v,t,section,sections) }
                 v.col("body",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets.xy(if tools { 5.0 } else { 12.0 },8.0) }) { mut v =>
                     v.row("head",ui.Box { h:.Fixed(45.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
                         v.text_box("title",title,.Fill,.Fixed(23.0),heading)
@@ -258,6 +275,13 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                         v.describe_click_label("Close")
                     }
                     for i in 0..rows.len() {
+                        if section == 6 && i == 2 {
+                            let muted = v.style(ui.Style { color:.Some(t.tone(0.67)),font:ui.Font.sized(12.0,1) })
+                            v.row("limit",ui.Box { h:.Fixed(33.0),pad:ui.Insets.xy(10.0,0.0),align:.Center }) { mut v =>
+                                v.text("label",if s.sidebar.third == 0 { "Choose up to three shortcuts beside New tab" }
+                                    else { "Three shortcuts selected. Turn one off to swap it." },muted)
+                            }
+                        }
                         preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,rows.len() > 9)
                     }
                 }

@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.138.0 · Build 123 · Apple Silicon · macOS 15+**
+**0.139.0 · Build 124 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -34,7 +34,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Workspaces** — Keep up to eight named workspaces per regular window. Each has its own tabs and pins. Workspaces in a profile share logins and site storage. Close a workspace from ⌘K.
 - **Workspace chooser** — Click Main above your pins or press ⌃⌘\ to search by name and see tab counts. Press Return to switch or ⌘Return to edit. Type a new name and choose Create.
 - **Workspace appearance** — Choose a symbol, accent and New Tab background for each workspace. Pick Profile to follow the default background. Tab moves between rows and ← or → changes the selection.
-- **Sidebar swipes** — Swipe sideways with two fingers over the sidebar or click a workspace icon above your profile. Switch this gesture off in Settings → Tabs. Pages keep their own gestures.
+- **Sidebar swipes** — Swipe with two fingers over the sidebar. Turn off swipes in Settings → Tabs or add workspace icons in Settings → Sidebar.
 - **Move to workspace** — Drag a tab or pin onto the workspace name or right-click it and choose Move Tab to Workspace. Choose an existing workspace or create one. Stay where you are. Press ⌥⌘Z here to undo.
 - **Route links** — Assign a host to a workspace for links arriving from Mac apps. When several links arrive at once, Artery queues earlier ones and selects the last.
 - **Open Site in Profile** — Send the current HTTPS origin to another profile and leave the original page open. Paths, queries and fragments stay behind.
@@ -44,11 +44,12 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Appearance and settings
 
+- **Customize Sidebar** — Right-click New tab or go to Settings → Sidebar. Adjust row spacing and choose up to three shortcuts. Hover over a pin to see its title and site.
 - **Layouts** — Switch between the vertical sidebar, horizontal top tabs and Compact Mode. The page runs edge to edge with a borderless address area and adaptive toolbar color where supported.
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **Quick Links** — Choose Add to New Tab in ⌘K to save up to eight shortcuts per profile. Rename, reorder, hide or remove them in Settings → General → Quick Links. Tiles use saved icons or initials and never preload the sites.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
-- **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
+- **Settings** — ⌘, opens General, Privacy, Tabs, Sidebar, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
 - **Personal keyboard shortcuts** — Customize 59 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
@@ -96,7 +97,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Research Notebooks** — Open Library → Research Notebooks or use ⌘K. Create a named notebook for a project. Search by name, site, passage or annotation. Read your saved text offline. Each regular profile can hold 32 notebooks with up to 128 items each and 512 total.
 - **Collect sources** — Choose Add Page to Notebook in ⌘K, click the books icon on a returned quote, or choose Add to Notebook on a saved reading entry. Select a notebook or type a new name and choose Create. Source links omit queries and fragments, so some links can reopen on a different page.
 - **Markdown outlines** — Write a note or annotate a passage. Reorder items with ⌥↑ and ⌥↓. Read Outline previews the result. Copy a single item or press ⌘Return inside the notebook for the full numbered outline with sources. Undo Last Notebook Change can restore the latest edit or deletion in this window.
-- **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. The sidebar shows the unread count after the first save. Keep up to 500 pages in each regular profile.
+- **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. Add its sidebar shortcut and hover to see the unread count. Keep up to 500 pages in each regular profile.
 - **Reading notes** — Add a note or save a returned quote with its source. Search titles, sites, notes and quotes inside Reading List. Read Saved Text works offline for your notes and excerpts. Full pages still need to load.
 - **Reading progress** — Tab cycles through All, Unread, Finished and Notes. Mark a page finished or unread, remove it or restore the last removal in this window.
 - **Reading shortcuts** — Press Return on a saved page for actions. Use ⌘Return for a new tab, ⇧⌘Return for a background tab or ⇧⌥Return for a Side Trip. Copy a Markdown link or the notes, quotes and source together.
@@ -114,6 +115,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
 - **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S. This captures the visible area only.
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
+- **File Shelf** — Choose Show File Shelf in ⌘K to keep up to 12 files handy in a regular window. While open it collects new downloads and saved pages. Clearing the shelf leaves files on disk.
 - **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
 - **Search Downloads** — Use ⌘K → Search Downloads or press Space in Downloads. Filter by file or site. Switch among All, Active, Saved and Needs attention with ⌥← and ⌥→.
 - **Download history** — Choose Remember downloads to save up to 200 completed file locations per regular profile. This starts off. Private windows and paused history skip recording. Removing a row leaves the file on disk.
@@ -155,4 +157,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.138/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.139/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

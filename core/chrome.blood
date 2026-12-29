@@ -87,6 +87,7 @@ pub struct Chrome {
     companion_https: bool = false
     revision: u64 = 0
     tab_first: u64 = 0
+    tab_scroll:f32 = 0.0
     drag_tab: u64 = 0
     drag_pin:bool = false
     drop_edge:DropEdge = DropEdge {}
@@ -150,6 +151,9 @@ pub struct Chrome {
     profiles: Vec<str> = []
     person: u64 = 1
     space_name: str = "Main"
+    file_shelf:FileShelfView = FileShelfView {}
+    sidebar_hint:SidebarHint = SidebarHint {}
+    sidebar:SidebarOptions = SidebarOptions {}
     sidebar_swipes:bool = true
     profile_wallpaper:u64 = 1
     route_host: str = ""
@@ -299,14 +303,16 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
 }
 
 pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enabled: bool, id: u64) {
-    let base = if enabled { t.ink() } else { t.tone(0.26) }
+    let small = t.layout == 0 && id != 0 && (name == "pin" || name == "pinHome" || name == "tabFolderPicker" || name == "close")
+    let edge = if small { 22.0f32 } else { 28.0 }
+    let base = if !enabled { t.tone(0.26) } else if small { t.tone(0.76) } else { t.ink() }
     let style = v.style(ui.Style {
         radius: 8.0
         hover_bg: .Some(t.tone(0.09))
         pressed_bg: .Some(t.tone(0.07))
     })
-    v.row(name,ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style }) { mut v =>
-        v.system_symbol("glyph", symbol, 18.0, 13.0, 1, .Color(base))
+    v.row(name,ui.Box { w:.Fixed(edge),h:.Fixed(edge),align:.Center,justify:.Center,style }) { mut v =>
+        v.system_symbol("glyph",symbol,18.0,if small { 11.0 } else { 13.0 },1,.Color(base))
     }
     if enabled {
         v.on_click(.Action { name: name.clone(), id })
@@ -379,6 +385,9 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
     let row = v.style(ui.Style {
         bg: if inserting { .Some(blood_red(0.1)) } else if selected { .Some(highlight) } else { .None }
         hover_bg: .Some(if inserting { blood_red(0.1) } else if selected { highlight } else if side { t.tone(0.06) } else { t.fill(0.71) })
+        pressed_bg:.Some(if selected { highlight } else { t.tone(0.11) })
+        border:if side && selected { .Some(t.tone(if t.contrast { 0.4 } else if t.dark { 0.07 } else { 0.04 })) } else { .None }
+        border_w:if side && selected { 1.0 } else { 0.0 }
         shadow_alpha:if side && selected { 0.075 } else { 0.0 }
         shadow_blur:if side && selected { 3.0 } else { 0.0 }
         shadow_dy:1.0
@@ -390,16 +399,29 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
-    let indent = if side && s.tab_folders && !tab.tab_folder.is_empty() { 24.0f32 } else { 8.0 }
-    v.row_ix(id,ui.Box { w:width, h: .Fixed(35.0), gap: 8.0, align: .Center, pad: ui.Insets { left:indent,right:8.0 }, style: row }) { mut v =>
+    let indent = if side && s.tab_folders && !tab.tab_folder.is_empty() { 27.0f32 } else if side { 11.0 } else { 8.0 }
+    let mark = side && selected && !inserting
+    v.row_ix(id,ui.Box { w:width,h:.Fixed(s.tab_step()-2.0),gap:if side { 10.0 } else { 8.0 },align:.Center,pad:ui.Insets { left:if mark { 2.0 } else if side { indent+4.0 } else { indent },right:8.0 },style:row }) { mut v =>
+        if mark {
+            let accent = v.style(ui.Style { bg:.Some(s.sidebar_accent()),radius:1.5 })
+            v.row("selection",ui.Box { w:.Fixed(indent-8.0),h:.Fill,align:.Center }) { mut v =>
+                v.rect("accent",ui.Box { w:.Fixed(3.0),h:.Fixed(14.0),style:accent })
+                v.decorative()
+            }
+        }
         if inserting { insertion_arrow(mut v,side,s.drop_edge) }
         else if tab.id != companion && !icon.is_none() {
             v.image("icon",ui.Size { w:site_icon_points(),h:site_icon_points() },icon)
         } else {
-            let glyph = if tab.id == companion { "rectangle.split.2x1" } else if tab.pinned { "pin.fill" } else if waiting { "clock" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
-            v.system_symbol("glyph",glyph,site_icon_points(),13.0,0,.Color(if selected { blood_red(1.0) } else { t.tone(0.65) }))
+            let glyph = if tab.id == companion { "rectangle.split.2x1" } else if tab.pinned { "pin.fill" } else if waiting { "clock" } else if tab.url.is_empty() && side { "safari" } else if tab.url.is_empty() { "square.dashed" } else { "globe" }
+            if side && glyph == "globe" {
+                let dot = v.style(ui.Style { bg:.Some(t.tone(0.38)),radius:2.0 })
+                v.row("glyph",ui.Box { w:.Fixed(16.0),h:.Fixed(16.0),align:.Center,justify:.Center }) { mut v =>
+                    v.rect("dot",ui.Box { w:.Fixed(4.0),h:.Fixed(4.0),style:dot })
+                }
+            } else { v.system_symbol("glyph",glyph,site_icon_points(),13.0,0,.Color(if selected && !side { blood_red(1.0) } else { t.tone(0.72) })) }
         }
-        let label = tab.row_title()
+        let label = if side && tab.url.is_empty() && tab.title.is_empty() && tab.nickname.is_empty() { "Start page" } else { tab.row_title() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)
         if kept {
             v.system_symbol("kept","bolt.fill",12.0,10.0,0,.Color(t.tone(0.75)))
@@ -511,37 +533,8 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         if s.can_choose_space() { workspace_button(mut v,s) }
         else { v.spacer("lights",.Fill,.Fixed(29.0)) }
         pins(mut v,s)
-        let add = v.style(ui.Style { radius: 9.0, hover_bg: .Some(t.tone(0.06)),pressed_bg:.Some(t.tone(0.08)) })
-        let secondary = v.style(ui.Style { color:.Some(t.tone(0.62)),font:ui.Font.sized(11.5,1) })
         if s.drag_tab != 0 && !s.drag_pin { pin_target(mut v,s) }
-        else {
-            v.row("add",ui.Box { h: .Fixed(32.0), pad: ui.Insets.xy(9.0,0.0), align: .Center, gap: 8.0, style: add }) { mut v =>
-                v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.tone(0.78)))
-                v.text_box("label","New tab",.Fill,.Hug,text)
-                v.text("shortcut","⌘T",secondary)
-            }
-            v.on_click(.Action { name: "new" })
-            v.describe_click_label("New tab")
-        }
-        if !s.private_mode {
-            v.row("bookmarks",ui.Box { h:.Fixed(28.0),pad:ui.Insets.xy(9.0,0.0),align:.Center,gap:8.0,style:add }) { mut v =>
-                v.system_symbol("glyph","bookmark",16.0,12.5,1,.Color(t.tone(0.78)))
-                v.text_box("label","Bookmarks",.Fill,.Hug,text)
-                v.text("shortcut",binding_hint(s.bindings,"saved","⌥⌘B"),secondary)
-            }
-            v.on_click(.Action { name:"saved" })
-            v.describe_click_label("Search bookmarks")
-            if s.can_read_later() && s.reading_total > 0 {
-                let count = s.reading_unread
-                v.row("reading",ui.Box { h:.Fixed(28.0),pad:ui.Insets.xy(9.0,0.0),align:.Center,gap:8.0,style:add }) { mut v =>
-                    v.system_symbol("glyph","book",16.0,12.5,1,.Color(t.tone(0.78)))
-                    v.text_box("label","Reading List",.Fill,.Hug,text)
-                    if count > 0 { v.text("count","$count",secondary) }
-                }
-                v.on_click(.Action { name:"readingList" })
-                v.describe_click_label("Reading List, $count unread")
-            }
-        }
+        else { sidebar_actions(mut v,s) }
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
             if s.session.tabs.len() > 1 || s.page || s.recovery != 0 || !s.tab_rows.is_empty() {
                 if v.begin_memo("tabRows",s.revision) is .Some(cache) {
@@ -555,13 +548,8 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
             if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
             else if s.has_profiles() { profile_button(mut v,s) }
             else { v.spacer("space",.Fill,.Fixed(1.0)) }
-            v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
-                v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
-                v.text("letter","K",text)
-            }
-            v.on_click(.Action { name:"commands" })
-            v.describe_click_label("Open Command Palette")
-            icon_button(mut v,t,"options","ellipsis.circle",true,0)
+            if s.page { icon_button(mut v,t,"commands","command",true,0) }
+            icon_button(mut v,t,"options","ellipsis",true,0)
         }
     }
 }

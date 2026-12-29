@@ -1,0 +1,161 @@
+namespace artery
+
+// Order is the order chosen by the user. Only the three named slots are
+// persisted, never page details or command strings from a saved session.
+@derive(Copy, Eq, std.Json)
+pub struct SidebarOptions {
+    compact:bool = false
+    switcher:bool = false
+    first:u64 = 1
+    second:u64 = 2
+    third:u64 = 0
+}
+
+fn SidebarOptions.contains(p:SidebarOptions,key:u64) -> bool {
+    key != 0 && (p.first == key || p.second == key || p.third == key)
+}
+
+fn SidebarOptions.validated(p:SidebarOptions) -> SidebarOptions {
+    if p.first > 6 || p.second > 6 || p.third > 6 ||
+        (p.second != 0 && (p.first == 0 || p.second == p.first)) ||
+        (p.third != 0 && (p.second == 0 || p.third == p.first || p.third == p.second)) {
+        return SidebarOptions { compact:p.compact,switcher:p.switcher }
+    }
+    p
+}
+
+fn sidebar_setting(key:u64) -> str {
+    match key {
+        1 => "sidebarBookmarks", 2 => "sidebarOverview", 3 => "sidebarHistory",
+        4 => "sidebarDownloads", 5 => "sidebarReading", 6 => "sidebarMedia", _ => ""
+    }
+}
+
+fn sidebar_preference(cmd:str) -> bool {
+    if cmd == "sidebarDensity" || cmd == "sidebarSwitcher" { return true }
+    for i in 1..7 { if cmd == sidebar_setting(i) { return true } }
+    false
+}
+
+fn SidebarOptions.change(mut p:SidebarOptions,cmd:str) -> bool {
+    if cmd == "sidebarSwitcher" { p.switcher = !p.switcher;return true }
+    if cmd == "sidebarDensity" { p.compact = !p.compact;return true }
+    for i in 1..7 {
+        if sidebar_setting(i) != cmd { continue }
+        if p.first == i { p.first = p.second;p.second = p.third;p.third = 0 }
+        else if p.second == i { p.second = p.third;p.third = 0 }
+        else if p.third == i { p.third = 0 }
+        else if p.first == 0 { p.first = i }
+        else if p.second == 0 { p.second = i }
+        else if p.third == 0 { p.third = i }
+        else { return false }
+        return true
+    }
+    false
+}
+
+fn sidebar_tool(i:u64) -> Choice {
+    match i {
+        1 => Choice { title:"Bookmarks",symbol:"bookmark",command:"saved" }
+        2 => Choice { title:"Tab Overview",symbol:"square.grid.2x2",command:"tabOverview" }
+        3 => Choice { title:"History",symbol:"clock",command:"history" }
+        4 => Choice { title:"Downloads",symbol:"arrow.down.circle",command:"downloads" }
+        5 => Choice { title:"Reading List",symbol:"book",command:"readingList" }
+        _ => Choice { title:"Media Center",symbol:"waveform",command:"mediaCenter" }
+    }
+}
+
+fn Chrome.can_edit_sidebar(s:Chrome) -> bool {
+    !s.private_mode && !s.sign_in && !s.little && s.recovery == 0
+}
+
+fn Chrome.sidebar_rows(s:Chrome) -> Vec<Choice> {
+    let p = s.sidebar
+    let rows:Vec<Choice> = [Choice { title:"Compact tab rows",command:"sidebarDensity",symbol:"rectangle.compress.vertical",
+        hint:if p.compact { "On" } else { "Off" } }]
+    rows.push(Choice { title:"Workspace icons above profile",command:"sidebarSwitcher",symbol:"square.stack",
+        hint:if p.switcher { "On" } else { "Off" } })
+    for i in 1..7 {
+        let item = sidebar_tool(i)
+        item.command = sidebar_setting(i)
+        item.hint = if p.contains(i) { "On" } else if p.third == 0 { "Off" } else { "Full" }
+        rows.push(move item)
+    }
+    move rows
+}
+
+// The visible list, reveal-on-switch and drag targets share one coordinate system.
+fn Chrome.tab_step(s:Chrome) -> f32 {
+    if s.look.layout != 0 { 37.0 } else if s.sidebar.compact { 30.0 } else { 43.0 }
+}
+
+fn Chrome.tabs_top(s:Chrome) -> f32 { 94.0+pin_grid_height(s.session.tile_count()) }
+fn Chrome.tabs_bottom(s:Chrome,h:f32) -> f32 { h-59.0-s.space_strip_height() }
+
+fn Chrome.sidebar_accent(s:Chrome) -> ui.Color {
+    let tone = s.current_style().color
+    space_accent(if tone == 0 { 1 } else { tone },s.look,1.0)
+}
+
+fn sidebar_actions(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let label = v.style(ui.Style { color:.Some(t.tone(0.86)),font:ui.Font.sized(13.0,1) })
+    let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.12)) })
+    let p = s.sidebar
+    let edit = s.can_edit_sidebar()
+    v.row("actions",ui.Box { h:.Fixed(40.0),gap:2.0,align:.Center }) { mut v =>
+        v.row("add",ui.Box { w:.Fill,h:.Fixed(34.0),pad:ui.Insets.xy(15.0,0.0),gap:10.0,align:.Center,style }) { mut v =>
+            v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.tone(0.76)))
+            v.text_box("label","New tab",.Fill,.Hug,label)
+            if !edit || p.first == 0 {
+                let key = v.style(ui.Style { color:.Some(t.tone(0.57)),font:ui.Font.sized(11.5,1) })
+                v.text("shortcut",binding_hint(s.bindings,"new","⌘T"),key)
+            }
+        }
+        v.on_click(.Action { name:"new" })
+        v.describe_click_label("New tab")
+        if edit {
+            v.on_right_click(.Action { name:"customizeSidebar" })
+            for key in [p.first,p.second,p.third] {
+                if key == 0 || (key == 2 && !s.tab_folders) || (key == 5 && !s.can_read_later()) { continue }
+                let item = sidebar_tool(key)
+                let unread = s.reading_unread
+                let marked = key == 5 && unread != 0
+                let symbol = if marked { "book.fill" } else { item.symbol.clone() }
+                v.row(item.command,ui.Box { w:.Fixed(30.0),h:.Fixed(30.0),align:.Center,justify:.Center,style }) { mut v =>
+                    v.system_symbol("symbol",symbol,17.0,13.0,1,.Color(if marked { s.sidebar_accent() } else { t.tone(0.72) }))
+                }
+                v.on_click(.Action { name:item.command.clone() })
+                v.on_right_click(.Action { name:"customizeSidebar" })
+                v.describe_click_label(if marked { "Reading List, $unread unread" } else { item.title.clone() })
+            }
+        }
+    }
+}
+
+// Keep the list visually separate from the fixed controls without a divider.
+// Fade only at edges with more rows beyond them. The overlay has no hit targets.
+fn sidebar_edges(mut v:ui.View<Intent>,s:Chrome) {
+    if s.look.contrast || s.drag_tab != 0 { return }
+    let n = if s.tab_rows.is_empty() { s.session.tabs.len()-s.session.tile_count() } else { s.tab_rows.len() }
+    let top = s.tabs_top()
+    let bottom = s.tabs_bottom(v.height())
+    let remaining = n.to_f32()*s.tab_step()-2.0-(bottom-top)-s.tab_scroll
+    if remaining < 1.0 && s.tab_scroll < 1.0 { return }
+    let base = if s.look.dark { ui.Color.srgb(5,4,5,1.0) } else { s.look.paper() }
+    let clear = base.with_alpha(0.0)
+    let area = v.style(ui.Style { overlay:true,blocks_input:false })
+    v.col("scrollEdges",ui.Box { w:.Fixed(page_left(0).to_f32()),h:.Fill,pad:ui.Insets { top,bottom:v.height()-bottom },style:area }) { mut v =>
+        if s.tab_scroll >= 1.0 {
+            let up = v.style(ui.Style { gradient:.Some(ui.Gradient { from:base,to:clear,vertical:true }) })
+            v.rect("top",ui.Box { w:.Fill,h:.Fixed(14.0),style:up })
+            v.decorative()
+        }
+        v.spacer("space",.Fill,.Fill)
+        if remaining >= 1.0 {
+            let down = v.style(ui.Style { gradient:.Some(ui.Gradient { from:clear,to:base,vertical:true }) })
+            v.rect("bottom",ui.Box { w:.Fill,h:.Fixed(16.0),style:down })
+            v.decorative()
+        }
+    }
+}
