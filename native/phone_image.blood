@@ -55,9 +55,13 @@ fn phone_raster(url:str) -> Option<PhoneRaster> needs { Apple } {
 
 fn phone_png(url:str) -> Option<Cocoa> needs { Apple } {
     let .Some(a) = phone_raster(url) else { return .None }
-    let n = a.side
+    bitmap_png(mut a.pixels,a.side,a.side)
+}
+
+fn bitmap_png(mut pixels:Vec<u8>,w:u64,h:u64) -> Option<Cocoa> needs { Apple } {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || w*h*4 != pixels.len() { return .None }
     let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
-    let .Some(ctx) = Apple.bitmap(mut a.pixels.slice_mut(0,n*n*4),n,n,8,n*4,space,1) else { return .None }
+    let .Some(ctx) = Apple.bitmap(mut pixels.slice_mut(0,w*h*4),w,h,8,w*4,space,1) else { return .None }
     defer Apple.dispose(ctx)
     let .Some(image) = Apple.bitmap_image(ctx) else { return .None }
     defer Apple.dispose(image)

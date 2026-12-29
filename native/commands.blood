@@ -467,6 +467,7 @@ pub fn NativeWindow.overlay(mut b:NativeWindow,visible:bool) needs { Apple } {
 // Escape from the palette can return to a partially typed address.
 // Focusing WebKit even briefly would cause the next projection to clear it.
 priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { Apple } {
+    b.clear_markup()
     b.covered = false
     b.notebook = NotebookCapture {}
     Apple.associate(b.window,Apple.selector(c"arteryLoginTabChanged"),.None,1)
@@ -919,9 +920,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if cmd == "print" || cmd == "share" {
         b.page_sheet(cmd == "print")
     } else if cmd == "exportPNG" || cmd == "copyPNG" {
-        b.begin_export(.PNG,cmd == "copyPNG")
+        b.start_export(if cmd == "copyPNG" { ExportTarget.Copy } else { ExportTarget.Save { format:.PNG } })
     } else if cmd == "exportPDF" || cmd == "exportWebArchive" {
-        b.begin_export(if cmd == "exportPDF" { .PDF } else { .WebArchive },false)
+        b.start_export(.Save { format:if cmd == "exportPDF" { .PDF } else { .WebArchive } })
     } else if cmd == "resetPreferences" {
         if b.apply_settings(default_settings()) {
             if !b.temporary && !b.little_only && b.recovery == 0 {
@@ -1236,6 +1237,16 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
     if item.name == "addressPick" {
         if b.location_request(item.id) is .Some(resolved) { b.act(resolved) }
         else { b.notify("Page changed · Choose it again") }
+        return
+    }
+    if item.name == "fullPage" {
+        if b.covered || b.presenting() { return }
+        if b.find_owner != 0 { b.end_find(false) }
+        b.capture_markup(item)
+        return
+    }
+    if item.name == "drawMarkup" || item.name == "copyMarkup" || item.name == "saveMarkup" {
+        b.update_markup(item)
         return
     }
     if item.name == "showQR" || item.name == "copyQR" { b.phone_image(item);return }

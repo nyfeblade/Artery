@@ -1,0 +1,81 @@
+namespace artery
+
+priv fn mark_action(a:Markup,event:MarkEvent) -> Intent { .Markup { revision:a.revision,event } }
+
+priv fn mark_button(mut v:ui.View<Intent>,t:Look,a:Markup,tool:MarkTool,name:str) {
+    overview_button(mut v,t,name,name,name,a.tool == tool,mark_action(a,.Tool { tool }))
+}
+
+priv fn paint_selection(mut v:ui.View<Intent>,a:Markup,size:ui.Size) {
+    let r = a.drag
+    if !r.inside(a.view) { return }
+    let mark = v.style(ui.Style { border_w:2.0,border:.Some(blood_red(1.0)),
+        bg:.Some(if a.tool is .Cover { ui.Color.srgb(0,0,0,1.0) } else { blood_red(0.09) }) })
+    let sx = size.w/a.view.w.to_f32()
+    let sy = size.h/a.view.h.to_f32()
+    v.col("position",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets {
+        top:(r.y-a.view.y).to_f32()*sy,left:(r.x-a.view.x).to_f32()*sx } }) { mut v =>
+        v.rect("selection",ui.Box { w:.Fixed(r.w.to_f32()*sx),h:.Fixed(r.h.to_f32()*sy),style:mark })
+    }
+}
+
+fn draw_markup(mut v:ui.View<Intent>,s:Chrome) {
+    let a = s.palette.markup
+    let t = s.look
+    let area = a.crop()
+    let zoom = a.view != area
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.paper()) })
+    let stage = v.style(ui.Style { bg:.Some(t.tone(0.055)),radius:12.0 })
+    let hint = v.style(ui.Style { color:.Some(t.tone(0.86)),font:ui.Font.sized(12.0,1) })
+    let scale = std.num.min((v.width()-64.0)/a.view.w.to_f32(),(v.height()-132.0)/a.view.h.to_f32())
+    let size = ui.Size { w:a.view.w.to_f32()*scale,h:a.view.h.to_f32()*scale }
+    let revision = a.revision
+    v.col("markup",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets.xy(16.0,12.0),gap:10.0,style:outer }) { mut v =>
+        v.describe_pane_title("Full page screenshot")
+        v.key(.Escape,ui.Mods {},mark_action(a,.Close))
+        v.key(.Backspace,ui.Mods {},mark_action(a,.Undo))
+        v.key(.Enter,ui.Mods {},mark_action(a,.Output { copy:false }))
+        v.key(.Enter,ui.Mods { cmd:true },mark_action(a,.Output { copy:true }))
+        v.key(.Up,ui.Mods {},mark_action(a,.Pan { direction:.Up }))
+        v.key(.Down,ui.Mods {},mark_action(a,.Pan { direction:.Down }))
+        v.key(.Left,ui.Mods {},mark_action(a,.Pan { direction:.Left }))
+        v.key(.Right,ui.Mods {},mark_action(a,.Pan { direction:.Right }))
+        v.key(.Home,ui.Mods {},mark_action(a,.Fit))
+        v.row("actions",ui.Box { w:.Fill,h:.Fixed(34.0),align:.Center,gap:4.0 }) { mut v =>
+            // Reserve the native macOS window controls in every tab layout.
+            v.spacer("lights",.Fixed(68.0),.Fixed(1.0))
+            mark_button(mut v,t,a,.Crop,"Crop")
+            mark_button(mut v,t,a,.Cover,"Cover")
+            mark_button(mut v,t,a,.Frame,"Frame")
+            mark_button(mut v,t,a,.Zoom,"Zoom")
+            if zoom { overview_button(mut v,t,"fit","Fit","Show entire output",false,mark_action(a,.Fit)) }
+            if !a.marks.is_empty() { overview_button(mut v,t,"undo","Undo","Undo last change",false,mark_action(a,.Undo)) }
+            v.spacer("space",.Fill,.Fixed(1.0))
+            overview_button(mut v,t,"close","Cancel","Discard screenshot",false,mark_action(a,.Close))
+            overview_button(mut v,t,"copy","Copy","Copy finished PNG",false,mark_action(a,.Output { copy:true }))
+            overview_button(mut v,t,"save","Save…","Save finished PNG",true,mark_action(a,.Output { copy:false }))
+        }
+        v.col("area",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center,style:stage }) { mut v =>
+            v.stack("picture",ui.Box { w:.Fixed(size.w),h:.Fixed(size.h) }) { mut v =>
+                v.image("page",size,s.mark_picture.image)
+                v.describe_image("Screenshot preview")
+                paint_selection(mut v,a,size)
+                v.rect("drag",ui.Box { w:.Fill,h:.Fill })
+                v.on_drag(|ev:ui.DragEvent| -> Option<Intent> { .Some(.Markup { revision,event:.Drag { ev } }) })
+            }
+        }
+        let help = if !a.message.is_empty() { a.message.clone() } else if a.waiting { "Preparing image…" }
+            else if a.tool is .Zoom { "Drag to zoom in. Arrow keys move the view." }
+            else if a.tool is .Crop { "Drag to keep only the selected area." }
+            else if zoom { "Arrow keys pan. Save and Copy include everything shown in Fit." }
+            else if a.tool is .Frame { "Drag to draw a red outline." }
+            else { "Drag to cover private details. Press Delete to undo." }
+        let w = area.w
+        let h = area.h
+        v.row("status",ui.Box { h:.Fixed(22.0),w:.Fill,align:.Center,gap:10.0,pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+            v.text_box("hint",help,.Fill,.Fixed(18.0),hint)
+            v.describe_live_polite()
+            v.text("size","$w × $h px",hint)
+        }
+    }
+}

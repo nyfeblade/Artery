@@ -1,0 +1,129 @@
+namespace artery
+
+priv fn sample_markup() -> Markup {
+    let original = PixelBox { w:800,h:1600 }
+    Markup { original,view:original,ticket:12,revision:std.sync.next_unique_id() }
+}
+
+test "crop uses original edges and zoom only changes the preview" {
+    let a = sample_markup()
+    assert a.valid() && a.view == a.original
+    assert !a.edit(PixelBox { x:18446744073709551615,y:5,w:20,h:4 })
+    assert !a.edit(PixelBox { x:795,w:10,h:10 })
+    assert !a.edit(PixelBox { x:675,w:1,h:10 })
+    let cover = PixelBox { x:30,y:40,w:100,h:100 }
+    assert a.edit(cover)
+    a.tool = .Crop
+    let crop = PixelBox { x:100,y:30,w:700,h:1200 }
+    assert a.edit(crop)
+    assert cover.intersect(crop) == PixelBox { x:100,y:40,w:30,h:100 }
+    a.tool = .Zoom
+    assert a.edit(PixelBox { x:200,y:120,w:200,h:200 })
+    assert a.valid() && a.marks.len() == 2 && a.crop() == crop && a.tool is .Cover
+    for _ in 0..12 { let _ = a.pan(.Down);let _ = a.pan(.Right) }
+    assert a.view.x == 600 && a.view.y == 1030 && a.valid()
+    for _ in 0..12 { let _ = a.pan(.Up);let _ = a.pan(.Left) }
+    assert a.view.x == 100 && a.view.y == 30 && a.valid()
+    assert a.marks[0].area == cover && a.crop() == crop
+    a.marks.push(PageMark { tool:.Crop,area:a.original })
+    assert !a.valid()
+}
+
+test "the screenshot editor refuses oversized or malformed edits and limits history" {
+    let a = sample_markup()
+    for _ in 0..128 { assert a.edit(PixelBox { w:60,h:50 }) }
+    assert !a.edit(PixelBox { w:20,h:20 }) && a.valid() && !a.message.is_empty()
+    a.original = PixelBox { w:8192,h:8192 }
+    assert !a.valid()
+    a.original = PixelBox { w:2048,h:8192 }
+    assert a.valid()
+    a.marks[0].tool = .Zoom
+    assert !a.valid()
+    a.marks[0].tool = .Frame
+    a.view.w = 0
+    assert !a.valid()
+}
+
+test "reverse drag clamps to the picture and stale gestures cannot export or remove a cover" {
+    let s = Chrome { palette:Palette { panel:.Markup,markup:sample_markup() } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("markup")
+    let pic = panel.child("area").child("picture")
+    let .Some(box) = scene.rect_of(pic.child("drag")) else { assert false;return }
+    assert box.w > 100.0 && box.h > 280.0 && box.h == box.w*2.0
+    let x = box.x+box.w*0.5
+    let y = box.y+box.h*0.5
+    let revision = s.palette.markup.revision
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Move { x:box.x-15.0,y:box.y-8.0 },draw_chrome,on_intent)
+    assert s.palette.markup.drag == PixelBox { w:400,h:800 }
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.markup.dragging
+    let .Some(cover) = scene.rect_of(pic.child("position").child("selection")) else { assert false;return }
+    assert cover.x == box.x && cover.y == box.y && cover.w == box.w*0.5
+    scene.input_with(mut s,.Up { x:box.x-15.0,y:box.y-8.0 },draw_chrome,on_intent)
+    assert s.palette.markup.waiting && s.palette.markup.marks.len() == 1
+    assert s.outbox.len() == 1 && s.outbox[0].name == "drawMarkup"
+    let key = s.outbox[0].id
+    assert key != revision && key == s.palette.markup.revision
+    ui.dispatch_with(mut scene,mut s,.Markup { revision:key,event:.Output { copy:true } },draw_chrome,on_intent)
+    s.palette.markup.waiting = false
+    ui.dispatch_with(mut scene,mut s,.Markup { revision,event:.Undo },draw_chrome,on_intent)
+    assert s.palette.markup.marks.len() == 1 && s.outbox.len() == 1
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Backspace },draw_chrome,on_intent)
+    assert s.palette.markup.marks.is_empty() && s.outbox.len() == 2
+    s.palette.markup.waiting = false
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 3 && s.outbox[2].name == "saveMarkup"
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox[3].name == "restoreFocus"
+}
+
+test "full page controls fit a small window with all tools visible and undo restores the previous crop" {
+    let a = sample_markup()
+    a.tool = .Crop
+    assert a.edit(PixelBox { x:10,y:30,w:600,h:1100 })
+    a.tool = .Zoom
+    assert a.edit(PixelBox { x:40,y:60,w:300,h:200 })
+    let s = Chrome { palette:Palette { panel:.Markup,markup:move a } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let actions = ui.key("window").child("markup").child("actions")
+    let edge = 86.0f32
+    for key in ["Crop","Cover","Frame","Zoom","fit","undo","close","copy","save"] {
+        let .Some(r) = scene.rect_of(actions.child(key)) else { assert false;return }
+        assert r.w > 32.0 && r.x >= edge && r.x+r.w <= 719.0
+        edge = r.x+r.w
+    }
+    scene.input_with(mut s,.Key { key:.Backspace },draw_chrome,on_intent)
+    assert s.palette.markup.view == s.palette.markup.original && s.palette.markup.marks.is_empty()
+}
+
+test "full page capture is a current page command with a local search alias" {
+    let w = restore([])
+    let url = "https://receipt.test/orders"
+    assert w.session.update(1,url,"Order")
+    let s = Chrome { page:true,session:w.session.clone(),url:url.clone() }
+    let q = build_search(s,Library {},false,0)
+    q.filter("redact")
+    assert q.result(0).command == "fullPage" && q.result(0).id == 1 && q.result(0).url == url
+    let present = for row in preference_rows(s,5) { if row.command == "fullPage" { break true } } else { false }
+    assert present
+    s.sign_in = true
+    assert !s.can_markup()
+    s.sign_in = false
+    s.url = "https://login.test/callback?code=hidden&state=temp"
+    assert !s.can_markup()
+    s.page = false
+    assert !s.can_markup()
+}

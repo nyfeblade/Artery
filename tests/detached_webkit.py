@@ -537,7 +537,10 @@ class Fixture(BaseHTTPRequestHandler):
             elif stage == "pin-edit":
                 data = b"<title>ready-pin-edit</title><textarea></textarea><script>document.querySelector('textarea').value='draft'</script>"
             elif stage == "export-page":
-                data = b"<!doctype html><meta charset=utf-8><title>ready-export-page</title><h1>Artery Export</h1><p>Offline snapshot content.</p>"
+                data = b"""<!doctype html><meta charset=utf-8><title>ready-export-page</title>
+<style>body{margin:0;font:24px system-ui}header,footer{height:180px}
+header{background:#d20b35}footer{background:#137635}main{height:2040px}</style>
+<header>Artery Export</header><main>Offline snapshot content.</main><footer>End of document</footer>"""
             elif stage == "nav-3":
                 with self.server.lock:
                     count = self.server.hits[(stage, "site", "")]

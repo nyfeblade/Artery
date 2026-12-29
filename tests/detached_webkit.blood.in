@@ -1784,6 +1784,7 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
         tick(loop_ref,app)
     }
     let .Some(pdf_data) = Apple.attached(b.pages[0].observer,pdf_key) else { assert false; return }
+    check_full_page(mut b,pdf_data,root)
     let pdf_path = "$root/exports/page.pdf"
     assert !write_export_bytes(pdf_data,.PNG,pdf_path,"")
     assert write_export_bytes(pdf_data,.PDF,pdf_path,"")
@@ -4253,4 +4254,119 @@ priv fn check_pin_previews(app:Cocoa,loop_ref:Cocoa,base:str)
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS revoking preview access dropped the pending image and title updates never triggered another capture")
     std.sys.Stdio.eprintln("PASS real WebKit pin pixels reached both sidebar layouts and were released on pointer exit without changing tabs")
+}
+
+// Exercise the actual editor projection and the post-sheet save path
+// without a window, native dialog, user clipboard or external URL.
+priv fn check_full_page(mut b:NativeWindow,data:Cocoa,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let address = b.pages[0].address.clone()
+    let live = b.pages[0].live_document()
+    assert live.id == 1 && live.document != 0 && !address.is_empty()
+    project_external_tab(b,address)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.person = 1
+        d.state.location_space = 1
+        d.shell = ui.Window.open(1024.0,640.0,"",.Light,.Headless {})
+        d.scene.prefer(.Instant)
+    }
+    b.mark = MarkSource { ticket:22,live,space:1,person:1,epoch:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    assert b.mark_current(0)
+    b.mark.space = 2
+    assert !b.review_markup(data)
+    b.mark.space = 1
+    assert b.review_markup(data)
+    b.covered = true
+    let .Some(source) = b.mark.image else { assert false;return }
+    let w = Apple.image_w(source)
+    let h = Apple.image_h(source)
+    assert w > 1000 && w <= 1280 && h == 4800
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let .Some(p) = mark_pixels(source,d.state.palette.markup,true) else { assert false;return }
+    let top = (40*p.w+40)*4
+    let bottom = ((p.h-40)*p.w+40)*4
+    assert p.h == 2048 && p.pixels[top] > 190 && p.pixels[top+1] < 20
+    assert p.pixels[bottom] < 30 && p.pixels[bottom+1] > 108
+    assert d.state.mark_picture.height == p.h && !d.state.mark_picture.image.is_none()
+    assert d.state.palette.markup.edit(PixelBox { x:100,y:100,w:80,h:100 })
+    d.state.palette.markup.tool = .Crop
+    assert d.state.palette.markup.edit(PixelBox { x:120,y:120,w:600,h:4500 })
+    d.state.palette.markup.tool = .Frame
+    assert d.state.palette.markup.edit(PixelBox { x:120,y:120,w:450,h:200 })
+    d.state.palette.markup.tool = .Zoom
+    assert d.state.palette.markup.edit(PixelBox { x:300,y:500,w:200,h:400 })
+    d.state.palette.markup.waiting = true
+    let rev = d.state.palette.markup.revision
+    std.hot.box_put(b.slot,move d)
+    assert b.mark_current(rev)
+    b.update_markup(Request { name:"drawMarkup",id:rev })
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut ui_state =>
+        assert !ui_state.state.palette.markup.waiting && ui_state.state.mark_picture.height == 400
+        ui_state.state.palette.markup.waiting = true
+    }
+    b.person = 2
+    assert !b.mark_current(rev)
+    b.person = 1
+    b.temporary = true
+    assert !b.mark_current(rev)
+    b.temporary = false
+    assert b.mark_current(rev) && !b.mark_current(rev+1)
+    let result = std.hot.with_box<Desktop,Option<Cocoa>>(b.slot) { desktop => mark_png(source,desktop.state.palette.markup) }
+    let .Some(png) = result else { assert false;return }
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    assert copy_page_png(board,Apple.clipboard_revision(board),png)
+    let kind = apple_string("public.png")
+    defer Apple.release(kind)
+    let .Some(copy) = LoadCheck.pasted_data(board,kind) else { assert false;return }
+    assert Apple.byte_count(png) == Apple.byte_count(copy)
+    let path = apple_string("$root/exports/edited.png")
+    defer Apple.release(path)
+    let url = Apple.file_url(Apple.url_class(),path)
+    b.export = PageExport { phase:2,ticket:44,tab:1,document:live.document,format:.PNG,edited:rev }
+    Apple.attach(b.window,Apple.selector(c"arteryExportData"),copy,1)
+    Apple.attach(b.window,Apple.selector(c"arteryExportFile"),url,1)
+    set_associated_number(b.window,Apple.selector(c"arteryExportDone"),44)
+    b.poll_export()
+    assert b.export.phase == 0 && !b.mark_current(rev)
+    let .Some(input) = Apple.image_source(url,.None) else { assert false;return }
+    defer Apple.dispose(input)
+    let .Some(image) = Apple.source_image(input,0,.None) else { assert false;return }
+    defer Apple.dispose(image)
+    assert Apple.image_w(image) == 600 && Apple.image_h(image) == 4500
+    let box = PixelBox { w:600,h:4500 }
+    let .Some(out) = mark_pixels(image,Markup { original:box,view:box,ticket:1 },false) else { assert false;return }
+    // Cover intersects the crop and takes precedence over the later frame.
+    for y in 0..80 {
+        for x in 0..60 {
+            let k = (y*600+x)*4
+            assert out.pixels[k] == 0 && out.pixels[k+1] == 0 && out.pixels[k+2] == 0 && out.pixels[k+3] == 255
+        }
+    }
+    let red = (600+80)*4
+    assert out.pixels[red] >= 218 && out.pixels[red+1] >= 29 && out.pixels[red+1] <= 34
+    let green = (4470*600+80)*4
+    assert out.pixels[green] < 30 && out.pixels[green+1] > 108
+    assert !write_export_bytes(png,.PNG,"$root/exports/edited.png","")
+    std.sys.Stdio.eprintln("PASS full-page WebKit capture kept both ends, preview zoom, cropped PNG and opaque covers over later frames")
+    let next = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut desktop =>
+        assert desktop.state.palette.markup.message == "Saved screenshot"
+        desktop.state.palette.markup.waiting = true
+        desktop.state.palette.markup.revision
+    }
+    assert next != rev && b.mark_current(next)
+    b.mark.live.route += 1
+    let stale = apple_string("$root/exports/stale.png")
+    defer Apple.release(stale)
+    let target = Apple.file_url(Apple.url_class(),stale)
+    b.export = PageExport { phase:2,ticket:45,tab:1,document:live.document,format:.PNG,edited:next }
+    Apple.attach(b.window,Apple.selector(c"arteryExportData"),copy,1)
+    Apple.attach(b.window,Apple.selector(c"arteryExportFile"),target,1)
+    set_associated_number(b.window,Apple.selector(c"arteryExportDone"),45)
+    b.poll_export()
+    assert !file_present(target) && b.export.phase == 0 && !b.mark_current(next)
+    b.covered = false
+    b.dismiss_stale_markup()
+    assert b.mark.image.is_none() && b.mark.ticket == 0
+    std.sys.Stdio.eprintln("PASS edited PNG round-tripped via a private clipboard and rejected stale routes, revisions, profiles and workspaces")
 }

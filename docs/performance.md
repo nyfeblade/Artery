@@ -2,6 +2,10 @@
 
 The first build held 100 live pages and preserved a different unsaved draft in each of them. Native selection stayed quick. Page timing varied enough that a speed claim would be premature.
 
+## Standalone Blood 0.147.0
+
+In the [local command trials](blood-host.md#command-speed-with-100-tabs), a final search keystroke through selecting the destination and laying out the window took a median 0.383 ms during a profile save with 100 tabs and 10,000 bookmarks. A fresh bookmark search after restoring that library took a median 3.01 ms from opening ⌘K to dispatching the selected URL. Both tests used offscreen controls. Measuring visible page updates or comparing browsers requires a separate live test.
+
 ## Standalone Blood 0.32.0
 
 The [Control–Tab and full-window trials](blood-host.md#032-verification) measure different work. Switching between two live editors asks how quickly you can resume writing. Visiting all 100 pages once includes the cost of reactivating a wide range of background tabs. Compare the same route and the same idle interval. Include slow responses even if the new page accepted keys promptly.

@@ -1,0 +1,88 @@
+namespace artery
+
+// WebKit creates a single page in document coordinates without changing
+// the scroll position. Retain only its opaque raster for the editor.
+fn markup_source(data:Cocoa) -> Option<Cocoa> needs { Apple } {
+    if Apple.byte_count(data) > 67108864 || Apple.byte_count(data) < 8 { return .None }
+    let .Some(provider) = Apple.pdf_provider(data) else { return .None }
+    defer Apple.dispose(provider)
+    let .Some(pdf) = Apple.pdf_document(provider) else { return .None }
+    defer Apple.dispose(pdf)
+    if Apple.pdf_count(pdf) != 1 { return .None }
+    let .Some(page) = Apple.pdf_page(pdf,1) else { return .None }
+    let box = Apple.pdf_box(page,0)
+    if box.x != 0.0 || box.y != 0.0 || Apple.pdf_rotate(page) != 0 ||
+        !(box.w >= 1.0 && box.w <= 16384.0 && box.h >= 1.0 && box.h <= 65536.0) { return .None }
+    let scale = 2.0f64
+    while (box.w*scale > 16384.0 || box.h*scale > 16384.0 ||
+        box.w*box.h*scale*scale > 16777216.0) { scale *= 0.9 }
+    let w = (box.w*scale).to_u64()
+    let h = (box.h*scale).to_u64()
+    if w == 0 || h == 0 { return .None }
+    let pixels = Vec.filled<u8>(w*h*4,255)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(ctx) = Apple.bitmap(mut pixels.slice_mut(0,w*h*4),w,h,8,w*4,space,1) else { return .None }
+    defer Apple.dispose(ctx)
+    Apple.scale_bitmap(ctx,w.to_f64()/box.w,h.to_f64()/box.h)
+    Apple.draw_pdf(ctx,page)
+    Apple.bitmap_image(ctx)
+}
+
+pub struct MarkRaster {
+    w:u64
+    h:u64
+    pixels:Vec<u8>
+}
+
+priv fn paint_mark(ctx:Cocoa,area:PixelBox,view:PixelBox,w:u64,h:u64) needs { Apple } {
+    let clip = area.intersect(view)
+    if clip.w == 0 || clip.h == 0 { return }
+    // Round outward on every edge. Final output uses the exact source pixels.
+    let left = (clip.x-view.x)*w/view.w
+    let right = ((clip.x-view.x+clip.w)*w+view.w-1)/view.w
+    let top = (clip.y-view.y)*h/view.h
+    let bottom = ((clip.y-view.y+clip.h)*h+view.h-1)/view.h
+    Apple.fill_bitmap(ctx,Rect { x:left.to_f64(),y:(h-bottom).to_f64(),w:(right-left).to_f64(),h:(bottom-top).to_f64() })
+}
+
+// Repaint each edit on a fresh bitmap. Never attach PDF text, metadata,
+// original bytes or a reversible layer to the exported PNG.
+fn mark_pixels(source:Cocoa,a:Markup,preview:bool) -> Option<MarkRaster> needs { Apple } {
+    if !a.valid() || Apple.image_w(source) != a.original.w || Apple.image_h(source) != a.original.h { return .None }
+    let view = if preview { a.view } else { a.crop() }
+    let w = view.w
+    let h = view.h
+    if preview && std.num.max(w,h) > 2048 {
+        let side = std.num.max(w,h)
+        w = std.num.max(1u64,w*2048/side)
+        h = std.num.max(1u64,h*2048/side)
+    }
+    let pixels = Vec.filled<u8>(w*h*4,255)
+    let space = Apple.graphics_space(Apple.srgb(Apple.space_class()))
+    let .Some(ctx) = Apple.bitmap(mut pixels.slice_mut(0,w*h*4),w,h,8,w*4,space,1) else { return .None }
+    defer Apple.dispose(ctx)
+    let sx = w.to_f64()/view.w.to_f64()
+    let sy = h.to_f64()/view.h.to_f64()
+    Apple.draw_bitmap(ctx,Rect { x:-view.x.to_f64()*sx,y:-(a.original.h-view.y-view.h).to_f64()*sy,
+        w:a.original.w.to_f64()*sx,h:a.original.h.to_f64()*sy },source)
+    Apple.bitmap_color(ctx,0.863,0.122,0.227,1.0)
+    for mark in a.marks {
+        if !(mark.tool is .Frame) { continue }
+        let r = mark.area
+        let d = std.num.min(std.num.min(r.w,r.h),std.num.max(3u64,a.original.w/320))
+        paint_mark(ctx,PixelBox { x:r.x,y:r.y,w:r.w,h:d },view,w,h)
+        paint_mark(ctx,PixelBox { x:r.x,y:r.y+r.h-d,w:r.w,h:d },view,w,h)
+        paint_mark(ctx,PixelBox { x:r.x,y:r.y,w:d,h:r.h },view,w,h)
+        paint_mark(ctx,PixelBox { x:r.x+r.w-d,y:r.y,w:d,h:r.h },view,w,h)
+    }
+    Apple.bitmap_color(ctx,0.0,0.0,0.0,1.0)
+    for mark in a.marks {
+        if mark.tool is .Cover { paint_mark(ctx,mark.area,view,w,h) }
+    }
+    .Some(MarkRaster { w,h,pixels:move pixels })
+}
+
+fn mark_png(source:Cocoa,a:Markup) -> Option<Cocoa> needs { Apple } {
+    let .Some(image) = mark_pixels(source,a,false) else { return .None }
+    bitmap_png(mut image.pixels,image.w,image.h)
+}

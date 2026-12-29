@@ -1,4 +1,4 @@
-# Artery Blood 0.146.0 for macOS
+# Artery Blood 0.147.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 64 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 65 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -168,6 +168,7 @@ Click the share icon beside the address, choose **••• → Page Tools**, or
 | Copy clean URL | ⇧⌘C | Remove known tracking parameters from the copied link. |
 | Copy Markdown link | ⌥⌘C | Copy the title and a clean link. |
 | Capture screenshot | ⇧⌘S | Save the visible portion of the active web view as a PNG. |
+| [Capture Full Page](#capture-full-page) | | Review a long page and mark up a PNG before copying or saving it. |
 | Copy screenshot | | Copy the same view to the clipboard. Copying cancels if the window loses focus before completion or a newer copy reaches the clipboard. |
 | Save page as PDF | ⇧⌘P | Export the rendered page. |
 | Save web archive | ⌘S | Save a WebKit archive for offline use. Interactive content can still require a connection. |
@@ -450,6 +451,17 @@ The count and actions temporarily replace **New tab**. Your tabs stay in place. 
 - **Undo.** Press **⌥⌘Z** once to reverse the entire move or close. A reopened page may need to load again. Rewind does not restore unsaved site data.
 
 [Selection](results/blood-host/0.143/sidebar-selected.png) · [Narrow window](results/blood-host/0.143/sidebar-narrow.png) · [Icons only](results/blood-host/0.143/sidebar-rail.png) · [Review](results/blood-host/0.143/sidebar-review.png) · [Confirmation](results/blood-host/0.143/sidebar-confirm.png)
+
+## Capture Full Page
+
+1. Open a page and choose **Capture Full Page…** in Browse, Page Tools or **⌘K**. Searching for **redact** works too. The [editor](results/blood-host/0.147/order.png) shows the captured document and output dimensions.
+2. Select **Crop** and drag over what to keep. Use **Zoom** to magnify a small area and the arrow keys to pan. **Fit** or Home shows the whole output again.
+3. Drag with **Cover** to hide private details in black. **Frame** draws a red outline around a detail. Use **Undo** or Delete to undo one change.
+4. Check the [covered areas](results/blood-host/0.147/review.png) and the rest of the crop before sharing. **Copy** or ⌘Return copies a flattened PNG. **Save…** or Return writes it under a new filename. Both include the whole crop, even when zoomed. Esc discards the editor. Clipboard history and saved files can outlive the window.
+
+WebKit supplies a PDF of the loaded document. Artery turns that into pixels locally and keeps the source in memory during review. Crop and Cover affect the PNG. They leave the original webpage alone. The PNG contains no editable layers or PDF text. Long pages can be scaled down. Output is limited to 16,777,216 pixels, 16,384 pixels per edge and 64 MiB. The editor accepts 128 edits.
+
+Check the preview on pages with embedded scrollers, lazy loading, video or interactive controls. Some content may be missing or look different. Changing the page, tab or workspace can cancel the capture. To save only the visible pane, use **⇧⌘S**.
 
 ## Open on Phone
 
@@ -2879,3 +2891,25 @@ Artery Blood 0.146.0 (build 131) adds [Open on Phone](#open-on-phone). The [addr
 - [692 offscreen checks](results/blood-host/0.146/detached.log) include repeated loads. A WebKit tab stayed in the background. The host rejected a changed URL, provisional navigation and a changed route. A private test pasteboard and a QR reader recovered all the bytes of a link containing an escaped space, encoded characters, query and fragment.
 - A separate Vision check read the 40-byte cleaned link from rendered pixels. The first dense sample failed to scan. After increasing its size, Vision read all 2,032 bytes of the [long example](results/blood-host/0.146/phone-long.png) from the original 1,440 × 880 pixel frame. This does not establish physical camera reliability.
 - [Linked frameworks](results/blood-host/0.146/linkage.txt) include system WebKit and Core Image. All checks ran without activating a browser window. Physical devices, VoiceOver and foreground menu interaction remain untested.
+
+## 0.147 verification
+
+Artery Blood 0.147.0 (build 132) adds [Capture Full Page](#capture-full-page). The samples show a fictional receipt rendered in a windowless view.
+
+- Both [Blood runners](results/blood-host/0.147/core.log) passed 455 tests each. The 17 helper tests passed and the C interface matched the fixture. Tests cover reverse drags, cancellation, stale events, zoom, minimum window size, command search and sign-in callback filtering.
+- [694 windowless checks](results/blood-host/0.147/detached.log) include repeated page loads. A 2,400-point WebKit document retained its header and footer. A cropped 600 × 4,500 PNG went through a private clipboard and the save path. Every pixel of a partially cropped cover stayed opaque black, including where a frame crossed it. Changing the route prevented a delayed save.
+- [Linkage](results/blood-host/0.147/linkage.txt) uses system WebKit and Core Graphics. Physical pointer input, native Save panel interaction, VoiceOver and live sites remain unverified for this feature.
+
+### Command speed with 100 tabs
+
+On an M1 Pro with macOS 27.2.1, a release build of 0.147 searched a synthetic library of 10,000 bookmarks and 512 visits. These measurements include command processing and, where indicated, an offscreen Blood UI layout. They exclude WebKit navigation and drawing to the screen. A build was running in parallel, so use these as workload examples. A controlled regression test would need repeated runs with the same system load.
+
+| Task | Samples | Median | 95th percentile |
+| --- | ---: | ---: | ---: |
+| [Search 100 tabs in five workspaces](results/blood-host/0.147/search147.txt), model only | 101 | 0.042 ms | 0.263 ms |
+| Search 1,000 tabs, model only | 101 | 0.324 ms | 1.218 ms |
+| [Final keystroke through tab selection during a profile save](results/blood-host/0.147/switch147.txt), with layout | 31 | 0.383 ms | 0.492 ms |
+
+The [first bookmark search](results/blood-host/0.147/library147.txt) after restoring the library took a median 3.01 ms from opening ⌘K through dispatching the selected URL. A repeated search took 0.97 ms. Each condition included 11 trials after two warmups. The harness supplies two text events and Return. The timings exclude profile setup, human typing time and the website response.
+
+Run `scripts/bench-workspace-search.sh` and `scripts/bench-checkpoint.sh`, then use `scripts/bench-checkpoint.sh --search` for the library trial. The tab selection column measures time from dispatching a due save through laying out the target tab. For bookmark lookup subtract `setup_ns` from `total_ns`. These checks use disposable profiles. Earlier [0.146 search](results/blood-host/0.147/search146.txt) and [tab selection](results/blood-host/0.147/switch146.txt) samples are included separately.

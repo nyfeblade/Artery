@@ -1,0 +1,177 @@
+namespace artery
+
+// Integer pixel edges in the original capture, with the origin at top left.
+// Crops and zoom never rebase a previously painted area.
+@derive(Copy,Eq)
+pub struct PixelBox {
+    x:u64 = 0
+    y:u64 = 0
+    w:u64 = 0
+    h:u64 = 0
+}
+
+fn PixelBox.inside(r:PixelBox,base:PixelBox) -> bool {
+    r.w > 0 && r.h > 0 && r.w <= base.w && r.h <= base.h && r.x >= base.x && r.y >= base.y &&
+        r.x-base.x <= base.w-r.w && r.y-base.y <= base.h-r.h
+}
+
+fn PixelBox.intersect(r:PixelBox,base:PixelBox) -> PixelBox {
+    let x = std.num.max(r.x,base.x)
+    let y = std.num.max(r.y,base.y)
+    let end = std.num.min(r.x+r.w,base.x+base.w)
+    let bottom = std.num.min(r.y+r.h,base.y+base.h)
+    if end <= x || bottom <= y { return PixelBox {} }
+    PixelBox { x,y,w:end-x,h:bottom-y }
+}
+
+@derive(Copy,Eq)
+pub enum MarkTool { Cover, Crop, Frame, Zoom }
+
+@derive(Copy)
+pub struct PageMark {
+    tool:MarkTool
+    area:PixelBox
+}
+
+pub struct Markup {
+    ticket:u64 = 0
+    revision:u64 = 0
+    original:PixelBox = PixelBox {}
+    view:PixelBox = PixelBox {}
+    tool:MarkTool = .Cover
+    marks:Vec<PageMark> = []
+    drag:PixelBox = PixelBox {}
+    dragging:bool = false
+    waiting:bool = false
+    message:str = ""
+}
+
+fn Markup.crop(a:Markup) -> PixelBox {
+    let result = a.original
+    for mark in a.marks { if mark.tool is .Crop { result = mark.area } }
+    result
+}
+
+fn Markup.valid(a:Markup) -> bool {
+    let size = a.original
+    if size.x != 0 || size.y != 0 || size.w == 0 || size.h == 0 || size.w > 16384 ||
+        size.h > 16384 || size.w*size.h > 16777216 || a.ticket == 0 || a.marks.len() > 128 { return false }
+    let bounds = size
+    for m in a.marks {
+        if m.tool is .Zoom || !m.area.inside(bounds) { return false }
+        if m.tool is .Crop { bounds = m.area }
+    }
+    a.view.inside(bounds)
+}
+
+fn Markup.edit(mut a:Markup,area:PixelBox) -> bool {
+    if !area.inside(a.view) || area.w < 2 || area.h < 2 { return false }
+    if a.tool is .Zoom {
+        a.view = area
+        a.tool = .Cover
+    } else {
+        if a.marks.len() >= 128 { a.message = "Edit limit reached · Undo a change first";return false }
+        if a.tool is .Crop {
+            if area == a.crop() { return false }
+            a.view = area
+            a.tool = .Cover
+            a.marks.push(PageMark { tool:.Crop,area })
+        } else { a.marks.push(PageMark { tool:a.tool,area }) }
+    }
+    true
+}
+
+priv fn shift_axis(start:u64,span:u64,lo:u64,total:u64,forward:bool) -> u64 {
+    let step = std.num.max(1u64,span*3/4)
+    if forward { std.num.min(lo+total-span,start+step) } else { start-std.num.min(start-lo,step) }
+}
+
+@derive(Copy)
+pub enum MarkDirection { Left, Right, Up, Down }
+
+fn Markup.pan(mut a:Markup,direction:MarkDirection) -> bool {
+    let forward = direction is .Down || direction is .Right
+    let was = a.view
+    let bounds = a.crop()
+    if direction is .Up || direction is .Down { a.view.y = shift_axis(was.y,was.h,bounds.y,bounds.h,forward) }
+    else { a.view.x = shift_axis(was.x,was.w,bounds.x,bounds.w,forward) }
+    was != a.view
+}
+
+priv fn pixel_edge(x:f32,origin:f32,span:f32,pixels:u64,up:bool) -> u64 {
+    let ratio = std.num.min(1.0f32,std.num.max(0.0f32,(x-origin)/span))
+    let value = ratio*pixels.to_f32()
+    let edge = value.to_u64()
+    if up && edge.to_f32() < value { edge+1 } else { edge }
+}
+
+fn mark_selection(r:PixelBox,ev:ui.DragEvent) -> PixelBox {
+    let box = ev.rect
+    if box.w <= 0.0 || box.h <= 0.0 || ev.kind is .Start || ev.kind is .Cancel ||
+        ev.dx*ev.dx < 4.0 || ev.dy*ev.dy < 4.0 { return PixelBox {} }
+    let x = pixel_edge(std.num.min(ev.x,ev.start_x),box.x,box.w,r.w,false)
+    let y = pixel_edge(std.num.min(ev.y,ev.start_y),box.y,box.h,r.h,false)
+    let end = pixel_edge(std.num.max(ev.x,ev.start_x),box.x,box.w,r.w,true)
+    let bottom = pixel_edge(std.num.max(ev.y,ev.start_y),box.y,box.h,r.h,true)
+    if end <= x || bottom <= y { return PixelBox {} }
+    PixelBox { x:r.x+x,y:r.y+y,w:end-x,h:bottom-y }
+}
+
+@derive(Copy)
+pub enum MarkEvent {
+    Close
+    Tool { tool:MarkTool }
+    Drag { ev:ui.DragEvent }
+    Undo
+    Fit
+    Pan { direction:MarkDirection }
+    Output { copy:bool }
+}
+
+fn Chrome.mark_event(mut s:Chrome,revision:u64,event:MarkEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Markup) || s.palette.markup.revision != revision { return }
+    if event is .Close {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if s.palette.markup.waiting { return }
+    // Do not save an image while a cover is still being dragged.
+    if s.palette.markup.dragging && !(event is .Drag) { return }
+    s.palette.markup.message = ""
+    s.palette.markup.drag = PixelBox {}
+    match event {
+        .Tool { tool } => { s.palette.markup.tool = tool;return }
+        .Drag { ev } => {
+            s.palette.markup.dragging = ev.kind is .Start || ev.kind is .Move
+            let r = mark_selection(s.palette.markup.view,ev)
+            if ev.kind is .Move { s.palette.markup.drag = r;return }
+            if !(ev.kind is .End) || !s.palette.markup.edit(r) { return }
+        }
+        .Undo => {
+            let m = s.palette.markup.marks.pop() catch { std.NotFound { .. } => { return } }
+            if m.tool is .Crop { s.palette.markup.view = s.palette.markup.crop() }
+        }
+        .Fit => { s.palette.markup.view = s.palette.markup.crop() }
+        .Pan { direction } => { if !s.palette.markup.pan(direction) { return } }
+        .Output { copy } => {
+            s.palette.markup.waiting = true
+            s.outbox.push(Request { name:if copy { "copyMarkup" } else { "saveMarkup" },id:revision })
+            return
+        }
+        .Close => { return }
+    }
+    let next = std.sync.next_unique_id()
+    s.palette.markup.revision = next
+    s.palette.markup.waiting = true
+    s.outbox.push(Request { name:"drawMarkup",id:next })
+}
+
+fn Chrome.can_markup(s:Chrome) -> bool {
+    s.page && !s.sign_in && !s.little && s.session.active != 0 && !s.url.is_empty() && !login_handoff(s.url)
+}
+
+fn Chrome.markup_choice(s:Chrome) -> Choice {
+    Choice { title:"Capture Full Page…",symbol:"rectangle.dashed",command:"fullPage",
+        id:s.session.active,url:s.url.clone(),detail:"Crop, cover or frame details in a screenshot",
+        hint:binding_hint(s.bindings,"fullPage","") }
+}

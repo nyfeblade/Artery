@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.146.0 · Build 131 · Apple Silicon · macOS 15+**
+**0.147.0 · Build 132 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -56,7 +56,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Quick Links** — Choose Add to New Tab in ⌘K to save up to eight shortcuts per profile. Rename, reorder, hide or remove them in Settings → General → Quick Links. Tiles use saved icons or initials and never preload the sites.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Sidebar, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 64 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Personal keyboard shortcuts** — Customize 65 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
@@ -120,7 +120,8 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Zoom** — Increase, decrease or reset page scale with ⌘+, ⌘− or ⌘0. Per-site zoom travels with exported preferences.
 - **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
 - **Open on Phone** — Type QR in ⌘K or right-click a tab. Check the link for private details. Choose Show QR code and scan it with your phone. Copy QR puts the image on the clipboard.
-- **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S. This captures the visible area only.
+- **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S.
+- **Full-page capture** — In ⌘K choose Capture Full Page. Drag to crop, cover or frame details. Zoom to inspect. Fit shows what Copy and Save include in the flattened PNG.
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
 - **File Shelf** — Choose Show File Shelf in ⌘K to keep up to 12 files handy in a regular window. It floats on New Tab and collects downloads and saved pages while open. Clearing the shelf leaves files on disk.
 - **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
@@ -164,4 +165,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.146/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.147/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

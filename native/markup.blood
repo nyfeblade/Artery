@@ -1,0 +1,146 @@
+namespace artery
+
+// A full-page capture belongs to a single live page for its entire
+// lifetime, including the time spent in the native Save sheet.
+pub struct MarkSource {
+    image:Option<Cocoa> = .None
+    ticket:u64 = 0
+    live:LiveDocument = LiveDocument {}
+    person:u64 = 0
+    space:u64 = 0
+    epoch:u64 = 0
+    temporary:bool = false
+}
+
+fn NativeWindow.clear_markup(mut b:NativeWindow) needs { Apple } {
+    if b.mark.image is .Some(image) { Apple.dispose(image) }
+    b.mark = MarkSource {}
+}
+
+priv fn NativeWindow.mark_owner(b:NativeWindow) -> bool needs { Apple } {
+    let m = b.mark
+    if m.ticket == 0 || !b.running || b.files.closing || b.little_only || b.little.is_some() ||
+        b.presenting() || b.prompt.ticket != 0 || b.pending.ticket != 0 || b.recovery != 0 ||
+        b.accounts.ticket != 0 || b.open_editor || b.settings.phase != 0 ||
+        b.active == 0 || m.live.id != b.active || m.person != b.person || m.temporary != b.temporary ||
+        m.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    if b.pages[i].live_document() != m.live || !b.ready_page(ShowPage { id:b.active,url:b.pages[i].address.clone() }) { return false }
+    std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.space_id == m.space && w.session.active == b.active
+    }
+}
+
+fn NativeWindow.mark_current(b:NativeWindow,revision:u64) -> bool needs { Apple } {
+    if !b.mark_owner() { return false }
+    std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let s = d.state
+        if !s.can_markup() || s.session.active != b.active || s.person != b.person ||
+            s.private_mode != b.temporary || s.location_space != b.mark.space { return false }
+        if revision == 0 { return !b.covered && !s.palette.visible() && !s.editing }
+        let a = s.palette.markup
+        b.covered && s.palette.panel is .Markup && a.ticket == b.mark.ticket &&
+            a.revision == revision && a.waiting && b.mark.image.is_some()
+    }
+}
+
+fn NativeWindow.capture_markup(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
+    if b.export.phase != 0 || b.mark.ticket != 0 || Apple.sheet(b.window).is_some() { return }
+    let .Some(i) = b.index(b.active) else { return }
+    if r.id != 0 && (r.id != b.active || r.value != b.pages[i].address) {
+        b.notify("Page changed · Choose again")
+        return
+    }
+    let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+    b.mark = MarkSource { ticket:std.sync.next_unique_id(),live:b.pages[i].live_document(),person:b.person,
+        space,temporary:b.temporary,epoch:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    if !b.mark_current(0) {
+        b.clear_markup()
+        b.notify("Full page capture unavailable")
+        return
+    }
+    b.start_export(.Review)
+    if !b.export.full { b.clear_markup() }
+}
+
+fn NativeWindow.dismiss_stale_markup(mut b:NativeWindow) needs { Apple } {
+    if b.mark.image.is_none() { return }
+    let open = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Markup }
+    if open && b.covered && b.mark_owner() { return }
+    b.clear_markup()
+    if open {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.close_palette()
+            d.scene.invalidate()
+        }
+        b.overlay(false)
+    }
+}
+
+priv fn Desktop.upload_mark(mut d:Desktop,move preview:Option<MarkRaster>) -> bool needs { ui.WindowHost } {
+    let .Some(p) = move preview else { return false }
+    let texture = d.shell.upload_image(p.pixels,p.w,p.h)
+    if texture.is_none() { return false }
+    d.shell.release_image(d.state.mark_picture.image)
+    d.state.mark_picture = Picture { image:texture,width:p.w,height:p.h }
+    true
+}
+
+fn NativeWindow.review_markup(mut b:NativeWindow,data:Cocoa) -> bool needs { Apple,ui.WindowHost } {
+    if !b.mark_current(0) { return false }
+    let .Some(source) = markup_source(data) else { return false }
+    let box = PixelBox { w:Apple.image_w(source),h:Apple.image_h(source) }
+    let a = Markup { ticket:b.mark.ticket,revision:std.sync.next_unique_id(),original:box,view:box }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = d.upload_mark(mark_pixels(source,a,true))
+    if ok {
+        b.mark.image = .Some(source)
+        d.state.close_palette()
+        d.state.palette = Palette { panel:.Markup,markup:move a }
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+    } else { Apple.dispose(source) }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+fn NativeWindow.mark_feedback(mut b:NativeWindow,revision:u64,text:str) {
+    if b.mark.ticket == 0 { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.palette.panel is .Markup && d.state.palette.markup.revision == revision {
+            d.state.palette.markup.waiting = false
+            d.state.palette.markup.message = text.clone()
+            d.state.palette.markup.revision = std.sync.next_unique_id()
+            d.scene.invalidate()
+        }
+    }
+    b.dirty = true
+}
+
+fn NativeWindow.update_markup(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime,ui.WindowHost } {
+    if r.id == 0 || b.export.phase != 0 || !b.mark_current(r.id) { return }
+    let .Some(source) = b.mark.image else { return }
+    if r.name == "drawMarkup" {
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let preview = mark_pixels(source,d.state.palette.markup,true)
+        let ready = d.upload_mark(move preview)
+        if ready { d.state.palette.markup.waiting = false } else { d.state.close_palette() }
+        d.scene.invalidate()
+        std.hot.box_put(b.slot,move d)
+        if !ready { b.overlay(false);b.notify("Couldn’t update the screenshot") }
+        b.dirty = true
+        return
+    }
+    let copy = r.name == "copyMarkup"
+    let revision = if copy { Apple.clipboard_revision(Apple.clipboard(Apple.clipboard_class())) } else { 0u64 }
+    let image = std.hot.with_box<Desktop,Option<Cocoa>>(b.slot) { d => mark_png(source,d.state.palette.markup) }
+    let .Some(data) = image else { b.mark_feedback(r.id,"Couldn’t prepare the PNG");return }
+    if Apple.byte_count(data) > 67108864 { b.mark_feedback(r.id,"Image too large · Crop a smaller area");return }
+    if copy {
+        let ok = Apple.key(b.window) && copy_page_png(Apple.clipboard(Apple.clipboard_class()),revision,data)
+        b.mark_feedback(r.id,if ok { "Copied screenshot" } else { "Copy canceled" })
+    } else if r.name == "saveMarkup" {
+        b.start_export(.Edited { revision:r.id,png:data })
+        if b.export.edited != r.id { b.mark_feedback(r.id,"Couldn’t open Save") }
+    }
+}

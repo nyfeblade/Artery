@@ -288,3 +288,5 @@ Version 0.144.0 adds [shared tab sets](blood-host.md#shared-tab-sets) to selecti
 Version 0.145.0 gives ordinary sidebar tabs one close target at the default width and adds [Presentation Mode](blood-host.md#presentation-mode) for a page or selected tabs. [Offscreen checks](blood-host.md#0145-verification) cover both layouts and detached WebKit views. A real screen share remains unverified.
 
 Version 0.146.0 adds [Open on Phone](blood-host.md#open-on-phone) through existing menus and ⌘K. [Offscreen checks](blood-host.md#0146-verification) cover decoded links and stale documents. Check a real camera on screens with different scale factors, particularly for long URLs.
+
+Version 0.147.0 adds [Capture Full Page](blood-host.md#capture-full-page) with a local crop, cover, frame and zoom editor. [Offscreen checks](blood-host.md#0147-verification) exercise WebKit capture, clipboard transfer, saved image pixels and stale-page rejection. Verify the native Save panel with permission.

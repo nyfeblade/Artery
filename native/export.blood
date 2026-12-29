@@ -11,6 +11,9 @@ pub struct PageExport {
     tab: u64 = 0
     document: u64 = 0
     format: ExportFormat = .PDF
+    full: bool = false
+    edited: u64 = 0
+    deadline: u64 = 0
     clipboard: Option<u64> = .None
     picker: Option<Cocoa> = .None
 }
@@ -39,12 +42,34 @@ pub fn NativeWindow.end_export(mut b:NativeWindow,feedback:str) needs { Apple } 
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
     if b.export.picker is .Some(panel) { Apple.release(panel) }
+    let edited = b.export.edited
+    if b.export.full && b.mark.image.is_none() { b.clear_markup() }
     b.export = PageExport {}
-    if !feedback.is_empty() { b.notify(feedback) }
+    if edited != 0 { b.mark_feedback(edited,feedback) }
+    else if !feedback.is_empty() { b.notify(feedback) }
     b.dirty = true
 }
 
-pub fn NativeWindow.begin_export(mut b:NativeWindow,format:ExportFormat,copy_image:bool) needs { Apple,objc.BlockRuntime } {
+// Only edited output carries prepared bytes. The review never opens a picker.
+@derive(Copy)
+pub enum ExportTarget {
+    Save { format:ExportFormat }
+    Copy
+    Review
+    Edited { revision:u64,png:Cocoa }
+}
+
+fn NativeWindow.start_export(mut b:NativeWindow,target:ExportTarget) needs { Apple,objc.BlockRuntime } {
+    let format = match target {
+        .Save { format } => format
+        .Review => ExportFormat.PDF
+        .Copy | .Edited { .. } => ExportFormat.PNG
+    }
+    let full = target is .Review
+    let edited = if target is .Edited { revision,.. } { revision } else { 0u64 }
+    if target is .Edited { .. } {
+        if edited == 0 || !b.mark_current(edited) { return }
+    } else if b.mark.image.is_some() { return }
     if b.files.closing || b.export.phase != 0 || Apple.sheet(b.window).is_some() { return }
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed {
@@ -60,10 +85,17 @@ pub fn NativeWindow.begin_export(mut b:NativeWindow,format:ExportFormat,copy_ima
     let number = Apple.window_number(b.window)
     let ticket = Apple.clock(8)
     if ticket == 0 { ticket = 1 }
-    b.export = PageExport { phase:1,ticket,tab,document:doc,format }
+    b.export = PageExport { phase:1,ticket,tab,document:doc,format,full,edited }
     set_associated_number(b.window,Apple.selector(c"arteryExportTicket"),ticket)
     set_associated_number(b.window,Apple.selector(c"arteryExportReply"),0)
-    if copy_image && format is .PNG {
+    if full {
+        let view = b.pages[i].view
+        b.export.deadline = Apple.clock(8)+30000000000
+        b.render_export(view)
+        return
+    }
+    if target is .Edited { png,.. } { Apple.attach(b.window,Apple.selector(c"arteryExportData"),png,1) }
+    if target is .Copy {
         b.export.clipboard = .Some(Apple.clipboard_revision(Apple.clipboard(Apple.clipboard_class())))
         let view = b.pages[i].view
         b.render_export(view)
@@ -79,7 +111,8 @@ pub fn NativeWindow.begin_export(mut b:NativeWindow,format:ExportFormat,copy_ima
     Apple.suggest(picker,name)
     Apple.release(name)
     Apple.allow_dirs(picker,true)
-    let message = apple_string(if format is .PNG { "Save the visible part of this page as a PNG." }
+    let message = apple_string(if edited != 0 { "Save your edited screenshot as a PNG." }
+        else if format is .PNG { "Save the visible part of this page as a PNG." }
         else { "Choose a new filename for this page." })
     Apple.panel_message(picker,message)
     Apple.release(message)
@@ -98,6 +131,8 @@ pub fn NativeWindow.begin_export(mut b:NativeWindow,format:ExportFormat,copy_ima
 
 priv fn NativeWindow.export_still_current(b:NativeWindow) -> Option<Cocoa> needs { Apple } {
     if b.active != b.export.tab { return .None }
+    if b.export.full && !b.mark_current(0) { return .None }
+    if b.export.edited != 0 && !b.mark_current(b.export.edited) { return .None }
     let .Some(i) = b.index(b.export.tab) else { return .None }
     if !b.pages[i].committed || b.pages[i].provisional || b.pages[i].failed { return .None }
     let doc = associated_number(b.pages[i].observer,Apple.selector(c"arteryFileDocument"))
@@ -142,7 +177,7 @@ pub fn copy_page_png(board:Cocoa,revision:u64,data:Cocoa) -> bool needs { Apple 
     Apple.copy_data(board,data,kind)
 }
 
-pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.BlockRuntime } {
+pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.BlockRuntime,ui.WindowHost } {
     if b.export.phase == 0 { return }
     if b.export.phase == 1 {
         let reply = associated_number(b.window,Apple.selector(c"arteryExportReply"))
@@ -155,15 +190,31 @@ pub fn NativeWindow.poll_export(mut b:NativeWindow) needs { Apple,Archive,objc.B
         Apple.attach(b.window,Apple.selector(c"arteryExportFile"),file,1)
         Apple.release(picker)
         b.export.picker = .None
-        b.render_export(view)
-        return
+        if b.export.edited == 0 {
+            b.render_export(view)
+            return
+        }
+        // Use only the flattened bytes approved before the sheet. Never
+        // retake a screenshot of a page with uncovered content.
+        b.export.phase = 2
+        set_associated_number(b.window,Apple.selector(c"arteryExportDone"),b.export.ticket)
     }
     if b.export.phase == 2 {
+        if b.export.full && (!b.mark_current(0) || Apple.clock(8) >= b.export.deadline) {
+            b.end_export("Full page capture canceled")
+            return
+        }
         if associated_number(b.window,Apple.selector(c"arteryExportDone")) != b.export.ticket { return }
         let format = b.export.format
         if b.export_still_current().is_none() { b.end_export("Page changed · Export canceled"); return }
         let .Some(data) = Apple.attached(b.window,Apple.selector(c"arteryExportData")) else {
-            b.end_export(if b.export.clipboard.is_some() { "Couldn’t copy screenshot" } else { "Couldn’t save page" })
+            b.end_export(if b.export.full { "Couldn’t capture the full page" } else if b.export.clipboard.is_some() { "Couldn’t copy screenshot" } else { "Couldn’t save page" })
+            return
+        }
+        if b.export.full {
+            let ready = Apple.key(b.window) && Apple.sheet(b.window).is_none() && b.review_markup(data)
+            b.end_export(if ready { "" } else { "Couldn’t prepare the full page" })
+            if ready { b.overlay(true) }
             return
         }
         if b.export.clipboard is .Some(revision) {
