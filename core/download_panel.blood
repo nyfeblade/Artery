@@ -1,0 +1,126 @@
+namespace artery
+
+pub struct DownloadPanel {
+    all:Downloads = Downloads {}
+    mode:u64 = 0
+    searching:bool = false
+    history:bool = false
+    available:bool = false
+    paused:bool = false
+    confirm:u64 = 0
+    accept:bool = false
+    ticket:u64 = 0
+}
+
+fn DownloadRow.in_scope(row:DownloadRow,mode:u64) -> bool {
+    if mode == 0 { return true }
+    if mode == 1 { return row.status == "saving" || row.status == "stopping" || row.status == "rename" }
+    if mode == 2 { return row.status == "saved" }
+    row.status == "failed" || row.status == "retry" || row.status == "cancelled" || row.status == "rename"
+}
+
+fn Palette.filter_downloads(mut p:Palette,keep:bool) {
+    let at = if keep { p.control } else { 0u64 }
+    let id = if keep && at < p.files.rows.len() { p.files.rows[at].id } else { 0 }
+    let key = search_key(p.query.value.trim())
+    let rows = Downloads {}
+    for row in p.transfers.all.rows {
+        if !row.in_scope(p.transfers.mode) { continue }
+        if !key.is_empty() && !search_key(row.label).contains(key) && !search_key(row.detail).contains(key) { continue }
+        rows.rows.push(row.clone())
+    }
+    p.control = rows.selected(id,at)
+    p.files = move rows
+}
+
+fn Chrome.edit_downloads(mut s:Chrome,change:ui.FieldChange) {
+    if !(s.palette.panel is .Downloads) || !s.palette.transfers.searching || s.palette.transfers.confirm != 0 { return }
+    if s.palette.query.apply_change(change) is .Changed { s.palette.filter_downloads(false) }
+}
+
+fn downloads_id() -> ui.Id {
+    ui.key("window").child("downloads").child("position").child("panel").child("head").child("query")
+}
+
+fn Palette.review_downloads(mut p:Palette,choice:u64,mut cmds:ui.Cmds<Intent>) {
+    p.transfers.confirm = choice
+    p.transfers.accept = false
+    if choice == 0 && p.transfers.searching { cmds.focus(downloads_id()) }
+    else { cmds.focus(ui.Id.none()) }
+}
+
+fn Chrome.answer_downloads(mut s:Chrome,accept:bool,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.transfers
+    let choice = p.confirm
+    if accept && p.ticket != 0 && choice != 0 {
+        let cmd = if choice == 3 { "clearDownloads" } else if choice == 2 { "disableDownload" } else { "rememberDownload" }
+        if choice == 3 || (p.available && !s.private_mode && p.history == (choice == 2)) {
+            s.outbox.push(Request { name:cmd,id:p.ticket })
+        }
+    }
+    s.palette.review_downloads(0,mut cmds)
+}
+
+fn download_action(mut s:Chrome,move event:DownloadEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Downloads) { return }
+    let n = s.palette.files.rows.len()
+    let at = s.palette.control
+    let state = s.palette.transfers
+    let searching = state.searching
+    if state.confirm != 0 {
+        match event {
+            .Move { .. } => s.palette.transfers.accept = !state.accept
+            .Run { id,remove } => { if id == 0 && !remove { s.answer_downloads(state.accept,mut cmds) } }
+            .Answer { yes,ticket } => { if ticket == state.ticket { s.answer_downloads(yes,mut cmds) } }
+            .Close => s.answer_downloads(false,mut cmds)
+            _ => {}
+        }
+        return
+    }
+    match move event {
+        .Close => {
+            if state.searching {
+                s.palette.transfers.searching = false
+                s.palette.query = ui.TextField {}
+                s.palette.filter_downloads(true)
+                cmds.focus(ui.Id.none())
+            } else { palette_dismiss(mut s,mut cmds) }
+        }
+        .Done => palette_dismiss(mut s,mut cmds)
+        .Search => {
+            s.palette.transfers.searching = true
+            cmds.focus(downloads_id())
+        }
+        .Filter { mode } => {
+            if mode > 3 { return }
+            s.palette.transfers.mode = mode
+            s.palette.filter_downloads(false)
+            if searching { cmds.focus(downloads_id()) }
+        }
+        .History => {
+            if !s.private_mode && state.available { s.palette.review_downloads(if state.history { 2 } else { 1 },mut cmds) }
+        }
+        .Answer { .. } => {}
+        .Clear => {
+            if state.mode != 0 || !s.palette.query.value.is_empty() { return }
+            if state.history { s.palette.review_downloads(3,mut cmds) }
+            else { s.outbox.push(Request { name:"clearDownloads" }) }
+        }
+        .Move { next, page } => {
+            if n == 0 { return }
+            if page {
+                let pages = (n+3)/4
+                s.palette.control = ((at/4 + if next { 1 } else { pages-1 })%pages)*4
+            } else { s.palette.control = (at + if next { 1 } else { n-1 }) % n }
+        }
+        .Select { id } => s.palette.control = s.palette.files.selected(id,at)
+        .Run { id,remove } => {
+            if n == 0 { return }
+            let index = s.palette.files.selected(id,at)
+            let row = s.palette.files.rows[index]
+            if id != 0 && row.id != id { return }
+            let name = row.action(remove)
+            if !name.is_empty() { s.outbox.push(Request { name,id:row.id }) }
+        }
+    }
+}

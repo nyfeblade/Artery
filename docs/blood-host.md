@@ -1,4 +1,4 @@
-# Artery Blood 0.133.0 for macOS
+# Artery Blood 0.134.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -637,11 +637,29 @@ The [importer](../native/extension_import.blood) copies the selection into priva
 
 Follow a download link in an ordinary tab. Check the source on the Mac save sheet and choose a filename. If that name is taken, Artery suggests a numbered copy and waits for your approval. You can close the source tab once the transfer starts. Files you save from a private window remain on disk.
 
-Open **Downloads** with **⌥⌘L**, Browse, ⌘K or the arrow that appears during a transfer. Tab and the up and down arrows select a file. The left and right arrows move between groups of four. Press Return to show a saved item in Finder. Delete cancels a transfer or forgets a finished item.
+Open **Downloads** with **⌥⌘L**, Browse, Settings → Library, ⌘K or the arrow that appears during a transfer. Tab and the up and down arrows select a file. The left and right arrows move between groups of four. Press Return to show a saved item in Finder. Delete cancels a transfer or forgets a finished item.
 
 If another file takes your chosen name during a download, select the **Name in use** row and press **Return** or click **Save As…**. Choose a new name on the same disk. The completed file is ready to save without another request. Cancelling this sheet or using **Clear finished** keeps the copy available. **Delete** discards the unsaved copy and leaves the existing file untouched.
 
-Each window keeps up to eight active and 32 finished downloads in memory. Files waiting for a name count toward the active limit. Closing a window or quitting asks before stopping transfers or discarding unsaved files. Unsaved downloads cannot be recovered after a restart or crash. Restart interrupted transfers from their source pages.
+Each window keeps eight active transfers and the most recent 32 finished downloads in memory. Files waiting for a name count toward the active limit. Closing a window or quitting asks before stopping transfers or discarding unsaved files. Incomplete transfers do not survive a restart.
+
+### Find a download
+
+Press **Space** in Downloads, click the magnifying glass or choose **Search Downloads** in ⌘K. Search by filename, site or the details on the row. **⌥←** and **⌥→** change groups. Active includes transfers waiting for a filename. Needs attention includes those files, interruptions and cancellations. Press **Escape** to clear a search. Use the × on a saved item to remove it from the list.
+
+### Remember downloads
+
+Choose **Remember downloads…** and confirm. **⌥Return** opens this choice from the list. History starts off. Each regular profile can keep the latest 200 distinct completed file locations across restarts. New transfers must start and finish with recording enabled. Private windows never record them. Pausing browsing history also pauses download recording.
+
+The local profile and its recovery copy store file paths, originating hosts when available, dates and reported sizes in plain text. Artery leaves out full request URLs, request bodies and cookies. These details stay out of general ⌘K results and preference exports. **Show in Finder** looks for the saved location on demand. Moving a file can break that link. Another file at the same location can take its place.
+
+**Clear finished** on the unfiltered list clears completed, cancelled and failed entries. Active transfers and files awaiting Save As remain. Choose **History on** and confirm **Turn off** to erase persistent history and stop recording. Recent window entries remain until cleared or closed. Neither action deletes files. Clearing browsing history is a separate operation.
+
+### Retry an interrupted download
+
+**Retry** starts a fresh download and asks for a destination. It is available for eligible HTTPS GETs while the same page and tab are still active. The request and the page must have the same origin. Redirects, query strings, fragments and form submissions are excluded. For other transfers, visit the source again. A file already waiting for **Save As** needs no new request.
+
+### File handling
 
 [WebKit](https://developer.apple.com/documentation/webkit/wkdownloaddelegate) writes into a fresh [temporary directory](https://developer.apple.com/documentation/foundation/filemanager/searchpathdirectory/itemreplacementdirectory) on the selected volume. After completion, [Artery](../native/transfers.blood) uses an exclusive rename. A file created at the chosen location during transfer wins the name. Artery never opens a download automatically.
 
@@ -2580,3 +2598,11 @@ Artery Blood 0.133.0 (build 118) adds [Research Notebooks](#research-notebooks).
 - Both [Blood 0.0.26 runners](results/blood-host/0.133/core.log) passed 382 tests each. All 17 helper tests and the public C interface check passed. [Notebook tests](../core/notebook_tests.blood) cover the 720 × 440 picker, reorder controls, limits, undo, Markdown output and stale clicks.
 - The [625 offscreen checks](results/blood-host/0.133/detached.log) include repeated page loads. The [writing fixture](../tests/detached_quotes.blood.in) collected three passages without changing the draft, selection, scroll position or isolated clipboard. It checked annotations, source resolution, reordering, copying, recovery and profile isolation. The [Reading List fixture](../tests/detached_webkit.blood.in) combined a live source and a saved note without waking the second page.
 - The [Blood host](../native/notebooks.blood) rechecks each source before adding it. [Linkage](results/blood-host/0.133/linkage.txt) shows system WebKit. Actual foreground focus, keyboard routing, VoiceOver and pasting into third-party editors still need a visible test.
+
+## 0.134 verification
+
+Artery Blood 0.134.0 (build 119) adds [search, opt-in history and retry to Downloads](#downloads-and-uploads).
+
+- The [Blood 0.0.26 runners](results/blood-host/0.134/core.log) passed 387 tests each, with 17 helper tests and the public C interface check. The [new tests](../core/download_history_tests.blood) exercise keyboard filtering in a 720 × 440 window, stable selection, confirmations, history bounds, request eligibility and invalid records.
+- The [628 offscreen checks](results/blood-host/0.134/detached.log) include repeated page loads. The [local WebKit fixture](../tests/detached_webkit.blood.in) requested a truncated response and a complete file. The former left neither a destination nor a history entry. The latter preserved the exact bytes through profile restart, recovery from a damaged primary, entry removal and disabling history. A private model refused to enable recording.
+- The [host](../native/download_library.blood) requests a fresh transfer through system WebKit. See [linkage](results/blood-host/0.134/linkage.txt). These tests exercise GET and history handling offscreen. They substitute the destination choice and Finder. An actual HTTPS Retry click, the Mac save sheet and Finder selection after reopening a sandboxed app still need foreground verification.

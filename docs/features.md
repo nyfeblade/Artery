@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.133.0 · Build 118 · Apple Silicon · macOS 15+**
+**0.134.0 · Build 119 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -87,7 +87,10 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
 - **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S. This captures the visible area only.
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
-- **Downloads** — ⌥⌘L shows progress, cancellation, completed files and Reveal in Finder. Resolve filename collisions without downloading again. Each window tracks eight active and 32 finished downloads. Pending transfers do not resume after quitting.
+- **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
+- **Search Downloads** — Use ⌘K → Search Downloads or press Space in Downloads. Filter by file or site. Switch among All, Active, Saved and Needs attention with ⌥← and ⌥→.
+- **Download history** — Choose Remember downloads to save up to 200 completed file locations per regular profile. This starts off. Private windows and paused history skip recording. Removing a row leaves the file on disk.
+- **Retry downloads** — Retry an eligible interrupted or cancelled HTTPS download from the original page. Choose a destination again. This starts over. Incomplete transfers do not survive a restart.
 - **Uploads** — Review the requesting origin in the Mac file picker. Choose files or folders as requested by the page.
 - **Media Center** — Open Media Center from Browse, Settings → Tabs or ⌘K. See playing, suspended and paused players across workspaces in this window. Click a title to jump there. WebKit can report a muted video as playing.
 - **Solo** — Keep one tab playing and suspend the other playing tabs. Resume group releases only the tabs suspended together. You can close Media Center and restore the group later while the pages stay open.
@@ -144,4 +147,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.133/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.134/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

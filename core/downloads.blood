@@ -1,7 +1,7 @@
 namespace artery
 
-// A window only gives the open panel display names and counters. Native
-// paths and WebKit objects stay out of the scene and saved profile.
+// The panel gets only presentation text, counters and stable IDs.
+// The optional profile log owns paths separately from the UI.
 
 // A suggested filename is untrusted, including when it comes from a
 // download attribute. Keep the last component and forbid hidden prefixes,
@@ -92,10 +92,8 @@ pub fn update_downloads(slot: u64, bytes: [u8]) -> bool {
 
 pub fn Desktop.show_files(mut d:Desktop,move list:Downloads) -> bool {
     if !(d.state.palette.panel is .Downloads) { return false }
-    let at = d.state.palette.control
-    let id = if at < d.state.palette.files.rows.len() { d.state.palette.files.rows[at].id } else { 0 }
-    d.state.palette.control = list.selected(id,at)
-    d.state.palette.files = move list
+    d.state.palette.transfers.all = move list
+    d.state.palette.filter_downloads(true)
     d.scene.invalidate()
     true
 }
@@ -105,8 +103,13 @@ pub enum DownloadEvent {
     Move { next: bool, page: bool = false }
     Select { id: u64 }
     Run { id: u64 = 0, remove: bool = false }
+    Search
+    Filter { mode:u64 }
+    History
+    Answer { yes:bool,ticket:u64 }
     Clear
     Close
+    Done
 }
 
 priv fn file_action(move event: DownloadEvent) -> Intent { .File { event:move event } }
@@ -118,36 +121,9 @@ pub fn DownloadRow.action(row: DownloadRow, remove: bool) -> str {
         return "forgetDownload"
     }
     if row.status == "saved" { "revealDownload" }
+    else if row.status == "retry" { "retryDownload" }
     else if row.status == "rename" { "renameDownload" }
     else { "" }
-}
-
-pub fn download_action(mut s: Chrome, move event: DownloadEvent, mut cmds: ui.Cmds<Intent>) {
-    if !(s.palette.panel is .Downloads) { return }
-    let n = s.palette.files.rows.len()
-    let at = s.palette.control
-    match move event {
-        .Close => palette_dismiss(mut s,mut cmds)
-        .Clear => s.outbox.push(Request { name:"clearDownloads" })
-        .Move { next, page } => {
-            if n == 0 { return }
-            if page {
-                let pages = (n+3)/4
-                s.palette.control = ((at/4 + if next { 1 } else { pages-1 })%pages)*4
-            } else {
-                s.palette.control = (at + if next { 1 } else { n-1 }) % n
-            }
-        }
-        .Select { id } => s.palette.control = s.palette.files.selected(id,at)
-        .Run { id, remove } => {
-            if n == 0 { return }
-            let index = s.palette.files.selected(id,at)
-            let row = s.palette.files.rows[index]
-            if id != 0 && row.id != id { return }
-            let name = row.action(remove)
-            if !name.is_empty() { s.outbox.push(Request { name, id:row.id }) }
-        }
-    }
 }
 
 priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t: Look) {
@@ -155,7 +131,8 @@ priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t:
     let saved = row.status == "saved"
     let rename = row.status == "rename"
     let stopped = row.status == "stopping"
-    let failed = row.status == "failed"
+    let retry = row.status == "retry"
+    let failed = row.status == "failed" || retry
     let progress = active && row.percent <= 100
     let icon = if saved { "doc" } else if rename { "doc.badge.ellipsis" } else if failed { "exclamationmark.circle" }
         else if active { "arrow.down.circle" } else { "minus.circle" }
@@ -180,12 +157,112 @@ priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t:
         v.on_click(file_action(.Select { id:row.id }))
         v.describe_click_label(row.label)
         if !stopped {
-            let label = if saved { "Show in Finder" } else if rename { "Save As…" } else if active { "Cancel" } else { "Remove" }
+            let label = if saved { "Show in Finder" } else if rename { "Save As…" } else if active { "Cancel" } else if retry { "Retry" } else { "Remove" }
             v.row("action",ui.Box { w:.Hug,h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),style:action }) { mut v =>
                 v.text("label",label,button)
             }
-            v.on_click(file_action(.Run { id:row.id,remove:!saved && !rename }))
+            v.on_click(file_action(.Run { id:row.id,remove:!saved && !rename && !retry }))
             v.describe_click_label("$label ${row.label}")
+            if saved || retry || rename {
+                v.system_symbol("remove","xmark",22.0,11.0,1,.Color(t.tone(0.68)))
+                v.on_click(file_action(.Run { id:row.id,remove:true }))
+                v.describe_click_label(if rename { "Discard unsaved copy" } else { "Remove from list" })
+            }
+        }
+    }
+}
+
+priv fn download_confirmation(mut v:ui.View<Intent>,p:DownloadPanel,t:Look) {
+    let enable = p.confirm == 1
+    let disable = p.confirm == 2
+    let question = if enable { "Remember completed downloads?" } else if disable { "Turn off download history?" } else { "Clear finished downloads?" }
+    let info = if enable { "Save the latest 200 file locations, sites, dates and sizes in this profile." }
+        else if disable { "Remove saved history and stop remembering new downloads." }
+        else { "Remove completed, cancelled and failed entries from this list and profile." }
+    let detail = if enable { "Only new downloads count. Private windows and paused history stay out." }
+        else if disable { "Recent rows stay until this window closes. Files stay on disk." }
+        else { "Files, active transfers and copies waiting for a name stay untouched." }
+    let h = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
+    let normal = v.style(ui.Style { color:.Some(t.tone(0.86)),font:ui.Font.sized(14.0,0) })
+    v.describe_pane_title(question)
+    v.text("question",question,h)
+    v.text("info",info,normal)
+    v.text("detail",detail,normal)
+    v.row("buttons",ui.Box { w:.Fill,h:.Fixed(40.0),gap:10.0,align:.Center }) { mut v =>
+        v.spacer("push",.Fill,.Fixed(1.0))
+        for i in 0..2 {
+            let yes = i == 1
+            let chosen = p.accept == yes
+            let label = if !yes { "Cancel" } else if enable { "Remember" } else if disable { "Turn off" } else { "Clear list" }
+            let button = v.style(ui.Style { bg:.Some(if chosen { t.ink() } else { t.tone(0.065) }),radius:9.0 })
+            let ink = v.style(ui.Style { color:.Some(if chosen { t.paper() } else { t.ink() }),font:ui.Font.sized(13.0,2) })
+            v.row_ix(i,ui.Box { w:.Fixed(104.0),h:.Fixed(35.0),align:.Center,justify:.Center,style:button }) { mut v =>
+                v.text("label",label,ink)
+            }
+            v.on_click(file_action(.Answer { yes,ticket:p.ticket }))
+            v.describe_click_label(label)
+        }
+    }
+}
+
+priv fn download_filters(mut v:ui.View<Intent>,p:DownloadPanel,t:Look) {
+    let choices = ["All","Active","Saved","Needs attention"]
+    v.row("filters",ui.Box { w:.Fill,h:.Fixed(30.0),gap:4.0,align:.Center }) { mut v =>
+        for i in 0..choices.len() {
+            let current = p.mode == i
+            let style = v.style(ui.Style { bg:.Some(t.tone(if current { 0.10 } else { 0.0 })),hover_bg:.Some(t.tone(0.075)),radius:8.0 })
+            let ink = v.style(ui.Style { color:.Some(if current { t.ink() } else { t.tone(0.74) }),font:ui.Font.sized(13.0,if current { 2 } else { 1 }) })
+            v.row_ix(i,ui.Box { w:.Hug,h:.Fixed(28.0),pad:ui.Insets.xy(10.0,0.0),style,align:.Center }) { mut v =>
+                v.text("label",choices[i],ink)
+            }
+            v.on_click(file_action(.Filter { mode:i }))
+            v.describe_click_label(choices[i])
+            v.describe_switch(current)
+        }
+        v.spacer("space",.Fill,.Fixed(1.0))
+        if p.available {
+            let hint = v.style(ui.Style { color:.Some(t.tone(0.78)),font:ui.Font.sized(12.5,1) })
+            let title = if !p.history { "Remember downloads…" } else if p.paused { "History paused" } else { "History on" }
+            v.text("history",title,hint)
+            v.on_click(file_action(.History))
+            v.describe_click_label(if p.history { "Turn off download history" } else { "Remember downloads" })
+        }
+    }
+}
+
+priv fn download_head(mut v:ui.View<Intent>,p:Palette,t:Look,first:u64,end:u64) {
+    let n = p.files.rows.len()
+    let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(19.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(13.0,0) })
+    v.row("head",ui.Box { h:.Fixed(30.0),align:.Center,gap:10.0,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+        if p.transfers.searching {
+            v.system_symbol("glass","magnifyingglass",20.0,15.0,1,.Color(t.tone(0.74)))
+            let style = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(16.0,1),caret_ink:.Some(blood_red(1.0)) })
+            v.text_field("query","Search by file or site",p.query,ui.FieldSpec { w:.Fill,h:.Fixed(30.0),style }) { move change => .FileQuery { change:move change } }
+            v.on_key(.Enter,ui.Mods {},file_action(.Run {}))
+            v.on_key(.Down,ui.Mods {},file_action(.Move { next:true }))
+            v.on_key(.Up,ui.Mods {},file_action(.Move { next:false }))
+            v.on_key(.Escape,ui.Mods {},file_action(.Close))
+            v.system_symbol("clear","xmark.circle.fill",22.0,15.0,1,.Color(t.tone(0.66)))
+            v.on_click(file_action(.Close))
+            v.describe_click_label("Clear search")
+        } else {
+            v.system_symbol("arrow","arrow.down.circle.fill",24.0,20.0,1,.Color(blood_red(1.0)))
+            v.text("title","Downloads",heading)
+            v.spacer("space",.Fill,.Fixed(1.0))
+            v.system_symbol("search","magnifyingglass",26.0,15.0,1,.Color(t.tone(0.85)))
+            v.on_click(file_action(.Search))
+            v.describe_click_label("Search downloads")
+        }
+        if n > 4 {
+            let start = first+1
+            v.text("count","$start–$end of $n",detail)
+            v.system_symbol("previous","chevron.left",24.0,12.0,1,.Color(t.ink()))
+            v.on_click(file_action(.Move { next:false,page:true }))
+            v.describe_click_label("Previous downloads")
+            v.system_symbol("next","chevron.right",24.0,12.0,1,.Color(t.ink()))
+            v.on_click(file_action(.Move { next:true,page:true }))
+            v.describe_click_label("Next downloads")
         }
     }
 }
@@ -198,7 +275,7 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let overlay = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
     let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.16)),border_w:1.0,radius:20.0,
         shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
-    let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(20.0,2) })
+    let confirm = p.transfers.confirm != 0
     let normal = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
     let detail = v.style(ui.Style { color:.Some(t.tone(0.68)),font:ui.Font.sized(13.0,0) })
     let done = v.style(ui.Style { bg:.Some(t.ink()),hover_bg:.Some(t.tone(0.86)),radius:9.0 })
@@ -209,36 +286,32 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.decorative()
         v.key(.Escape,ui.Mods {},file_action(.Close))
         v.key(.Enter,ui.Mods {},file_action(.Run {}))
-        v.key(.Backspace,ui.Mods {},file_action(.Run { remove:true }))
+        v.key(.Left,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+3)%4 }))
+        v.key(.Right,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+1)%4 }))
+        v.key(.Enter,ui.Mods { opt:true },file_action(.History))
+        if !p.transfers.searching && !confirm {
+            v.key(.Space,ui.Mods {},file_action(.Search))
+            v.key(.Backspace,ui.Mods {},file_action(.Run { remove:true }))
+        }
         v.key(.Down,ui.Mods {},file_action(.Move { next:true }))
         v.key(.Up,ui.Mods {},file_action(.Move { next:false }))
         v.key(.Tab,ui.Mods {},file_action(.Move { next:true }))
         v.key(.Tab,ui.Mods { shift:true },file_action(.Move { next:false }))
-        v.key(.Left,ui.Mods {},file_action(.Move { next:false,page:true }))
-        v.key(.Right,ui.Mods {},file_action(.Move { next:true,page:true }))
+        if !p.transfers.searching || confirm {
+            v.key(.Left,ui.Mods {},file_action(.Move { next:false,page:true }))
+            v.key(.Right,ui.Mods {},file_action(.Move { next:true,page:true }))
+        }
         v.col("position",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
-            v.col("panel",ui.Box { w:.Fixed(548.0),h:.Fixed(list_height+126.0),pad:ui.Insets.all(20.0),gap:12.0,style:card }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(614.0),h:.Fixed(if confirm { 184.0 } else { list_height+168.0 }),pad:ui.Insets.all(20.0),gap:12.0,style:card }) { mut v =>
+                if confirm { download_confirmation(mut v,p.transfers,t);return }
                 v.describe_pane_title("Downloads")
-                v.row("head",ui.Box { h:.Fixed(30.0),align:.Center,gap:10.0,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
-                    v.system_symbol("arrow","arrow.down.circle.fill",24.0,20.0,1,.Color(blood_red(1.0)))
-                    v.text("title","Downloads",heading)
-                    v.spacer("space",.Fill,.Fixed(1.0))
-                    if n > 4 {
-                        let start = first+1
-                        v.text("count","$start–$end of $n",detail)
-                        v.system_symbol("previous","chevron.left",24.0,12.0,1,.Color(t.ink()))
-                        v.on_click(file_action(.Move { next:false,page:true }))
-                        v.describe_click_label("Previous downloads")
-                        v.system_symbol("next","chevron.right",24.0,12.0,1,.Color(t.ink()))
-                        v.on_click(file_action(.Move { next:true,page:true }))
-                        v.describe_click_label("Next downloads")
-                    } else { v.text("where","This window",detail) }
-                }
+                download_head(mut v,p,t,first,end)
+                download_filters(mut v,p.transfers,t)
                 v.col("list",ui.Box { h:.Fixed(list_height) }) { mut v =>
                     if n == 0 {
                         v.col("empty",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:8.0 }) { mut v =>
                             v.system_symbol("tray","tray",32.0,25.0,0,.Color(t.tone(0.56)))
-                            v.text("label","No downloads in this window",detail)
+                            v.text("label",if !p.query.value.is_empty() { "No matching downloads" } else if p.transfers.mode != 0 { "No downloads in this group" } else { "No downloads yet" },detail)
                         }
                     }
                     for i in first..end { download_row(mut v,p.files.rows[i],i == p.control,t) }
@@ -249,24 +322,27 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         for row in p.files.rows {
                             if row.status != "saving" && row.status != "stopping" && row.status != "rename" { finished = true }
                         }
-                        if finished {
+                        if finished && p.transfers.mode == 0 && p.query.value.is_empty() {
                             v.text("clear","Clear finished",normal)
                             v.on_click(file_action(.Clear))
                             v.describe_click_label("Clear finished downloads from the list")
                         }
                     }
                     v.spacer("space",.Fill,.Fixed(1.0))
+                    if n == 0 && !p.transfers.searching { v.text("searchHint","Space  Search",detail) }
                     if n > 0 {
                         let status = p.files.rows[p.control].status
-                        if status == "saving" { v.text("hint","⌫  Cancel",detail) }
+                        if p.transfers.searching { v.text("hint","Esc  Clear search",detail) }
+                        else if status == "retry" { v.text("hint","↵  Retry",detail) }
+                        else if status == "saving" { v.text("hint","⌫  Cancel",detail) }
                         else if status == "rename" { v.text("hint","⌫  Discard     ↵  Save As…",detail) }
-                        else if status == "saved" { v.text("hint","↵  Show in Finder",detail) }
+                        else if status == "saved" { v.text("hint","Space  Search     ↵  Show in Finder",detail) }
                         else if status != "stopping" { v.text("hint","⌫  Remove",detail) }
                     }
                     v.row("done",ui.Box { w:.Fixed(74.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:done }) { mut v =>
                         v.text("label","Done",inverse)
                     }
-                    v.on_click(file_action(.Close))
+                    v.on_click(file_action(.Done))
                     v.describe_click_label("Done")
                 }
             }

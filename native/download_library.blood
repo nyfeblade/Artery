@@ -1,0 +1,165 @@
+namespace artery
+
+// The history file contains file locations. Resolve a filename for display
+// without asking Finder, probing a directory or reading any file at launch.
+fn download_date(seconds:u64) -> str needs { Apple } {
+    if seconds == 0 { return "" }
+    let date = Apple.at_time(Apple.date_class(),seconds.to_f64())
+    read_string(Apple.date_text(Apple.date_formatter(),date,1,1),128)
+}
+
+fn download_detail(text:str,host:str,date:str) -> str {
+    let detail = text.clone()
+    if !host.is_empty() { detail.push("  ·  ");detail.push(host) }
+    if !date.is_empty() { detail.push("  ·  ");detail.push(date) }
+    move detail
+}
+
+fn DownloadRecord.row(entry:DownloadRecord) -> DownloadRow needs { Apple } {
+    let parts = entry.path.split("/")
+    let raw = apple_string(parts[parts.len()-1])
+    defer Apple.release(raw)
+    let name = suggested_file(read_string(Apple.nfc(raw),4096))
+    let size = if entry.bytes == 0 { "Saved" } else { byte_count(entry.bytes.to_i64()) }
+    DownloadRow { id:entry.id,label:move name,status:"saved",detail:download_detail(size,entry.host,download_date(entry.seconds)) }
+}
+
+fn NativeWindow.downloads_available(b:NativeWindow) -> bool {
+    !b.temporary && !b.little_only && b.person != 0 && !b.session_folder.is_empty() &&
+        (std.hot.with_box<Window,bool>(b.handle) { w => !w.downloads.blocked })
+}
+
+fn NativeWindow.keeps_downloads(b:NativeWindow) -> bool {
+    !b.pause_history && b.downloads_available() && (std.hot.with_box<Window,bool>(b.handle) { w => w.downloads.log.enabled })
+}
+
+fn NativeWindow.complete_download(mut b:NativeWindow,index:u64) needs { Apple } {
+    if index >= b.files.items.len() || b.files.items[index].status != "saved" { return }
+    let now = Apple.clock(0)/1000000000
+    b.files.items[index].date = download_date(now)
+    b.files.items[index].retry = ""
+    let file = b.files.items[index]
+    if !file.record || !b.keeps_downloads() { return }
+    let .Some(url) = file.url else { return }
+    let record = DownloadRecord { id:file.id,path:file_path(url),host:file.host.clone(),seconds:now,bytes:file.received }
+    if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.downloads.remember(move record) }) {
+        b.files.items[index].detail = "Saved · Window only"
+    }
+}
+
+fn NativeWindow.project_history(mut b:NativeWindow,mut list:Downloads) needs { Apple } {
+    if !b.downloads_available() { return }
+    let rev = std.hot.with_box<Window,u64>(b.handle) { w => w.downloads.revision }
+    if rev != b.files.cached_revision {
+        b.files.previous = std.hot.with_box<Window,Vec<DownloadRow>>(b.handle) { w =>
+            let rows:Vec<DownloadRow> = []
+            let i = w.downloads.log.items.len()
+            while i > 0 {
+                i -= 1
+                rows.push(w.downloads.log.items[i].row())
+            }
+            move rows
+        }
+        b.files.cached_revision = rev
+    }
+    if b.files.previous.is_empty() { return }
+    let live = Set.new<u64>()
+    for item in b.files.items { let _ = live.insert(item.id) }
+    for row in b.files.previous {
+        if live.contains(row.id) { continue }
+        let saved = row.clone()
+        if b.files.unavailable == row.id { saved.detail = "Finder couldn’t locate this file" }
+        list.rows.push(move saved)
+    }
+}
+
+// Ask Finder to select a location only on an explicit action. No file
+// read, launch, security-scoped access or saved sandbox grant is needed.
+fn NativeWindow.reveal_saved(mut b:NativeWindow,id:u64) needs { Apple } {
+    if id == 0 || !b.downloads_available() { return }
+    let path = std.hot.with_box<Window,str>(b.handle) { w =>
+        if w.downloads.log.enabled {
+            for entry in w.downloads.log.items {
+                if entry.id == id && entry.valid() { return entry.path.clone() }
+            }
+        }
+        ""
+    }
+    if path.is_empty() { return }
+    let name = apple_string(path)
+    defer Apple.release(name)
+    let root = apple_string("")
+    defer Apple.release(root)
+    b.files.unavailable = 0
+    if b.files.fixture {
+        if file_present(Apple.file_url(Apple.url_class(),name)) { b.files.revealed = id }
+        else { b.files.unavailable = id }
+    } else if !Apple.select_file(Apple.workspace(Apple.workspace_class()),name,root) {
+        b.files.unavailable = id
+    }
+}
+
+fn NativeWindow.change_download_history(mut b:NativeWindow,op:str,id:u64) -> bool {
+    if !b.downloads_available() { return false }
+    if op == "rememberDownload" || op == "disableDownload" || op == "clearDownloads" {
+        if id == 0 || id != b.files.ticket { return false }
+    }
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.downloads.edit(op,id) }
+    if changed && op != "forgetDownload" {
+        b.files.ticket = std.sync.next_unique_id()
+        if op == "disableDownload" {
+            for i in 0..b.files.items.len() { b.files.items[i].record = false }
+        }
+    }
+    changed
+}
+
+fn NativeWindow.capture_retry(b:NativeWindow,obj:Cocoa) -> str needs { Apple } {
+    let .Some(page) = b.bind_page(b.active) else { return "" }
+    let .Some(task) = download_task(obj) else { return "" }
+    let .Some(request) = Apple.original_download(task) else { return "" }
+    let .Some(method) = Apple.method(request) else { return "" }
+    let .Some(start) = Apple.url(request) else { return "" }
+    let .Some(response) = Apple.attached(obj,Apple.selector(c"arteryResponse")) else { return "" }
+    let .Some(end) = Apple.url(response) else { return "" }
+    let url = read_string(Apple.address(start),4096)
+    if !retry_address(read_string(method,16) == "GET",page.address,url,read_string(Apple.address(end),4096)) { return "" }
+    move url
+}
+
+// Retain only the transient, unmodified URL of an eligible GET. The
+// original headers, request body and prior destination are never reused.
+fn NativeWindow.can_retry(b:NativeWindow,file:Transfer) -> bool needs { Apple } {
+    if file.retry.is_empty() || file.source.id != b.active || file.source.id == 0 ||
+        (file.status != "failed" && file.status != "cancelled") || b.files.closing ||
+        b.files.active() >= 8 || b.files.choice.is_some() { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let .Some(page) = b.bind_page(b.active) else { return false }
+    b.pages[i].live_document() == file.source && retry_address(true,page.address,file.retry,file.retry)
+}
+
+fn start_download(view:Cocoa,obj:Cocoa,request:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let kept = Apple.retain(obj)
+    let reply = Apple.find_handler({ task =>
+        if associated_number(kept,Apple.selector(c"arteryFileDropped")) == 0 {
+            Apple.attach(kept,Apple.selector(c"arteryDownload"),task,1)
+            Apple.set_delegate(task,.Some(kept))
+        } else { Apple.stop_download(task,.None) }
+        Apple.release(kept)
+        wake_app()
+    })
+    Apple.start_download(view,request,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.retry_download(mut b:NativeWindow,index:u64) needs { Apple,objc.BlockRuntime } {
+    if !b.can_retry(b.files.items[index]) { return }
+    let .Some(request) = page_request(b.files.items[index].retry) else { return }
+    let .Some(i) = b.index(b.active) else { return }
+    let view = b.pages[i].view
+    let .Some(obj) = file_request(b.pages[i].observer,view) else { return }
+    b.files.items[index].retry = ""
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    b.overlay(false)
+    start_download(view,obj,request)
+}

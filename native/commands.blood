@@ -593,9 +593,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.review_site(r.id,cmd)
         return
     }
-    if cmd == "downloads" {
+    if cmd == "downloads" || cmd == "searchDownloads" {
         b.overlay(true)
         show_palette(b.slot,b.handle,7)
+        if cmd == "searchDownloads" {
+            std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+                ui.dispatch_with(mut d.scene,mut d.state,Intent.File { event:.Search },draw_chrome,on_intent)
+            }
+        }
+        b.files.ticket = std.sync.next_unique_id()
         b.files.visible = true
         b.files.changed = true
         b.dirty = true

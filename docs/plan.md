@@ -234,6 +234,8 @@ Version 0.132.0 adds [Find Across Tabs](blood-host.md#find-across-tabs). Search 
 
 Version 0.133.0 adds [Research Notebooks](blood-host.md#research-notebooks). Collect passages across Side Trips, add notes, reorder sources and copy a Markdown outline. Check the [offscreen evidence](blood-host.md#0133-verification) separately from foreground use in real writing apps.
 
+Version 0.134.0 adds a [searchable Downloads library](blood-host.md#downloads-and-uploads). Filter current transfers, remember up to 200 completed locations by choice and retry eligible interruptions. [Offscreen coverage](blood-host.md#0134-verification) includes a real local WebKit transfer, an interrupted response and profile recovery.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

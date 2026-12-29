@@ -1,0 +1,127 @@
+namespace artery
+
+priv fn receipt(id:u64) -> DownloadRecord {
+    DownloadRecord { id,path:"/Sample/Reports/File $id.txt",host:"files.test",seconds:123456789,bytes:200 }
+}
+
+test "Download history starts off, keeps the latest 200 successful locations, forgets single records and clears on disable" {
+    let store = DownloadStore {}
+    assert !store.remember(receipt(1)) && store.log.items.is_empty()
+    assert store.edit("rememberDownload",0)
+    for i in 1..205 { assert store.remember(receipt(i)) }
+    assert store.last_id() == 204 && store.log.items.len() == 200 && store.log.items[0].id == 5
+    assert !store.remember(receipt(6))
+    let replacement = receipt(205)
+    replacement.path = "/Sample/Reports/File 10.txt"
+    assert store.remember(move replacement)
+    assert !store.edit("forgetDownload",10) && store.edit("forgetDownload",205)
+    assert store.log.items.len() == 199 && store.log.valid()
+    let text = std.json.encode(store.log)
+    assert !text.contains("://") && !text.contains("File 10.txt")
+    let decoded = std.json.decode_bytes<DownloadHistory>(std.bytes.of_str(text)) ?? DownloadHistory {}
+    assert decoded.valid() && decoded.items.len() == 199
+    assert store.edit("clearDownloads",0) && store.log.items.is_empty() && store.log.enabled
+    assert store.remember(receipt(207))
+    assert store.edit("disableDownload",0) && !store.log.enabled && store.log.items.is_empty()
+    store.blocked = true
+    assert !store.edit("rememberDownload",0)
+}
+
+test "Invalid or duplicate download locations never become Finder actions" {
+    let item = receipt(42)
+    for path in ["relative","/","//share/item","/item/../other","/item/..","/item/./x","/sample/","/x\0y","/x\nz","/bad\\name"] {
+        item.path = path.clone()
+        assert !item.valid()
+    }
+    item = receipt(42)
+    for host in ["a.test/path","b.test?session","http://example.test","a@b","a#b","a.test:44"] {
+        item.host = host.clone()
+        assert !item.valid()
+    }
+    assert !(DownloadHistory { enabled:true,items:[receipt(3),receipt(3)] }.valid())
+    assert !(DownloadHistory { items:[receipt(3)] }.valid())
+}
+
+test "Fresh download requests exclude posts, redirects, sign-in addresses, cross-origin and temporary links" {
+    let source = "https://docs.test/guide"
+    let url = "https://docs.test/report.pdf"
+    assert retry_address(true,source,url,url)
+    assert !retry_address(false,source,url,url)
+    assert !retry_address(true,source,url,"https://docs.test/other")
+    for bad in ["http://docs.test/report","https://docs.test:44/report","https://other.test/report","blob:sample","data:text/plain,example",
+        "https://docs.test/file?token=private","https://docs.test/file#key","https://user@docs.test/data"] {
+        assert !retry_address(true,source,bad,bad)
+    }
+}
+
+test "Downloads filter by status and label while progress updates preserve identity" {
+    let p = Palette { panel:.Downloads,control:0 }
+    for name in ["saving","rename","stopping","failed","retry","saved","cancelled"] {
+        let id = p.transfers.all.rows.len()+1
+        p.transfers.all.rows.push(DownloadRow { id,label:"Item $id",status:name.clone(),detail:if id == 6 { "example.test" } else { "" } })
+    }
+    for mode in 0..4 {
+        p.transfers.mode = mode
+        p.filter_downloads(false)
+        let sizes = [7u64,3u64,1u64,4u64]
+        assert p.files.rows.len() == sizes[mode]
+    }
+    p.transfers.mode = 0
+    p.query.set("EXAMPLE")
+    p.filter_downloads(false)
+    assert p.files.rows.len() == 1 && p.files.rows[0].id == 6
+    p.query.set("")
+    p.filter_downloads(true)
+    assert p.control == 5
+    let _ = p.transfers.all.rows.try_remove(1)
+    p.filter_downloads(true)
+    assert p.control == 4 && p.files.rows[p.control].id == 6
+    assert p.files.rows[3].action(false) == "retryDownload" && p.files.rows[3].action(true) == "forgetDownload"
+}
+
+test "Keyboard download search never discards a file while editing, private windows cannot enable history and confirmations default to Cancel" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    for style in 0..3 {
+        let s = Chrome { look:Look { layout:style,dark:style == 2 },palette:Palette { panel:.Downloads,control:0,
+            transfers:DownloadPanel { available:true,ticket:75 } } }
+        for i in 1..7 {
+            s.palette.transfers.all.rows.push(DownloadRow { id:i,label:"Doc $i.pdf",status:"saved" })
+        }
+        s.palette.filter_downloads(false)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("downloads").child("position").child("panel")
+        let .Some(rect) = scene.rect_of(panel) else { assert false;return }
+        assert rect.x >= 0.0 && rect.y >= 0.0 && rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        for btn in [panel.child("head").child("search"),panel.child("filters").child("history"),panel.child("foot").child("done")] {
+            let .Some(box) = scene.rect_of(btn) else { assert false;return }
+            assert box.x >= rect.x && box.x+box.w <= rect.x+rect.w && box.y+box.h <= rect.y+rect.h
+        }
+        scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"doc 4" },draw_chrome,on_intent)
+        assert s.palette.files.rows.len() == 1 && s.palette.files.rows[0].id == 4
+        scene.input_with(mut s,.Key { key:.Backspace },draw_chrome,on_intent)
+        assert s.outbox.is_empty() && s.palette.files.rows.len() == 6
+        scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+        assert !s.palette.transfers.searching && s.palette.panel is .Downloads
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.History },draw_chrome,on_intent)
+        assert s.palette.transfers.confirm == 1
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.Answer { ticket:23,yes:true } },draw_chrome,on_intent)
+        assert s.palette.transfers.confirm == 1 && s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.palette.transfers.confirm == 0 && s.outbox.is_empty()
+        s.private_mode = true
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.History },draw_chrome,on_intent)
+        assert s.palette.transfers.confirm == 0 && s.outbox.is_empty()
+        s.private_mode = false
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.History },draw_chrome,on_intent)
+        ui.dispatch_with(mut scene,mut s,Intent.File { event:.Answer { ticket:75,yes:true } },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].id == 75 && s.outbox[0].name == "rememberDownload"
+    }
+}

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.133.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.134.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -98,7 +98,9 @@ Type **logins** in ⌘K for [approved sites in this window](docs/blood-host.md#f
 
 When the approved extension provides a login command, click the **key** beside the address or press **⇧⌘L** to [request autofill](docs/blood-host.md#autofill-with-a-site-extension). The [local tests](docs/blood-host.md#042-verification) filled two synthetic accounts. Dashlane reached an email field and the Bitwarden packages exposed their login command. WebKit also reported errors. Real vault sign-in, filling, saving and passkeys remain unverified.
 
-Press **⌥⌘L** or search for **Downloads** in ⌘K to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). If a file takes the name you chose while the download is running, press **Return** on that row to save the completed file under another name on the same disk. Artery won’t fetch it again.
+Press **⌥⌘L** to [review transfers in the Blood build](docs/blood-host.md#downloads-and-uploads). Use **Space** to search by file or site. **Remember downloads** optionally keeps the latest 200 saved file locations in a regular profile across restarts. Turn it off to clear saved history. Files on disk stay in place.
+
+If a file takes the name you chose while the download is running, press **Return** on that row to save the completed file under another name on the same disk. Artery won’t fetch it again.
 
 To [clear the browser cache](docs/blood-host.md#clear-browser-cache) across regular workspaces, press **⌘K** and type `clear cache`. In a private window the command applies only to that window. It keeps cookies, offline site data and history.
 
@@ -265,6 +267,8 @@ Typing in the palette stays local. Ordinary text searches your tabs, library and
 Artery reads only the file you choose. It skips unsupported addresses and has no password or cookie importer. See [file limits and test coverage](docs/bookmarks.md).
 
 ## Downloads and file sharing
+
+For the standalone Blood app, see [Search Downloads and download history](docs/blood-host.md#downloads-and-uploads). The following steps describe the earlier Swift adapter.
 
 Press **⌥⌘L**, type **Downloads** in ⌘K, or click the download arrow while a file is transferring. Choose a new filename in the Mac save dialog. You can close the tab while the file finishes. Closing its window or quitting asks before interrupting an active download.
 

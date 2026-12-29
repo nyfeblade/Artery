@@ -2,7 +2,8 @@ namespace artery
 
 // A retained delegate owns the WKDownload until a terminal event. A name
 // collision keeps just the staged payload and its local choice state alive.
-// A saved row keeps only its destination URL for Finder.
+// A saved row keeps its destination for Finder and file metadata.
+// Only eligible, unfinished requests can retain an in-memory retry URL.
 pub struct Transfer {
     id:u64
     target:Option<Cocoa> = .None
@@ -11,12 +12,22 @@ pub struct Transfer {
     label:str
     status:str = "saving"
     detail:str = ""
+    host:str = ""
+    date:str = ""
+    source:LiveDocument = LiveDocument {}
+    retry:str = ""
+    record:bool = false
+    received:u64 = 0
     expected:i64 = -1
 }
 
 pub struct Transfers {
     inbox:Cocoa
     items:Vec<Transfer> = []
+    ticket:u64 = 0
+    cached_revision:u64 = 0
+    previous:Vec<DownloadRow> = []
+    unavailable:u64 = 0
     serial:u64 = 0
     choice:Option<FileChoice> = .None
     visible:bool = false
@@ -69,6 +80,7 @@ fn file_present(url:Cocoa) -> bool needs { Apple } {
 }
 
 fn drop_request(obj:Cocoa) needs { Apple,FileReply } {
+    set_associated_number(obj,Apple.selector(c"arteryFileDropped"),1)
     if download_task(obj) is .Some(task) {
         Apple.set_delegate(task,.None)
         if Apple.attached(obj,Apple.selector(c"arteryFileReply")).is_none() {
@@ -125,7 +137,7 @@ fn byte_count(n:i64) -> str needs { Apple } {
 }
 
 fn Transfer.row(file:Transfer) -> DownloadRow needs { Apple } {
-    let row = DownloadRow { id:file.id,label:file.label.clone(),status:file.status.clone(),detail:file.detail.clone() }
+    let row = DownloadRow { id:file.id,label:file.label.clone(),status:file.status.clone(),detail:download_detail(file.detail,file.host,file.date) }
     if file.status != "saving" { return move row }
     let .Some(obj) = file.target else { return move row }
     let .Some(task) = download_task(obj) else { return move row }
@@ -211,6 +223,7 @@ fn Transfer.publish_payload(mut file:Transfer,obj:Cocoa,url:Cocoa) needs { Apple
             Apple.set_delegate(task,.None)
             Apple.associate(obj,Apple.selector(c"arteryDownload"),.None,1)
         }
+        file.retry = ""
         file.status = "rename"
         file.detail = if result == 17 { "Name in use" } else if result == 18 { "Choose a folder on the original disk" }
             else { "Can’t save here. Choose another folder." }
@@ -231,6 +244,7 @@ fn Transfer.publish_payload(mut file:Transfer,obj:Cocoa,url:Cocoa) needs { Apple
     if download_task(obj) is .Some(task) {
         let bytes = Apple.completed(Apple.progress(task))
         if bytes > 0 {
+            file.received = bytes.to_u64()
             let size = byte_count(bytes)
             file.detail = "Saved  ·  $size"
         }
@@ -275,12 +289,22 @@ fn Transfers.prune(mut list:Transfers,keep:u64) needs { Apple } {
 }
 
 pub fn NativeWindow.file_command(mut b:NativeWindow,cmd:str,id:u64) needs { Apple,objc.BlockRuntime } {
-    if !b.files.visible { return }
-    if cmd == "clearDownloads" { b.files.prune(0) }
-    else if cmd == "renameDownload" { b.save_as(id) }
+    if !b.files.visible || !b.covered || b.files.closing { return }
+    if cmd == "clearDownloads" {
+        let persistent = b.downloads_available() && (std.hot.with_box<Window,bool>(b.handle) { w => w.downloads.log.enabled })
+        if persistent && (id == 0 || id != b.files.ticket) { return }
+        let _ = b.change_download_history(cmd,id)
+        b.files.prune(0)
+    } else if cmd == "rememberDownload" || cmd == "disableDownload" {
+        let _ = b.change_download_history(cmd,id)
+    } else if cmd == "renameDownload" { b.save_as(id) }
     else {
+        if cmd == "forgetDownload" { let _ = b.change_download_history(cmd,id) }
+        let found = false
         for i in 0..b.files.items.len() {
             if b.files.items[i].id != id { continue }
+            found = true
+            if cmd == "retryDownload" { b.retry_download(i);break }
             if cmd == "forgetDownload" && b.files.items[i].target.is_none() {
                 if b.files.items.try_remove(i) is .Some(old) { old.dispose() }
             } else if cmd == "cancelDownload" {
@@ -294,6 +318,7 @@ pub fn NativeWindow.file_command(mut b:NativeWindow,cmd:str,id:u64) needs { Appl
             }
             break
         }
+        if !found && cmd == "revealDownload" { b.reveal_saved(id) }
     }
     b.files.changed = true
     b.dirty = true
@@ -307,9 +332,23 @@ pub fn NativeWindow.project_files(mut b:NativeWindow) needs { Apple } {
     let i = b.files.items.len()
     while i > 0 {
         i -= 1
-        list.rows.push(b.files.items[i].row())
+        let row = b.files.items[i].row()
+        if b.can_retry(b.files.items[i]) {
+            row.status = "retry"
+            row.detail = download_detail("Retry from the start",b.files.items[i].host,"")
+        }
+        list.rows.push(move row)
     }
+    b.project_history(mut list)
+    let available = b.downloads_available()
+    let enabled = available && (std.hot.with_box<Window,bool>(b.handle) { w => w.downloads.log.enabled })
     let d = std.hot.box_take<Desktop>(b.slot)
+    if d.state.palette.panel is .Downloads {
+        d.state.palette.transfers.available = available
+        d.state.palette.transfers.history = enabled
+        d.state.palette.transfers.paused = b.pause_history
+        d.state.palette.transfers.ticket = b.files.ticket
+    }
     b.files.visible = d.show_files(move list)
     std.hot.box_put(b.slot,move d)
 }
@@ -320,6 +359,7 @@ pub fn NativeWindow.receive_files(mut b:NativeWindow) needs { Apple,FileReply,ob
         for i in 0..b.files.items.len() {
             if b.files.items[i].settle() {
                 let saved = b.files.items[i].status == "saved"
+                if saved { b.complete_download(i) }
                 let failed = b.files.items[i].status == "failed"
                 let rename = b.files.items[i].status == "rename"
                 b.notify(if saved { "Download complete" } else if rename { "Name in use. Choose another in Downloads." }

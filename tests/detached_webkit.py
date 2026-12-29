@@ -395,6 +395,29 @@ class Fixture(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if self.path == "/interrupted" and host == origin:
+            with self.server.lock:
+                self.server.hits["interrupted", "site", ""] += 1
+            self.send_response(200)
+            self.send_header("Content-Disposition", 'attachment; filename="partial.txt"')
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", "1000000")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.wfile.write(b"partial")
+            self.close_connection = True
+            return
+        if self.path == "/receipt?discard=transient" and host == origin:
+            with self.server.lock:
+                self.server.hits["receipt", "site", ""] += 1
+            payload = b"Selected report"
+            self.send_response(200)
+            self.send_header("Content-Disposition", 'attachment; filename="summary.txt"')
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
         stage, _, name = self.path.lstrip("/").partition("/")
         if stage == "revisit?from=app" and not name:
             stage = "revisit"
@@ -770,6 +793,8 @@ def main():
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1
     expected[("settings-zoom", "site", "")] = 1
+    expected[("receipt", "site", "")] = 1
+    expected[("interrupted", "site", "")] = 1
     for stage in ("reading-draft", "session-editor", "session-left", "session-right"):
         expected[(stage, "site", "")] = 1
     expected[("history-1", "site", "")] = 1

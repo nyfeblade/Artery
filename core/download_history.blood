@@ -1,0 +1,102 @@
+namespace artery
+
+// This file is deliberately outside SavedWindow, exported preferences,
+// bookmarks and general search. Paths never enter the UI or command queue.
+@derive(std.Json)
+pub struct DownloadRecord {
+    id:u64
+    path:str
+    host:str = ""
+    seconds:u64
+    bytes:u64 = 0
+}
+
+@derive(std.Json)
+pub struct DownloadHistory {
+    version:u64 = 1
+    enabled:bool = false
+    items:Vec<DownloadRecord> = []
+}
+
+pub struct DownloadStore {
+    log:DownloadHistory = DownloadHistory {}
+    revision:u64 = 1
+    blocked:bool = false
+}
+
+fn DownloadRecord.valid(item:DownloadRecord) -> bool {
+    let path = item.path
+    if item.id == 0 || item.id >= std.u64.MAX/2 || item.seconds == 0 || item.seconds >= 253402300800 ||
+        item.bytes > 9223372036854775807u64 || !reading_text(path,4096) || !path.starts_with("/") ||
+        path.ends_with("/") || path.contains("//") || path.contains("/../") || path.contains("/./") ||
+        path.ends_with("/.") || path.ends_with("/..") || path.contains("\\") { return false }
+    let host = item.host
+    if host.is_empty() { return true }
+    if !reading_text(host,256) || !std.text.is_ascii(host) { return false }
+    for c in host.chars() {
+        if (c < 97 || c > 122) && (c < 48 || c > 57) && c != 46 && c != 45 && c != 95 &&
+            c != 58 && c != 91 && c != 93 { return false }
+    }
+    visit_host("https://$host/") == host
+}
+
+fn DownloadHistory.valid(log:DownloadHistory) -> bool {
+    if log.version != 1 || log.items.len() > 200 || (!log.enabled && !log.items.is_empty()) { return false }
+    let ids = Set.new<u64>()
+    let paths = Set.new<str>()
+    for item in log.items {
+        if !item.valid() || !ids.insert(item.id) || !paths.insert(item.path.clone()) { return false }
+    }
+    true
+}
+
+fn DownloadStore.last_id(store:DownloadStore) -> u64 {
+    let last = 0u64
+    for item in store.log.items { last = std.num.max(last,item.id) }
+    last
+}
+
+// An ID comes from this profile's transfer serial. Completion order can
+// differ from start order. Do not let a second callback overwrite a row.
+fn DownloadStore.remember(mut store:DownloadStore,move item:DownloadRecord) -> bool {
+    if store.blocked || !store.log.enabled || !item.valid() { return false }
+    let previous = store.log.items.len()
+    for i in 0..store.log.items.len() {
+        if store.log.items[i].id == item.id { return false }
+        if store.log.items[i].path == item.path { previous = i }
+    }
+    if previous < store.log.items.len() { let _ = store.log.items.try_remove(previous) }
+    if store.log.items.len() == 200 { let _ = store.log.items.try_remove(0) }
+    store.log.items.push(move item)
+    store.revision += 1
+    true
+}
+
+fn DownloadStore.edit(mut store:DownloadStore,op:str,id:u64) -> bool {
+    if store.blocked { return false }
+    if op == "rememberDownload" && !store.log.enabled {
+        store.log.enabled = true
+    } else if op == "disableDownload" && store.log.enabled {
+        store.log = DownloadHistory {}
+    } else if op == "clearDownloads" && !store.log.items.is_empty() {
+        store.log.items.clear()
+    } else if op == "forgetDownload" && id != 0 {
+        let found = for i in 0..store.log.items.len() {
+            if store.log.items[i].id == id { break i }
+        } else { return false }
+        let _ = store.log.items.try_remove(found)
+    } else { return false }
+    store.revision += 1
+    true
+}
+
+// A fresh GET is possible only while the original document is active.
+// A request address is never part of DownloadHistory.
+fn retry_address(is_get:bool,source:str,original:str,final_url:str) -> bool {
+    if !is_get || original != final_url || !original.starts_with("https://") ||
+        !source.starts_with("https://") || !reading_url(original) || !reading_url(source) ||
+        original.contains("?") || original.contains("#") || login_handoff(original) || login_handoff(source) {
+        return false
+    }
+    original.split("/")[2] == source.split("/")[2]
+}
