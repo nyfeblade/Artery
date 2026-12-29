@@ -32,9 +32,14 @@ pub fn read_event(app:u64,sel:u64,mask:u64,until:u64,mode:u64,dequeue:bool) -> u
                 if raw == 0 || !dequeue || mask != std.u64.MAX { return raw }
                 let event = Cocoa { raw }
                 let kind = Apple.event_type(event)
+                if kind == 22 {
+                    if Apple.event_window(event) is .Some(owner) && sidebar_wheel(owner,event) { continue }
+                    return raw
+                }
                 let click = kind == 1 || kind == 3 || kind == 25
                 if !click && kind != 10 && kind != 11 { return raw }
                 let .Some(window) = Apple.event_window(event) else { return raw }
+                if click || kind == 10 { cancel_swipe(window) }
                 if click {
                     // A pointer press can change the destination within a page.
                     Apple.associate(window,Apple.selector(c"arteryPaletteBatch"),.None,1)

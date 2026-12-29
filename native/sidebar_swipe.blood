@@ -1,0 +1,80 @@
+namespace artery
+
+// This box belongs to the native window. The event queue callback never
+// enters a UI scene or borrows a tab model during Blood's AppKit poll.
+fn bind_swipes(window:Cocoa) -> u64 needs { Apple } {
+    let slot = std.hot.box_new(SidebarSwipe {})
+    set_associated_number(window,Apple.selector(c"arterySidebarSwipe"),slot)
+    slot
+}
+
+fn release_swipes(window:Cocoa,slot:u64) needs { Apple } {
+    if slot == 0 { return }
+    Apple.associate(window,Apple.selector(c"arterySidebarSwipe"),.None,1)
+    std.hot.box_drop<SidebarSwipe>(slot)
+}
+
+fn cancel_swipe(window:Cocoa) needs { Apple } {
+    let slot = associated_number(window,Apple.selector(c"arterySidebarSwipe"))
+    if slot != 0 { std.hot.with_box_mut<SidebarSwipe,()>(slot) { mut s => s.reset() } }
+}
+
+fn sidebar_wheel(window:Cocoa,event:Cocoa) -> bool needs { Apple } {
+    let slot = associated_number(window,Apple.selector(c"arterySidebarSwipe"))
+    if slot == 0 { return false }
+    let phase = Apple.scroll_phase(event)
+    if phase == 0 || Apple.scroll_momentum(event) != 0 { return false }
+    let point = Apple.position(event)
+    if point.x < 0.0 || point.x >= page_left(0).to_f64() || !Apple.precise_scroll(event) ||
+        (Apple.event_flags(event) & 0x1e0000) != 0 || !Apple.key(window) || Apple.sheet(window).is_some() {
+        cancel_swipe(window)
+        return false
+    }
+    let dx = Apple.scroll_x(event)
+    let dy = Apple.scroll_y(event)
+    let held = std.hot.with_box_mut<SidebarSwipe,bool>(slot) { mut s => s.feed(phase,dx,dy) }
+    if held && phase == 8 { wake_app() }
+    held
+}
+
+fn NativeWindow.swipe_owner(b:NativeWindow) -> SwipeOrigin {
+    if !b.running || b.temporary || b.little_only || b.recovery != 0 || b.covered || b.look.layout != 0 ||
+        b.files.closing || b.prompt.ticket != 0 || b.find_owner != 0 { return SwipeOrigin {} }
+    let owner = std.hot.with_box<Desktop,SwipeOrigin>(b.slot) { d =>
+        if !d.state.outbox.is_empty() { return SwipeOrigin {} }
+        d.state.swipe_origin()
+    }
+    if owner.tab != b.active || owner.person != b.person { return SwipeOrigin {} }
+    owner
+}
+
+fn NativeWindow.arm_swipe(b:NativeWindow) {
+    if b.swipe_slot == 0 { return }
+    let origin = b.swipe_owner()
+    std.hot.with_box_mut<SidebarSwipe,()>(b.swipe_slot) { mut s => s.bind(origin) }
+}
+
+fn NativeWindow.take_swipe(b:NativeWindow) -> bool {
+    if b.swipe_slot == 0 { return false }
+    let (origin,step) = std.hot.with_box_mut<SidebarSwipe,(SwipeOrigin,u64)>(b.swipe_slot) { mut s =>
+        let direction = s.step
+        s.step = 0
+        (s.origin,direction)
+    }
+    if step == 0 || origin != b.swipe_owner() { return false }
+    std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.commit_swipe(origin,b.person,step) }
+}
+
+fn NativeWindow.finish_swipe(mut b:NativeWindow) needs { Apple } {
+    if b.swipe_slot == 0 { return }
+    if !(std.hot.with_box<SidebarSwipe,bool>(b.swipe_slot) { s => s.step != 0 }) { return }
+    if !foreground_window(b.window) || Apple.sheet(b.window).is_some() || b.has_commands() ||
+        Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")).is_some() {
+        cancel_swipe(b.window)
+        return
+    }
+    if b.take_swipe() {
+        b.activate_workspace(b.frame())
+        b.present()
+    }
+}

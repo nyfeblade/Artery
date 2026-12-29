@@ -1,0 +1,74 @@
+namespace artery
+
+priv fn style_caption(mut v:ui.View<Intent>,p:Palette,t:Look,part:u64,name:str,value:str) {
+    let active = p.search.spaces.group == part
+    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,2) })
+    let detail = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(11.5,1) })
+    v.row_ix(part,ui.Box { h:.Fixed(20.0),align:.Center,gap:6.0 }) { mut v =>
+        v.text("name",name,label)
+        if active { v.system_symbol("focus","arrow.left.arrow.right",13.0,10.0,1,.Color(t.ink())) }
+        v.spacer("rest",.Fill,.Fixed(1.0))
+        v.text("value",value,detail)
+        if active { v.describe_live_polite() }
+    }
+}
+
+priv fn style_swatch(mut v:ui.View<Intent>,p:Palette,t:Look,art:Art,part:u64,i:u64) {
+    let data = p.search.spaces
+    let style = data.style
+    let active = if part == 1 { i == style.icon } else if part == 2 { i == style.color } else { i == style.wallpaper }
+    let color = space_accent(style.color,t,1.0)
+    let rim = if active && (t.contrast || data.group == part) { t.ink() } else { color }
+    let box = v.style(ui.Style { radius:9.0,bg:if active { .Some(space_accent(style.color,t,0.09)) } else { .None },
+        hover_bg:.Some(t.tone(0.08)),border:if active { .Some(rim) } else { .None },border_w:if active { 1.5 } else { 0.0 },clip_children:true })
+    let name = if part == 1 { space_symbol_name(i) } else if part == 2 { space_color_name(i) }
+        else if i == 0 { "Profile" } else { art_label(i-1) }
+    v.col_ix(i+1,ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center,gap:3.0,style:box }) { mut v =>
+        if part == 1 {
+            v.system_symbol("glyph",space_symbol(i),21.0,16.0,1,.Color(if active { color } else { t.tone(0.86) }))
+        } else if part == 2 {
+            let dot = v.style(ui.Style { bg:.Some(space_accent(i,t,1.0)),radius:10.0 })
+            v.row("swatch",ui.Box { w:.Fixed(20.0),h:.Fixed(20.0),align:.Center,justify:.Center,style:dot }) { mut v =>
+                if active { v.system_symbol("tick","checkmark",13.0,10.0,2,.Color(t.paper())) }
+            }
+        } else {
+            let size = ui.Size { w:48.0,h:31.0 }
+            let frame = v.style(ui.Style { bg:.Some(t.frame()),clip_children:true,radius:6.0 })
+            v.stack("sample",ui.Box { w:.Fixed(size.w),h:.Fixed(size.h),align:.Center,justify:.Center,style:frame }) { mut v =>
+                if i == 0 { v.system_symbol("profile","person.crop.circle",22.0,17.0,1,.Color(t.tone(0.78))) }
+                else if i == 1 {
+                    if t.dark { v.canvas("plain",size,dark_horizons) }
+                    else { v.canvas("plain",size,horizons) }
+                } else if i-1 < art.thumbnails.len() && !art.thumbnails[i-1].image.is_none() {
+                    draw_wallpaper(mut v,art.thumbnails[i-1],i-1,size)
+                } else {
+                    v.system_symbol("art","photo",19.0,14.0,1,.Color(t.tone(0.64)))
+                }
+            }
+            let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(10.5,if active { 2 } else { 1 }) })
+            v.text("name",name,label)
+        }
+    }
+    v.on_click(.Pick { event:.SpaceStylePick { part,choice:i,ticket:data.ticket } })
+    v.describe_click_label(name)
+    v.describe_radio(active)
+}
+
+fn space_styles(mut v:ui.View<Intent>,p:Palette,t:Look,art:Art) {
+    let style = p.search.spaces.style
+    v.col("style",ui.Box { h:.Hug,gap:5.0,pad:ui.Insets.xy(6.0,6.0) }) { mut v =>
+        style_caption(mut v,p,t,1,"Icon",space_symbol_name(style.icon))
+        v.row("symbols",ui.Box { h:.Fixed(34.0),gap:3.0 }) { mut v =>
+            for i in 0..10 { style_swatch(mut v,p,t,art,1,i) }
+        }
+        style_caption(mut v,p,t,2,"Accent",space_color_name(style.color))
+        v.row("colors",ui.Box { h:.Fixed(33.0),gap:3.0 }) { mut v =>
+            for i in 0..8 { style_swatch(mut v,p,t,art,2,i) }
+        }
+        let name = if style.wallpaper == 0 { "Use profile background" } else { art_label(style.wallpaper-1) }
+        style_caption(mut v,p,t,3,"New Tab",name)
+        v.row("wallpapers",ui.Box { h:.Fixed(60.0),gap:4.0 }) { mut v =>
+            for i in 0..7 { style_swatch(mut v,p,t,art,3,i) }
+        }
+    }
+}

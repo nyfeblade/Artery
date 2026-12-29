@@ -10,6 +10,7 @@ pub enum PickerEvent {
     Choose
     Click { position: u64, ticket:u64 = 0 }
     Library { op:str,at:u64,ticket:u64 }
+    SpaceStylePick { part:u64,choice:u64,ticket:u64 }
     RenameSpace { position:u64,ticket:u64 }
     RepeatAcross
     NotebookKey { op:str }
@@ -103,7 +104,7 @@ pub fn Palette.close_actions(mut p: Palette) {
 }
 
 pub fn Palette.more(mut p: Palette) {
-    if p.search.scope == 58 { return }
+    if p.search.scope == 58 || p.search.space_picker() { return }
     p.reveal = true
     if !p.actions.is_empty() {
         p.close_actions()
@@ -395,6 +396,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         }
         .Library { op,at,ticket } => s.library_event(op,at,ticket,mut cmds)
         .NotebookKey { op } => s.choose_notebook(op)
+        .SpaceStylePick { part,choice,ticket } => {
+            if !s.palette.search.space_editor() || ticket != s.palette.search.spaces.ticket { return }
+            s.palette.search.space_style(part,choice,ticket)
+            s.palette.search.filter(s.palette.query.value)
+        }
         .RenameSpace { position,ticket } => {
             if s.palette.search.scope != 53 || ticket != s.palette.search.spaces.ticket || position >= s.palette.count() { return }
             s.palette.select(position)
@@ -411,6 +417,7 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
         .GroupDestination => s.group_destination()
         .Type { edit } => {
             if s.palette.query.apply_change(edit) is .Changed {
+                if s.palette.search.space_editor() { s.palette.search.spaces.group = 0 }
                 if s.palette.actions.is_empty() { s.palette.bookmark_feedback = false }
                 if !s.palette.actions.is_empty() { s.palette.filter_actions() }
                 else {
@@ -420,6 +427,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             }
         }
         .Step { next, amount } => {
+            if s.palette.search.space_editor() && s.palette.search.spaces.group != 0 {
+                s.palette.search.cycle_style(next)
+                s.palette.search.filter(s.palette.query.value)
+                return
+            }
             let n = s.palette.count()
             if n > 0 {
                 let delta = if next { amount % n } else { n - amount % n }
@@ -428,6 +440,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             }
         }
         .Source { reverse } => {
+            if s.palette.search.space_editor() {
+                let group = s.palette.search.spaces.group
+                s.palette.search.spaces.group = (group+if reverse { 3u64 } else { 1u64 })%4
+                return
+            }
             if s.palette.search.scope == 40 {
                 let delta = if reverse { 3u64 } else { 1u64 }
                 s.palette.search.reading.mode = (s.palette.search.reading.mode+delta)%4

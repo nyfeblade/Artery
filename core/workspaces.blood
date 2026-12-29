@@ -28,6 +28,7 @@ pub struct SpaceSummary {
     name: str = ""
     tabs: u64 = 0
     active: bool = false
+    style:SpaceStyle = SpaceStyle {}
 }
 
 pub fn valid_space_name(name: str) -> bool {
@@ -65,9 +66,9 @@ pub fn Window.space_names(w: Window) -> Vec<str> {
 
 pub fn Window.space_summaries(w: Window) -> Vec<SpaceSummary> {
     let rows:Vec<SpaceSummary> = []
-    rows.push(SpaceSummary { id:w.space_id,name:w.space_name.clone(),tabs:w.session.tabs.len(),active:true })
+    rows.push(SpaceSummary { id:w.space_id,name:w.space_name.clone(),tabs:w.session.tabs.len(),active:true,style:w.space_options.get(w.space_id) })
     for sp in w.parked_spaces {
-        rows.push(SpaceSummary { id:sp.id,name:sp.name.clone(),tabs:sp.session.tabs.len(),active:false })
+        rows.push(SpaceSummary { id:sp.id,name:sp.name.clone(),tabs:sp.session.tabs.len(),active:false,style:w.space_options.get(sp.id) })
     }
     // Sort by stable workspace ID so sidebar & palette order never jumps on switch.
     let i = 1u64
@@ -289,6 +290,7 @@ pub fn Window.close_active_space(mut w: Window) -> Vec<u64> {
         if w.parked_spaces[i].id == next_id { break i }
     } else { return [] }
     let .Some(next) = w.parked_spaces.try_remove(pos) else { return [] }
+    w.space_options.set(w.space_id,SpaceStyle {})
     w.drop_space_records(w.space_id)
     w.space_id = next.id
     w.space_name = move next.name

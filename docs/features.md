@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.137.0 · Build 122 · Apple Silicon · macOS 15+**
+**0.138.0 · Build 123 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -32,7 +32,9 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 - **Profiles** — Create, rename and switch among up to eight local profiles. Each has separate WebKit site data, bookmarks, visits, tabs, workspaces and settings. Anyone who can use the app can switch profiles.
 - **Workspaces** — Keep up to eight named workspaces per regular window. Each has its own tabs and pins. Workspaces in a profile share logins and site storage. Close a workspace from ⌘K.
-- **Workspace chooser** — Click Main above your pins or press ⌃⌘\ to search by name and see tab counts. Press Return to switch or ⌘Return to rename. Type a new name and choose Create.
+- **Workspace chooser** — Click Main above your pins or press ⌃⌘\ to search by name and see tab counts. Press Return to switch or ⌘Return to edit. Type a new name and choose Create.
+- **Workspace appearance** — Choose a symbol, accent and New Tab background for each workspace. Pick Profile to follow the default background. Tab moves between rows and ← or → changes the selection.
+- **Sidebar swipes** — Swipe sideways with two fingers over the sidebar or click a workspace icon above your profile. Switch this gesture off in Settings → Tabs. Pages keep their own gestures.
 - **Move to workspace** — Drag a tab or pin onto the workspace name or right-click it and choose Move Tab to Workspace. Choose an existing workspace or create one. Stay where you are. Press ⌥⌘Z here to undo.
 - **Route links** — Assign a host to a workspace for links arriving from Mac apps. When several links arrive at once, Artery queues earlier ones and selects the last.
 - **Open Site in Profile** — Send the current HTTPS origin to another profile and leave the original page open. Paths, queries and fragments stay behind.
@@ -153,4 +155,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.137/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.138/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

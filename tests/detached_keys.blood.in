@@ -3,6 +3,8 @@ namespace artery
 // Real NSEvents and NSMenuItems, with lightweight stand-ins for their
 // window and responder. Do not register event monitors or create windows.
 extern service InputCheck {
+    @c_symbol("artery_test_wheel_field") fn wheel_field_imp() -> std.ffi.CFn<fn(u64,u64) -> u64>
+    @c_symbol("artery_test_wheel_delta") fn wheel_delta_imp() -> std.ffi.CFn<fn(u64,u64) -> f64>
     @c_symbol("artery_test_key_sink") fn sink_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
     @c_symbol("artery_test_key_scale") fn scale_imp() -> std.ffi.CFn<fn(u64,u64) -> f64>
     fn scale(cls:ObjcClass,sel:Cocoa,imp:std.ffi.CFn<fn(u64,u64) -> f64>,types:std.ffi.CStr) -> bool = "class_addMethod"
@@ -49,6 +51,20 @@ pub fn key_sink(receiver:u64,sel:u64,event:u64) {
     }
 }
 
+@c_fn("artery_test_wheel_field")
+pub fn wheel_field(receiver:u64,sel:u64) -> u64 {
+    provide { Apple } { associated_number(Cocoa { raw:receiver },Cocoa { raw:sel }) }
+}
+
+@c_fn("artery_test_wheel_delta")
+pub fn wheel_delta(receiver:u64,sel:u64) -> f64 {
+    provide { Apple } {
+        let sample = Cocoa { raw:receiver }
+        let value = associated_number(sample,Cocoa { raw:sel }).to_f64()
+        if associated_number(sample,Apple.selector(c"arteryReverseDelta")) == 0 { value } else { -value }
+    }
+}
+
 priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck,ImeCheck } {
     let cls = Apple.subclass(Apple.base(),c"ArteryTestResponder",0)
     assert Apple.add_event(cls,Apple.selector(c"sendEvent:"),InputCheck.sink_imp(),c"v@:@")
@@ -58,6 +74,13 @@ priv fn key_fixture() -> ObjcClass needs { Apple,InputCheck,ImeCheck } {
     }
     for sel in [c"isKeyWindow",c"isMiniaturized",c"isHidden",c"hasMarkedText"] {
         assert Apple.add_action(cls,Apple.selector(sel),InputCheck.flag_imp(),c"B@:")
+    }
+    assert Apple.add_action(cls,Apple.selector(c"hasPreciseScrollingDeltas"),InputCheck.flag_imp(),c"B@:")
+    for sel in [c"phase",c"momentumPhase"] {
+        assert InputCheck.getter(cls,Apple.selector(sel),InputCheck.wheel_field_imp(),c"Q@:")
+    }
+    for sel in [c"scrollingDeltaX",c"scrollingDeltaY"] {
+        assert InputCheck.scale(cls,Apple.selector(sel),InputCheck.wheel_delta_imp(),c"d@:")
     }
     assert InputCheck.scale(cls,Apple.selector(c"backingScaleFactor"),InputCheck.scale_imp(),c"d@:")
     assert InputCheck.forward(cls,Apple.selector(c"forwardingTargetForSelector:"),InputCheck.forward_imp(),c"@@::")
@@ -665,6 +688,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
     check_overview_keys(app,cls,menu)
+    check_sidebar_wheel(cls)
     check_workspace_keys(app,cls,menu)
     check_library_keys(app,cls,menu)
     let search = keyboard_model(cls,100)
@@ -1745,4 +1769,54 @@ priv fn check_library_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa)
     })
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS Control Command K kept both first letters in Search Library and rejected a private window")
+}
+
+// Supply synthetic scroll properties through the responder facade. The
+// native mouse event supplies location and flags but is never dispatched.
+priv fn check_sidebar_wheel(cls:ObjcClass) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,1)
+    b.temporary = false
+    b.swipe_slot = bind_swipes(b.window)
+    let work = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        let id = w.create_space("Work")
+        assert w.switch_space(1)
+        id
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    project_spaces_test(b)
+    b.arm_swipe()
+    let wheel = Apple.make(cls)
+    defer Apple.release(wheel)
+    let key = Apple.selector(c"arteryTestKey")
+    let page = Apple.mouse_event(Apple.event_class(),1,Point { x:238.0,y:120.0 },0,0.0,0,.None,0,1,0.0)
+    let sidebar = Apple.mouse_event(Apple.event_class(),1,Point { x:120.0,y:120.0 },0,0.0,0,.None,0,1,0.0)
+    let phase = Apple.selector(c"phase")
+    let momentum = Apple.selector(c"momentumPhase")
+    let precise = Apple.selector(c"hasPreciseScrollingDeltas")
+    set_associated_number(wheel,phase,1)
+    set_associated_number(wheel,precise,1)
+    set_associated_number(wheel,Apple.selector(c"scrollingDeltaX"),30)
+    set_associated_number(wheel,Apple.selector(c"arteryReverseDelta"),1)
+    Apple.attach(wheel,key,page,1)
+    assert !sidebar_wheel(b.window,wheel)
+    Apple.attach(wheel,key,sidebar,1)
+    set_associated_number(wheel,phase,4)
+    assert !sidebar_wheel(b.window,wheel)
+    set_associated_number(wheel,phase,1)
+    set_associated_number(wheel,precise,0)
+    assert !sidebar_wheel(b.window,wheel)
+    set_associated_number(wheel,precise,1)
+    set_associated_number(wheel,momentum,1)
+    assert !sidebar_wheel(b.window,wheel)
+    set_associated_number(wheel,momentum,0)
+    assert sidebar_wheel(b.window,wheel)
+    set_associated_number(wheel,phase,4)
+    assert sidebar_wheel(b.window,wheel) && !b.take_swipe()
+    set_associated_number(wheel,phase,8)
+    assert sidebar_wheel(b.window,wheel) && b.take_swipe() && !b.take_swipe()
+    assert std.hot.with_box<Window,bool>(b.handle) { w => w.space_id == work }
+    release_swipes(b.window,b.swipe_slot)
+    assert !sidebar_wheel(b.window,wheel)
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS sidebar accepted one precise swipe and left the page edge, regular wheel, momentum and retired window untouched")
 }

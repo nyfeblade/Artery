@@ -38,8 +38,9 @@ fn art_file(index:u64,dark:bool) -> str {
 
 pub fn NativeWindow.prepare_art(b:NativeWindow) needs { Apple,ui.WindowHost } {
     let d = std.hot.box_take<Desktop>(b.slot)
-    let choice = b.look.backdrop
+    let choice = d.state.current_style().background(b.look.backdrop)
     let dark = b.look.dark
+    d.state.profile_wallpaper = b.look.backdrop
     d.state.look.backdrop = choice
     d.state.art.available = true
     if dark != d.state.art.theme {
@@ -53,7 +54,7 @@ pub fn NativeWindow.prepare_art(b:NativeWindow) needs { Apple,ui.WindowHost } {
         d.state.art.wallpaper = Picture {}
         d.state.art.selected = choice
     }
-    if d.state.palette.panel is .Design && d.state.art.thumbnails.is_empty() {
+    if (d.state.palette.panel is .Design || d.state.palette.search.space_picker()) && d.state.art.thumbnails.is_empty() {
         d.state.art.thumbnails.push(Picture {})
         for i in 1..6 {
             let item = load_picture(mut d.shell,art_file(i,dark),true)

@@ -11,6 +11,8 @@ pub struct SpaceEdit {
     previous:str = ""
     name:str = ""
     tab:u64 = 0
+    style:Option<SpaceStyle> = .None
+    prior:SpaceStyle = SpaceStyle {}
 }
 
 fn available_space_label(rows:Vec<SpaceSummary>,name:str,except:u64) -> bool {
@@ -49,6 +51,10 @@ pub fn Window.edit_space(mut w:Window,r:Request,person:u64) -> str {
     let e = std.json.decode_bytes<SpaceEdit>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return "" } }
     if e.person != person || e.origin != r.id || e.active == 0 || e.active != w.session.active { return "" }
     let rows = w.space_summaries()
+    if e.style is .Some(style) {
+        if !style.valid() || w.space_options.get(e.target) != e.prior { return "" }
+        if e.target != 0 && r.name != "nameSpace" { return "" }
+    }
     if e.target != 0 {
         let found = for row in rows {
             if row.id == e.target && row.name == e.previous { break true }
@@ -66,12 +72,19 @@ pub fn Window.edit_space(mut w:Window,r:Request,person:u64) -> str {
             return move e.previous
         }
         if !available_space_label(rows,e.name,0) || !w.send_to_new_space(e.tab,e.name) { return "" }
+        if e.style is .Some(style) { w.space_options.set(w.next_space-1,style) }
         return move e.name
     }
     if e.tab != 0 || !available_space_label(rows,e.name,e.target) { return "" }
     if r.name == "addSpace" {
         if e.target != 0 || w.create_space(e.name) == 0 { return "" }
-    } else if r.name == "nameSpace" && e.target != 0 && e.name != e.previous {
+        if e.style is .Some(style) { w.space_options.set(w.space_id,style) }
+    } else if r.name == "nameSpace" && e.target != 0 {
+        if e.name == e.previous {
+            let .Some(changed) = e.style else { return "" }
+            if changed == e.prior { return "" }
+        }
+        if e.style is .Some(style) { w.space_options.set(e.target,style) }
         if e.target == w.space_id { w.space_name = e.name.clone() }
         else {
             for i in 0..w.parked_spaces.len() {

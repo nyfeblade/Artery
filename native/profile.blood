@@ -31,6 +31,7 @@ pub struct SavedWindow {
     pin_art:Vec<PinArtwork> = []
     space_name:str = ""
     active_space:u64 = 0
+    space_options:SpaceOptions = SpaceOptions {}
     quick:QuickLinks = QuickLinks {}
     quick_art:Vec<QuickArtwork> = []
     space_domains:Vec<str> = []
@@ -316,6 +317,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.pairs = saved.session.restorable_pairs(saved.pairs)
         w.session = move saved.session
         w.restore_space_order(saved.space_name,saved.space_domains,saved.spaces,p.recovery != 0,saved.active_space)
+        w.restore_styles(move saved.space_options)
         w.pin_art = move saved.pin_art
         w.trim_images()
         w.site_zooms = move saved.site_zooms
@@ -552,6 +554,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let pairs = std.hot.with_box<Window,Vec<TabSplit>>(handle) { w => w.pairs.clone() }
         let quick_art = std.hot.with_box<Window,Vec<QuickArtwork>>(handle) { w => w.quick_art.clone() }
         let quick = std.hot.with_box<Window,QuickLinks>(handle) { w => w.quick.clone() }
+        let space_options = std.hot.with_box<Window,SpaceOptions>(handle) { w => w.space_options.clone() }
         let active_space = std.hot.with_box<Window,u64>(handle) { w => w.space_id }
         let spaces = std.hot.with_box<Window,Vec<SavedSpace>>(handle) { w => w.export_spaces() }
         let space_name = std.hot.with_box<Window,str>(handle) { w =>
@@ -565,7 +568,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
-            pairs:move pairs,pin_art:move pin_art,space_name,active_space,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true

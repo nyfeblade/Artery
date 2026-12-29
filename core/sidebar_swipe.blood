@@ -1,0 +1,79 @@
+namespace artery
+
+// NSEvent scroll phases are a sequence, not a stream of discrete wheel
+// ticks. Commit only on lift. Amounts are AppKit points after the user's
+// scroll direction preference. Ignore momentum and cancelled swipes.
+@derive(Copy, Eq)
+pub struct SwipeOrigin {
+    person:u64 = 0
+    space:u64 = 0
+    tab:u64 = 0
+}
+
+@derive(Copy)
+pub struct SidebarSwipe {
+    origin:SwipeOrigin = SwipeOrigin {}
+    tracking:bool = false
+    captured:bool = false
+    x:f64 = 0.0
+    y:f64 = 0.0
+    step:u64 = 0
+}
+
+fn SidebarSwipe.reset(mut swipe:SidebarSwipe) {
+    swipe.tracking = false
+    swipe.captured = false
+    swipe.x = 0.0
+    swipe.y = 0.0
+    swipe.step = 0
+}
+
+fn SidebarSwipe.bind(mut swipe:SidebarSwipe,origin:SwipeOrigin) {
+    if origin != swipe.origin { swipe.reset(); swipe.origin = origin }
+}
+
+fn SidebarSwipe.feed(mut s:SidebarSwipe,phase:u64,dx:f64,dy:f64) -> bool {
+    if s.origin.space == 0 { return false }
+    if phase == 1 {
+        s.reset()
+        s.tracking = true
+    }
+    if !s.tracking { return false }
+    if phase != 1 && phase != 2 && phase != 4 && phase != 8 {
+        let held = s.captured
+        s.reset()
+        return held
+    }
+    s.x += dx
+    s.y += if dy < 0.0 { -dy } else { dy }
+    let distance = if s.x < 0.0 { -s.x } else { s.x }
+    // Give the tab list every vertical gesture, including a diagonal
+    // start that eventually turns horizontal.
+    if !s.captured {
+        if s.y >= 4.0 && distance < s.y*1.6 {
+            s.reset()
+            return false
+        }
+        if distance >= 7.0 && distance >= s.y*1.6 { s.captured = true }
+    }
+    if phase == 8 {
+        s.tracking = false
+        if s.captured && distance >= 52.0 && distance >= s.y*1.6 {
+            s.step = if s.x < 0.0 { 1 } else { 2 }
+        }
+    }
+    s.captured
+}
+
+fn Chrome.swipe_origin(s:Chrome) -> SwipeOrigin {
+    if s.look.layout != 0 || !s.can_choose_space() || !s.sidebar_swipes || s.spaces.len() < 2 ||
+        s.palette.visible() || s.drag_tab != 0 || s.editing || s.session.active == 0 ||
+        (!s.page && !s.home_field.value.is_empty()) { return SwipeOrigin {} }
+    SwipeOrigin { person:s.person,space:s.location_space,tab:s.session.active }
+}
+
+fn Window.commit_swipe(mut w:Window,origin:SwipeOrigin,person:u64,step:u64) -> bool {
+    if !w.space_options.swipes || origin.person != person || person == 0 || w.space_id != origin.space ||
+        origin.tab != w.session.active || (step != 1 && step != 2) { return false }
+    w.step_space(step == 1) != 0
+}

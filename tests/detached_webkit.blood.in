@@ -837,6 +837,20 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert b.select_workspace_tab(dest,tab,frame) && b.active == 1
     assert b.index(cold).is_none() && b.pages.len() == 2
     std.sys.Stdio.eprintln("PASS workspace search selected the live tab directly, skipped the dormant page and rejected stale pairs")
+    b.swipe_slot = bind_swipes(b.window)
+    for direction in [-61.0f64,61.0f64] {
+        project_spaces_test(b)
+        b.arm_swipe()
+        std.hot.with_box_mut<SidebarSwipe,()>(b.swipe_slot) { mut s =>
+            assert s.feed(1,direction,0.0) && s.feed(8,0.0,0.0)
+        }
+        assert b.take_swipe() && !b.take_swipe()
+        b.activate_workspace(frame)
+        assert b.active == (if direction < 0.0 { work_tab } else { 1u64 })
+        assert b.index(cold).is_none() && b.pages.len() == 2
+    }
+    release_swipes(b.window,b.swipe_slot)
+    b.swipe_slot = 0
     // The live editor kept its exact view, draft, selection and scroll.
     let .Some(one_i) = b.index(1) else { assert false; return }
     assert b.pages[one_i].view.raw == view.raw
@@ -845,6 +859,7 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     Apple.set_frame(b.pages[one_i].view,frame)
     await_title(app,loop_ref,b.pages[one_i].view,"back")
 
+    std.sys.Stdio.eprintln("PASS round-trip workspace swipes retained both WebKit views and the draft, selection and scroll without waking the cold tab")
     // Leave a gap before the selected workspace. Keeping its identity on
     // disk preserves the order even when an earlier workspace was closed.
     let gap = b.create_workspace("Temporary",frame)
@@ -854,6 +869,13 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     assert removed.len() == 1 && b.switch_workspace(studio,frame)
     let change = space_test_request(b,"renameWorkspace",0,"Writing",false)
     assert b.commit_space(change,frame) == "Writing"
+    let travel = SpaceStyle { icon:5,color:5,wallpaper:3 }
+    std.hot.with_box_mut<Window,()>(b.handle) { mut model =>
+        model.space_options.set(studio,travel)
+        model.space_options.set(1,SpaceStyle { icon:1,color:1 })
+        model.space_options.swipes = false
+        model.tabs_revision += 1
+    }
     // Persist the active and parked workspaces through the real profile.
     let input = std.sync.Channel.new<SaveJob>(1)
     let output = std.sync.Channel.new<SaveJob>(1)
@@ -869,6 +891,9 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let p2 = open_profile("$root/spaces",mut reopened)
     assert p2.fd >= 0 && p2.recovery == 0
     assert reopened.space_name == "Writing" && reopened.space_id == studio && reopened.next_space == studio+1
+    assert reopened.space_options.get(studio) == travel && reopened.space_options.get(1).icon == 1
+    assert !reopened.space_options.swipes && reopened.space_options.get(work_id).background(4) == 4
+    std.sys.Stdio.eprintln("PASS active and parked workspace icons, accents, wallpaper inheritance and swipe preference survived a profile restart")
     assert reopened.parked_spaces.len() == 2
     assert reopened.switch_space(1) && reopened.space_name == "Main" && reopened.session.tabs[0].url == "$base/space-home"
     assert reopened.switch_space(work_id) && reopened.space_name == "Work" && reopened.session.tabs[0].url == "$base/space-work"

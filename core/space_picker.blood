@@ -11,6 +11,8 @@ pub struct SpacePicker {
     subject:str = ""
     rename:u64 = 0
     previous:str = ""
+    style:SpaceStyle = SpaceStyle {}
+    group:u64 = 0
     ticket:u64 = 0
 }
 
@@ -41,9 +43,9 @@ fn Search.space_rows(mut q:Search,input:str) {
     q.spaces.ticket = std.sync.next_unique_id()
     if q.scope >= 55 {
         let rename = q.scope == 56
-        if rename && (input == q.spaces.previous || q.spaces.rename == 0) { return }
+        if rename && ((input == q.spaces.previous && q.spaces.style == q.spaces.original()) || q.spaces.rename == 0) { return }
         if !available_space_label(q.spaces.rows,input,if rename { q.spaces.rename } else { 0 }) { return }
-        q.space_row(Choice { title:if rename { "Save name" } else if q.scope == 57 { "Create and move tab" } else { "Create workspace" },
+        q.space_row(Choice { title:if rename { "Save changes" } else if q.scope == 57 { "Create and move tab" } else { "Create workspace" },
             command:if rename { "nameSpace" } else if q.scope == 57 { "sendToSpace" } else { "addSpace" },
             id:if rename { q.spaces.rename } else { 0 },url:input.clone(),symbol:"checkmark",hint:"↵" })
         return
@@ -57,7 +59,7 @@ fn Search.space_rows(mut q:Search,input:str) {
         let count = row.tabs
         let exact = !key.is_empty() && label == key
         let item = Choice { id:row.id,title:row.name.clone(),command:if moving { "sendToSpace" } else { "chooseSpace" },
-            symbol:if row.active { "checkmark.circle.fill" } else { "square.stack" },
+            symbol:space_symbol(row.style.icon),
             hint:if count == 1 { "1 tab" } else { "$count tabs" } }
         if exact || (row.active && key.is_empty()) { q.cursor = q.order.len() }
         q.space_row(move item)
@@ -91,7 +93,7 @@ fn Chrome.begin_spaces(mut s:Chrome,cmd:str,id:u64) -> bool {
     }
     if scope == 54 && info.tab == 0 { return false }
     let initial = ""
-    if scope == 56 { info.rename = info.origin; info.previous = s.space_name.clone(); initial = s.space_name.clone() }
+    if scope == 56 { info.rename = info.origin; info.previous = s.space_name.clone(); info.style = info.original(); initial = s.space_name.clone() }
     s.close_palette()
     s.palette = Palette { panel:.Search,search:Search { scope,spaces:move info } }
     s.palette.query.set(initial)
@@ -117,6 +119,8 @@ fn Chrome.choose_space(mut s:Chrome,op:str,mut cmds:ui.Cmds<Intent>) {
         if scope != 53 || target == 0 { return }
         s.palette.search.spaces.rename = target
         s.palette.search.spaces.previous = label.clone()
+        s.palette.search.spaces.style = s.palette.search.spaces.original()
+        s.palette.search.spaces.group = 0
         s.palette.descend(56,label)
         s.palette.query.select_all()
         return
@@ -125,6 +129,9 @@ fn Chrome.choose_space(mut s:Chrome,op:str,mut cmds:ui.Cmds<Intent>) {
     let send = scope == 54 || scope == 57 || (scope == 53 && op == "move")
     if send && !s.can_send_tab(p.tab) { return }
     if row.command == "startNewSpace" {
+        s.palette.search.spaces.style = SpaceStyle {}
+        s.palette.search.spaces.rename = 0
+        s.palette.search.spaces.group = 0
         s.palette.descend(if send { 57 } else { 55 },"")
         return
     }
@@ -135,6 +142,10 @@ fn Chrome.choose_space(mut s:Chrome,op:str,mut cmds:ui.Cmds<Intent>) {
     let name = if send { "sendToSpace" } else { row.command.clone() }
     let edit = SpaceEdit { origin:p.origin,active:p.active,person:p.person,target,previous:move label,
         tab:if send { p.tab } else { 0 },name:row.url.clone() }
+    if scope >= 55 {
+        edit.style = .Some(p.style)
+        edit.prior = p.original()
+    }
     let request = Request { name:move name,id:p.origin,value:std.json.encode(edit) }
     palette_dismiss(mut s,mut cmds)
     s.outbox.push(move request)

@@ -3,6 +3,7 @@ namespace artery
 // Messages produced by Blood's desktop widgets. The host handles page and OS
 // operations only after poll_inputs_with releases the scene.
 pub enum Intent {
+    SpaceJump { to:u64,from_id:u64,active:u64,person:u64 }
     LaunchQuick { slot:u64,version:u64,active:u64,person:u64 }
     Action { name: str, id: u64 = 0 }
     Folder { name:str,id:u64,folder:str }
@@ -149,6 +150,8 @@ pub struct Chrome {
     profiles: Vec<str> = []
     person: u64 = 1
     space_name: str = "Main"
+    sidebar_swipes:bool = true
+    profile_wallpaper:u64 = 1
     route_host: str = ""
     host_route_space: str = ""
     spaces: Vec<SpaceSummary> = []
@@ -267,6 +270,17 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
                 s.outbox.push(Request { name: "go", value: s.field.value.clone() })
                 s.editing = false
                 cmds.focus(ui.Id.none())
+            }
+        }
+        .SpaceJump { to,from_id,active,person } => {
+            if s.can_choose_space() && !s.palette.visible() && s.session.active == active && s.location_space == from_id &&
+                s.person == person && to != from_id && s.look.layout == 0 {
+                for row in s.spaces {
+                    if row.id != to { continue }
+                    let job = SpaceEdit { origin:from_id,person,active,target:to,previous:row.name.clone() }
+                    s.outbox.push(Request { name:"chooseSpace",id:from_id,value:std.json.encode(job) })
+                    break
+                }
             }
         }
         .LaunchQuick { slot,version,active,person } => {
@@ -536,6 +550,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
                 }
             }
         }
+        if s.space_strip_height() > 0.0 { space_strip(mut v,s) }
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
             if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
             else if s.has_profiles() { profile_button(mut v,s) }

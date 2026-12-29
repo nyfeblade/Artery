@@ -1,4 +1,4 @@
-# Artery Blood 0.137.0 for macOS
+# Artery Blood 0.138.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -390,11 +390,23 @@ Click **Main** above the pins, choose **Browse → Workspaces…** or press **Co
 
 - **Switch** — Type part of a name. Use the arrows or Tab and Shift–Tab to highlight a row, then Return. The current workspace is marked and each row includes a tab count.
 - **Create** — Type an unused name and choose Create, or choose New Workspace and enter a name. Each regular window holds up to eight workspaces. They share the profile’s website data.
-- **Rename** — Click a pencil or press ⌘Return on a row, edit the name and press Return. You can rename another workspace without switching to it. Escape goes back.
+- **Edit** — Click the pencil or press ⌘Return on a row. Edit the name or [change the appearance](#workspace-styles-and-swipes), then press Return. You can edit another workspace without switching to it. Escape goes back.
 - **Move** — Drag a tab or pin onto the workspace name or right-click the tab and choose **Move Tab to Workspace…**. Choose a destination or create one with just this tab. With the chooser open, ⇧Return on another workspace sends your active tab there. You stay in the source workspace. The moved tab is selected when you visit its destination.
 - **Undo** — Use **⌥⌘Z** in the original workspace to rewind the move. A workspace created for the move stays available. A moved pin keeps its home address. Moving a single tab takes it out of its folder, split or Side Trip.
 
 To close a workspace, use **⌘K → Close Workspace**. Private windows have no chooser. A sign-in callback cannot be moved with it.
+
+## Workspace styles and swipes
+
+Give Work a blue briefcase and Travel a teal airplane. Click **Main** or your current workspace name, then the pencil beside any workspace. **⌘K → Edit Workspace** opens the current one. Choose from ten symbols, eight accent colors and six New Tab backgrounds. **Profile** follows the default in Appearance. A workspace with its own background keeps that choice when you change the default.
+
+Click a choice, or press Tab and Shift–Tab to move between the name, icon, accent and background. Use ← and → within a row. Press Return to save or Escape to discard the draft. The color appears on workspace controls. Website colors and your profile stay the same.
+
+With two or more workspaces, click an icon above the profile to switch, or click the active icon to open the chooser. Swipe sideways with two fingers over the sidebar and lift to move one workspace. The first and last wrap around. Swipes need 52 points of horizontal travel and a clear sideways direction. Vertical scrolling and gestures over the page stay with their original views.
+
+**Settings → Tabs → Swipe between workspaces** controls the gesture for this profile. It starts on. **⌃⌘]** and **⌃⌘[** also work with the gesture disabled or the sidebar hidden.
+
+[Edit a workspace](results/blood-host/0.138/workspace-light.png) · [Choose a workspace](results/blood-host/0.138/workspace-dark.png) · [See the sidebar](results/blood-host/0.138/workspace-sidebar.png)
 
 ## Find a tab across workspaces
 
@@ -2695,3 +2707,11 @@ Artery Blood 0.137.0 (build 122) adds [Quick Links](#quick-links) and [Search Li
 Both [core runners](results/blood-host/0.137/core.log) passed 402 tests each, including a 10,000-bookmark search, selection limits, stale actions, shortcut migration and private isolation. The C interface check and 17 helper tests passed. [Linkage](results/blood-host/0.137/linkage.txt) shows system WebKit.
 
 The [651 windowless checks](results/blood-host/0.137/detached.log) include repeated page loads. A live editor retained its draft, selection and scroll while a mixed selection was copied to a private test pasteboard, queued and added to a notebook. The fixture saw a single editor request and no request for the queued sites. A separate profile test reopened Quick Links and Retina icon data only in their original profile. These checks do not establish foreground focus, actual pointer behavior or VoiceOver output.
+
+## 0.138 verification
+
+Artery Blood 0.138.0 (build 123) adds [workspace styles and swipes](#workspace-styles-and-swipes). The [workspace editor](results/blood-host/0.138/workspace-light.png), [chooser](results/blood-host/0.138/workspace-dark.png) and [sidebar](results/blood-host/0.138/workspace-sidebar.png) are offscreen Blood UI renders using sample tabs and bundled artwork.
+
+Both [core runners](results/blood-host/0.138/core.log) passed 407 tests each. The new tests cover pointer and keyboard input, simultaneous name and style changes, private windows, closed workspaces, invalid style values and cancelled or stale gestures. All 17 helper tests passed. The public C interface matched the fixture. Two existing lint advisories concern the size of copies in the login preview. [Linkage](results/blood-host/0.138/linkage.txt) records the local arm64 build.
+
+The [654 windowless checks](results/blood-host/0.138/detached.log) include repeated page loads. A simulated round trip between two workspaces kept both WebKit views, a live editor’s draft, selection and scroll position. The queued page stayed unloaded. A profile restart restored workspace styles and the gesture preference. A separate event fixture checked the sidebar boundary, wheel input, momentum and window teardown. A physical trackpad, foreground keyboard focus and VoiceOver remain untested in this build.

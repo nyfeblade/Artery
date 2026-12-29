@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.137.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.138.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -22,7 +22,7 @@ Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a s
 
 Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 
-Click **Main** above your pins or press **Control–Command–Backslash** to [switch, create or rename workspaces](docs/blood-host.md#workspace-chooser). Drag a tab onto the workspace name to send it somewhere else without leaving your current workspace.
+Click **Main** above your pins or press **Control–Command–Backslash** to [create or switch workspaces](docs/blood-host.md#workspace-chooser). Click the pencil to give each one its own icon, accent and New Tab background. Then [swipe across the sidebar](docs/blood-host.md#workspace-styles-and-swipes) or click an icon above your profile to switch.
 
 Press **Shift–Command–Backslash** for [Tab Overview](docs/blood-host.md#tab-overview). Find a tab across workspaces, filter for sleeping pages or collect unpinned tabs in the current workspace. **⌘Return** groups the selection in a folder. **⇧⌘Return** reviews it as a saved session.
 

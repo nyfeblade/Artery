@@ -270,3 +270,5 @@ Version 0.135.0 adds [Tab Overview](blood-host.md#tab-overview). Find tabs acros
 Version 0.136.0 adds the [workspace chooser](blood-host.md#workspace-chooser). Create and rename workspaces or move a background tab without leaving the current page. [Windowless checks](blood-host.md#0136-verification) cover a live editor and 99 parked pages. Check dragging onto the sidebar, keyboard focus and VoiceOver in an approved foreground run.
 
 Version 0.137.0 adds optional [Quick Links](blood-host.md#quick-links) on New Tab and [Search Library](blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. [Windowless evidence](blood-host.md#0137-verification) covers profile isolation, local icons, keyboard commands and preserving a live editor.
+
+Version 0.138.0 adds [workspace styles and swipes](blood-host.md#workspace-styles-and-swipes) with a compact switcher, individual New Tab backgrounds and an option to disable gestures. [Windowless checks](blood-host.md#0138-verification) cover the editor, workspace changes with live pages and profile persistence. Confirm physical gestures, focus and VoiceOver in an approved foreground run.

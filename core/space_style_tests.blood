@@ -1,0 +1,143 @@
+namespace artery
+
+test "workspace appearance follows identity through switching, renames and closure without changing defaults" {
+    let w = restore([])
+    let work = w.create_space("Work")
+    let art = SpaceStyle { icon:2,color:6,wallpaper:3 }
+    let change = SpaceEdit { origin:work,person:1,target:work,active:w.session.active,previous:"Work",name:"Work",style:.Some(art) }
+    let r = Request { name:"nameSpace",id:work,value:std.json.encode(change) }
+    assert w.edit_space(r,1) == "Work" && w.edit_space(r,1).is_empty()
+    assert w.space_options.get(work).background(4) == 2 && w.space_options.get(1).background(4) == 4
+    change.name = "Office"
+    r.value = std.json.encode(change)
+    assert w.edit_space(r,1).is_empty()
+    change.prior = art
+    change.style = .Some(SpaceStyle { wallpaper:9 })
+    r.value = std.json.encode(change)
+    assert w.edit_space(r,1).is_empty()
+    change.style = .Some(art)
+    r.value = std.json.encode(change)
+    assert w.edit_space(r,2).is_empty() && w.edit_space(r,1) == "Office"
+    assert w.switch_space(1) && w.space_summaries()[1].style == art
+    assert w.switch_space(work) && w.space_name == "Office" && w.space_options.get(work) == art
+    assert w.close_active_space().len() == 1 && w.space_options.styles.is_empty()
+    assert w.create_space("Office") != work && w.space_options.get(w.space_id).background(1) == 1
+}
+
+test "saved workspace settings drop unknown IDs and invalid swatches without losing the profile" {
+    let w = restore([])
+    let prefs = SpaceOptions { swipes:false,styles:[
+        StyledSpace { id:3,style:SpaceStyle { color:7 } },
+        StyledSpace { id:1,style:SpaceStyle { icon:10 } },
+        StyledSpace { id:1,style:SpaceStyle { color:8 } },
+        StyledSpace { id:1,style:SpaceStyle { wallpaper:1 } }
+    ] }
+    w.restore_styles(move prefs)
+    assert !w.space_options.swipes && w.space_options.styles.len() == 1
+    assert w.space_options.get(1).background(4) == 0
+    w.space_options.set(1,SpaceStyle {})
+    assert w.space_options.styles.is_empty() && w.space_options.get(1).background(4) == 4
+}
+
+test "workspace appearance editor navigates by keyboard and applies a name, symbol, color and wallpaper together" {
+    let w = restore([])
+    let s = space_test_chrome(w)
+    assert s.begin_spaces("newSpace",0)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("palette").child("position").child("panel")
+    let .Some(card) = scene.rect_of(panel) else { assert false;return }
+    assert card.y+card.h <= 440.0 && card.x+card.w <= 720.0
+    let old = s.palette.search.spaces.ticket
+    scene.input_with(mut s,.Commit { text:"Trips" },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,.Pick { event:.SpaceStylePick { part:1,choice:9,ticket:old } },draw_chrome,on_intent)
+    assert s.palette.search.spaces.style.icon == 0
+    for group in 1..4 {
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+        assert s.palette.search.spaces.group == group
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    }
+    assert s.palette.query.value == "Trips"
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && w.edit_space(s.outbox[1],1) == "Trips"
+    let style = w.space_options.get(w.space_id)
+    assert style.icon == 1 && style.color == 1 && style.wallpaper == 1
+}
+
+test "workspace controls work on a parked workspace and the sidebar strip never enters private windows" {
+    let w = restore([])
+    let work = w.create_space("Work")
+    assert w.switch_space(1)
+    let s = space_test_chrome(w)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    assert s.begin_spaces("workspaces",0)
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    ui.dispatch_with(mut scene,mut s,.Pick { event:.RenameSpace { position:1,ticket:s.palette.search.spaces.ticket } },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("palette").child("position").child("panel")
+    let .Some(icon) = scene.rect_of(panel.child("style").child("symbols").index(3)) else { assert false;return }
+    let x = icon.x+5.0
+    let y = icon.y+5.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.search.spaces.style.icon == 2 && s.palette.count() == 1
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && w.edit_space(s.outbox[1],1) == "Work"
+    assert w.space_id == 1 && w.space_options.get(work).icon == 2
+    s.outbox.clear()
+    s.spaces = w.space_summaries()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let key = ui.key("window").child("root").child("sidebar").child("spaces").index(work)
+    let .Some(dot) = scene.rect_of(key) else { assert false;return }
+    scene.input_with(mut s,.Down { x:dot.x+5.0,y:dot.y+5.0 },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:dot.x+5.0,y:dot.y+5.0 },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && w.edit_space(s.outbox[0],1) == "Work" && w.space_id == work
+    s.private_mode = true
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(key).is_none() && s.space_strip_height() == 0.0
+}
+
+test "sidebar swipe waits for lift, skips vertical and mixed drags, rejects cancellation, reversal and stale owners" {
+    let w = restore([])
+    let work = w.create_space("Work")
+    let s = space_test_chrome(w)
+    let origin = s.swipe_origin()
+    let pan = SidebarSwipe {}
+    pan.bind(origin)
+    assert !pan.feed(1,1.0,9.0) && !pan.feed(4,90.0,0.0) && !pan.feed(8,0.0,0.0)
+    assert pan.feed(1,60.0,0.0) && pan.step == 0 && pan.feed(16,0.0,0.0) && pan.step == 0
+    assert pan.feed(1,20.0,0.0) && pan.feed(8,4.0,0.0) && pan.step == 0
+    assert pan.feed(1,85.0,0.0) && pan.feed(4,-82.0,0.0) && pan.feed(8,0.0,0.0) && pan.step == 0
+    assert pan.feed(1,-50.0,0.0) && pan.feed(4,-18.0,0.0) && pan.feed(8,0.0,0.0) && pan.step == 1
+    assert !pan.feed(8,0.0,0.0) && !pan.feed(0,-90.0,0.0) && pan.step == 1
+    assert !w.commit_swipe(origin,2,1)
+    w.space_options.swipes = false
+    assert !w.commit_swipe(origin,1,1)
+    w.space_options.swipes = true
+    assert w.commit_swipe(origin,1,pan.step) && w.space_id != work && !w.commit_swipe(origin,1,pan.step)
+    pan.bind(SwipeOrigin {})
+    assert pan.step == 0 && !pan.feed(1,90.0,0.0)
+    s.editing = true
+    assert s.swipe_origin().space == 0
+    s.editing = false
+    s.look.layout = 1
+    assert s.swipe_origin().space == 0
+    s.look.layout = 0
+    assert s.begin_spaces("workspaces",0) && s.swipe_origin().space == 0
+    s.close_palette()
+    s.sidebar_swipes = false
+    assert s.swipe_origin().space == 0
+}

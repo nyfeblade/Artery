@@ -32,6 +32,7 @@ pub struct NativeWindow {
     pin_art_dirty:bool = false
     active:u64
     quick_tab:u64 = 0
+    swipe_slot:u64 = 0
     look:Look = Look {}
     dirty:bool = true
     running:bool = true
@@ -163,10 +164,12 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     Apple.attach(window,Apple.selector(c"makeFirstResponder:"),editor,1)
     let _ = Apple.focus(window,editor)
     let themes = appearance_names()
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider() }
+    let swipe_slot = if temporary { 0u64 } else { bind_swipes(window) }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,swipe_slot,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider() }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    release_swipes(b.window,b.swipe_slot)
     stop_window_focus(Apple.default_center(Apple.notification_center()),b.window)
     bind_resize(b.window,0)
     for key in [c"arteryQuoteDown",c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
@@ -533,6 +536,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
     let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
+    let swipes = !b.temporary && std.hot.with_box<Window,bool>(b.handle) { w => w.space_options.swipes }
     let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
     let route_host = if !b.temporary && has_page { ad_site_host(visit_host(url)) } else { "" }
@@ -547,6 +551,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.rewind_label = rewind.clone()
         d.state.shelf = shelf
         d.state.space_name = space_name.clone()
+        d.state.sidebar_swipes = swipes
         d.state.route_host = route_host.clone()
         d.state.host_route_space = host_route_space.clone()
         d.state.spaces = spaces.clone()
@@ -571,6 +576,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.home_page = if b.temporary { "" } else { b.home_page.clone() }
         d.state.sleepable_tabs = sleepable
     }
+    b.arm_swipe()
     b.project_reading()
     b.project_quick()
     b.project_ad_site()

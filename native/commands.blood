@@ -523,7 +523,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.covered { b.uncover(old == b.active) }
         if label.is_empty() { b.notify("Workspaces changed · Choose again") }
         else if cmd == "sendToSpace" { b.notify("Moved to $label · ⌥⌘Z to undo") }
-        else if cmd == "nameSpace" { b.notify("Renamed to $label") }
+        else if cmd == "nameSpace" { b.notify("Updated $label") }
         else if b.look.layout != 0 { b.notify("Workspace · $label") }
         return
     }
@@ -1082,6 +1082,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if login_handoff(link) { b.notify("Finish signing in before duplicating"); return }
         tab_change(mut b,"new",0)
         if page_request(link) is .Some(request) { b.navigate(request) }
+    } else if cmd == "toggleSpaceSwipes" && !b.temporary && !b.little_only && b.recovery == 0 {
+        let enabled = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+            w.space_options.swipes = !w.space_options.swipes
+            w.tabs_revision += 1
+            w.space_options.swipes
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.sidebar_swipes = enabled;d.scene.invalidate() }
+        cancel_swipe(b.window)
+        b.dirty = true
     } else if cmd == "backdrop" {
         let choice = std.num.parse_u64(r.value) ?? 6
         if choice < 6 { b.look.backdrop = choice }
@@ -1176,6 +1185,7 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
 
 pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.defer_keys = false
+    b.finish_swipe()
     b.pane_input()
     let back = Apple.selector(c"arteryTripReturn")
     if Apple.attached(b.window,back) is .Some(target) {

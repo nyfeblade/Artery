@@ -1,0 +1,128 @@
+namespace artery
+
+// A zero wallpaper follows the profile. Explicit wallpapers (including
+// Horizon) use 1..6. No renderer resources belong in a saved workspace.
+@derive(Copy, Eq, std.Json)
+pub struct SpaceStyle {
+    icon:u64 = 0
+    color:u64 = 0
+    wallpaper:u64 = 0
+}
+
+@derive(Copy, std.Json)
+pub struct StyledSpace {
+    id:u64
+    style:SpaceStyle
+}
+
+@derive(std.Json)
+pub struct SpaceOptions {
+    styles:Vec<StyledSpace> = []
+    swipes:bool = true
+}
+
+fn SpaceStyle.valid(style:SpaceStyle) -> bool {
+    style.icon < 10 && style.color < 8 && style.wallpaper <= 6
+}
+
+fn SpaceStyle.background(style:SpaceStyle,profile:u64) -> u64 {
+    if style.wallpaper == 0 || style.wallpaper > 6 { profile } else { style.wallpaper-1 }
+}
+
+fn SpaceOptions.get(options:SpaceOptions,id:u64) -> SpaceStyle {
+    for row in options.styles { if row.id == id { return row.style } }
+    SpaceStyle {}
+}
+
+fn SpaceOptions.set(mut options:SpaceOptions,id:u64,style:SpaceStyle) {
+    if !style.valid() || id == 0 { return }
+    for i in 0..options.styles.len() {
+        if options.styles[i].id != id { continue }
+        if style == (SpaceStyle {}) { let _ = options.styles.try_remove(i) }
+        else { options.styles[i].style = style }
+        return
+    }
+    if style != (SpaceStyle {}) && options.styles.len() < 8 { options.styles.push(StyledSpace { id,style }) }
+}
+
+fn Window.restore_styles(mut w:Window,move saved:SpaceOptions) {
+    w.space_options = SpaceOptions { swipes:saved.swipes }
+    if saved.styles.len() > 8 { return }
+    for entry in saved.styles {
+        if entry.id == w.space_id || (for sp in w.parked_spaces {
+            if sp.id == entry.id { break true }
+        } else { false }) { w.space_options.set(entry.id,entry.style) }
+    }
+}
+
+fn Chrome.current_style(s:Chrome) -> SpaceStyle {
+    if s.can_choose_space() {
+        for row in s.spaces { if row.active { return row.style } }
+    }
+    SpaceStyle {}
+}
+
+fn space_symbol(i:u64) -> str {
+    match i {
+        1 => "house", 2 => "briefcase", 3 => "book", 4 => "music.note",
+        5 => "airplane", 6 => "heart", 7 => "gamecontroller", 8 => "terminal",
+        9 => "star", _ => "square.stack"
+    }
+}
+
+fn space_symbol_name(i:u64) -> str {
+    match i {
+        1 => "Home", 2 => "Work", 3 => "Book", 4 => "Music", 5 => "Travel",
+        6 => "Heart", 7 => "Games", 8 => "Code", 9 => "Star", _ => "Stack"
+    }
+}
+
+fn space_color_name(i:u64) -> str {
+    match i {
+        1 => "Blood", 2 => "Orange", 3 => "Gold", 4 => "Green",
+        5 => "Teal", 6 => "Blue", 7 => "Violet", _ => "Graphite"
+    }
+}
+
+fn space_accent(i:u64,t:Look,a:f32) -> ui.Color {
+    if t.dark {
+        return match i {
+            1 => ui.Color.srgb(255,85,106,a), 2 => ui.Color.srgb(255,151,70,a),
+            3 => ui.Color.srgb(255,208,71,a), 4 => ui.Color.srgb(86,213,137,a),
+            5 => ui.Color.srgb(77,211,214,a), 6 => ui.Color.srgb(114,174,255,a),
+            7 => ui.Color.srgb(192,148,255,a), _ => t.tone(a)
+        }
+    }
+    match i {
+        1 => blood_red(a), 2 => ui.Color.srgb(188,76,10,a),
+        3 => ui.Color.srgb(159,106,0,a), 4 => ui.Color.srgb(18,126,74,a),
+        5 => ui.Color.srgb(5,122,131,a), 6 => ui.Color.srgb(24,101,211,a),
+        7 => ui.Color.srgb(119,61,190,a), _ => t.tone(a)
+    }
+}
+
+fn SpacePicker.original(info:SpacePicker) -> SpaceStyle {
+    for row in info.rows { if row.id == info.rename { return row.style } }
+    SpaceStyle {}
+}
+
+fn Search.space_editor(q:Search) -> bool { q.scope >= 55 && q.scope <= 57 }
+
+fn Search.space_style(mut q:Search,part:u64,choice:u64,ticket:u64) {
+    if !q.space_editor() || q.spaces.ticket != ticket { return }
+    let style = q.spaces.style
+    if part == 1 && choice < 10 { style.icon = choice }
+    else if part == 2 && choice < 8 { style.color = choice }
+    else if part == 3 && choice <= 6 { style.wallpaper = choice }
+    else { return }
+    q.spaces.group = part
+    q.spaces.style = style
+}
+
+fn Search.cycle_style(mut q:Search,next:bool) {
+    let group = q.spaces.group
+    let style = q.spaces.style
+    let n = if group == 1 { 10u64 } else if group == 2 { 8u64 } else { 7u64 }
+    let index = if group == 1 { style.icon } else if group == 2 { style.color } else { style.wallpaper }
+    q.space_style(group,(index+if next { 1u64 } else { n-1 })%n,q.spaces.ticket)
+}
