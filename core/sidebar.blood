@@ -1,9 +1,11 @@
 namespace artery
 
-// Order is the order chosen by the user. Only the three named slots are
-// persisted, never page details or command strings from a saved session.
+// Keep dimensions and shortcut IDs in profile settings. No tab data or
+// executable command strings. Width always refers to the expanded sidebar.
 @derive(Copy, Eq, std.Json)
 pub struct SidebarOptions {
+    width:u64 = 238
+    icons:bool = false
     compact:bool = false
     switcher:bool = false
     first:u64 = 1
@@ -16,12 +18,19 @@ fn SidebarOptions.contains(p:SidebarOptions,key:u64) -> bool {
 }
 
 fn SidebarOptions.validated(p:SidebarOptions) -> SidebarOptions {
+    let result = p
+    if p.width < 220 || p.width > 380 {
+        result.width = page_left(0)
+        result.icons = false
+    }
     if p.first > 6 || p.second > 6 || p.third > 6 ||
         (p.second != 0 && (p.first == 0 || p.second == p.first)) ||
         (p.third != 0 && (p.second == 0 || p.third == p.first || p.third == p.second)) {
-        return SidebarOptions { compact:p.compact,switcher:p.switcher }
+        result.first = 1
+        result.second = 2
+        result.third = 0
     }
-    p
+    result
 }
 
 fn sidebar_setting(key:u64) -> str {
@@ -32,12 +41,13 @@ fn sidebar_setting(key:u64) -> str {
 }
 
 fn sidebar_preference(cmd:str) -> bool {
-    if cmd == "sidebarDensity" || cmd == "sidebarSwitcher" { return true }
+    if cmd == "sidebarDensity" || cmd == "sidebarSwitcher" || cmd == "sidebarIcons" { return true }
     for i in 1..7 { if cmd == sidebar_setting(i) { return true } }
     false
 }
 
 fn SidebarOptions.change(mut p:SidebarOptions,cmd:str) -> bool {
+    if cmd == "sidebarIcons" { p.icons = !p.icons;return true }
     if cmd == "sidebarSwitcher" { p.switcher = !p.switcher;return true }
     if cmd == "sidebarDensity" { p.compact = !p.compact;return true }
     for i in 1..7 {
@@ -75,6 +85,8 @@ fn Chrome.sidebar_rows(s:Chrome) -> Vec<Choice> {
         hint:if p.compact { "On" } else { "Off" } }]
     rows.push(Choice { title:"Workspace icons above profile",command:"sidebarSwitcher",symbol:"square.stack",
         hint:if p.switcher { "On" } else { "Off" } })
+    rows.push(Choice { title:"Icons only",command:"sidebarIcons",symbol:"sidebar.left",
+        hint:if p.icons { "On" } else { "Off" } })
     for i in 1..7 {
         let item = sidebar_tool(i)
         item.command = sidebar_setting(i)
@@ -89,7 +101,7 @@ fn Chrome.tab_step(s:Chrome) -> f32 {
     if s.look.layout != 0 { 37.0 } else if s.sidebar.compact { 30.0 } else { 43.0 }
 }
 
-fn Chrome.tabs_top(s:Chrome) -> f32 { 94.0+pin_grid_height(s.session.tile_count()) }
+fn Chrome.tabs_top(s:Chrome) -> f32 { 94.0+s.pin_area() }
 fn Chrome.tabs_bottom(s:Chrome,h:f32) -> f32 { h-59.0-s.space_strip_height() }
 
 fn Chrome.sidebar_accent(s:Chrome) -> ui.Color {
@@ -99,12 +111,13 @@ fn Chrome.sidebar_accent(s:Chrome) -> ui.Color {
 
 fn sidebar_actions(mut v:ui.View<Intent>,s:Chrome) {
     let t = s.look
+    if s.rail() { rail_actions(mut v,s);return }
     let label = v.style(ui.Style { color:.Some(t.tone(0.86)),font:ui.Font.sized(13.0,1) })
     let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.12)) })
     let p = s.sidebar
     let edit = s.can_edit_sidebar()
     v.row("actions",ui.Box { h:.Fixed(40.0),gap:2.0,align:.Center }) { mut v =>
-        v.row("add",ui.Box { w:.Fill,h:.Fixed(34.0),pad:ui.Insets.xy(15.0,0.0),gap:10.0,align:.Center,style }) { mut v =>
+        v.row("add",ui.Box { w:.Fill,h:.Fixed(34.0),pad:ui.Insets.xy(if p.third != 0 && s.content_left(v.width()) < 238.0 { 8.0 } else { 15.0 },0.0),gap:9.0,align:.Center,style }) { mut v =>
             v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.tone(0.76)))
             v.text_box("label","New tab",.Fill,.Hug,label)
             if !edit || p.first == 0 {
@@ -145,7 +158,7 @@ fn sidebar_edges(mut v:ui.View<Intent>,s:Chrome) {
     let base = if s.look.dark { ui.Color.srgb(5,4,5,1.0) } else { s.look.paper() }
     let clear = base.with_alpha(0.0)
     let area = v.style(ui.Style { overlay:true,blocks_input:false })
-    v.col("scrollEdges",ui.Box { w:.Fixed(page_left(0).to_f32()),h:.Fill,pad:ui.Insets { top,bottom:v.height()-bottom },style:area }) { mut v =>
+    v.col("scrollEdges",ui.Box { w:.Fixed(s.content_left(v.width())),h:.Fill,pad:ui.Insets { top,bottom:v.height()-bottom },style:area }) { mut v =>
         if s.tab_scroll >= 1.0 {
             let up = v.style(ui.Style { gradient:.Some(ui.Gradient { from:base,to:clear,vertical:true }) })
             v.rect("top",ui.Box { w:.Fill,h:.Fixed(14.0),style:up })

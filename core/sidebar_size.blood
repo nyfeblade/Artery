@@ -1,0 +1,69 @@
+namespace artery
+
+// The profile stores the preferred width. A small window borrows space from
+// the sidebar first and gives it back when the user grows the window again.
+fn sidebar_limit(viewport:f32) -> u64 {
+    std.num.min(380.0,std.num.max(220.0,viewport-482.0)).to_u64()
+}
+
+fn SidebarOptions.span(p:SidebarOptions,viewport:f32) -> u64 {
+    if p.icons { 88 } else { std.num.max(220u64,std.num.min(p.width,sidebar_limit(viewport))) }
+}
+
+fn Chrome.content_left(s:Chrome,viewport:f32) -> f32 {
+    if s.look.layout == 0 { s.sidebar.span(viewport).to_f32() } else { 0.0 }
+}
+
+fn Chrome.rail(s:Chrome) -> bool { s.look.layout == 0 && s.sidebar.icons }
+
+fn Chrome.side_pad(s:Chrome) -> f32 { if s.rail() { 9.0 } else { 12.0 } }
+fn Chrome.pin_columns(s:Chrome) -> u64 { if s.rail() { 2 } else { 3 } }
+fn Chrome.pin_gap(s:Chrome) -> f32 { if s.rail() { 6.0 } else { 8.0 } }
+fn Chrome.pin_height(s:Chrome) -> f32 { if s.rail() { 32.0 } else { 42.0 } }
+fn Chrome.pin_width(s:Chrome,viewport:f32) -> f32 {
+    let n = s.pin_columns().to_f32()
+    (s.content_left(viewport)-2.0*s.side_pad()-(n-1.0)*s.pin_gap())/n
+}
+
+fn Chrome.pin_area(s:Chrome) -> f32 {
+    let n = s.session.tile_count()
+    if n == 0 { return 0.0 }
+    let cols = s.pin_columns()
+    let rows = ((n+cols-1)/cols).to_f32()
+    9.0+rows*s.pin_height()+(rows-1.0)*s.pin_gap()
+}
+
+// A drag only previews its result. Snapping in and out uses two different
+// thresholds, so the rail doesn't flicker when the pointer rests on the edge.
+@derive(Copy)
+pub struct SidebarDrag {
+    grab:u64 = 0
+    original:SidebarOptions = SidebarOptions {}
+}
+
+fn SidebarOptions.adjust(mut p:SidebarOptions,cmd:str) -> bool {
+    if cmd == "resetSidebarWidth" { p.width = page_left(0);p.icons = false }
+    else if cmd == "toggleSidebarIcons" { p.icons = !p.icons }
+    else if cmd == "expandSidebar" { p.icons = false }
+    else if cmd == "collapseSidebar" { p.icons = true }
+    else if cmd == "widenSidebar" {
+        if p.icons { p.icons = false } else { p.width = std.num.min(380u64,p.width+24) }
+    } else if cmd == "narrowSidebar" {
+        if p.width == 220 { p.icons = true }
+        else if !p.icons { p.width = std.num.max(220u64,p.width-24) }
+    } else { return false }
+    true
+}
+
+fn SidebarDrag.start(mut drag:SidebarDrag,p:SidebarOptions,offset:u64) {
+    drag.original = p
+    drag.grab = 6-std.num.min(5u64,offset)
+}
+
+fn SidebarDrag.preview(drag:SidebarDrag,mut p:SidebarOptions,x:u64,viewport:f32) {
+    if drag.grab == 0 { return }
+    let target = x+drag.grab
+    p.icons = target < (if p.icons { 174u64 } else { 148u64 })
+    p.width = if p.icons || target == drag.original.span(viewport) { drag.original.width }
+        else { std.num.min(sidebar_limit(viewport),std.num.max(220u64,target)) }
+}

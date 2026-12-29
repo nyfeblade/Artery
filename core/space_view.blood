@@ -10,9 +10,10 @@ fn workspace_button(mut v:ui.View<Intent>,s:Chrome) {
     let tint:Option<ui.Color> = if s.over_space { .Some(blood_red(0.15)) } else if open || drag { .Some(t.tone(0.052)) } else { .None }
     let style = v.style(ui.Style { bg:tint,radius:8.0,hover_bg:.Some(t.tone(0.07)),clip_children:true })
     let name = s.space_name
+    let limit = s.content_left(v.width())-98.0
     v.row("lights",ui.Box { h:.Fixed(29.0),align:.Center }) { mut v =>
         v.spacer("controls",.Fill,.Fill)
-        v.row("workspace",ui.Box { w:.Fixed(if drag { 140.0 } else { std.num.min(140.0,63.0+v.measure_text(name,ui.Font.sized(12.5,1))) }),h:.Fill,pad:ui.Insets.xy(7.0,0.0),gap:6.0,align:.Center,style }) { mut v =>
+        v.row("workspace",ui.Box { w:.Fixed(if drag { limit } else { std.num.min(limit,63.0+v.measure_text(name,ui.Font.sized(12.5,1))) }),h:.Fill,pad:ui.Insets.xy(7.0,0.0),gap:6.0,align:.Center,style }) { mut v =>
             v.system_symbol("stack",if drag { "arrow.right.square" } else { space_symbol(theme.icon) },16.0,12.0,1,
                 .Color(if open || s.over_space { blood_red(1.0) } else { space_accent(theme.color,t,0.92) }))
             v.text_box("label",if drag { "Move to…" } else { name.clone() },.Fill,.Fixed(17.0),text)
@@ -148,7 +149,7 @@ fn draw_spaces(mut v:ui.View<Intent>,p:Palette,t:Look,art:Art) {
 // Reserve this row only for windows with more than one workspace.
 // Keep it outside the scrolling list and out of its drag hit targets.
 fn Chrome.space_strip_height(s:Chrome) -> f32 {
-    if s.look.layout == 0 && s.sidebar.switcher && s.can_choose_space() && s.spaces.len() > 1 { 35.0 } else { 0.0 }
+    if s.look.layout == 0 && !s.rail() && s.sidebar.switcher && s.can_choose_space() && s.spaces.len() > 1 { 35.0 } else { 0.0 }
 }
 
 fn space_strip(mut v:ui.View<Intent>,s:Chrome) {
@@ -162,7 +163,7 @@ fn space_strip(mut v:ui.View<Intent>,s:Chrome) {
             let fg = space_accent(tone,t,if active || tone != 0 { 1.0 } else { 0.55 })
             let style = v.style(ui.Style { radius:8.0,bg:if active { .Some(space_accent(tone,t,0.11)) } else { .None },
                 hover_bg:.Some(space_accent(tone,t,0.14)),border:if active && t.contrast { .Some(t.ink()) } else { .None },border_w:if active && t.contrast { 1.0 } else { 0.0 } })
-            v.row_ix(sp.id,ui.Box { w:.Fixed(25.0),h:.Fixed(25.0),align:.Center,justify:.Center,style }) { mut v =>
+            v.row_ix(sp.id,ui.Box { w:.Fixed(if s.spaces.len() == 8 && s.content_left(v.width()) < 231.0 { 23.0 } else { 25.0 }),h:.Fixed(25.0),align:.Center,justify:.Center,style }) { mut v =>
                 if icon == 0 {
                     let dot = v.style(ui.Style { radius:3.0,bg:.Some(fg) })
                     v.rect("mark",ui.Box { w:.Fixed(if active { 12.0 } else { 5.0 }),h:.Fixed(5.0),style:dot })

@@ -979,8 +979,19 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     search.command(Choice { title:if s.look.layout == 2 { "Leave Compact Mode" } else { "Enter Compact Mode" },command:"compact",symbol:"rectangle.compress.vertical",hint:"⌃⌘S" },"minimal focus hide sidebar")
     if s.can_edit_sidebar() {
+        if s.look.layout == 0 {
+            search.command(Choice { title:if s.rail() { "Expand Sidebar" } else { "Collapse Sidebar" },
+                command:if s.rail() { "expandSidebar" } else { "collapseSidebar" },symbol:"sidebar.left",hint:binding_hint(s.bindings,"toggleSidebarIcons","") },"sidebar icons only show tab titles")
+            if !s.rail() {
+                if s.sidebar.width < 380 { search.command(Choice { title:"Widen Sidebar",command:"widenSidebar",symbol:"arrow.right" },"resize sidebar larger") }
+                if s.sidebar.width > 220 { search.command(Choice { title:"Narrow Sidebar",command:"narrowSidebar",symbol:"arrow.left" },"resize sidebar smaller") }
+            }
+            if s.rail() || s.sidebar.width != page_left(0) {
+                search.command(Choice { title:"Reset Sidebar Width",command:"resetSidebarWidth",symbol:"arrow.counterclockwise" },"sidebar default size")
+            }
+        }
         search.command(Choice { title:"Customize Sidebar…",command:"customizeSidebar",symbol:"sidebar.left",
-            detail:"Tab spacing and shortcuts" },"customize sidebar settings compact tabs density tools bookmarks")
+            detail:"Icons, tab spacing and shortcuts" },"customize sidebar settings compact tabs density tools bookmarks")
     }
     if s.look.layout != 0 { search.command(Choice { title:"Use Sidebar",command:"layout",url:"0",symbol:"sidebar.left" },"vertical tabs") }
     if s.look.layout != 1 { search.command(Choice { title:"Use Top Tabs",command:"layout",url:"1",symbol:"rectangle.topthird.inset.filled" },"horizontal tabs") }

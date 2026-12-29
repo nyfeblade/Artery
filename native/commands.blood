@@ -897,6 +897,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.begin_export(if cmd == "exportPDF" { .PDF } else { .WebArchive },false)
     } else if cmd == "resetPreferences" {
         if b.apply_settings(default_settings()) {
+            if !b.temporary && !b.little_only && b.recovery == 0 { b.set_side(SidebarOptions {},true) }
             b.notify("Preferences reset to defaults")
         }
     } else if cmd == "retryAds" || cmd == "disableAds" {
@@ -1092,12 +1093,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     } else if sidebar_preference(cmd) {
         if b.temporary || b.little_only || b.recovery != 0 || !preference ||
             !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_sidebar() && d.state.palette.section == 6 }) { return }
-        let options = std.hot.with_box_mut<Window,SidebarOptions>(b.handle) { mut w =>
-            if w.space_options.sidebar.change(cmd) { w.tabs_revision += 1 }
-            w.space_options.sidebar
-        }
-        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.set_sidebar(options) }
-        b.dirty = true
+        let p = b.side.settings
+        if p.change(cmd) { b.set_side(p,true) }
+    } else if cmd == "toggleSidebarIcons" || cmd == "collapseSidebar" || cmd == "expandSidebar" || cmd == "widenSidebar" ||
+        cmd == "narrowSidebar" || cmd == "resetSidebarWidth" {
+        if !b.side_enabled() || b.side.drag.grab != 0 { return }
+        let p = b.side.settings
+        if p.adjust(cmd) { b.set_side(p,true) }
     } else if cmd == "toggleSpaceSwipes" && !b.temporary && !b.little_only && b.recovery == 0 {
         let enabled = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
             w.space_options.swipes = !w.space_options.swipes
@@ -1201,6 +1203,7 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
 
 pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
     b.defer_keys = false
+    b.sidebar_input()
     b.finish_swipe()
     b.pane_input()
     let back = Apple.selector(c"arteryTripReturn")

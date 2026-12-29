@@ -336,6 +336,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "bringBack" => "Bring back selected text and source", "dismissQuote" => "Dismiss quote",
             "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
+            "expandSidebar" => "Expand sidebar",
             "profiles" => "Switch profile", "workspaces" => "Workspaces", "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
             "autofillExtension" => "Autofill login with extension",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
@@ -376,8 +377,6 @@ pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
 pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
     let selected = tab.id == s.session.active
     let inserting = s.drop_edge.id == tab.id
-    let companion = s.split.other(s.session.active)
-    let icon = s.tab_image(tab.id)
     let waiting = s.waiting_tab(tab)
     let kept = s.live_tab(tab.id).kept
     let side = t.layout == 0
@@ -394,13 +393,31 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
         radius: 10.0
         clip_children: true
     })
+    let id = tab.id
+    if s.rail() {
+        let status = if kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else if waiting { "clock" } else { "" }
+        rail_tab(mut v,s,tab,row,status)
+    } else { labeled_tab(mut v,s,tab,t,width,row,kept,waiting) }
+    v.on_click(.Action { name: "select", id })
+    if s.tab_folders { v.on_right_click(.Action { name:"tabMenu",id }) }
+    if s.tab_folders || (t.layout == 0 && !tab.pinned) { tab_drag(mut v,id) }
+    let name = tab.row_title()
+    v.describe_click_label(if waiting { "$name, loads when selected" } else if kept { "$name, kept live" } else { name })
+}
+
+priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing,row:ui.StyleId,kept:bool,waiting:bool) {
+    let selected = tab.id == s.session.active
+    let inserting = s.drop_edge.id == tab.id
+    let side = t.layout == 0
+    let mark = side && selected && !inserting
+    let companion = s.split.other(s.session.active)
+    let icon = s.tab_image(tab.id)
     let text = v.style(ui.Style {
         color: .Some(if selected || t.layout != 0 { t.ink() } else { t.tone(0.82) })
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
     let indent = if side && s.tab_folders && !tab.tab_folder.is_empty() { 27.0f32 } else if side { 11.0 } else { 8.0 }
-    let mark = side && selected && !inserting
     v.row_ix(id,ui.Box { w:width,h:.Fixed(s.tab_step()-2.0),gap:if side { 10.0 } else { 8.0 },align:.Center,pad:ui.Insets { left:if mark { 2.0 } else if side { indent+4.0 } else { indent },right:8.0 },style:row }) { mut v =>
         if mark {
             let accent = v.style(ui.Style { bg:.Some(s.sidebar_accent()),radius:1.5 })
@@ -437,11 +454,6 @@ pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {
             }
         } else if selected && t.layout != 0 { icon_button(mut v,t,"close","xmark",true,id) }
     }
-    v.on_click(.Action { name: "select", id })
-    if s.tab_folders { v.on_right_click(.Action { name:"tabMenu",id }) }
-    if s.tab_folders || (t.layout == 0 && !tab.pinned) { tab_drag(mut v,id) }
-    let name = tab.row_title()
-    v.describe_click_label(if waiting { "$name, loads when selected" } else if kept { "$name, kept live" } else { name })
 }
 
 pub fn navigation_tools(mut v: ui.View<Intent>, s: Chrome) {
@@ -529,11 +541,12 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
     let panel = v.style(ui.Style { bg:.Some(if t.dark { ui.Color.srgb(5,4,5,1.0) } else { t.paper() }) })
-    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets { left:12.0,right:12.0,top:7.0,bottom:20.0 },style:panel }) { mut v =>
-        if s.can_choose_space() { workspace_button(mut v,s) }
+    let inset = s.side_pad()
+    v.col("sidebar",ui.Box { w:.Fixed(s.content_left(v.width())), h: .Fill, gap: 9.0, pad: ui.Insets { left:inset,right:inset,top:7.0,bottom:20.0 },style:panel }) { mut v =>
+        if s.can_choose_space() && !s.rail() { workspace_button(mut v,s) }
         else { v.spacer("lights",.Fill,.Fixed(29.0)) }
         pins(mut v,s)
-        if s.drag_tab != 0 && !s.drag_pin { pin_target(mut v,s) }
+        if !s.rail() && s.drag_tab != 0 && !s.drag_pin { pin_target(mut v,s) }
         else { sidebar_actions(mut v,s) }
         v.scroll("tabs",ui.Box { h: .Fill, gap: 2.0 }) { mut v =>
             if s.session.tabs.len() > 1 || s.page || s.recovery != 0 || !s.tab_rows.is_empty() {
@@ -545,10 +558,13 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         }
         if s.space_strip_height() > 0.0 { space_strip(mut v,s) }
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
-            if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
+            if s.rail() {
+                icon_button(mut v,t,"expandSidebar","sidebar.left",true,0)
+                v.spacer("space",.Fill,.Fixed(1.0))
+            } else if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
             else if s.has_profiles() { profile_button(mut v,s) }
             else { v.spacer("space",.Fill,.Fixed(1.0)) }
-            if s.page { icon_button(mut v,t,"commands","command",true,0) }
+            if !s.rail() && s.page { icon_button(mut v,t,"commands","command",true,0) }
             icon_button(mut v,t,"options","ellipsis",true,0)
         }
     }

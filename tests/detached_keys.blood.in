@@ -1484,6 +1484,7 @@ priv fn check_quote_keys(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass,menu:Co
         defer Apple.release(divider)
         let source = "$base/passage/key-source?token=fixture#chapter"
         open_quote_trip(mut b,app,loop_ref,base,source,scenario == "private")
+        if scenario == "regular" { check_sidebar_edge(mut b) }
         if scenario == "regular" || scenario == "private" {
             check_trip_handoffs(mut b,app,loop_ref)
         }
@@ -1916,7 +1917,8 @@ priv fn check_file_tray() needs { Apple,Archive,LoadCheck,InputCheck,ImeCheck,ui
 priv fn check_sidebar_options(cls:ObjcClass) needs { Apple,Archive,InputCheck,ImeCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let b = keyboard_model(cls,100)
     b.act(Request { name:"customizeSidebar" })
-    assert !b.covered
+    b.act(Request { name:"collapseSidebar" })
+    assert !b.covered && !b.side.settings.icons
     b.temporary = false
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
     render_desktop(b.slot)
@@ -1953,4 +1955,80 @@ priv fn check_sidebar_options(cls:ObjcClass) needs { Apple,Archive,InputCheck,Im
     }
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS sidebar settings retained tab 100 in view and delayed hover details cancelled on blur")
+}
+
+// Reuse the two live WebKit documents from the Side Trip fixture. Only
+// detached NSViews are mounted. No event is sent to a user's window.
+priv fn check_sidebar_edge(mut b:NativeWindow) needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let home = b.pages[0].view
+    let trip = b.pages[1].view
+    let share = b.split.share
+    b.side = make_sidebar_edge(SidebarOptions {})
+    b.sync_sidebar_edge()
+    let .Some(edge) = b.side.view else { assert false;return }
+    assert Apple.event_window(edge).is_none() && Apple.frame(edge).x == 232.0
+    let revision = std.hot.with_box<Window,u64>(b.handle) { w => w.tabs_revision }
+    project_external_tab(b,b.pages[1].address)
+    enqueue(edge.raw,13)
+    for width in [252u64,292u64,310u64] {
+        enqueue(edge.raw,100+width-3)
+        b.sidebar_input()
+        b.arrange()
+        b.sync_sidebar_edge()
+        assert b.bounds.x == width.to_f64() && Apple.frame(edge).x+6.0 == b.bounds.x
+        let left = Apple.frame(home)
+        let right = Apple.frame(trip)
+        assert left.x == b.bounds.x && left.x+left.w+6.0 == right.x && right.x+right.w == 1024.0
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+            let pair = page_root(0).child("pair")
+            let .Some(a) = d.scene.rect_of(pair.index(b.split.left)) else { assert false;return }
+            let .Some(c) = d.scene.rect_of(pair.index(b.split.right)) else { assert false;return }
+            assert a.x == left.x.to_f32() && a.w == left.w.to_f32() && c.x == right.x.to_f32() && c.w == right.w.to_f32()
+        }
+        assert std.hot.with_box<Window,bool>(b.handle) { w => w.tabs_revision == revision && w.space_options.sidebar.width == 238 }
+    }
+    enqueue(edge.raw,4)
+    b.sidebar_input()
+    assert std.hot.with_box<Window,bool>(b.handle) { w => w.tabs_revision == revision+1 && w.space_options.sidebar.width == 310 }
+    std.hot.with_box<Desktop,()>(b.slot) { d =>
+        size_mounted(b.root,d.state,720.0,480.0)
+        assert Apple.frame(home).x == 238.0 && Apple.frame(edge).x == 232.0 && Apple.frame(trip).x+Apple.frame(trip).w == 720.0
+        size_mounted(b.root,d.state,1024.0,640.0)
+        assert Apple.frame(home).x == 310.0 && Apple.frame(edge).x == 304.0
+    }
+    std.sys.Stdio.eprintln("PASS sidebar drag aligned two live WebKit panes with both Blood headers and saved one revision on release")
+    enqueue(edge.raw,13)
+    enqueue(edge.raw,222)
+    b.sidebar_input()
+    assert b.frame().x == 88.0
+    set_associated_number(b.window,Apple.selector(c"isKeyWindow"),0)
+    enqueue(edge.raw,4)
+    b.sidebar_input()
+    set_associated_number(b.window,Apple.selector(c"isKeyWindow"),1)
+    assert b.frame().x == 310.0 && b.side.drag.grab == 0
+    b.act(Request { name:"toggleSidebarIcons" })
+    assert b.frame().x == 88.0 && b.side.settings.width == 310
+    b.act(Request { name:"expandSidebar" })
+    assert b.frame().x == 310.0
+    assert Apple.increment(edge)
+    b.sidebar_input()
+    assert b.frame().x == 334.0 && Apple.decrement(edge)
+    b.sidebar_input()
+    assert b.frame().x == 310.0
+    b.covered = true
+    b.sync_sidebar_edge()
+    enqueue(edge.raw,1)
+    b.sidebar_input()
+    assert Apple.parent(edge).is_none() && b.frame().x == 310.0
+    b.covered = false
+    b.sync_sidebar_edge()
+    enqueue(edge.raw,1)
+    b.sidebar_input()
+    b.arrange()
+    assert b.frame().x == 238.0 && b.split.share == share && b.active == 2
+    assert b.pages.len() == 2 && b.pages[0].view.raw == home.raw && b.pages[1].view.raw == trip.raw
+    b.side.dispose()
+    b.side = SidebarEdge {}
+    std.sys.Stdio.eprintln("PASS sidebar restored width after focus loss, ignored a covered reset, and accepted icon toggle, AX steps and reset")
 }

@@ -1,0 +1,117 @@
+namespace artery
+
+// Reuse the page splitter’s cursor, AX actions and input queue. The six
+// transparent points are inside the sidebar, never above a page or a tab.
+pub struct SidebarEdge {
+    view:Option<Cocoa> = .None
+    settings:SidebarOptions = SidebarOptions {}
+    drag:SidebarDrag = SidebarDrag {}
+    mounted:bool = false
+}
+
+fn make_sidebar_edge(options:SidebarOptions) -> SidebarEdge needs { Apple } {
+    let view = listener(Apple.class_named(c"ArteryPageDivider"))
+    let role = apple_string("AXSplitter")
+    let label = apple_string("Sidebar width")
+    let tip = apple_string("Drag to resize or collapse. Double-click to reset.")
+    Apple.accessible(view,true)
+    Apple.role(view,role)
+    Apple.label(view,label)
+    Apple.orientation(view,1)
+    Apple.low(view,Apple.number(Apple.number_class(),88))
+    Apple.tip(view,tip)
+    Apple.release(role)
+    Apple.release(label)
+    Apple.release(tip)
+    set_associated_number(view,Apple.selector(c"arterySideGrip"),1)
+    SidebarEdge { view:.Some(view),settings:options }
+}
+
+fn SidebarEdge.dispose(edge:SidebarEdge) needs { Apple } {
+    if edge.view is .Some(view) {
+        Apple.remove(view)
+        Apple.release(view)
+    }
+}
+
+fn place_sidebar_edge(view:Cocoa,width:f64,height:f64,viewport:f32) needs { Apple } {
+    Apple.set_frame(view,Rect { x:width-6.0,y:0.0,w:6.0,h:height })
+    Apple.high(view,Apple.number(Apple.number_class(),sidebar_limit(viewport)))
+    Apple.reading(view,Apple.number(Apple.number_class(),width.to_u64()))
+}
+
+fn NativeWindow.side_enabled(b:NativeWindow) -> bool {
+    b.look.layout == 0 && !b.temporary && !b.little_only && b.recovery == 0 &&
+        !b.covered && b.prompt.ticket == 0 && !b.files.closing
+}
+
+fn NativeWindow.sync_sidebar_edge(mut b:NativeWindow) needs { Apple } {
+    let .Some(view) = b.side.view else { return }
+    let show = b.side_enabled()
+    if show != b.side.mounted {
+        if show { Apple.add(b.root,view) } else { Apple.remove(view) }
+        b.side.mounted = show
+    }
+    if !show { return }
+    let bounds = Apple.bounds(b.root)
+    let width = b.side.settings.span(bounds.w.to_f32())
+    let prior = Apple.frame(view)
+    if prior.x+6.0 != width.to_f64() || prior.h != bounds.h || prior.w == 0.0 {
+        place_sidebar_edge(view,width.to_f64(),bounds.h,bounds.w.to_f32())
+    }
+}
+
+// A preference is committed once per completed gesture. The transient
+// projection keeps pointer motion out of session saves and the tab index.
+fn NativeWindow.set_side(mut b:NativeWindow,p:SidebarOptions,commit:bool) {
+    if commit {
+        std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+            if p != w.space_options.sidebar {
+                w.space_options.sidebar = p
+                w.tabs_revision += 1
+            }
+        }
+    }
+    b.side.settings = p
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.set_sidebar(p) }
+    b.dirty = true
+}
+
+fn NativeWindow.sidebar_input(mut b:NativeWindow) needs { Apple } {
+    let .Some(view) = b.side.view else { return }
+    let event = next_event(view)
+    if event == 0 && b.side.drag.grab == 0 { return }
+    if !b.side.mounted || !b.side_enabled() || !Apple.key(b.window) || Apple.sheet(b.window).is_some() {
+        while event != 0 { event = next_event(view) }
+        if b.side.drag.grab != 0 {
+            let original = b.side.drag.original
+            b.side.drag = SidebarDrag {}
+            b.set_side(original,false)
+        }
+        return
+    }
+    let width = Apple.bounds(b.root).w.to_f32()
+    let p = b.side.settings
+    while event != 0 {
+        if event >= 100 {
+            b.side.drag.preview(mut p,event-100,width)
+        } else if event >= 10 && event <= 16 {
+            b.side.drag.start(p,event-10)
+        } else if event == 4 && b.side.drag.grab != 0 {
+            b.side.drag = SidebarDrag {}
+            b.set_side(p,true)
+        } else if event >= 1 && event <= 3 {
+            b.side.drag = SidebarDrag {}
+            let _ = p.adjust(if event == 1 { "resetSidebarWidth" } else if event == 2 { "widenSidebar" } else { "narrowSidebar" })
+            b.set_side(p,true)
+        }
+        event = next_event(view)
+    }
+    if p != b.side.settings { b.set_side(p,false) }
+}
+
+// AppKit asks these questions in an input callback, outside any scene borrow.
+fn sidebar_boundary(window:Cocoa) -> f64 needs { Apple } {
+    let width = associated_number(window,Apple.selector(c"arterySidebarWidth"))
+    if width == 0 { page_left(0).to_f64() } else { width.to_f64() }
+}

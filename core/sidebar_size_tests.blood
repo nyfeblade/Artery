@@ -1,0 +1,107 @@
+namespace artery
+
+test "sidebar width snaps deliberately and preserves the preference through a narrow window" {
+    let p = SidebarOptions { width:316,first:6,second:0 }
+    let drag = SidebarDrag {}
+    assert p.span(720.0) == 238 && p.span(748.0) == 266 && p.span(1160.0) == 316
+    drag.start(p,2)
+    drag.preview(mut p,234,720.0)
+    assert p.width == 316 && !p.icons
+    drag.preview(mut p,144,940.0)
+    assert p.width == 220 && !p.icons
+    drag.preview(mut p,143,940.0)
+    assert p.width == 316 && p.icons && p.span(940.0) == 88
+    drag.preview(mut p,169,940.0)
+    assert p.icons
+    drag.preview(mut p,170,940.0)
+    assert !p.icons && p.width == 220
+    drag.preview(mut p,4000,940.0)
+    assert !p.icons && p.width == 380
+    drag.preview(mut p,305,940.0)
+    assert p.adjust("collapseSidebar") && p.icons && p.width == 309
+    assert p.adjust("expandSidebar") && !p.icons && p.width == 309
+    assert p.adjust("widenSidebar") && p.width == 333
+    assert p.adjust("narrowSidebar") && p.width == 309
+    assert p.adjust("resetSidebarWidth") && p.width == 238 && p.first == 6
+    let legacy = std.json.decode_bytes<SidebarOptions>(std.bytes.of_str("{\"compact\":true,\"first\":3,\"second\":0}")) catch {
+        std.json.Bad { .. } => { assert false;return }
+    }
+    assert legacy.width == 238 && !legacy.icons && legacy.compact && legacy.first == 3
+    for bad in [0u64,88u64,219u64,381u64,std.u64.MAX] {
+        let fixed = (SidebarOptions { width:bad,icons:true,compact:true,first:5 }).validated()
+        assert fixed.width == 238 && !fixed.icons && fixed.first == 5 && fixed.compact
+    }
+}
+
+test "six pins and a hundred tabs share drag geometry with the page in each sidebar size" {
+    let s = Chrome { page:true,tab_folders:true,sidebar_height:640.0 }
+    for i in 1..101 {
+        let id = s.session.open(false)
+        assert s.session.update(id,"https://docs.test/$i","Page $i")
+        if i <= 6 { s.session.pin(id) }
+    }
+    s.session.tabs[7].tab_folder = "Routes"
+    s.rebuild_tab_rows()
+    let scene = ui.Scene.open<Intent>(512,960.0,640.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let root = ui.key("window").child("root")
+    for width in [88u64,220u64,238u64,302u64,380u64] {
+        s.sidebar = SidebarOptions { icons:width == 88,width:if width == 88 { 288 } else { width },third:3 }
+        s.revision += 1
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(tabs) = scene.rect_of(tab_scroll_id()) else { assert false;return }
+        let .Some(content) = scene.rect_of(page_root(0)) else { assert false;return }
+        assert content.x == width.to_f32() && content.w+content.x == 960.0 && tabs.y == s.tabs_top()
+        let .Some(sixth) = scene.rect_of(s.tab_key(5)) else { assert false;return }
+        let .Some(one) = scene.rect_of(s.tab_key(0)) else { assert false;return }
+        assert sixth.x+sixth.w <= content.x && sixth.y+sixth.h+58.0 == tabs.y
+        let x = one.x+10.0
+        let y = one.y+12.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x:sixth.x+sixth.w-4.0,y:sixth.y+10.0 },draw_chrome,on_intent)
+        assert s.drag_tab == 1 && s.drop_edge.id == 6 && s.drop_edge.after
+        scene.input_with(mut s,.Cancel,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(row) = scene.rect_of(s.tab_key(6)) else { assert false;return }
+        assert row.y == tabs.y && scene.rect_of(s.tab_key(99)).is_none()
+        let folder = tab_scroll_id().index(std.u64.MAX-8)
+        let (title,detail) = s.sidebar_label(folder,640.0)
+        assert title == "Routes" && detail == "Collapse folder"
+        assert scene.rect_of(root.child("sidebar").child("footer").child("expandSidebar")).is_some() == (width == 88)
+        if width == 88 {
+            scene.input_with(mut s,.Down { x:row.x+20.0,y:row.y+10.0 },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:row.x+20.0,y:row.y+10.0 },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "select" && s.outbox[0].id == 7
+            s.outbox.clear()
+            let .Some(button) = scene.rect_of(root.child("sidebar").child("footer").child("expandSidebar")) else { assert false;return }
+            scene.input_with(mut s,.Down { x:button.x+12.0,y:button.y+12.0 },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:button.x+12.0,y:button.y+12.0 },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "expandSidebar"
+            s.outbox.clear()
+        }
+    }
+}
+
+test "collapse and expand are discoverable and use the user's shortcut only in eligible layouts" {
+    let s = Chrome { bindings:[KeyBinding { command:"toggleSidebarIcons",letter:"d",mods:1179648 }] }
+    let _ = s.session.open(true)
+    for icons in [true,false] {
+        s.sidebar.icons = icons
+        let search = build_search(s,Library {},false,0)
+        search.filter(if icons { "expand sidebar" } else { "collapse sidebar" })
+        let best = search.result(0)
+        assert best.command == (if icons { "expandSidebar" } else { "collapseSidebar" }) && best.hint == "⇧⌘D"
+    }
+    for layout in [0u64,1u64,2u64] {
+        s.look.layout = layout
+        s.private_mode = layout == 0
+        let search = build_search(s,Library {},false,0)
+        for item in search.rows {
+            assert item.command != "widenSidebar" && item.command != "expandSidebar" && item.command != "collapseSidebar"
+        }
+        if layout != 0 { assert s.content_left(1024.0) == 0.0 }
+    }
+}

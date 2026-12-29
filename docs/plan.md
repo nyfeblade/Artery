@@ -274,3 +274,5 @@ Version 0.137.0 adds optional [Quick Links](blood-host.md#quick-links) on New Ta
 Version 0.138.0 adds [workspace styles and swipes](blood-host.md#workspace-styles-and-swipes) with a compact switcher, individual New Tab backgrounds and an option to disable gestures. [Windowless checks](blood-host.md#0138-verification) cover the editor, workspace changes with live pages and profile persistence. Confirm physical gestures, focus and VoiceOver in an approved foreground run.
 
 Version 0.139.0 adds [sidebar customization](blood-host.md#sidebar) with ordered shortcuts, compact rows and delayed hover details. The [File Shelf](blood-host.md#file-shelf) opens below the page. Verify pointer feel, physical drag and drop and assistive technology in a separately approved foreground session.
+
+Version 0.140.0 adds a [resizable sidebar and icons-only layout](blood-host.md#sidebar). [Offscreen checks](blood-host.md#0140-verification) cover split geometry, drag cancellation and saved profile preferences. Verify the cursor, drag thresholds, shortcut dispatch and VoiceOver on an approved foreground run.

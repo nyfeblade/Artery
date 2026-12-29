@@ -64,6 +64,7 @@ pub struct NativeWindow {
     sleep:SleepSweep = SleepSweep {}
     dormant:SleepStore = SleepStore {}
     reader:ReaderRequest = ReaderRequest {}
+    side:SidebarEdge = SidebarEdge {}
     divider:Divider
     mounted_left:u64 = 0
     mounted_right:u64 = 0
@@ -167,17 +168,21 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     let _ = Apple.focus(window,editor)
     let themes = appearance_names()
     let swipe_slot = if temporary { 0u64 } else { bind_swipes(window) }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,swipe_slot,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider() }
+    let side = if temporary { SidebarEdge {} } else {
+        make_sidebar_edge(std.hot.with_box<Window,SidebarOptions>(handle) { w => w.space_options.sidebar })
+    }
+    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,swipe_slot,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider(),side:move side }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    b.side.dispose()
     b.file_tray.dispose(b.window)
     release_swipes(b.window,b.swipe_slot)
     stop_window_focus(Apple.default_center(Apple.notification_center()),b.window)
     bind_resize(b.window,0)
     for key in [c"arteryQuoteDown",c"arteryPendingKeys",c"arteryPaletteChoice",c"arteryPaletteBatch",c"arteryIconJobs",
         c"arteryTripView",c"arteryLinkPeer",c"arteryTripEscape",c"arteryTripHome",c"arteryTripReturn",c"arteryTripPress",
-        c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
+        c"arterySidebarWidth",c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
     clear_ad_request(b.window)
@@ -221,7 +226,7 @@ pub fn NativeWindow.focus_page(b:NativeWindow) needs { Apple } {
 
 pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
     let bounds = Apple.bounds(b.root)
-    let x = page_left(b.look.layout).to_f64()
+    let x = if b.look.layout == 0 { b.side.settings.span(bounds.w.to_f32()).to_f64() } else { 0.0f64 }
     let top = page_top(b.look.layout).to_f64()
     page_with_shelf(bounds.w,bounds.h,x,top,Apple.flipped(b.root),b.file_tray.visible && b.allows_shelf())
 }
@@ -518,6 +523,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
             https = address.starts_with("https://")
         }
     }
+    set_associated_number(b.window,Apple.selector(c"arterySidebarWidth"),rect.x.to_u64())
     Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),b.look.layout),1)
     let unavailable = b.ads.unavailable && (status.is_empty() || waiting)
     if unavailable { status = "Ad blocker unavailable" }
@@ -541,9 +547,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
     let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
-    let sidebar = if b.temporary { SidebarOptions {} } else {
-        std.hot.with_box<Window,SidebarOptions>(b.handle) { w => w.space_options.sidebar }
-    }
+    let sidebar = b.side.settings
     let swipes = !b.temporary && std.hot.with_box<Window,bool>(b.handle) { w => w.space_options.swipes }
     let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }

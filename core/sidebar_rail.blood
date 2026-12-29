@@ -1,0 +1,83 @@
+namespace artery
+
+// Keep the traffic lights clear and the tab list in the same scroll view.
+// Small tiles use their context menus instead of covering the favicon on hover.
+fn rail_actions(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let drag = s.drag_tab != 0
+    let pin = drag && !s.drag_pin
+    let send = drag && s.can_send_tab(s.drag_tab)
+    let workspace = s.current_style()
+    let style = v.style(ui.Style { radius:9.0,hover_bg:.Some(t.tone(0.075)),
+        bg:if s.over_pins { .Some(blood_red(0.13)) } else { .None } })
+    let other = v.style(ui.Style { radius:9.0,hover_bg:.Some(t.tone(0.075)),
+        bg:if s.over_space { .Some(blood_red(0.13)) } else { .None } })
+    v.row("actions",ui.Box { h:.Fixed(40.0),gap:6.0,align:.Center,justify:.Center }) { mut v =>
+        v.row("add",ui.Box { w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style }) { mut v =>
+            v.system_symbol("icon",if pin { "pin" } else { "plus" },18.0,14.0,1,.Color(if s.over_pins { blood_red(1.0) } else { t.tone(0.8) }))
+        }
+        if !drag {
+            v.on_click(.Action { name:"new" })
+            v.on_right_click(.Action { name:"customizeSidebar" })
+            v.describe_click_label("New tab")
+        }
+        if s.can_choose_space() {
+            v.row("workspaces",ui.Box { w:.Fixed(32.0),h:.Fixed(32.0),align:.Center,justify:.Center,style:other }) { mut v =>
+                v.system_symbol("icon",if send { "arrow.right.square" } else { space_symbol(workspace.icon) },
+                    17.0,13.5,1,.Color(if s.over_space { blood_red(1.0) } else { space_accent(workspace.color,t,0.83) }))
+            }
+            let name = s.space_name
+            v.on_click(.Action { name:"workspaces" })
+            v.describe_click_label("Workspace $name, switch or manage workspaces")
+        }
+    }
+}
+
+priv fn rail_initial(tab:Tab) -> str {
+    if login_handoff(tab.url) { return "" }
+    let host = visit_host(tab.url)
+    let name = if !tab.nickname.is_empty() { tab.nickname.trim() } else if !tab.title.is_empty() { tab.title.trim() } else { host.trim() }
+    if name.is_empty() { "" } else { quick_initial(name) }
+}
+
+priv fn rail_glyph(mut v:ui.View<Intent>,s:Chrome,tab:Tab) {
+    let t = s.look
+    let icon = s.tab_image(tab.id)
+    let ink = t.tone(if s.session.active == tab.id { 1.0 } else { 0.76 })
+    if s.drop_edge.id == tab.id { insertion_arrow(mut v,true,s.drop_edge) }
+    else if s.split.other(s.session.active) == tab.id {
+        v.system_symbol("peer","rectangle.split.2x1",18.0,14.0,1,.Color(ink))
+    } else if !icon.is_none() {
+        v.image("icon",ui.Size { w:site_icon_points(),h:site_icon_points() },icon)
+    } else {
+        let initial = rail_initial(tab)
+        if initial.is_empty() || tab.url.is_empty() {
+            v.system_symbol("glyph",if tab.url.is_empty() { "safari" } else { "globe" },17.0,13.0,1,.Color(ink))
+        } else {
+            let label = v.style(ui.Style { color:.Some(ink),font:ui.Font.sized(14.0,2) })
+            v.text("initial",initial,label)
+        }
+    }
+}
+
+fn rail_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,style:ui.StyleId,status:str) {
+    let t = s.look
+    let id = tab.id
+    let mark = id == s.session.active && id != s.drop_edge.id
+    v.stack_ix(id,ui.Box { w:.Fill,h:.Fixed(s.tab_step()-2.0),style }) { mut v =>
+        v.row("tab",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v => rail_glyph(mut v,s,tab) }
+        if mark {
+            let accent = v.style(ui.Style { bg:.Some(s.sidebar_accent()),radius:1.5 })
+            v.row("selection",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets.xy(2.0,0.0),align:.Center }) { mut v =>
+                v.rect("accent",ui.Box { w:.Fixed(3.0),h:.Fixed(14.0),style:accent })
+                v.decorative()
+            }
+        }
+        if !status.is_empty() {
+            v.row("state",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.End,pad:ui.Insets.xy(5.0,0.0) }) { mut v =>
+                v.system_symbol("status",status,10.0,8.0,1,.Color(t.tone(0.7)))
+                v.decorative()
+            }
+        }
+    }
+}

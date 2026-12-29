@@ -65,11 +65,11 @@ pub fn folder_heading(mut v:ui.View<Intent>,s:Chrome,row:FolderRow) {
         v.system_symbol("arrow",if tab.folded { "chevron.right" } else { "chevron.down" },10.0,9.0,2,.Color(t.tone(0.64)))
         v.system_symbol("folder",if tab.folded { "folder.fill" } else { "folder" },16.0,13.0,1,
             .Color(if active || target { blood_red(1.0) } else { t.tone(0.72) }))
-        v.text_box("title",name,.Fill,.Fixed(18.0),label)
+        if !s.rail() { v.text_box("title",name,.Fill,.Fixed(18.0),label) }
         let key = v.scope_id()
-        if v.hover_within(key) && s.drag_tab == 0 {
+        if !s.rail() && v.hover_within(key) && s.drag_tab == 0 {
             icon_button(mut v,t,"tabFolderOptions","ellipsis",true,id)
-        } else { v.text("count","$count",detail) }
+        } else if !s.rail() || count < 100 { v.text("count","$count",detail) }
     }
     let action = if tab.folded { "Expand" } else { "Collapse" }
     v.on_right_click(.Action { name:"tabFolderOptions",id })
@@ -77,8 +77,8 @@ pub fn folder_heading(mut v:ui.View<Intent>,s:Chrome,row:FolderRow) {
     v.describe_click_label(if active { "$action $name, $count tabs, contains active tab" } else { "$action $name, $count tabs" })
 }
 
-fn Chrome.folder_drop(s:Chrome,id:u64,ev:ui.DragEvent) -> Option<u64> {
-    if s.tab_rows.is_empty() || ev.x < 12.0 || ev.x >= page_left(0).to_f32()-12.0 { return .None }
+fn Chrome.folder_drop(s:Chrome,id:u64,ev:ui.DragEvent,width:f32) -> Option<u64> {
+    if s.tab_rows.is_empty() || ev.x < s.side_pad() || ev.x >= s.content_left(width)-s.side_pad() { return .None }
     let top = s.tabs_top()
     if ev.y < top || ev.y >= s.tabs_bottom(s.sidebar_height) { return .None }
     let .Some(i) = s.session.index(id) else { return .None }

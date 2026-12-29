@@ -31,6 +31,11 @@ fn Chrome.sidebar_label(s:Chrome,key:ui.Id,height:f32) -> (str,str) {
     let side = ui.key("window").child("root").child("sidebar")
     let actions = side.child("actions")
     if key == actions.child("add") { return ("New tab",binding_hint(s.bindings,"new","⌘T")) }
+    if s.rail() {
+        if key == actions.child("workspaces") { return (s.space_name.clone(),"Workspaces") }
+        if key == side.child("footer").child("expandSidebar") { return ("Expand sidebar",binding_hint(s.bindings,"toggleSidebarIcons","")) }
+        if key == side.child("footer").child("options") { return ("More options","") }
+    }
     for i in [s.sidebar.first,s.sidebar.second,s.sidebar.third] {
         if i == 0 || !s.can_edit_sidebar() { continue }
         let item = sidebar_tool(i)
@@ -53,9 +58,16 @@ fn Chrome.sidebar_label(s:Chrome,key:ui.Id,height:f32) -> (str,str) {
     let count = if direct { s.session.tabs.len()-offset } else { s.tab_rows.len() }
     let rows = tab_range_for_step(count,s.tab_first,height,s.tab_step())
     for j in rows.start..rows.end {
-        if !direct && s.tab_rows[j].count != 0 { continue }
+        if !direct && s.tab_rows[j].count != 0 {
+            let row = s.tab_rows[j]
+            let tab = s.session.tabs[row.index]
+            if key == tab_scroll_id().index(std.u64.MAX-tab.id) {
+                return (tab.tab_folder.clone(),if tab.folded { "Expand folder" } else { "Collapse folder" })
+            }
+            continue
+        }
         let i = if direct { j+offset } else { s.tab_rows[j].index }
-        if key == tab_scroll_id().index(s.session.tabs[i].id) && !s.session.tabs[i].url.is_empty() {
+        if key == tab_scroll_id().index(s.session.tabs[i].id) && (s.rail() || !s.session.tabs[i].url.is_empty()) {
             return sidebar_page(s.session.tabs[i])
         }
     }
@@ -72,14 +84,15 @@ fn Desktop.track_sidebar(mut d:Desktop,now:u64,enabled:bool) -> u64 {
     let due = d.state.sidebar_hint.due
     if due == 0 || (!changed && now < due) { return due }
     let bounds = d.scene.rect_of(key)
-    if bounds is .Some(box) && box.x >= 0.0 && box.x+box.w <= page_left(0).to_f32() && box.h > 0.0 {
+    if bounds is .Some(box) && box.x >= 0.0 && box.x+box.w <= d.state.content_left(d.scene.vp().w) && box.h > 0.0 {
         if now < due { return due }
         let h = d.scene.vp().h
         let (title,detail) = d.state.sidebar_label(key,h)
         if !title.is_empty() {
             d.state.sidebar_hint.title = move title
             d.state.sidebar_hint.detail = move detail
-            d.state.sidebar_hint.y = if box.y+box.h+60.0 < h { box.y+box.h+5.0 } else { box.y-56.0 }
+            d.state.sidebar_hint.y = if d.state.rail() { std.num.max(6.0,std.num.min(h-60.0,box.y+box.h*0.5-24.0)) }
+                    else if box.y+box.h+60.0 < h { box.y+box.h+5.0 } else { box.y-56.0 }
             d.scene.invalidate()
         }
     }
@@ -99,8 +112,11 @@ fn sidebar_hint(mut v:ui.View<Intent>,s:Chrome) {
     let sub = ui.Font.sized(11.0,0)
     let title = v.style(ui.Style { color:.Some(t.ink()),font })
     let detail = v.style(ui.Style { color:.Some(t.tone(0.74)),font:sub })
-    let width = std.num.min(214.0,26.0+std.num.max(v.measure_text(h.title,font),v.measure_text(h.detail,sub)))
-    v.col("sidebarHint",ui.Box { w:.Fixed(238.0),h:.Fill,align:.Center,pad:ui.Insets { top:h.y },style:over }) { mut v =>
+    let side = s.content_left(v.width())
+    let available = if s.rail() { 260.0f32 } else { side-24.0 }
+    let width = std.num.min(available,26.0+std.num.max(v.measure_text(h.title,font),v.measure_text(h.detail,sub)))
+    v.col("sidebarHint",ui.Box { w:.Fixed(if s.rail() { side+width+8.0 } else { side }),h:.Fill,
+        align:if s.rail() { .End } else { .Center },pad:ui.Insets { top:h.y },style:over }) { mut v =>
         v.col("card",ui.Box { w:.Fixed(width),h:.Hug,gap:2.0,pad:ui.Insets.xy(11.0,8.0),style:card }) { mut v =>
             v.text_box("title",h.title,.Fill,.Fixed(16.0),title)
             if !h.detail.is_empty() { v.text_box("host",h.detail,.Fill,.Fixed(15.0),detail) }

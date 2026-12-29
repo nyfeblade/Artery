@@ -259,7 +259,7 @@ pub fn render_desktop(slot:u64) needs { ui.WindowHost } {
     {
         update_tab_window(mut d)
         if d.state.has_file_shelf() {
-            let slots = shelf_slots(d.scene.vp().w-page_left(d.state.look.layout).to_f32())
+            let slots = shelf_slots(d.scene.vp().w-d.state.content_left(d.scene.vp().w))
             if slots != d.state.file_shelf.slots {
                 d.state.file_shelf.slots = slots
                 d.state.file_shelf.first = (d.state.file_shelf.first/slots)*slots
@@ -323,7 +323,8 @@ pub fn frame(slot: u64, mut pixels: [u8]) -> u64 {
 
 fn Desktop.set_sidebar(mut d:Desktop,p:SidebarOptions) {
     if p == d.state.sidebar { return }
-    let resize = p.compact != d.state.sidebar.compact || p.switcher != d.state.sidebar.switcher
+    let resize = p.icons != d.state.sidebar.icons || p.compact != d.state.sidebar.compact || p.switcher != d.state.sidebar.switcher
+    d.state.sidebar_hint = SidebarHint {}
     d.state.sidebar = p
     d.state.revision += 1
     d.state.clear_tab_drag()

@@ -55,15 +55,18 @@ priv fn Chrome.find_edge(s:Chrome,i:u64,ev:ui.DragEvent,width:f32) -> DropEdge {
         if col+range.start >= range.end { return DropEdge {} }
         return s.edge(i,col+range.start,x-col.to_f32()*step >= ev.rect.w*0.5)
     }
-    if ev.x < 12.0 || ev.x >= page_left(0).to_f32()-12.0 { return DropEdge {} }
+    if ev.x < s.side_pad() || ev.x >= s.content_left(width)-s.side_pad() { return DropEdge {} }
     let tiles = s.session.tile_count()
     let top = s.tabs_top()
-    if s.session.tabs[i].pinned && ev.y >= 45.0 && ev.y < 45.0+pin_grid_height(tiles) {
-        let col = ((ev.x-12.0)/74.0).to_u64()
-        let row = ((ev.y-45.0)/50.0).to_u64()
-        let slot = row*3+col
-        if slot < tiles { return s.edge(i,slot,ev.x-12.0-col.to_f32()*74.0 >= 33.0) }
-        if col < 3 && row*3 < tiles { return s.edge(i,tiles-1,true) }
+    if s.session.tabs[i].pinned && ev.y >= 45.0 && ev.y < 45.0+s.pin_area() {
+        let pitch = s.pin_width(width)+s.pin_gap()
+        let x = ev.x-s.side_pad()
+        let col = (x/pitch).to_u64()
+        let row = ((ev.y-45.0)/(s.pin_height()+s.pin_gap())).to_u64()
+        let cols = s.pin_columns()
+        let slot = row*cols+col
+        if slot < tiles { return s.edge(i,slot,x-col.to_f32()*pitch >= s.pin_width(width)*0.5) }
+        if col < cols && row*cols < tiles { return s.edge(i,tiles-1,true) }
     }
     if i < tiles || ev.y < top || ev.y >= s.tabs_bottom(s.sidebar_height) { return DropEdge {} }
     let y = ev.y-ev.rect.y+s.sidebar_row(i).to_f32()*s.tab_step()
@@ -101,11 +104,13 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
         return
     }
     let pinned = s.session.tabs[i].pinned
-    let destination = s.look.layout == 0 && ev.x >= 86.0 && ev.x < page_left(0).to_f32()-12.0 &&
-        ev.y >= 7.0 && ev.y < 36.0 && s.can_send_tab(id)
-    let inside = !destination && !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
+    let workspace = if s.rail() {
+        ev.x >= 47.0 && ev.x < 79.0 && ev.y >= s.tabs_top()-45.0 && ev.y < s.tabs_top()-13.0
+    } else { ev.x >= 86.0 && ev.x < s.content_left(width)-12.0 && ev.y >= 7.0 && ev.y < 36.0 }
+    let destination = s.look.layout == 0 && workspace && s.can_send_tab(id)
+    let inside = !destination && !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < s.content_left(width) &&
         ev.y >= 32.0 && ev.y < s.tabs_top()-9.0
-    let folder:Option<u64> = if s.look.layout == 0 && !inside { s.folder_drop(id,ev) } else { .None }
+    let folder:Option<u64> = if s.look.layout == 0 && !inside { s.folder_drop(id,ev,width) } else { .None }
     let next = if inside || folder.is_some() { DropEdge {} } else { s.find_edge(i,ev,width) }
     if ev.kind is .Move {
         s.drag_tab = id

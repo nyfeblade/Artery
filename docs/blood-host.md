@@ -1,4 +1,4 @@
-# Artery Blood 0.139.0 for macOS
+# Artery Blood 0.140.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 59 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 60 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -404,7 +404,13 @@ Right-click **New tab** or a shortcut beside it, press **⌘K** and search for *
 
 Standard rows are spaced 43 points apart. **Compact tab rows** reduces that to 30 points. The scroll area stays the same size with or without shortcuts. A small accent marks the active tab, using your workspace color when you choose one. A pause over a pin or tab shows its name and site. Hover over a Reading List shortcut for the unread count. The hover card never loads a page.
 
-[Start page at 880 × 520](results/blood-host/0.139/sidebar-start.png) · [Standard spacing](results/blood-host/0.139/sidebar-light.png) · [Compact spacing](results/blood-host/0.139/sidebar-dark.png) · [One tab](results/blood-host/0.139/sidebar-focus.png) · [Hover](results/blood-host/0.139/sidebar-hover.png) · [Settings](results/blood-host/0.139/sidebar-settings.png)
+Drag the sidebar’s right edge to make room for long titles. Each regular profile remembers its expanded width from 220 to 380 points. Shrinking a window temporarily limits that width to keep at least 482 points for the page. Double-click the edge to return to the original 238 points.
+
+Pull left until the titles disappear or choose **Browse → Icons Only in Sidebar**. This leaves 88 points for the sidebar and puts up to six pins in two columns. Existing site icons stay visible. Tabs without an icon can show an initial. Pause over a tab to see the title and site. Click a folder to expand or collapse it. Right-click a tab or pin for its actions. Use the workspace icon beside **+** to choose a workspace or drag a tab to it to move the tab.
+
+Click the sidebar icon at the lower left to restore your preferred width, shortcuts, profile button and optional workspace strip. **⌘K** offers **Collapse Sidebar**, **Expand Sidebar**, **Widen Sidebar**, **Narrow Sidebar** and **Reset Sidebar Width** as applicable. Assign your own key to **Icons Only in Sidebar** in Settings → Shortcuts. Private windows retain the standard width. Top tabs and Compact Mode leave the preference intact.
+
+[Default width](results/blood-host/0.139/sidebar-start.png) · [Wider titles](results/blood-host/0.140/sidebar-start.png) · [Icons only](results/blood-host/0.140/sidebar-light.png) · [Dark compact rows](results/blood-host/0.140/sidebar-dark.png) · [Hover](results/blood-host/0.140/sidebar-hover.png) · [Settings](results/blood-host/0.140/sidebar-settings.png)
 
 ## File Shelf
 
@@ -2739,3 +2745,11 @@ Artery Blood 0.139.0 (build 124) adds [sidebar controls](#sidebar) and an on-dem
 Both [core runners](results/blood-host/0.139/core.log) passed 415 tests each. They cover the collapsed and expanded folder geometry, drag targets with six pins, private windows, keyboard access, live capture controls on the simplified start page and the 720 × 440 minimum layout. The public C interface matched the fixture and all 17 helper tests passed.
 
 The [659 windowless checks](results/blood-host/0.139/detached.log) include repeated page loads. A 100-tab session kept the active tab in view through a density change. A synthetic profile retained shortcut order after restart. A local WebKit download reached the shelf and survived a workspace switch. Clearing the shelf retained the original file. During the same-process private pasteboard test macOS logged sandbox extension consumption failures. The sample file was accessible to the test process and the checks passed. This does not establish that transfers between apps work. Finder, physical drags into a site, keyboard focus and VoiceOver need separate interactive verification.
+
+## 0.140 verification
+
+Artery Blood 0.140.0 (build 125) adds a [resizable sidebar and icons-only layout](#sidebar). These [expanded](results/blood-host/0.140/sidebar-start.png) and [collapsed](results/blood-host/0.140/sidebar-hover.png) examples use an 880 × 520 window with synthetic tabs and sample icons. Blood UI rendered them offscreen without macOS window controls.
+
+Both [core runners](results/blood-host/0.140/core.log) passed 418 tests each, including six pins and 100 tabs at five widths, legacy preference loading and keyboard commands. All 17 helper tests passed. The public C interface matched the fixture. The compiler reported two existing large-copy advisories in login code. The [standalone executable](results/blood-host/0.140/linkage.txt) links to system WebKit.
+
+The [662 offscreen checks](results/blood-host/0.140/detached.log) include repeated page loads. Simulated divider events resized both live WebKit panes in step with the Blood headers and saved one revision on release. The checks also covered canceling on focus loss, ignoring a reset behind an overlay, accessibility increments, resetting the width and restoring the profile. The same-process File Shelf test passed with sandbox extension warnings. Physical dragging, cross-app transfers, keyboard focus and VoiceOver remain unverified. No foreground window opened.

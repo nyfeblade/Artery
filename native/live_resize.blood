@@ -37,7 +37,7 @@ fn editor_area(area:Rect,find_bar:u64,flipped:bool) -> Rect {
 fn size_mounted(root:Cocoa,s:Chrome,width:f64,height:f64) needs { Apple } {
     let flipped = Apple.flipped(root)
     let inset = if s.little { little_top() } else if s.sign_in { sign_in_height() } else { page_top(s.look.layout) }
-    let x = if s.little || s.sign_in { 0.0f64 } else { page_left(s.look.layout).to_f64() }
+    let x = if s.little || s.sign_in { 0.0f64 } else { s.content_left(width.to_f32()).to_f64() }
     let area = page_with_shelf(width,height,x,inset.to_f64(),flipped,s.has_file_shelf())
     let members = Apple.children(root)
     let pair = s.split.left != 0 && !s.little && !s.sign_in
@@ -52,6 +52,8 @@ fn size_mounted(root:Cocoa,s:Chrome,width:f64,height:f64) needs { Apple } {
             let column = if side == 1 { Rect { x:area.x,y:area.y,w:left,h:area.h } }
                 else { Rect { x:area.x+left+gap,y:area.y,w:std.num.max(1.0,area.w-left-gap),h:area.h } }
             Apple.set_frame(view,editor_area(column,if id != 0 && id == s.find.owner { find_height() } else { 0 },flipped))
+        } else if associated_number(view,Apple.selector(c"arterySideGrip")) != 0 {
+            place_sidebar_edge(view,x,height,width.to_f32())
         } else if pair && Apple.attached(view,Apple.selector(c"arteryGrip")) is .Some(grip) {
             Apple.set_frame(view,Rect { x:area.x+left,y:area.y,w:gap,h:area.h })
             Apple.set_frame(grip,Rect { x:(gap-2.0)/2.0,y:(area.h-32.0)/2.0,w:2.0,h:32.0 })

@@ -8,10 +8,6 @@ pub fn Session.tile_count(s: Session) -> u64 {
     count
 }
 
-pub fn pin_grid_height(tiles:u64) -> f32 {
-    if tiles == 0 { 0.0 } else if tiles <= 3 { 51.0 } else { 101.0 }
-}
-
 pub fn pin_target(mut v:ui.View<Intent>,s:Chrome) {
     let t = s.look
     let color = if s.over_pins { blood_red(1.0) } else { t.tone(0.8) }
@@ -98,7 +94,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, s: Chrome, tab: Tab, active: bool, kept
     let host = if tab.title.is_empty() { visit_host(tab.url) } else { "" }
     let id = tab.id
     let drifted = tab.drifted()
-    v.stack_ix(id,ui.Box { w:.Fixed(66.0),h:.Fixed(42.0),style:tile }) { mut v =>
+    v.stack_ix(id,ui.Box { w:.Fixed(s.pin_width(v.width())),h:.Fixed(s.pin_height()),style:tile }) { mut v =>
         let key = v.scope_id()
         v.row("site",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
             if inserting { insertion_arrow(mut v,false,s.drop_edge) }
@@ -121,7 +117,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, s: Chrome, tab: Tab, active: bool, kept
                 v.decorative()
             }
         }
-        if s.drag_tab == 0 && v.hover_within(key) {
+        if !s.rail() && s.drag_tab == 0 && v.hover_within(key) {
             let control = v.style(ui.Style { radius:6.0,hover_bg:.Some(t.tone(0.12)) })
             v.row("actions",ui.Box { w:.Fill,h:.Fill,justify:.End }) { mut v =>
                 if drifted {
@@ -153,10 +149,11 @@ priv fn pin_tile(mut v: ui.View<Intent>, s: Chrome, tab: Tab, active: bool, kept
 pub fn pins(mut v: ui.View<Intent>, s: Chrome) {
     let n = s.session.tile_count()
     if n == 0 { return }
-    v.col("pins",ui.Box { h:.Hug,gap:8.0 }) { mut v =>
-        for row in 0..((n+2)/3) {
-            v.row_ix(row,ui.Box { h:.Fixed(42.0),gap:8.0 }) { mut v =>
-                for i in (row*3)..std.num.min(n,row*3+3) {
+    let cols = s.pin_columns()
+    v.col("pins",ui.Box { h:.Hug,gap:s.pin_gap() }) { mut v =>
+        for row in 0..((n+cols-1)/cols) {
+            v.row_ix(row,ui.Box { h:.Fixed(s.pin_height()),gap:s.pin_gap() }) { mut v =>
+                for i in (row*cols)..std.num.min(n,row*cols+cols) {
                     pin_tile(mut v,s,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.live_tab(s.session.tabs[i].id).kept,s.look,s.tab_image(s.session.tabs[i].id))
                 }
             }
