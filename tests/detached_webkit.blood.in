@@ -2556,6 +2556,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_read_shelf(app,loop_ref,local,true)
             check_workspaces(app,loop_ref,local,profiles)
             check_site_zoom(app,loop_ref,local,target,profiles)
+            check_site_controls(app,loop_ref,local,profiles)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
             check_engines_and_settings(app,loop_ref,local,profiles)
@@ -2833,4 +2834,135 @@ priv fn check_reading(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     close_model(move private_window)
     std.sys.Stdio.eprintln("PASS Reading List saved an active page and sleeping tab, rejected stale URLs and queued once without a third load")
     std.sys.Stdio.eprintln("PASS Reading List recovered notes and completion from its own mirror and stayed unavailable in private browsing")
+}
+
+// These models never create a window. Exercise the production event path
+// up to the sheet boundary, then recheck the pending review after a route change.
+priv fn control_action(b:NativeWindow,command:str) -> Request {
+    std.hot.with_box_mut<Desktop,Request>(b.slot) { mut d =>
+        let token = d.state.palette.controls.ticket
+        let pos = for i in 0..d.state.palette.actions.len() {
+            if d.state.palette.actions[i].command == command { break i }
+        } else { 100u64 }
+        assert pos < d.state.palette.actions.len()
+        d.state.outbox.clear()
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Site { ticket:token,event:.Select { index:pos } },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 1 && d.state.outbox[0].name == "controlSite"
+        d.state.outbox[0].clone()
+    }
+}
+
+priv fn check_site_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    for mode in 0..3 {
+        let temporary = mode == 2
+        let w = restore([])
+        let folder = if mode == 0 { "$root/controls" } else { "$root/other-controls" }
+        let profile = if temporary { Profile {} } else { open_profile(folder,mut w) }
+        assert temporary || profile.fd >= 0
+        let url = "$local/controls"
+        assert w.session.update(1,url,"Controls")
+        if !temporary {
+            assert w.library.record(Link { title:"This visit",url:url.clone() })
+            assert w.library.record(Link { title:"Another site",url:"https://unrelated.test/visit" })
+            assert w.reading.add(url,"Remember","") == "Saved to Reading List"
+        }
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        b.person = if mode == 1 { 2u64 } else { 1u64 }
+        b.wake_tab(1,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+        let view = b.pages[0].view
+        await_title(app,loop_ref,view,"controls")
+        b.pages[0].read_events()
+        let _ = b.pages[0].refresh(b.handle)
+        b.record_selection()
+        b.project_address()
+        project_session_test(b)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.person = b.person
+            d.state.page = true
+            d.state.url = url.clone()
+            d.state.site = visit_host(url)
+        }
+        let epoch = b.pages[0].address_epoch
+        assert epoch != 0 && !b.prepare_site_controls(epoch+1)
+        assert b.prepare_site_controls(epoch)
+        b.covered = true
+        assert b.current_controls(true) && b.sites.phase is .Controls
+        assert associated_number(b.window,Apple.selector(c"arterySiteTicket")) == 0
+        let zoom = control_action(b,"zoomIn")
+        b.act(zoom)
+        b.act(zoom)
+        assert (Apple.zoom(view)*100.0+0.5).to_u64() == 110
+        b.act(control_action(b,"zoomReset"))
+        assert (Apple.zoom(view)*100.0+0.5).to_u64() == 100
+        b.act(control_action(b,"block"))
+        assert b.pages[0].capture.blocked && b.pages[0].capture.granted == 0
+        b.act(control_action(b,"ask"))
+        assert !b.pages[0].capture.blocked && b.pages[0].capture.granted == 0
+        b.act(control_action(b,"suspend"))
+        assert b.pages[0].media_suspended
+        b.act(control_action(b,"resume"))
+        assert !b.pages[0].media_suspended
+        let stale = control_action(b,"zoomIn")
+        b.person += 1
+        assert b.take_site_choice(stale.id).is_none()
+        b.person -= 1
+        assert b.take_site_choice(stale.id).is_none()
+        assert (Apple.zoom(view)*100.0+0.5).to_u64() == 100
+        b.ads = AdBlock { enabled:true }
+        b.sync_site_controls(0,false)
+        let choice = control_action(b,"except")
+        let .Some(row) = b.take_site_choice(choice.id) else { assert false; return }
+        assert row.command == "except" && b.ad_allowed.is_empty()
+        assert b.prepare_site_ads().is_some() && b.ad_allowed.len() == 1 && b.ad_allowed[0] == "localhost"
+        clear_ad_request(b.window)
+        b.ads = AdBlock { enabled:true }
+        b.sync_site_controls(0,true)
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.palette.controls.settings.blocking is .Excepted && d.state.palette.controls.reload
+        })
+        let inspect = control_action(b,"data")
+        assert b.take_site_choice(inspect.id).is_some() && b.view_site_records()
+        let owner = b.window
+        let ticket = site_ticket(owner)
+        let reply = Apple.find_handler({ records => deliver_site_reply(owner,ticket,1,.Some(records)) })
+        fetch_site_records(Apple.store(b.config),reply)
+        objc.block_release(move reply)
+        let end = Apple.clock(8)+8000000000
+        while b.sites.phase is .Reading && Apple.clock(8) < end {
+            tick(loop_ref,app)
+            b.poll_sites(mut profile)
+        }
+        assert b.sites.phase is .Ready
+        assert b.sites.groups.len() == 1 && b.sites.groups[0].name == "localhost" && b.sites.groups[0].current
+        assert b.sites.groups[0].permits("siteWeb") && b.sites.groups[0].permits("siteVisits") == !temporary
+        let op = if temporary { "siteWeb" } else { "siteVisits" }
+        let selected = control_action(b,op)
+        let .Some(action) = b.take_site_choice(selected.id) else { assert false; return }
+        assert !b.prepare_site_review(action.id+1,op) && b.prepare_site_review(action.id,op)
+        let group = b.sites.groups[0].clone()
+        assert b.review_current(group)
+        if mode == 0 { test_route_cycle(app,loop_ref,b.pages[0]) }
+        if mode == 1 { advance_document(b.pages[0].observer) }
+        if temporary {
+            b.active = 2
+            b.record_selection()
+            b.active = 1
+            b.record_selection()
+        }
+        assert !b.review_current(group) && !b.current_controls(true)
+        b.dismiss_sites()
+        b.covered = false
+        assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+        if !temporary {
+            assert (std.hot.with_box<Window,bool>(b.handle) { model =>
+                model.library.history.len() == 2 && model.reading.list.items.len() == 1
+            })
+            finish_sessions(mut profile,mut b)
+        }
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS site controls changed WebKit zoom once, reset zoom, suspended and resumed media and reset the page block without granting capture")
+    std.sys.Stdio.eprintln("PASS two regular profile models and a private model isolated site exceptions and opened the current WebKit data group on request")
+    std.sys.Stdio.eprintln("PASS site reviews rejected a route round trip, document change and tab round trip before deletion, keeping visits and reading pages")
 }

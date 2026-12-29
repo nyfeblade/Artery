@@ -19,6 +19,7 @@ pub enum Intent {
     Design { event: ControlEvent }
     Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
+    Site { ticket:u64,event:ControlEvent }
     Device { event: MediaEvent }
     FocusPanel
     File { event: DownloadEvent }
@@ -171,6 +172,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Design { event } => configure(mut s,move event,mut cmds)
         .Preferences { event } => preference_action(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
+        .Site { ticket,event } => s.site_input(ticket,move event,mut cmds)
         .Device { event } => media_action(mut s,move event,mut cmds)
         .Books { event } => bookmark_event(mut s,move event,mut cmds)
         .Review { index } => review_action(mut s,index,mut cmds)
@@ -415,9 +417,14 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
         address_field(mut v,s,false)
     } else {
         v.row("locationStrip",ui.Box { w: .Fill, h: .Fixed(38.0), align: .Center, gap: 5.0 }) { mut v =>
-            v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(11.0,0.0), style: button }) { mut v =>
-                let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
-                v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
+            let controls = s.can_control_site()
+            if controls { site_button(mut v,s,t) }
+            let inset = ui.Insets { left:if controls { 1.0 } else { 11.0 },right:11.0 }
+            v.row("url",ui.Box { w: .Fill, h: .Fixed(38.0), gap: 8.0, align: .Center, pad:inset,style:button }) { mut v =>
+                if !controls {
+                    let glyph = if !s.page { "magnifyingglass" } else if s.url.starts_with("https://") { "globe" } else { "exclamationmark.triangle" }
+                    v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
+                }
                 let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
                 // A separate, clipped title must never displace the actual host.
                 let caption = t.layout == 0 && s.page && !s.loading && !s.page_title.is_empty() &&

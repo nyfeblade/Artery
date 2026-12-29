@@ -1,0 +1,193 @@
+namespace artery
+
+// This binding is per opening. The regular data browser has no page
+// target and continues to show the complete store.
+struct SiteTarget {
+    page:PageIdentity
+    person:u64
+    space:u64
+    temporary:bool
+    selection:u64
+    epoch:u64
+}
+
+fn NativeWindow.control_settings(b:NativeWindow,i:u64) -> SiteSettings needs { Apple } {
+    let page = b.pages[i]
+    let capture = page.capture
+    let blocking:HostBlocking = if b.ads.unavailable { HostBlocking.Failed }
+        else if b.ads.waiting() { .Starting }
+        else if !b.ads.enabled { .Off }
+        else {
+            let host = b.active_ad_host()
+            if host.is_empty() { .Unsupported }
+            else if ad_site_allowed(b.ad_allowed,host) { .Excepted }
+            else { .On }
+        }
+    SiteSettings { zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
+        devices:capture.devices,muted:capture.muted,granted:capture.granted,blocked:capture.blocked,
+        stopping:capture.stopping,suspended:page.media_suspended }
+}
+
+// Kept separate from presentation so the real binding runs on detached
+// WebKit views too. Never request all website records merely to show zoom.
+fn NativeWindow.prepare_site_controls(mut b:NativeWindow,epoch:u64) -> bool needs { Apple } {
+    if b.covered || b.little_only || !b.running || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.files.closing || !(b.sites.phase is .Closed) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let expected = b.pages[i].address_epoch
+    if expected == 0 || (epoch != 0 && epoch != expected) { return false }
+    let .Some(page) = b.bind_page(b.active) else { return false }
+    if !b.pages[i].address_matches(expected,page.address) || !site_host(visit_host(page.address)) { return false }
+    let space = std.hot.with_box<Window,u64>(b.handle) { w =>
+        if w.session.active == b.active { w.space_id } else { 0u64 }
+    }
+    if space == 0 { return false }
+    let settings = b.control_settings(i)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let x = if d.scene.rect_of(d.state.site_button_id()) is .Some(rect) { rect.x }
+        else { page_left(d.state.look.layout).to_f32()+16.0 }
+    let card = SiteControls { ticket:std.sync.next_unique_id(),tab:b.active,person:b.person,
+        epoch:expected,private_mode:b.temporary,authority:authority(page.address),settings,left:x,
+        https:page.address.starts_with("https://") }
+    let opened = d.state.url == page.address && d.state.location_space == space && d.state.show_site_controls(move card)
+    if opened {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    if !opened { return false }
+    b.sites.target = .Some(SiteTarget { page:move page,person:b.person,space,temporary:b.temporary,
+        epoch:expected,selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) })
+    b.sites.phase = .Controls
+    true
+}
+
+fn NativeWindow.current_controls(b:NativeWindow,check_url:bool) -> bool needs { Apple } {
+    let .Some(t) = b.sites.target else { return false }
+    if !b.running || !b.covered || b.little_only || b.files.closing || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.active != t.page.id || b.person != t.person || b.temporary != t.temporary ||
+        t.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) ||
+        !t.page.matches(b,check_url) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    if b.pages[i].address_epoch != t.epoch { return false }
+    (std.hot.with_box<Window,bool>(b.handle) { w => w.session.active == b.active && w.space_id == t.space }) &&
+        (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let s = d.state
+            s.palette.panel is .Site && s.address_epoch == t.epoch && s.session.active == t.page.id &&
+                s.person == t.person && s.private_mode == t.temporary && s.location_space == t.space &&
+                s.url == t.page.address && !s.sign_in && !s.little
+        })
+}
+
+fn NativeWindow.sync_site_controls(b:NativeWindow,i:u64,reload:bool) needs { Apple } {
+    let next = b.control_settings(i)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.palette.panel is .Site && (d.state.palette.controls.settings != next || reload) {
+            d.state.palette.controls.settings = next
+            if reload { d.state.palette.controls.reload = true }
+            d.state.palette.rebuild_site()
+            d.scene.invalidate()
+        }
+    }
+}
+
+fn NativeWindow.poll_controls(mut b:NativeWindow) -> bool needs { Apple } {
+    if !b.current_controls(false) {
+        let mine = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+            if !(d.state.palette.panel is .Site) { return false }
+            d.state.close_palette()
+            d.scene.invalidate()
+            true
+        }
+        b.dismiss_sites()
+        if mine && b.covered { b.overlay(false) }
+        return false
+    }
+    if b.index(b.active) is .Some(i) { b.sync_site_controls(i,false) }
+    true
+}
+
+// Consume a one-use UI intent. Compare the settings shown when the user
+// acted with the current page before applying an explicit change.
+fn NativeWindow.take_site_choice(b:NativeWindow,id:u64) -> Option<Choice> needs { Apple } {
+    if id == 0 { return .None }
+    // Even a rejected click is spent if the original context returns.
+    let consumed = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        if d.state.palette.controls.pending != id { return false }
+        d.state.palette.controls.pending = 0
+        true
+    }
+    if !consumed || !b.current_controls(true) { return .None }
+    let .Some(i) = b.index(b.active) else { return .None }
+    let current = b.control_settings(i)
+    std.hot.with_box<Desktop,Option<Choice>>(b.slot) { d =>
+        let p = d.state.palette
+        if p.control >= p.actions.len() || p.controls.settings != current ||
+            !(b.sites.phase is .Controls || b.sites.phase is .Ready || b.sites.phase is .Reading) { return .None }
+        .Some(p.actions[p.control].clone())
+    }
+}
+
+fn NativeWindow.view_site_records(mut b:NativeWindow) -> bool {
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.palette.controls.detail = true
+        d.state.palette.controls.data = .None
+        d.state.palette.controls.loaded = false
+        d.state.palette.controls.message = ""
+        d.state.palette.control = 0
+        d.state.palette.rebuild_site()
+        d.scene.invalidate()
+    }
+    if !(b.sites.phase is .Controls || b.sites.phase is .Ready) { return false }
+    b.sites.phase = .Reading
+    true
+}
+
+fn NativeWindow.control_site(mut b:NativeWindow,id:u64) needs { Apple,objc.BlockRuntime } {
+    let .Some(row) = b.take_site_choice(id) else { return }
+    let op = row.command
+    let .Some(i) = b.index(b.active) else { return }
+    let reload = false
+    if op == "data" {
+        if b.view_site_records() { b.request_sites() }
+        return
+    }
+    if op == "allSites" { b.open_sites();return }
+    if op == "siteCache" || op == "siteVisits" || op == "siteWeb" || op == "siteForget" {
+        b.review_site(row.id,op)
+        return
+    }
+    if op == "refresh" {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        b.overlay(false)
+        let _ = Apple.reload(b.pages[i].view)
+        b.dirty = true
+        return
+    }
+    if op == "zoomIn" || op == "zoomOut" || op == "zoomReset" {
+        let _ = b.adjust_zoom(op)
+    } else if op == "enable" {
+        b.set_ads(true,.User)
+        reload = true
+    } else if op == "except" || op == "protect" {
+        let old = b.ad_allowed.len()
+        b.toggle_site_ads()
+        reload = b.ad_allowed.len() != old
+    } else if op == "block" {
+        if b.pages[i].capture.devices != 0 { b.pages[i].stop_capture() }
+        else {
+            b.pages[i].capture.granted = 0
+            b.pages[i].capture.blocked = true
+            b.pages[i].capture.origin = ""
+        }
+        b.devices_dirty = true
+    } else if op == "ask" {
+        if b.pages[i].capture.devices == 0 && !b.pages[i].capture.stopping {
+            b.pages[i].capture = PageCapture {}
+        }
+    } else if op == "suspend" || op == "resume" {
+        b.set_tab_media(i,op == "suspend")
+    } else { return }
+    b.dirty = true
+    b.sync_site_controls(i,reload)
+}

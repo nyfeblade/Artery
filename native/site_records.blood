@@ -101,13 +101,17 @@ fn deliver_site_reply(window:Cocoa,ticket:u64,value:u64,records:Option<Cocoa>) n
     wake_app()
 }
 
-pub fn NativeWindow.request_sites(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+fn fetch_site_records(store:Cocoa,reply:objc.ObjcBlock<fn(Cocoa) -> ()>) needs { Apple } {
     let types = selected_types(4095)
     defer Apple.release(types)
+    Apple.fetch_sites(store,types,reply)
+}
+
+pub fn NativeWindow.request_sites(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let number = Apple.window_number(b.window)
     let ticket = site_ticket(b.window)
     let reply = Apple.find_handler({ records => site_reply(number,ticket,1,.Some(records)) })
-    Apple.fetch_sites(Apple.store(b.config),types,reply)
+    fetch_site_records(Apple.store(b.config),reply)
     objc.block_release(move reply)
 }
 

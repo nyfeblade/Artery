@@ -1,0 +1,40 @@
+namespace artery
+
+// A tab ID alone cannot identify a particular web document. Bind the
+// view, commit and route together for Bring Back and Site Controls.
+struct PageIdentity {
+    id:u64 = 0
+    view:u64 = 0
+    revision:u64 = 0
+    route:u64 = 0
+    address:str = ""
+}
+
+priv fn Surface.page_revision(p:Surface,check_url:bool) -> u64 needs { Apple } {
+    if !p.committed || p.provisional || p.failed || p.leaving || p.addon.is_some() ||
+        Apple.hidden(p.view) || Apple.loading(p.view) { return 0 }
+    // Recheck WebKit on capture, completion and Copy. While displaying
+    // the card, reuse the cached address until an observer reports a change.
+    if check_url || !(p.update is .Quiet) {
+        let .Some(url) = Apple.url(p.view) else { return 0 }
+        if read_string(Apple.address(url),65536) != p.address { return 0 }
+    }
+    associated_number(p.observer,Apple.selector(c"arteryFileDocument"))
+}
+
+fn NativeWindow.bind_page(b:NativeWindow,id:u64) -> Option<PageIdentity> needs { Apple } {
+    let .Some(i) = b.index(id) else { return .None }
+    let p = b.pages[i]
+    let revision = p.page_revision(true)
+    if revision == 0 || !restorable_address(p.address) || login_handoff(p.address) { return .None }
+    // A single document can take a different route and come back between polls.
+    let route = track_page_route(p.observer)
+    .Some(PageIdentity { id,view:p.view.raw,revision,route,address:p.address.clone() })
+}
+
+fn PageIdentity.matches(p:PageIdentity,b:NativeWindow,check_url:bool) -> bool needs { Apple } {
+    let .Some(i) = b.index(p.id) else { return false }
+    let now = b.pages[i]
+    now.view.raw == p.view && p.route != 0 && page_route(now.observer) == p.route &&
+        now.address == p.address && now.page_revision(check_url) == p.revision
+}

@@ -1,0 +1,150 @@
+namespace artery
+
+priv fn panel_example() -> Chrome {
+    let s = Chrome { page:true,site:"docs.example.test",url:"https://docs.example.test/reference?draft=one",
+        address_epoch:77,profiles:["Main","Work"],person:2 }
+    let first = s.session.open(false)
+    assert s.session.update(first,s.url,"Reference")
+    let peer = s.session.open(true)
+    assert s.session.update(peer,"https://other.test/","Second")
+    move s
+}
+
+priv fn example_controls(s:Chrome) -> SiteControls {
+    SiteControls { ticket:51,person:s.person,private_mode:s.private_mode,authority:s.site.clone(),
+        https:true,tab:s.session.active,epoch:s.address_epoch,settings:SiteSettings { blocking:.On } }
+}
+
+test "site controls fit all layouts and both panes without moving web content" {
+    for layout in [0u64,1u64,2u64] {
+        let s = panel_example()
+        s.look = Look { layout,dark:layout != 0,contrast:layout == 2 }
+        let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for tab in 0..3 {
+            if tab != 0 {
+                s.split = TabSplit { left:1,right:2 }
+                s.session.active = tab
+                s.url = s.session.tabs[tab-1].url.clone()
+                s.site = visit_host(s.url)
+            }
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(button) = scene.rect_of(s.site_button_id()) else { assert false;return }
+            let x = button.x+12.0
+            let y = button.y+12.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "siteControls" && s.outbox[0].id == 77
+            s.outbox.clear()
+            let page = page_root(layout).child("web")
+            let .Some(before) = scene.rect_of(page) else { assert false;return }
+            let card = example_controls(s)
+            card.left = button.x
+            card.reload = true
+            assert s.show_site_controls(move card)
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let panel = ui.key("window").child("sitePanel").child("anchor").child("panel")
+            let .Some(box) = scene.rect_of(panel) else { assert false;return }
+            assert box.x >= 8.0 && box.x+box.w <= 712.0 && box.y+box.h <= 432.0 && box.w == 336.0
+            let .Some(after) = scene.rect_of(page) else { assert false;return }
+            assert before.w == after.w && before.h == after.h && before.y == after.y
+            let .Some(plus) = scene.rect_of(panel.child("zoom").index(3)) else { assert false;return }
+            let px = plus.x+12.0
+            let py = plus.y+12.0
+            scene.input_with(mut s,.Down { x:px,y:py },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:px,y:py },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "controlSite" && s.outbox[0].value.is_empty()
+            assert s.palette.control == 2 && s.palette.actions[2].command == "zoomIn"
+            s.outbox.clear()
+            if tab == 0 { scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent) }
+            else {
+                let .Some(close) = scene.rect_of(panel.child("origin").child("heading").child("close")) else { assert false;return }
+                scene.input_with(mut s,.Down { x:close.x+12.0,y:close.y+12.0 },draw_chrome,on_intent)
+                scene.input_with(mut s,.Up { x:close.x+12.0,y:close.y+12.0 },draw_chrome,on_intent)
+            }
+            assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+            s.outbox.clear()
+        }
+        scene.close()
+    }
+}
+
+test "site data menu has only available actions and stale rows cannot target a new record" {
+    let s = panel_example()
+    assert s.show_site_controls(example_controls(s))
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    s.palette.controls.detail = true
+    s.palette.show_site_data(.Some(SiteSummary { name:"example.test",id:10,current:true,web:true,
+        cache:true,visits:true,detail:"Cookies · Cache · 2 visits" }),"")
+    let old = s.palette.controls.ticket
+    assert s.palette.actions.len() == 6 && s.palette.actions[4].command == "siteForget"
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("sitePanel").child("anchor").child("panel")
+    let .Some(box) = scene.rect_of(panel) else { assert false;return }
+    assert box.y+box.h < 440.0
+    s.palette.show_site_data(.Some(SiteSummary { name:"docs.example.test",id:11,current:true,web:false,
+        cache:false,visits:true,detail:"1 visit" }),"")
+    assert s.palette.actions.len() == 3 && s.palette.actions[1].command == "siteVisits" && s.palette.actions[1].id == 11
+    ui.dispatch_with(mut scene,mut s,Intent.Site { ticket:old,event:.Select { index:1 } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert !s.palette.controls.detail
+    let key = s.palette.controls.ticket
+    ui.dispatch_with(mut scene,mut s,Intent.Site { ticket:key,event:.Select { index:4 } },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Site { ticket:key,event:.Select { index:5 } },draw_chrome,on_intent)
+    assert s.palette.control == 4 && s.outbox.len() == 1 && s.outbox[0].id == s.palette.controls.pending
+}
+
+test "site controls skip disabled rows and never offer a capture grant" {
+    let s = panel_example()
+    let card = example_controls(s)
+    card.settings = SiteSettings { zoom:50,blocking:.Starting,devices:2,muted:2,granted:2 }
+    assert s.show_site_controls(move card)
+    assert s.palette.actions[4].command == "block" && s.palette.actions[4].detail == "Microphone muted"
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.control == 1
+    for i in 0..2 { scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent) }
+    assert s.palette.control == 4
+    s.palette.controls.settings = SiteSettings { blocked:true,blocking:.Excepted }
+    s.palette.rebuild_site()
+    assert !s.palette.key_focus && s.palette.actions[3].command == "protect" && s.palette.actions[4].command == "ask"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+}
+
+test "only a loaded ordinary document can open site controls" {
+    let s = panel_example()
+    let card = example_controls(s)
+    assert s.can_control_site()
+    for mode in 0..9 {
+        let c = panel_example()
+        if mode == 0 { c.address_epoch += 1 }
+        if mode == 1 { c.person += 1 }
+        if mode == 2 { c.loading = true }
+        if mode == 3 { c.private_mode = true }
+        if mode == 4 { c.session.active = 2 }
+        if mode == 5 { c.recovery = 1 }
+        if mode == 6 { c.url = "https://example.test/callback?code=one&state=two" }
+        if mode == 7 { c.url = "https://name@docs.example.test/path" }
+        if mode == 8 { c.sign_in = true }
+        assert !c.show_site_controls(card.clone())
+    }
+    s.private_mode = true
+    assert s.show_site_controls(example_controls(s))
+    assert s.palette.controls.data.is_none()
+}

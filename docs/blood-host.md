@@ -1,4 +1,4 @@
-# Artery Blood 0.129.0 for macOS
+# Artery Blood 0.130.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,17 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Site Controls
+
+On a loaded web page, click the sliders next to the address. On plain HTTP the button is a warning triangle. You can also choose **Browse → Site Controls…**, type **Site Controls** in ⌘K or assign a shortcut in Settings. The panel names the host, connection scheme and profile or private window. In Split View, click the pane you want first. The panel stays out of new tabs, sign-in handoffs and Little Artery.
+
+- **Zoom** changes the page size for this host. Click the percentage to reset to 100%. Regular profiles remember supported hosts. Private changes last for the window.
+- **Ad Blocker** starts off. Turning it on applies to the profile or private window. When enabled, **Allow ads here** makes an exception for this host in this window. **Block ads here** removes the exception. Once rules are ready, use **Reload to apply changes** when you are ready to leave the current document.
+- **Block camera and mic** applies to this page. During capture, **Stop capture and block** stops the devices. **Ask again** clears Artery’s page block. The site still needs permission. **Suspend media** and **Resume media** affect this tab.
+- **Site data and visits** looks up records on demand. Choose a matching action to review it. WebKit can group subdomains under a parent domain. Read the scope and confirm before clearing anything. Clearing website data can sign you out or erase offline work. **Remove visits** also removes matching Recently Closed entries and affected Rewind snapshots across workspaces. Bookmarks, Reading List items and open tabs stay. **Manage all sites** opens the full searchable list.
+
+Use Tab or ↑ and ↓ to move, Return or Space to choose, → to inspect records and ← to go back. Escape, the close button or a click outside dismisses the panel. If you change pages, reopen the controls for the new page.
 
 ## Reading List
 
@@ -22,7 +33,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 54 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 55 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -2491,3 +2502,12 @@ Artery Blood 0.129.0 (build 114) adds [Reading List](#reading-list) to regular p
 - The [571 offscreen checks](results/blood-host/0.129/detached.log) include repeated loads. With a [local test server](../tests/detached_webkit.py), saving and queuing the sleeping page made zero requests for it. A stale address was rejected. After an interrupted write, [reopening the profile](../tests/detached_webkit.blood.in) recovered the note and completion state.
 - [Bring Back](../tests/detached_quotes.blood.in) saved the selected passage and final source on explicit request, left the isolated clipboard unchanged and reloaded both from the same profile. A stale ticket and a private window saved nothing.
 - The [executable](results/blood-host/0.129/linkage.txt) uses system WebKit. No foreground windows opened. Physical shortcuts, window focus, text clipping and VoiceOver still need a live check.
+
+## 0.130 verification
+
+Artery Blood 0.130.0 (build 115) adds [Site Controls](#site-controls) and makes it the 55th command available in the shortcut editor.
+
+- Each [Blood 0.0.26 runner](results/blood-host/0.130/core.log) passed 368 tests. The 17 helper tests and public C interface check passed. [Blood UI tests](../core/site_controls_tests.blood) exercised all three layouts, both sides of a split, the close button, Escape and unchanged web content bounds at 720 × 440.
+- The [577 offscreen checks](results/blood-host/0.130/detached.log) include repeated page loads. The [detached fixture](../tests/detached_webkit.blood.in) used two regular profile models and a private model. It changed and reset WebKit zoom, rejected a replay after a profile change, suspended and resumed media, changed a page block without granting access and read the matching site group on demand.
+- The [host](../native/site_controls.blood) consumes each [panel action](../core/site_controls.blood) once. A route round trip, a document change or a tab round trip invalidated a pending removal review before confirmation. These checks exercised the review boundary. They did not present or accept a native sheet.
+- [Linkage](results/blood-host/0.130/linkage.txt) confirms system WebKit. No foreground windows opened. Live focus, hardware capture, visual clipping, VoiceOver and confirmation sheet interaction remain unverified.

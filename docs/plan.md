@@ -226,6 +226,8 @@ Version 0.128.0 adds [personal keyboard shortcuts](blood-host.md#personal-keyboa
 
 Version 0.129.0 adds a [Reading List](blood-host.md#reading-list) to each regular profile. Save pages, notes and returned quotes, search and read saved text offline, or reopen a source in a Side Trip. Links wait to load until requested.
 
+Version 0.130.0 adds [Site Controls](blood-host.md#site-controls) beside the address in all three layouts. Change zoom, manage ad exceptions, block capture, suspend tab media or review the site’s stored data and visits. In Split View the controls target the focused document. Data removal still requires confirmation.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

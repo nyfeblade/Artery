@@ -1,0 +1,136 @@
+namespace artery
+
+fn site_button(mut v:ui.View<Intent>,s:Chrome,t:Look) {
+    let active = s.palette.panel is .Site
+    let style = v.style(ui.Style { radius:9.0,hover_bg:.Some(t.tone(0.09)),
+        bg:if active { .Some(t.tone(0.12)) } else { .None },pressed_bg:.Some(t.tone(0.16)) })
+    let glyph = if s.url.starts_with("https://") { "slider.horizontal.3" } else { "exclamationmark.triangle" }
+    v.row("siteControls",ui.Box { w:.Fixed(28.0),h:.Fixed(28.0),justify:.Center,align:.Center,style }) { mut v =>
+        v.system_symbol("glyph",glyph,16.0,13.0,1,.Color(t.ink()))
+    }
+    v.on_click(.Action { name:"siteControls",id:s.address_epoch })
+    let host = s.site.clone()
+    v.describe_click_label("Site controls for $host")
+}
+
+priv fn site_event(p:Palette,move event:ControlEvent) -> Intent {
+    .Site { ticket:p.controls.ticket,event:move event }
+}
+
+priv fn site_highlight(t:Look,p:Palette,i:u64) -> ui.Style {
+    let focus = p.key_focus && p.control == i
+    ui.Style { radius:9.0,hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.1)),
+        bg:if focus { .Some(t.tone(0.08)) } else { .None },
+        border:if focus { .Some(blood_red(0.9)) } else { .None },border_w:if focus { 1.5 } else { 0.0 } }
+}
+
+priv fn site_row_action(mut v:ui.View<Intent>,p:Palette,i:u64) {
+    let item = p.actions[i]
+    if item.command.is_empty() { return }
+    v.on_click(site_event(p,.Select { index:i }))
+    let title = item.title.clone()
+    let sub = item.detail.clone()
+    v.describe_click_label(if item.command == "zoomReset" { "Reset zoom, currently $title" }
+        else if sub.is_empty() { title.clone() } else { "$title, $sub" })
+    if p.key_focus && p.control == i { v.describe_live_polite() }
+}
+
+priv fn site_zoom_row(mut v:ui.View<Intent>,p:Palette,t:Look) {
+    let label = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.ink()) })
+    v.row("zoom",ui.Box { h:.Fixed(40.0),pad:ui.Insets.xy(9.0,0.0),gap:4.0,align:.Center }) { mut v =>
+        v.system_symbol("glyph","textformat.size",19.0,13.0,1,.Color(t.ink()))
+        v.spacer("gap",.Fixed(2.0),.Fill)
+        v.text_box("label","Zoom",.Fill,.Fixed(18.0),label)
+        for i in 0..3 {
+            let item = p.actions[i]
+            let bg = v.style(site_highlight(t,p,i))
+            v.row_ix(i+1,ui.Box { w:.Fixed(if i == 1 { 58.0 } else { 30.0 }),h:.Fixed(28.0),style:bg,
+                align:.Center,justify:.Center }) { mut v =>
+                if i == 1 { v.text("level",item.title,label) }
+                else { v.system_symbol("symbol",item.symbol,15.0,12.0,1,.Color(t.tone(if item.command.is_empty() { 0.35 } else { 1.0 }))) }
+            }
+            site_row_action(mut v,p,i)
+        }
+    }
+}
+
+priv fn site_option_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
+    let item = p.actions[i]
+    let ink = t.tone(if item.command.is_empty() { 0.56 } else { 1.0 })
+    let main = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(ink) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(11.5,0),color:.Some(t.tone(0.70)) })
+    let style = v.style(site_highlight(t,p,i))
+    let height = if item.detail.is_empty() { 35.0f32 } else { 47.0f32 }
+    v.row_ix(i+1,ui.Box { h:.Fixed(height),pad:ui.Insets.xy(9.0,0.0),gap:10.0,style,align:.Center }) { mut v =>
+        v.system_symbol("glyph",item.symbol,19.0,14.0,1,.Color(ink))
+        v.col("label",ui.Box { w:.Fill,h:.Hug,gap:1.0 }) { mut v =>
+            v.text_box("title",item.title,.Fill,.Fixed(17.0),main)
+            if !item.detail.is_empty() { v.text_box("hint",item.detail,.Fill,.Fixed(16.0),sub) }
+        }
+        if item.command == "data" || item.command == "allSites" {
+            v.system_symbol("more","chevron.right",12.0,11.0,1,.Color(t.tone(0.55)))
+        }
+    }
+    site_row_action(mut v,p,i)
+}
+
+fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.palette
+    let c = p.controls
+    let t = s.look
+    let last = p.actions.len()-1
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true })
+    let bg = v.style(ui.Style { bg:.Some(t.paper()),radius:16.0,shadow_blur:24.0,
+        shadow_alpha:if t.dark { 0.37 } else { 0.16 },shadow_dy:6.0,border_w:1.0,
+        border:.Some(t.tone(if t.dark { 0.16 } else { 0.1 })) })
+    let main = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,2) })
+    let hint = v.style(ui.Style { color:.Some(t.tone(0.73)),font:ui.Font.sized(12.0,0) })
+    let left = std.num.max(8.0,std.num.min(c.left-8.0,v.width()-344.0))
+    let top = if t.layout == 0 { 42.0f32 } else { 52.0f32 }
+    let pad = ui.Insets { left,top }
+    let headline = if c.detail { if c.data is .Some(g) { g.name.clone() } else { c.authority.clone() } }
+        else { c.authority.clone() }
+    let scope = if c.private_mode { "Private window" }
+        else if c.person != 0 && c.person <= s.profiles.len() { s.profiles[c.person-1].clone() } else { "This profile" }
+    let protocol = if c.https { "HTTPS" } else { "HTTP" }
+    let status = if c.detail {
+        if !c.message.is_empty() { c.message.clone() }
+        else if c.data is .Some(g) { g.detail.clone() }
+        else if c.loaded { "No matching site data or visits" } else { "Checking site data…" }
+    } else { "$protocol · $scope" }
+    v.stack("sitePanel",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(site_event(p,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},site_event(p,.Close))
+        v.key(.Up,ui.Mods {},site_event(p,.Move { delta:last }))
+        v.key(.Down,ui.Mods {},site_event(p,.Move { delta:1 }))
+        v.key(.Tab,ui.Mods {},site_event(p,.Move { delta:1 }))
+        v.key(.Tab,ui.Mods { shift:true },site_event(p,.Move { delta:last }))
+        v.key(.Enter,ui.Mods {},site_event(p,.Apply))
+        v.key(.Space,ui.Mods {},site_event(p,.Apply))
+        if c.detail { v.key(.Left,ui.Mods {},site_event(p,.Select { index:0 })) }
+        else { v.key(.Right,ui.Mods {},site_event(p,.Select { index:6 })) }
+        v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(336.0),h:.Hug,pad:ui.Insets.all(8.0),style:bg }) { mut v =>
+                v.describe_pane_title("Site controls for $headline")
+                v.col("origin",ui.Box { h:.Fixed(55.0),pad:ui.Insets { left:10.0,right:6.0 },justify:.Center }) { mut v =>
+                    v.row("heading",ui.Box { h:.Fixed(24.0),gap:6.0,align:.Center }) { mut v =>
+                        v.text_box("host",headline,.Fill,.Fixed(19.0),main)
+                        let close = v.style(ui.Style { radius:12.0,hover_bg:.Some(t.tone(0.08)),pressed_bg:.Some(t.tone(0.14)) })
+                        v.row("close",ui.Box { w:.Fixed(24.0),h:.Fixed(24.0),align:.Center,justify:.Center,style:close }) { mut v =>
+                            v.system_symbol("glyph","xmark",14.0,11.0,1,.Color(t.tone(0.72)))
+                        }
+                        v.on_click(site_event(p,.Close))
+                        v.describe_click_label("Close site controls")
+                    }
+                    v.text_box("scope",status,.Fill,.Fixed(17.0),hint)
+                    if c.detail { v.describe_live_polite() }
+                }
+                if !c.detail { site_zoom_row(mut v,p,t) }
+                let start = if c.detail { 0u64 } else { 3u64 }
+                for i in start..p.actions.len() { site_option_row(mut v,p,t,i) }
+            }
+        }
+    }
+}

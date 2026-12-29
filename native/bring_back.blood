@@ -2,54 +2,17 @@ namespace artery
 
 // A read is bound to both live documents and the current tab selection.
 // After the return only the home document and a one-use ticket remain.
-struct QuotePage {
-    id:u64 = 0
-    view:u64 = 0
-    revision:u64 = 0
-    route:u64 = 0
-    address:str = ""
-}
-
 struct QuoteRead {
     ticket:u64 = 0
     epoch:u64 = 0
     focus:u64 = 0
     keyboard:bool = false
-    home:QuotePage = QuotePage {}
-    away:QuotePage = QuotePage {}
+    home:PageIdentity = PageIdentity {}
+    away:PageIdentity = PageIdentity {}
 }
 
 fn QuoteRead.deadline(q:QuoteRead) -> u64 {
     if q.away.id == 0 { 0 } else { q.ticket+2000000000 }
-}
-
-priv fn Surface.quote_revision(p:Surface,check_url:bool) -> u64 needs { Apple } {
-    if !p.committed || p.provisional || p.failed || p.leaving || p.addon.is_some() ||
-        Apple.hidden(p.view) || Apple.loading(p.view) { return 0 }
-    // Recheck WebKit on capture, completion and Copy. While displaying
-    // the card, reuse the cached address until an observer reports a change.
-    if check_url || !(p.update is .Quiet) {
-        let .Some(url) = Apple.url(p.view) else { return 0 }
-        if read_string(Apple.address(url),65536) != p.address { return 0 }
-    }
-    associated_number(p.observer,Apple.selector(c"arteryFileDocument"))
-}
-
-priv fn NativeWindow.quote_page(b:NativeWindow,id:u64) -> Option<QuotePage> needs { Apple } {
-    let .Some(i) = b.index(id) else { return .None }
-    let p = b.pages[i]
-    let revision = p.quote_revision(true)
-    if revision == 0 || !restorable_address(p.address) || login_handoff(p.address) { return .None }
-    // A single document can take a different route and come back between polls.
-    let route = track_page_route(p.observer)
-    .Some(QuotePage { id,view:p.view.raw,revision,route,address:p.address.clone() })
-}
-
-priv fn QuotePage.matches(p:QuotePage,b:NativeWindow,check_url:bool) -> bool needs { Apple } {
-    let .Some(i) = b.index(p.id) else { return false }
-    let now = b.pages[i]
-    now.view.raw == p.view && p.route != 0 && page_route(now.observer) == p.route &&
-        now.address == p.address && now.quote_revision(check_url) == p.revision
 }
 
 priv fn clear_quote_reply(window:Cocoa) needs { Apple } {
@@ -132,8 +95,8 @@ fn NativeWindow.prepare_quote(mut b:NativeWindow,id:u64) -> bool needs { Apple }
         b.active != id || id == 0 || b.split.other(id) == 0 { return false }
     let trip = std.hot.with_box<Window,SideTrip>(b.handle) { w => w.trip() }
     if trip.away != id || trip.home != b.split.other(id) { return false }
-    let .Some(home) = b.quote_page(trip.home) else { return false }
-    let .Some(away) = b.quote_page(id) else { return false }
+    let .Some(home) = b.bind_page(trip.home) else { return false }
+    let .Some(away) = b.bind_page(id) else { return false }
     b.retire_page_login()
     let ticket = Apple.clock(8)
     let epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
@@ -203,7 +166,7 @@ fn NativeWindow.poll_quote(mut b:NativeWindow,foreground:bool,now:u64) -> bool n
     clear_quote_reply(b.window)
     b.record_selection()
     b.quote.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
-    b.quote.away = QuotePage {}
+    b.quote.away = PageIdentity {}
     b.notice = ""
     b.until = 0
     let d = std.hot.box_take<Desktop>(b.slot)

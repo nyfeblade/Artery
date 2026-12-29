@@ -294,11 +294,15 @@ pub fn NativeWindow.background_live_count(b:NativeWindow) -> u64 {
     count
 }
 
+fn NativeWindow.set_tab_media(mut b:NativeWindow,i:u64,next:bool) needs { Apple } {
+    Apple.suspend_media(b.pages[i].view,next,.None)
+    b.pages[i].media_suspended = next
+}
+
 pub fn NativeWindow.toggle_media_suspend(mut b:NativeWindow) -> bool needs { Apple } {
     let .Some(i) = b.index(b.active) else { return false }
     let next = !b.pages[i].media_suspended
-    Apple.suspend_media(b.pages[i].view,next,.None)
-    b.pages[i].media_suspended = next
+    b.set_tab_media(i,next)
     b.notify(if next { "Media suspended in tab" } else { "Media resumed in tab" })
     next
 }
@@ -403,7 +407,7 @@ pub fn NativeWindow.hard_reload(mut b:NativeWindow) -> bool needs { Apple } {
     true
 }
 
-pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
+fn NativeWindow.adjust_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
     let .Some(i) = b.index(b.active) else { return 100 }
     let view = b.pages[i].view
     let old = (Apple.zoom(view)*100.0+0.5).to_u64()
@@ -428,6 +432,12 @@ pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple 
             }
         }
     }
+    level
+}
+
+pub fn NativeWindow.apply_zoom(mut b:NativeWindow,cmd:str) -> u64 needs { Apple } {
+    if b.index(b.active).is_none() { return 100 }
+    let level = b.adjust_zoom(cmd)
     b.notify(if level == 100 { "Actual size · 100%" } else { "Zoom $level%" })
     level
 }
@@ -547,6 +557,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if review && r.id != 0 { b.stop_devices(r.id) }
         return
     }
+    if cmd == "siteControls" {
+        if Apple.sheet(b.window).is_none() && b.prepare_site_controls(r.id) {
+            b.files.visible = false
+            b.overlay(true)
+        } else if !b.covered { b.notify("Wait for the page, then try again") }
+        return
+    }
+    if cmd == "controlSite" { b.control_site(r.id); return }
     if cmd == "sites" { b.open_sites(); return }
     if cmd == "siteVisits" || cmd == "siteCache" || cmd == "siteWeb" || cmd == "siteForget" {
         b.review_site(r.id,cmd)

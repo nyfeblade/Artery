@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.129.0 · Build 114 · Apple Silicon · macOS 15+**
+**0.130.0 · Build 115 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -90,6 +90,9 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Privacy and site controls
 
+- **Site Controls** — Click the sliders beside the address or search ⌘K for Site Controls. Adjust zoom, manage ad blocking or suspend media without leaving the page. In Split View the controls follow the focused pane.
+- **Page capture controls** — Block camera and microphone on the current page or stop an active capture. Ask again lets the page request permission again. It grants no access.
+- **Site data and visits** — See what this site has stored and review options for clearing cache, website data or visits. Check the domain and subdomains in the confirmation before removing anything.
 - **Suggestion privacy** — In Settings → Privacy → Address suggestions, choose Tabs & library, Tabs only or Off for this profile. Private windows can suggest only their own tabs. You can disable those too.
 
 - **Private windows** — ⇧⌘N opens a window with disposable website data and a separate in-memory reopen stack. Regular bookmarks and history stay out of it. Files you save still remain on disk.
@@ -116,7 +119,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 54 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Personal keyboard shortcuts** — Customize 55 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
@@ -135,4 +138,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.129/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.130/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

@@ -140,7 +140,7 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
 TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
-ZOOMS = ("reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
+ZOOMS = ("controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
 SILENT_WAV = base64.b64encode(
     b"RIFF" + (36 + 4000).to_bytes(4, "little") + b"WAVEfmt " +
@@ -451,7 +451,12 @@ class Fixture(BaseHTTPRequestHandler):
         elif stage == "queued" and host == origin:
             data = EDITOR if name in ("source", "pin-editor", "folder-editor", "library-editor", "little") else f"<!doctype html><title>ready-queued-{name}</title>".encode()
         elif stage in ZOOMS and not name:
-            if stage == "popup-start" and host == origin:
+            if stage == "controls" and host == origin:
+                data = b"""<!doctype html><title>ready-controls</title><script>
+                    document.cookie = 'sample=1; path=/';
+                    localStorage.setItem('panel','one');
+                </script>"""
+            elif stage == "popup-start" and host == origin:
                 data = b"""<!doctype html><title>ready-popup-start</title>
                     <button id="connect">Connect</button><article>One source.</article>
                     <script>
@@ -620,6 +625,8 @@ def profiles(root, port):
     (root / "login_legacy").mkdir(mode=0o700)
     (root / "spaces").mkdir(mode=0o700)
     (root / "zoom").mkdir(mode=0o700)
+    (root / "controls").mkdir(mode=0o700)
+    (root / "other-controls").mkdir(mode=0o700)
     (root / "settings").mkdir(mode=0o700)
     (root / "settings_profile").mkdir(mode=0o700)
     (root / "history").mkdir(mode=0o700)
@@ -742,6 +749,7 @@ def main():
     expected[("flow-finish", "target", "")] = 1
     expected[("editor", "target", "")] = 1
     expected[("login-callback", "site", "")] = 1
+    expected[("controls", "site", "")] = 3
     expected[("zoom-a", "site", "")] = 1
     expected[("zoom-b", "target", "")] = 1
     expected[("zoom-c", "site", "")] = 1

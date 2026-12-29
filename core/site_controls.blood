@@ -1,0 +1,176 @@
+namespace artery
+
+// One small live projection. Raw addresses, WebKit objects and permission
+// grants stay with the native window. Only the selected group reaches UI.
+@derive(Copy,Eq)
+pub enum HostBlocking { Off, Starting, Failed, On, Excepted, Unsupported }
+
+@derive(Copy,Eq)
+pub struct SiteSettings {
+    zoom:u64 = 100
+    blocking:HostBlocking = .Off
+    devices:u64 = 0
+    muted:u64 = 0
+    granted:u64 = 0
+    blocked:bool = false
+    stopping:bool = false
+    suspended:bool = false
+}
+
+pub struct SiteControls {
+    ticket:u64 = 0
+    pending:u64 = 0
+    epoch:u64 = 0
+    tab:u64 = 0
+    person:u64 = 0
+    private_mode:bool = false
+    authority:str = ""
+    https:bool = false
+    left:f32 = 0.0
+    settings:SiteSettings = SiteSettings {}
+    data:Option<SiteSummary> = .None
+    loaded:bool = false
+    detail:bool = false
+    reload:bool = false
+    message:str = ""
+}
+
+fn Chrome.can_control_site(s:Chrome) -> bool {
+    s.address_epoch != 0 && s.page && !s.loading && !s.sign_in && !s.little &&
+        s.recovery == 0 && s.session.active != 0 && site_host(visit_host(s.url)) && !login_handoff(s.url)
+}
+
+fn Chrome.site_button_id(s:Chrome) -> ui.Id {
+    if s.split.left != 0 {
+        return page_root(s.look.layout).child("pair").index(s.session.active).child("siteControls")
+    }
+    toolbar_id(s.look.layout).child("locationStrip").child("siteControls")
+}
+
+fn Chrome.show_site_controls(mut s:Chrome,move card:SiteControls) -> bool {
+    if !s.can_control_site() || s.palette.visible() || card.ticket == 0 ||
+        card.tab != s.session.active || card.person != s.person || card.private_mode != s.private_mode ||
+        card.epoch != s.address_epoch || card.authority.is_empty() { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Site,controls:move card,control:0 }
+    s.palette.rebuild_site()
+    true
+}
+
+priv fn SiteControls.ad_row(c:SiteControls) -> Choice {
+    let scope = if c.private_mode { "All sites in this private window" } else { "All sites in this profile" }
+    match c.settings.blocking {
+        .Off => Choice { title:"Turn on Ad Blocker",detail:scope,command:"enable",symbol:"shield" }
+        .Starting => Choice { title:"Updating Ad Blocker…",detail:"Preparing rules",command:"",symbol:"clock" }
+        .Failed => Choice { title:"Retry Ad Blocker",detail:"Rules unavailable",command:"enable",symbol:"exclamationmark.triangle" }
+        .On => Choice { title:"Allow ads here",detail:"Blocking on this host · This window",command:"except",symbol:"shield.fill" }
+        .Excepted => Choice { title:"Block ads here",detail:"Allowed on this host · This window",command:"protect",symbol:"shield.slash" }
+        .Unsupported => Choice { title:"Ad Blocker",detail:"Site exceptions unavailable",command:"",symbol:"shield" }
+    }
+}
+
+priv fn SiteSettings.device_row(a:SiteSettings) -> Choice {
+    let symbol = if a.devices == 2 { "mic" } else { "video" }
+    if a.stopping { return Choice { title:"Stopping capture…",symbol,command:"" } }
+    if a.devices != 0 {
+        let use = DeviceUse { id:0,origin:"",devices:a.devices,muted:a.muted }
+        return Choice { title:"Stop capture and block",detail:use.detail(),symbol,command:"block" }
+    }
+    if a.blocked {
+        return Choice { title:"Ask again for camera and mic",detail:"Blocked on this page",symbol:"video.slash",command:"ask" }
+    }
+    let hint = match a.granted {
+        1 => "Camera allowed on this page", 2 => "Microphone allowed on this page",
+        3 => "Both allowed on this page", _ => "Ask on this page"
+    }
+    Choice { title:"Block camera and mic",detail:hint,command:"block",symbol }
+}
+
+fn Palette.rebuild_site(mut p:Palette) {
+    let c = p.controls
+    let old = if p.control < p.actions.len() { p.actions[p.control].command.clone() } else { "" }
+    let rows:Vec<Choice> = []
+    if c.detail {
+        rows.push(Choice { title:"Site controls",symbol:"chevron.left",command:"back" })
+        if c.data is .Some(g) {
+            if g.cache { rows.push(Choice { title:"Clear cache…",detail:"Keep cookies, offline data and visits",command:"siteCache",symbol:"arrow.clockwise",id:g.id }) }
+            if g.web { rows.push(Choice { title:"Clear website data…",detail:"Cookies, storage and caches",command:"siteWeb",symbol:"externaldrive",id:g.id }) }
+            if g.visits { rows.push(Choice { title:"Remove visits…",detail:"History and recently closed tabs",command:"siteVisits",symbol:"clock",id:g.id }) }
+            if g.web && g.visits { rows.push(Choice { title:"Forget site…",detail:"Website data and visits",command:"siteForget",symbol:"trash",id:g.id }) }
+        }
+        rows.push(Choice { title:"Manage all sites…",command:"allSites",symbol:"list.bullet" })
+    } else {
+        let a = c.settings
+        let z = a.zoom
+        rows.push(Choice { title:"Zoom out",command:if z > 50 { "zoomOut" } else { "" },symbol:"minus" })
+        rows.push(Choice { title:"$z%",command:"zoomReset",symbol:"" })
+        rows.push(Choice { title:"Zoom in",command:if z < 300 { "zoomIn" } else { "" },symbol:"plus" })
+        rows.push(c.ad_row())
+        rows.push(a.device_row())
+        rows.push(Choice { title:if a.suspended { "Resume media" } else { "Suspend media" },
+            detail:if a.suspended { "Paused in this tab" } else { "This tab only" },
+            command:if a.suspended { "resume" } else { "suspend" },symbol:if a.suspended { "play" } else { "pause" } })
+        let hint = if c.data is .Some(g) { g.detail.clone() }
+            else if c.loaded { "No matching records" } else { "Cookies, storage, cache and history" }
+        rows.push(Choice { title:"Site data and visits",detail:hint,command:"data",symbol:"externaldrive" })
+        if c.reload && !(a.blocking is .Starting) && !(a.blocking is .Failed) {
+            rows.push(Choice { title:"Reload to apply changes",command:"refresh",symbol:"arrow.clockwise" })
+        }
+    }
+    p.actions = move rows
+    if p.control >= p.actions.len() { p.control = 0 }
+    if old.is_empty() || old != p.actions[p.control].command {
+        // Never repurpose Return when a live state change moves a row.
+        p.key_focus = false
+    }
+    p.controls.pending = 0
+    p.controls.ticket = std.sync.next_unique_id()
+}
+
+fn Palette.show_site_data(mut p:Palette,move site:Option<SiteSummary>,message:str) {
+    if !(p.panel is .Site) { return }
+    p.controls.loaded = true
+    p.controls.data = move site
+    p.controls.message = message.clone()
+    p.rebuild_site()
+}
+
+fn Chrome.site_input(mut s:Chrome,ticket:u64,move event:ControlEvent,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette
+    if !(p.panel is .Site) || ticket == 0 || ticket != p.controls.ticket { return }
+    let n = p.actions.len()
+    if event is .Close {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if !s.can_control_site() || p.controls.epoch != s.address_epoch || p.controls.tab != s.session.active ||
+        p.controls.person != s.person || p.controls.private_mode != s.private_mode || p.controls.pending != 0 { return }
+    let i = p.control
+    match move event {
+        .Close => return
+        .Move { delta } => {
+            if !p.key_focus { i = if delta == 1 { n-1 } else { 0 } }
+            for _ in 0..n {
+                i = (i+delta)%n
+                if !p.actions[i].command.is_empty() { break }
+            }
+            s.palette.control = i
+            s.palette.key_focus = true
+            return
+        }
+        .Select { index } => i = index
+        .Apply => { if !p.key_focus { return } }
+    }
+    if i >= n || p.actions[i].command.is_empty() { return }
+    let op = p.actions[i].command.clone()
+    if op == "back" {
+        s.palette.controls.detail = false
+        s.palette.control = 6
+        s.palette.rebuild_site()
+        return
+    }
+    let id = std.sync.next_unique_id()
+    s.palette.control = i
+    s.palette.controls.pending = id
+    s.outbox.push(Request { name:"controlSite",id })
+}
