@@ -6,6 +6,7 @@ pub enum Intent {
     Action { name: str, id: u64 = 0 }
     Folder { name:str,id:u64,folder:str }
     TabDrag { id:u64, event:ui.DragEvent, width:f32 }
+    Location { event:LocationEvent }
     Edit { change: ui.FieldChange }
     HomeEdit { change: ui.FieldChange }
     HomeSubmit
@@ -92,6 +93,11 @@ pub struct Chrome {
     home_field: ui.TextField = ui.TextField {}
     editing: bool = false
     address_epoch: u64 = 0
+    suggestion_mode:u64 = 0
+    location_space:u64 = 1
+    location_anchor:ui.Rect = ui.Rect { x:0.0,y:0.0,w:0.0,h:0.0 }
+    location_list:LocationList = LocationList {}
+    location_pick:Option<LocationPick> = .None
     editing_epoch: u64 = 0
     draft_ticket: u64 = 0
     private_mode: bool = false
@@ -180,8 +186,9 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             else if s.editing { cmds.focus(address_id(s)) }
             else { cmds.focus(start_query(s)) }
         }
+        .Location { event } => s.location_event(event,mut cmds)
         .Edit { change } => {
-            let _ = s.field.apply_change(change)
+            if s.field.apply_change(change) is .Changed { s.location_changed() }
         }
         .HomeEdit { change } => {
             let result = s.home_field.apply_change(change)
@@ -190,14 +197,22 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
                 s.field.set("")
                 cmds.focus(start_query(s))
             }
+            if result is .Changed { s.location_changed() }
         }
         .HomeCancel => {
+            if s.suggesting() { s.location_list = LocationList {}; return move cmds }
             s.home_field.set("")
             s.editing = false
             s.field.set("")
             cmds.focus(start_query(s))
         }
         .HomeSubmit => {
+            if s.location_expired() { return move cmds }
+            if s.suggesting() && !s.editing && s.location_list.cursor != 0 {
+                s.pick_location(.None,mut cmds)
+                return move cmds
+            }
+            s.location_list = LocationList {}
             if !s.home_field.value.trim().is_empty() {
                 s.outbox.push(Request { name:"go",value:s.home_field.value.clone() })
                 s.editing = false
@@ -205,6 +220,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             }
         }
         .Cancel => {
+            if s.suggesting() { s.location_list = LocationList {}; return move cmds }
             s.editing = false
             s.field.set("")
             if s.page {
@@ -216,6 +232,12 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             }
         }
         .Submit => {
+            if s.location_expired() { return move cmds }
+            if s.suggesting() && s.editing && s.location_list.cursor != 0 {
+                s.pick_location(.None,mut cmds)
+                return move cmds
+            }
+            s.location_list = LocationList {}
             if !s.field.value.trim().is_empty() {
                 s.outbox.push(Request { name: "go", value: s.field.value.clone() })
                 s.editing = false
@@ -294,6 +316,7 @@ pub fn address_field(mut v: ui.View<Intent>, s: Chrome, large: bool) {
     v.text_field(key, "Search or enter address", s.field, spec) { move edit => .Edit { change: move edit } }
     v.on_key(.Enter, ui.Mods {}, .Submit)
     v.on_key(.Escape, ui.Mods {}, .Cancel)
+    if !large { location_keys(mut v,s,true) }
 }
 
 pub fn tab_row(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizing) {

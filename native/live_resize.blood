@@ -54,6 +54,7 @@ fn apply_resize(slot:u64,target:u64,root:Option<Cocoa>,ev:ui.engine.HostEvent) -
     let d = std.hot.box_take<Desktop>(slot)
     if d.shell.host_handle() != target { std.hot.box_put(slot,move d); return false }
     if root is .Some(view) { size_mounted(view,d.state,ev.a.to_f64()/16.0,ev.b.to_f64()/16.0) }
+    d.state.location_list = LocationList {}
     let _ = d.shell.route_event_with(ev,mut d.scene,mut d.state,draw_chrome,on_intent)
     d.state.revision += 1
     d.scene.invalidate()
@@ -91,8 +92,16 @@ priv fn read_browser_batch(slot:u64,wait:u64) -> (Vec<ui.engine.HostEvent>,u64) 
 // in Blood UI's FIFO. Never turn it into characters or repost it to AppKit.
 fn Desktop.route_browser_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool) -> Option<u64>
     needs { ui.WindowHost } {
+    d.route_location_batch(start,count,interrupt,0)
+}
+
+fn Desktop.route_location_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool,handle:u64) -> Option<u64>
+    needs { ui.WindowHost } {
     for i in start..count {
         let event = d.events[i]
+        if event.kind != ui.engine.EV_TEXT { d.complete_location(handle) }
+        d.dismiss_location_outside(event)
+        if d.route_location_key(event) { continue }
         // Holding Return to choose Resume must not submit the restored URL.
         if event.kind == ui.engine.EV_KEY && event.a == 13 && (event.mods & ui.engine.MOD_REPEAT) != 0 &&
             (d.state.editing || d.state.draft_ticket != 0) { continue }
@@ -103,6 +112,7 @@ fn Desktop.route_browser_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool)
         if interrupt && i+1 < count && before == 0 && d.state.draft_ticket != 0 &&
             d.state.resume_request() != 0 { return .Some(i+1) }
     }
+    d.complete_location(handle)
     .Some(count)
 }
 
@@ -122,7 +132,7 @@ fn NativeWindow.poll_chrome(mut b:NativeWindow,wait:u64) -> bool needs { Apple,u
     let (events,count) = read_browser_batch(b.slot,wait)
     let d = std.hot.box_take<Desktop>(b.slot)
     d.events = move events
-    let result = d.route_browser_batch(0,count,true)
+    let result = d.route_location_batch(0,count,true,b.handle)
     if result is .Some(next) && next < count {
         let ticket = d.state.resume_request()
         d.state.outbox.clear()
@@ -131,7 +141,7 @@ fn NativeWindow.poll_chrome(mut b:NativeWindow,wait:u64) -> bool needs { Apple,u
         // unrelated commands or pump WebKit between two input events.
         b.act(Request { name:"resumeAddressDraft",id:ticket })
         d = std.hot.box_take<Desktop>(b.slot)
-        result = d.route_browser_batch(next,count,false)
+        result = d.route_location_batch(next,count,false,b.handle)
     }
     d.retain_selection()
     std.hot.box_put(b.slot,move d)

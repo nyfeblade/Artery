@@ -1,0 +1,277 @@
+namespace artery
+
+// Address editing is independent of ⌘K. The selected row never changes
+// the text, selection or Undo history until the user requests completion.
+pub struct LocationList {
+    pending:bool = false
+    expired:bool = false
+    owner:u64 = 0
+    space:u64 = 0
+    person:u64 = 0
+    epoch:u64 = 0
+    revision:u64 = 0
+    ticket:u64 = 0
+    bar:bool = false
+    cursor:u64 = 0
+    rows:Vec<Choice> = []
+}
+
+pub struct LocationPick {
+    owner:u64
+    space:u64
+    person:u64
+    epoch:u64
+    ticket:u64
+    revision:u64
+    row:Choice
+    destination:Option<TabDestination>
+}
+
+@derive(Copy)
+pub enum LocationEvent {
+    Step { forward:bool }
+    Click { ticket:u64, index:u64 }
+    Complete
+    Open { destination:TabDestination }
+}
+
+pub fn Chrome.location_text(s:Chrome) -> view str from { s } {
+    if s.editing { s.field.value } else { s.home_field.value }
+}
+
+fn Chrome.can_suggest(s:Chrome) -> bool {
+    s.suggestion_mode < 2 && !s.palette.visible() && s.session.active != 0 && !s.little && !s.sign_in &&
+        s.recovery == 0 && (s.editing || (!s.page && s.art.available)) && s.search_engine.is_some()
+}
+
+fn Chrome.location_changed(mut s:Chrome) {
+    s.location_list = LocationList { pending:s.can_suggest() }
+}
+
+fn Chrome.suggesting(s:Chrome) -> bool {
+    !s.location_list.rows.is_empty() && s.location_list.owner == s.session.active &&
+        s.location_list.bar == s.editing && s.can_suggest()
+}
+
+// Return always has a literal first choice. A result from the library
+// must never silently take over a URL, hostname or search term.
+fn Chrome.literal_choice(s:Chrome) -> Option<Choice> {
+    let input = s.location_text().trim()
+    if input.is_empty() || input.len() > 32768 { return .None }
+    let provider = s.search_engine ?? 0
+    if input.starts_with("?") && input.len() > 1 {
+        if parse_keyword_query(input[1..input.len()].clone(),s.custom_engines) is .Some(hit) {
+            return .Some(Choice { title:hit.name.clone(),url:hit.url.clone(),source:5,symbol:"magnifyingglass",command:"go",hint:"Search" })
+        }
+    }
+    match target(input) {
+        .Invalid => .None,
+        .Address { url } => .Some(Choice { title:search_detail(url),url,source:5,symbol:"globe",command:"go",hint:"Open" }),
+        .Query => .Some(Choice { title:engine_name(provider),url:search_url(escape_terms(input),provider),
+            source:5,symbol:"magnifyingglass",command:"go",hint:"Search" })
+    }
+}
+
+// Share the display-only index with the command palette. Do not put a
+// raw query string, fragment or temporary sign-in address in a label.
+priv fn location_rank(item:Choice,q:str) -> u64 {
+    if item.url.is_empty() || item.handoff { return 0 }
+    let title = fuzzy(item.label,q)
+    let score = if title == 500 { title } else { std.num.max(title,fuzzy(item.terms,q)) }
+    if score < 300 { return 0 }
+    score+item.boost+(if item.source == 1 { 32 } else { 0 })
+}
+
+priv fn Search.location_rows(mut index:Search,q:str,active:u64,mut rows:Vec<Choice>) {
+    let n = index.rows.len()+index.saved.rows.len()
+    let stride = n+1
+    for i in 0..n {
+        let item = index.item(i)
+        if item.source == 1 && item.id == active && item.workspace == 0 { continue }
+        let score = location_rank(item,q)
+        if score != 0 { index.order.push((1000-score)*stride+i) }
+    }
+    index.order.sort()
+    for packed in index.order {
+        let item = index.item(packed%stride)
+        if item.url.len() > 32768 || login_handoff(item.url) || !restorable_address(item.url) { continue }
+        let duplicate = for i in 1..rows.len() {
+            if rows[i].url == item.url { break true }
+        } else { false }
+        if duplicate { continue }
+        // A saved name can match even when the open page title doesn't.
+        // Reuse the live tab in that case, including across workspaces.
+        let chosen = packed%stride
+        if item.source != 1 {
+            for j in 0..n {
+                let tab = index.item(j)
+                if tab.source != 1 { break }
+                if tab.url == item.url && (tab.workspace != 0 || tab.id != active) { chosen = j;break }
+            }
+        }
+        let target = index.item(chosen)
+        let site = visit_host(item.url)
+        let detail = if target.workspace != 0 { target.detail.clone() } else { search_detail(item.url) }
+        let label = if item.title.is_empty() || item.title.contains("://") || item.title == item.url { site.clone() }
+            else { item.title.clone() }
+        let hint = if target.source == 1 { "Switch" } else { item.hint.clone() }
+        rows.push(Choice { title:label,detail,source:target.source,id:target.id,workspace:target.workspace,url:item.url.clone(),
+            command:target.command.clone(),symbol:target.symbol.clone(),hint })
+        if rows.len() == 6 { break }
+    }
+}
+
+fn Window.suggest(mut w:Window,mut s:Chrome) {
+    s.location_list = LocationList {}
+    if s.private_mode { s.saved_cache = SavedRows {} }
+    if !s.can_suggest() || s.session.active != w.session.active || s.location_text().len() > 512 { return }
+    if (s.editing && !s.field.marked_line.is_empty()) || (!s.editing && !s.home_field.marked_line.is_empty()) { return }
+    let .Some(literal) = s.literal_choice() else { return }
+    if login_handoff(literal.url) { return }
+    let input = s.location_text().trim()
+    let q = search_key(if literal.symbol == "globe" { search_detail(literal.url) } else { input.clone() })
+    let list = LocationList { owner:s.session.active,space:w.space_id,person:s.person,epoch:s.address_epoch,
+        bar:s.editing,ticket:std.sync.next_unique_id() }
+    list.rows.push(move literal)
+    if !q.is_empty() && !input.starts_with("?") {
+        let index = Search { can_file_tabs:true }
+        add_current_tabs(mut index,s)
+        if !s.private_mode { add_workspace_tabs(mut index,w.parked_spaces) }
+        if !s.private_mode && s.suggestion_mode == 0 {
+            index.saved = w.take_saved_rows(mut s)
+            index.saved_at = index.rows.len()
+            if index.saved.rows.is_empty() { add_links(mut index,w.library.saved,2) }
+            add_links(mut index,w.library.history,3)
+            list.revision = index.saved.revision
+        }
+        index.location_rows(q,s.session.active,mut list.rows)
+        if !index.saved.rows.is_empty() { s.saved_cache = move index.saved }
+    }
+    if list.rows.len() == 1 && list.rows[0].symbol == "globe" { return }
+    s.location_list = move list
+}
+
+priv fn Session.contains_location(session:Session,item:Choice) -> bool {
+    let .Some(i) = session.index(item.id) else { return false }
+    session.tabs[i].url == item.url
+}
+
+fn Window.location_current(w:Window,item:Choice,revision:u64) -> bool {
+    if item.source == 1 {
+        if item.workspace == 0 { return w.session.contains_location(item) }
+        for space in w.parked_spaces {
+            if space.id == item.workspace { return space.session.contains_location(item) }
+        }
+        return false
+    }
+    if item.source == 2 { return revision != 0 && revision == w.saved_revision }
+    if item.source == 3 { return link_index(w.library.history,item.url).is_some() }
+    item.source == 5
+}
+
+fn Chrome.validate_locations(mut s:Chrome,w:Window) {
+    if s.location_list.rows.is_empty() { return }
+    let list = s.location_list
+    let valid = s.suggesting() && list.owner == w.session.active && list.space == w.space_id &&
+        s.person == list.person && list.epoch == s.address_epoch
+    if valid {
+        for row in list.rows {
+            if !w.location_current(row,list.revision) { valid = false;break }
+        }
+    }
+    if !valid { s.location_list = LocationList { expired:list.cursor != 0 } }
+}
+
+// If a highlighted page disappeared, swallow the pending Return once.
+// Keep the original draft available for editing or deliberate submission.
+fn Chrome.location_expired(mut s:Chrome) -> bool {
+    if !s.location_list.expired { return false }
+    s.location_list = LocationList {}
+    s.outbox.push(Request { name:"locationExpired" })
+    true
+}
+
+fn Window.resolve_location(w:Window,pick:LocationPick) -> Option<Request> {
+    let row = pick.row
+    if w.session.active != pick.owner || w.space_id != pick.space || !w.location_current(row,pick.revision) ||
+        row.url.is_empty() || row.url.len() > 32768 || !restorable_address(row.url) { return .None }
+    if pick.destination is .Some(dest) {
+        match dest {
+            .NewTab => return .Some(Request { name:"visit",value:row.url.clone() }),
+            .Background => return .Some(Request { name:"queueLink",id:pick.owner,value:row.url.clone() }),
+            .SideTrip => return .Some(Request { name:"openSideTrip",id:pick.epoch,value:row.url.clone() }),
+            .Beside => {
+                if row.source == 1 && row.workspace == 0 { return .Some(Request { name:"pairTab",id:row.id }) }
+                return .Some(Request { name:"pairURL",value:row.url.clone() })
+            }
+        }
+    }
+    if row.source == 1 {
+        if row.workspace != 0 { return .Some(Request { name:"selectSpaceTab",id:row.id,value:"${row.workspace}" }) }
+        return .Some(Request { name:"select",id:row.id })
+    }
+    .Some(Request { name:"go",value:row.url.clone() })
+}
+
+fn Chrome.pick_location(mut s:Chrome,dest:Option<TabDestination>,mut cmds:ui.Cmds<Intent>) {
+    if s.palette.visible() || s.session.active == 0 || s.little || s.sign_in || s.recovery != 0 { return }
+    if s.location_expired() { return }
+    let list = move s.location_list
+    s.location_list = LocationList {}
+    let row = if list.cursor != 0 {
+        if list.cursor >= list.rows.len() || list.owner != s.session.active || list.bar != s.editing ||
+            list.epoch != s.address_epoch || list.person != s.person || list.space != s.location_space { return }
+        list.rows[list.cursor].clone()
+    } else {
+        let .Some(literal) = s.literal_choice() else { return }
+        move literal
+    }
+    let ticket = std.sync.next_unique_id()
+    s.location_pick = .Some(LocationPick { owner:s.session.active,space:s.location_space,person:s.person,epoch:s.address_epoch,
+        ticket,revision:list.revision,row:move row,destination:dest })
+    s.outbox.push(Request { name:"addressPick",id:ticket })
+    if !(dest is .Some(.Background)) {
+        s.editing = false
+        cmds.focus(ui.Id.none())
+    }
+}
+
+fn Chrome.location_event(mut s:Chrome,event:LocationEvent,mut cmds:ui.Cmds<Intent>) {
+    if event is .Open { destination } {
+        s.pick_location(.Some(destination),mut cmds)
+        return
+    }
+    if !s.suggesting() { return }
+    let count = s.location_list.rows.len()
+    match event {
+        .Step { forward } => {
+            let delta = if forward { 1 } else { count-1 }
+            s.location_list.cursor = (s.location_list.cursor+delta)%count
+        }
+        .Click { ticket,index } => {
+            if ticket != s.location_list.ticket || index >= count { return }
+            s.location_list.cursor = index
+            s.pick_location(.None,mut cmds)
+        }
+        .Complete => {
+            if count < 2 { return }
+            let pos = std.num.max(1u64,s.location_list.cursor)
+            let url = s.location_list.rows[pos].url.clone()
+            s.location_list = LocationList {}
+            if s.editing {
+                s.field.select_all()
+                let _ = s.field.paste(url)
+                cmds.focus(address_id(s))
+            } else {
+                s.home_field.select_all()
+                let _ = s.home_field.paste(url)
+                cmds.focus(start_query(s))
+            }
+        }
+        .Open { .. } => {}
+    }
+}
+
+pub fn suggestion_label(mode:u64,private_mode:bool) -> str {
+    if mode == 2 { "Off" } else if mode == 1 || private_mode { "Tabs only" } else { "Tabs & library" }
+}

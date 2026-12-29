@@ -115,6 +115,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let private_site = ""
                     let private_saver = false
                     let private_ads = false
+                    let private_suggestions = 1u64
                     let private_clean = false
                     let private_engine = 0u64
                     let private_custom:Vec<SearchEngine> = []
@@ -228,6 +229,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 add_private = .Some(windows[i].look)
                                 private_saver = windows[i].memory_saver
                                 private_ads = windows[i].ads.wanted()
+                                private_suggestions = std.num.max(1u64,windows[i].suggestion_mode)
                                 private_clean = windows[i].clean_links
                                 private_engine = windows[i].search_engine
                                 private_custom = std.hot.with_box<Window,Vec<SearchEngine>>(windows[i].handle) { w => w.custom_engines.clone() }
@@ -301,6 +303,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             view.set_saver(private_saver)
                             view.ad_custom = private_ad_custom.clone()
                             view.set_ads(private_ads,.Restore)
+                            view.suggestion_mode = private_suggestions
                             view.clean_links = private_clean
                             view.set_search_engine(private_engine)
                             std.hot.with_box_mut<Window,()>(view.handle) { mut w =>
@@ -374,6 +377,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
         browser.little_links = person == 1 && profile.little_links
         browser.clean_links = profile.clean_links
         browser.pause_history = profile.pause_history
+        browser.suggestion_mode = profile.suggestion_mode
         browser.home_page = profile.home_page.clone()
         browser.set_search_engine(profile.search_engine)
         browser.warning = profile.warning.clone()

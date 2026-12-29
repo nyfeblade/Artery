@@ -23,6 +23,7 @@ pub struct SavedWindow {
     little_links:bool = false
     clean_links:bool = false
     pause_history:bool = false
+    suggestion_mode:u64 = 0
     home_page:str = ""
     search_engine:u64 = 0
     pairs:Vec<TabSplit> = []
@@ -205,6 +206,7 @@ pub struct Profile {
     little_links:bool = false
     clean_links:bool = false
     pause_history:bool = false
+    suggestion_mode:u64 = 0
     home_page:str = ""
     search_engine:u64 = 0
     revision:u64 = 1
@@ -249,6 +251,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         p.little_links = saved.little_links
         p.clean_links = saved.clean_links
         p.pause_history = saved.pause_history
+        p.suggestion_mode = std.num.min(2u64,saved.suggestion_mode)
         p.home_page = move saved.home_page
         p.search_engine = if saved.search_engine <= 2 { saved.search_engine } else { 0 }
         w.pairs = saved.session.restorable_pairs(saved.pairs)
@@ -393,7 +396,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
         let custom_ad_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
         job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
-            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,search_engine:p.search_engine,
+            backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
             pairs:move pairs,pin_art:move pin_art,space_name,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
@@ -477,7 +480,7 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
     let other = extra_changed || active != p.active || space_id != p.space_id ||
             space_count != p.space_count || p.memory_saver != b.memory_saver ||
             p.little_links != b.little_links || p.ad_block != b.ads.wanted() || p.clean_links != b.clean_links || p.pause_history != b.pause_history || p.search_engine != b.search_engine ||
-            p.home_page != b.home_page || p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop
+            p.suggestion_mode != b.suggestion_mode || p.home_page != b.home_page || p.look.mode != look.mode || p.look.layout != look.layout || p.look.backdrop != look.backdrop
     if other || revision != p.revision {
         // Count all edits between observations. A title arriving after a
         // navigation in the same pass must not hide the navigation.
@@ -492,6 +495,7 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
         p.little_links = b.little_links
         p.clean_links = b.clean_links
         p.pause_history = b.pause_history
+        p.suggestion_mode = b.suggestion_mode
         p.home_page = b.home_page.clone()
         p.search_engine = b.search_engine
         p.revision = revision

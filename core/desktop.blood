@@ -198,6 +198,7 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
     if changed || relayout {
         d.state.clear_tab_drag()
     }
+    if changed || relayout || d.state.palette.visible() { d.state.location_list = LocationList {} }
     if changed {
         d.state.find = FindField {}
         d.activate_draft()
@@ -207,6 +208,9 @@ pub fn project_chrome(slot: u64, handle: u64, flags: PageState, url: [u8], host:
     } else if flags.page && !flags.editor && d.state.editing {
         d.state.editing = false
         d.state.field.set("")
+    }
+    if !d.state.location_list.rows.is_empty() {
+        std.hot.with_box<Window,()>(handle) { w => d.state.validate_locations(w) }
     }
     if relayout && d.state.editing && !d.state.palette.visible() {
         ui.dispatch_with(mut d.scene,mut d.state,Intent.RetainLocation,draw_chrome,on_intent)

@@ -909,6 +909,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.move_bookmark(r)
     } else if cmd == "bookmark" || cmd == "forget" {
         if !b.temporary && (cmd != "bookmark" || id == b.active) { b.change_library(cmd,r.value) }
+    } else if cmd == "suggestions" {
+        b.suggestion_mode = if b.temporary { if b.suggestion_mode == 2 { 1 } else { 2 } }
+            else { (b.suggestion_mode+1)%3 }
+        if !preference { let label = suggestion_label(b.suggestion_mode,b.temporary); b.notify("Address suggestions · $label") }
     } else if cmd == "pauseHistory" {
         if !b.temporary {
             b.pause_history = !b.pause_history
@@ -1040,6 +1044,12 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
         b.clear_accounts()
     }
     if b.dirty { b.refresh() }
+    if item.name == "locationExpired" { b.notify("Page changed · Choose it again"); return }
+    if item.name == "addressPick" {
+        if b.location_request(item.id) is .Some(resolved) { b.act(resolved) }
+        else { b.notify("Page changed · Choose it again") }
+        return
+    }
     b.act(item)
 }
 

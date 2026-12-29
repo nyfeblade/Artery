@@ -218,6 +218,8 @@ Version 0.124.0 brings [Settings and Home](blood-host.md#settings-and-home) toge
 
 Version 0.125.0 adds [tab menus, custom names and drag reordering](blood-host.md#organize-tabs) to the sidebar, pins and top tabs. The [feature list](features.md) covers the standalone preview. Follow up on scrolling long lists during drags, physical trackpad interactions and assistive technology.
 
+Version 0.126.0 adds [local address suggestions](blood-host.md#address-suggestions) to ⌘L and New Tab. The two fields can switch workspaces, complete URLs, queue pages, open a split or start a Side Trip. Each profile controls which sources appear. Private windows exclude the regular library and workspaces.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

@@ -10,7 +10,7 @@ pub enum PreferenceEvent {
 }
 
 pub fn inline_preference(cmd:str) -> bool {
-    cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
+    cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
         cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "toggleTrackerPreset"
 }
 
@@ -49,6 +49,10 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
             rows.push(Choice { title:"Ad blocker",symbol:"shield",command:"adBlock",hint:on_off(on) })
             rows.push(Choice { title:"Block analytics trackers",symbol:"hand.raised",command:"toggleTrackerPreset",hint:on_off(s.tracker_preset) })
             rows.push(Choice { title:"Clean links",symbol:"link",command:"toggleCleanLinks",hint:on_off(s.clean_links) })
+        }
+        if s.search_engine.is_some() && !s.sign_in && s.recovery == 0 {
+            rows.push(Choice { title:"Address suggestions",command:"suggestions",symbol:"text.magnifyingglass",
+                hint:suggestion_label(s.suggestion_mode,s.private_mode) })
         }
         if regular { rows.push(Choice { title:"Save browsing history",symbol:"clock",command:"pauseHistory",hint:on_off(!s.pause_history) }) }
         rows.push(Choice { title:"Camera & microphone",symbol:"video",command:"devices" })

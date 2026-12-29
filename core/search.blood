@@ -418,7 +418,7 @@ fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
 
 // Search by workspace, title or display address. Keep raw URL fallbacks
 // out of the index. A switch resolves both IDs against the live model.
-priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
+fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
     for space in parked {
         let name = space.name
         for tab in space.session.tabs {
@@ -469,7 +469,7 @@ fn link_choice(item:Link,source:u64) -> Choice {
     }
 }
 
-priv fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
+fn add_links(mut search: Search, links: Vec<Link>, source: u64) {
     for i in 0..links.len() {
         search.rows.push(link_choice(links[links.len()-1-i],source))
     }
@@ -487,6 +487,19 @@ pub fn Window.prepare_index(mut w: Window) {
     let _ = w.bookmark_revision()
 }
 
+fn Window.take_saved_rows(mut w:Window,mut s:Chrome) -> SavedRows {
+    let saved = move s.saved_cache
+    s.saved_cache = SavedRows {}
+    // An import can prebuild rows on the window before the first search.
+    // Later openings reuse the editor's rows only for this exact revision.
+    if w.saved_revision == 0 || saved.revision != w.saved_revision || saved.rows.is_empty() {
+        w.prepare_index()
+        saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
+        w.saved_index = []
+    }
+    move saved
+}
+
 pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
     w.search_at(mut s,scope,"","")
 }
@@ -495,21 +508,14 @@ pub fn Window.open_search(mut w: Window, mut s: Chrome, scope: u64) -> Search {
 // root first could allocate thousands of folder rows only to discard them.
 fn Window.search_at(mut w:Window,mut s:Chrome,scope:u64,folder:str,input:str) -> Search {
     s.bookmark_ticket = if s.private_mode || s.sign_in || s.little { 0 } else { w.bookmark_ticket }
-    let saved = move s.saved_cache
-    s.saved_cache = SavedRows {}
     if s.private_mode {
+        s.saved_cache = SavedRows {}
         let private_search = build_search(s,w.library,w.can_reopen(),scope)
         private_search.group.revision = w.tabs_revision
         private_search.group.space = w.space_id
         return move private_search
     }
-    // An import can prebuild rows on the window before the first search.
-    // Later openings reuse the editor's rows only for this exact revision.
-    if w.saved_revision == 0 || saved.revision != w.saved_revision || saved.rows.is_empty() {
-        w.prepare_index()
-        saved = SavedRows { revision:w.saved_revision, rows:move w.saved_index }
-        w.saved_index = []
-    }
+    let saved = w.take_saved_rows(mut s)
     let search = build_indexed_search(s,w.library,w.can_reopen(),scope,move saved,w.parked_spaces,w.closed,w.space_id,w.space_name)
     search.folder = folder.clone()
     search.filter(input)
@@ -525,6 +531,27 @@ pub fn build_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64) -> Se
     let search = build_indexed_search(s,lib,can_reopen,scope,SavedRows {},[],[],space,"")
     search.filter("")
     move search
+}
+
+fn add_current_tabs(mut search:Search,s:Chrome) {
+    let seen = Set.new<u64>()
+    let quick = if s.quick_switch && search.scope != 12 { s.last_used() } else { 0u64 }
+    for age in 0..s.recent.len() {
+        let id = s.recent[s.recent.len()-age-1]
+        if id == s.session.active { continue }
+        if s.session.index(id) is .Some(i) {
+            if !seen.insert(id) { continue }
+            let boost = if id == quick { 34u64 } else if age <= 3 { 34-age } else { 12 }
+            add_tab(mut search,s,i,boost,id == quick)
+        }
+    }
+    for i in 0..s.session.tabs.len() {
+        let id = s.session.tabs[i].id
+        if id != s.session.active && seen.insert(id) { add_tab(mut search,s,i,11,false) }
+    }
+    if s.session.index(s.session.active) is .Some(i) {
+        add_tab(mut search,s,i,10,false)
+    }
 }
 
 priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u64, move saved: SavedRows, parked: Vec<Workspace>,
@@ -544,24 +571,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if space != 0 && search.queue_from != 0 && !s.private_mode && !s.sign_in {
         search.index_closed(closed,space,space_name,parked)
     }
-    let seen = Set.new<u64>()
-    let quick = if s.quick_switch && scope != 12 { s.last_used() } else { 0u64 }
-    for age in 0..s.recent.len() {
-        let id = s.recent[s.recent.len()-age-1]
-        if id == s.session.active { continue }
-        if s.session.index(id) is .Some(i) {
-            if !seen.insert(id) { continue }
-            let boost = if id == quick { 34u64 } else if age <= 3 { 34-age } else { 12 }
-            add_tab(mut search,s,i,boost,id == quick)
-        }
-    }
-    for i in 0..s.session.tabs.len() {
-        let id = s.session.tabs[i].id
-        if id != s.session.active && seen.insert(id) { add_tab(mut search,s,i,11,false) }
-    }
-    if s.session.index(s.session.active) is .Some(i) {
-        add_tab(mut search,s,i,10,false)
-    }
+    add_current_tabs(mut search,s)
     search.group.end = search.rows.len()
     if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
@@ -581,6 +591,11 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.search_engine is .Some(engine) {
         search.command(Choice { title:"Search the Web",command:"searchWeb",symbol:"globe",hint:"?  …",
             detail:engine_name(engine) },"web search online internet")
+        let next = if s.private_mode { if s.suggestion_mode == 2 { 1u64 } else { 2 } } else { (s.suggestion_mode+1)%3 }
+        let mode = suggestion_label(next,s.private_mode)
+        let current = suggestion_label(s.suggestion_mode,s.private_mode)
+        search.command(Choice { title:"Address Suggestions · $mode",command:"suggestions",symbol:"text.magnifyingglass",
+            detail:"Current · $current" },"autocomplete address bar new tab suggestions history")
         search.command(Choice { title:"Search Engine…",command:"chooseEngine",symbol:"magnifyingglass",
             detail:engine_name(engine) },"change default search engine google duckduckgo startpage")
         if !s.private_mode {

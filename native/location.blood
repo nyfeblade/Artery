@@ -1,0 +1,64 @@
+namespace artery
+
+// The view and the model remain separate. Read the local index only
+// once per committed text burst, before the next navigation key.
+fn Desktop.complete_location(mut d:Desktop,handle:u64) {
+    if !d.state.location_list.pending { return }
+    if handle == 0 {
+        d.state.location_list = LocationList {}
+        return
+    }
+    d.track_location()
+    if d.state.location_anchor.w <= 0.0 {
+        d.state.location_list = LocationList {}
+        return
+    }
+    std.hot.with_box_mut<Window,()>(handle) { mut w => w.suggest(mut d.state) }
+    d.scene.invalidate()
+}
+
+fn Desktop.dismiss_location_outside(mut d:Desktop,event:ui.engine.HostEvent) {
+    if d.state.location_list.rows.is_empty() { return }
+    if event.kind == ui.engine.EV_DOWN {
+        let x = event.a.to_f32()/16.0
+        let y = event.b.to_f32()/16.0
+        if d.state.location_anchor.contains(x,y) { return }
+        if d.scene.rect_of(location_panel_id()) is .Some(panel) && panel.contains(x,y) { return }
+    } else if event.kind != ui.engine.EV_RESIZE { return }
+    d.state.location_list = LocationList {}
+    d.scene.invalidate()
+}
+
+// Clicking a stale row must never launch a web search for the typed
+// fragment. Resolve the original row against its owning profile and tab.
+fn NativeWindow.location_request(b:NativeWindow,ticket:u64) -> Option<Request> needs { Apple } {
+    let pending = std.hot.with_box_mut<Desktop,Option<LocationPick>>(b.slot) { mut d =>
+        std.mem.replace(mut d.state.location_pick,.None)
+    }
+    let .Some(pick) = pending else { return .None }
+    if pick.ticket != ticket || b.active != pick.owner || b.covered || !b.running || b.recovery != 0 ||
+        b.little_only || b.files.closing || b.prompt.ticket != 0 || pick.person != b.person ||
+        (b.temporary && (pick.row.source == 2 || pick.row.source == 3 || pick.row.workspace != 0)) { return .None }
+    if pick.epoch != 0 {
+        let .Some(i) = b.index(b.active) else { return .None }
+        if b.pages[i].address_epoch != pick.epoch { return .None }
+    }
+    std.hot.with_box<Window,Option<Request>>(b.handle) { w => w.resolve_location(pick) }
+}
+
+// A committed burst can create matches before the next frame has
+// installed its key bindings. Route only unmodified list keys from
+// the owning field. Other keys stay with the normal text input path.
+fn Desktop.route_location_key(mut d:Desktop,event:ui.engine.HostEvent) -> bool {
+    if event.kind != ui.engine.EV_KEY || (event.mods & ~ui.engine.MOD_REPEAT) != 0 ||
+        !d.state.suggesting() { return false }
+    let id = if d.state.editing { address_id(d.state) } else { start_query(d.state) }
+    if d.scene.focused() != id { return false }
+    let action = if event.a == ui.engine.HOST_KEY_UP || event.a == ui.engine.HOST_KEY_DOWN {
+        LocationEvent.Step { forward:event.a == ui.engine.HOST_KEY_DOWN }
+    } else if event.a == ui.engine.HOST_KEY_TAB && d.state.location_list.rows.len() > 1 {
+        LocationEvent.Complete
+    } else { return false }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.Location { event:action },draw_chrome,on_intent)
+    true
+}

@@ -69,6 +69,7 @@ pub struct NativeWindow {
     little_only:bool = false
     clean_links:bool = false
     pause_history:bool = false
+    suggestion_mode:u64 = 0
     home_page:str = ""
     clear_history_phase:u64 = 0
     ads:AdBlock = AdBlock {}
@@ -520,6 +521,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }
+    let space = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
     let space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
     let spaces = if b.temporary { [] } else { std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() } }
     let route_host = if !b.temporary && has_page { ad_site_host(visit_host(url)) } else { "" }
@@ -546,6 +548,11 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.little_links = if !b.temporary && b.person == 1 { .Some(b.little_links) } else { .None }
         d.state.clean_links = b.clean_links
         d.state.pause_history = b.pause_history
+        d.state.location_space = space
+        if d.state.suggestion_mode != b.suggestion_mode {
+            d.state.suggestion_mode = b.suggestion_mode
+            d.state.location_list = LocationList {}
+        }
         d.state.home_page = if b.temporary { "" } else { b.home_page.clone() }
         d.state.sleepable_tabs = sleepable
     }

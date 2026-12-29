@@ -1041,6 +1041,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     b1.look = Look { mode:2,layout:1,backdrop:3 }
     b1.set_saver(true)
     b1.set_search_engine(1)
+    b1.suggestion_mode = 1
 
     let export_path = "$root/settings/exported.json"
     assert b1.export_settings_file(export_path,"")
@@ -1077,13 +1078,42 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     assert b2.import_settings_file(export_path)
     assert b2.home_page == chosen
     assert b2.look.mode == 2 && b2.look.layout == 1 && b2.look.backdrop == 3
-    assert b2.memory_saver && b2.search_engine == 1
+    assert b2.memory_saver && b2.search_engine == 1 && b2.suggestion_mode == 1
     assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 150
     let ok_tabs = std.hot.with_box<Window,bool>(b2.handle) { w =>
         w.session.tabs.len() == 2 && w.session.tabs[1].url == "https://keep.test/work" &&
             w.custom_engines.len() == 2 && site_zoom_for(w.site_zooms,"127.0.0.1") == 90
     }
     assert ok_tabs
+
+    // Deliver text, Down and Return in a single native event batch.
+    // Resolve the target without loading the synthetic background site.
+    let request = std.hot.with_box_mut<Desktop,Request>(b2.slot) { mut d =>
+        d.state.session = std.hot.with_box<Window,Session>(b2.handle) { w => w.session.clone() }
+        d.state.page = true
+        d.state.search_engine = .Some(b2.search_engine)
+        d.scene.prefer(.Instant)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusAddress,draw_chrome,on_intent)
+        let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+        let word = "keep"
+        for i in 0..word.len() {
+            d.events.push(ui.engine.HostEvent { kind:ui.engine.EV_TEXT,mods:0u32,a:0,b:word.byte(i).to_i32(),t_ns:(i+1)*16000000 })
+        }
+        d.events.push(ui.engine.HostEvent { kind:ui.engine.EV_KEY,mods:0u32,a:63233,b:125,t_ns:80000000 })
+        d.events.push(ui.engine.HostEvent { kind:ui.engine.EV_KEY,mods:0u32,a:13,b:36,t_ns:96000000 })
+        let n = d.events.len()
+        assert d.route_location_batch(0,n,true,b2.handle) == .Some(n)
+        assert d.state.location_anchor.w > 0.0
+        assert d.state.outbox.len() == 1
+        let r = d.state.outbox[0].clone()
+        d.state.outbox.clear()
+        move r
+    }
+    assert request.name == "addressPick"
+    let .Some(jump) = b2.location_request(request.id) else { assert false;return }
+    assert jump.name == "select" && jump.id == keep_tab && b2.location_request(request.id).is_none()
+    assert b2.active == 1 && b2.pages.len() == 1 && b2.pages[0].address == chosen
+    std.sys.Stdio.eprintln("PASS address input batch selects the original local tab exactly once without loading it")
 
     // Reject a corrupt settings file without mutating current preferences.
     let bad_path = "$root/settings/bad.json"
@@ -1115,12 +1145,13 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
 
     // Reset Preferences to Defaults restores defaults and returns live zoom to 100%.
     assert b2.apply_settings(default_settings())
-    assert b2.look.mode == 0 && b2.look.layout == 0 && !b2.memory_saver && b2.search_engine == 0
+    assert b2.look.mode == 0 && b2.look.layout == 0 && !b2.memory_saver && b2.search_engine == 0 && b2.suggestion_mode == 0
     assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 100
     close_model(move b2)
 
     let reopened = restore([])
     let p2 = open_profile("$root/settings_profile",mut reopened)
+    assert p2.suggestion_mode == 1
     assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
     assert site_zoom_for(reopened.site_zooms,"localhost") == 150
     assert p2.home_page == chosen

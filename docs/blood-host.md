@@ -1,4 +1,4 @@
-# Artery Blood 0.125.0 for macOS
+# Artery Blood 0.126.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,23 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Address suggestions
+
+Press **⌘L** or use the center field on New Tab. Type part of a title or site. Artery looks for up to five matching tabs, bookmarks or history entries on this Mac. A tab in another workspace shows the workspace name. Even a bookmark with a different name can take you to its open tab. No suggestion request leaves the Mac.
+
+| Action | Keys |
+| --- | --- |
+| Use your own address, keyword or search | Return on the first row |
+| Choose a local match | ↑ or ↓ then Return, or click the row |
+| Edit a match before opening | Tab completes the URL. ⌘Z undoes the completion |
+| Keep typing with the list out of the way | Escape |
+| Open in a new tab | ⌘Return |
+| Queue a background tab | ⇧⌘Return |
+| Open beside the page | ⌥Return from the toolbar |
+| Start a Side Trip | ⇧⌥Return from the toolbar outside a split |
+
+Open **Settings → Privacy → Address suggestions** or search for **Address Suggestions** in ⌘K. Regular profiles start with **Tabs & library**. Choose **Tabs only** to hide bookmarks and visits, or **Off** to hide the list entirely. Private windows use only their own tabs and honor Off. The destination shortcuts keep working with suggestions off. Changing this setting leaves your saved history intact.
 
 ## Organize tabs
 
@@ -24,7 +41,7 @@ Press **⌘,** or choose **••• → Settings**. Click a section or use Left
 | Section | What you can do |
 | --- | --- |
 | General | Change appearance and search, switch profiles, set Home, and open Apple Passwords when available. |
-| Privacy | Control ad blocking, analytics blocking, link cleaning and history. Review camera and microphone access, manage site data and clear the cache. |
+| Privacy | Control address suggestions, ad blocking, analytics blocking, link cleaning and history. Review camera and microphone access, manage site data and clear the cache. |
 | Tabs | Pick a layout, manage Memory Saver, sleep inactive tabs or pause background media when available. |
 | Library | Open history, move bookmarks or back up and restore portable settings. Private windows only show downloads here. |
 | Shortcuts | Run common actions and learn their keys. Page actions appear when a page is open. |
@@ -2395,3 +2412,12 @@ Artery Blood 0.125.0 (build 110) adds [tab actions, custom tab names and drag re
 - [Headless input tests](../core/tab_context_tests.blood) sent secondary clicks to a pin, sidebar row and horizontal tab. Each menu stayed inside a 720 × 440 window and operated on the intended tab. Tests also exercised drag targets, folder membership, Rewind, name editing and searching by site title.
 - The [546 offscreen checks](results/blood-host/0.125/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) renamed and reordered a queued tab beside a loaded page. The foreground page stayed selected, the queued tab acquired no web view and the saved session restored the label and order.
 - The [executable details](results/blood-host/0.125/linkage.txt) cover the local Apple Silicon build. Physical secondary clicks, trackpad drags, accessibility and the live Mac menu remain unverified.
+
+## 0.126 verification
+
+Artery Blood 0.126.0 (build 111) adds [local address suggestions](#address-suggestions) to the toolbar and New Tab.
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.126/core.log) passed 344 tests each. The 17 helper tests passed. The public C interface matched. The two existing large-struct lint notices remain.
+- [Headless input tests](../core/location_tests.blood) cover the two editors in all three layouts, pointer selection, keyboard completion and Undo, Escape, literal Return, destination shortcuts, alias matching, workspace switches, private isolation and a disappearing selection. A synthetic 1,000-bookmark library exercised index reuse with ⌘K.
+- The [547 offscreen checks](results/blood-host/0.126/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) delivered the letters of a tab title, Down and Return in a single input batch. Artery resolved the matching background tab once. The fixture stopped before switching, with only the original web view loaded. It also exercised suggestion settings through export, import, reset and profile reopen.
+- The [local executable](results/blood-host/0.126/linkage.txt) uses system WebKit. No browser window was shown. Real keyboard and trackpad input, VoiceOver and placement over a live website still need a user-approved interaction pass.

@@ -1,0 +1,78 @@
+namespace artery
+
+fn location_keys(mut v:ui.View<Intent>,s:Chrome,bar:bool) {
+    if s.search_engine.is_none() || s.little || s.sign_in || s.recovery != 0 || s.editing != bar { return }
+    if s.suggesting() {
+        v.on_key(.Down,ui.Mods {},.Location { event:.Step { forward:true } })
+        v.on_key(.Up,ui.Mods {},.Location { event:.Step { forward:false } })
+        if s.location_list.rows.len() > 1 {
+            v.on_key(.Tab,ui.Mods {},.Location { event:.Complete })
+        }
+    }
+    v.on_key(.Enter,ui.Mods { cmd:true },.Location { event:.Open { destination:.NewTab } })
+    v.on_key(.Enter,ui.Mods { cmd:true,shift:true },.Location { event:.Open { destination:.Background } })
+    if s.page {
+        v.on_key(.Enter,ui.Mods { opt:true },.Location { event:.Open { destination:.Beside } })
+        if s.split.left == 0 {
+            v.on_key(.Enter,ui.Mods { opt:true,shift:true },.Location { event:.Open { destination:.SideTrip } })
+        }
+    }
+}
+
+// Use the actual field bounds, including the wallpaper's off-center inset.
+// All layouts retain a stable field while the list scrolls under it.
+fn Desktop.track_location(mut d:Desktop) {
+    let key = if d.state.editing { address_id(d.state) }
+        else { page_root(d.state.look.layout).child("home").child("center").child("search") }
+    d.state.location_anchor = d.scene.rect_of(key) ?? ui.Rect { x:0.0,y:0.0,w:0.0,h:0.0 }
+}
+
+fn location_panel_id() -> ui.Id {
+    ui.key("window").child("suggestions").child("panel")
+}
+
+fn location_row(mut v:ui.View<Intent>,t:Look,list:LocationList,i:u64,narrow:bool) {
+    let item = list.rows[i]
+    let selected = list.cursor == i
+    let row = v.style(ui.Style { radius:9.0,bg:if selected { .Some(t.tone(0.085)) } else { .None },
+        hover_bg:.Some(t.tone(0.07)),pressed_bg:.Some(t.tone(0.13)),clip_children:true })
+    let title = v.style(ui.Style { font:ui.Font.sized(13.0,if selected { 2 } else { 1 }),color:.Some(t.ink()) })
+    let secondary = v.style(ui.Style { font:ui.Font.sized(11.5,0),color:.Some(t.tone(0.71)) })
+    let label = if i == 0 && item.hint == "Search" { "Search ${item.title}" } else { item.title.clone() }
+    let cue = if i == 0 { "↵" } else if selected && !narrow { "${item.hint}  ⇥" } else if narrow && item.source != 1 { "" } else { item.hint.clone() }
+    v.row_ix(i+1,ui.Box { w:.Fill,h:.Fixed(41.0),gap:9.0,align:.Center,pad:ui.Insets.xy(10.0,0.0),style:row }) { mut v =>
+        v.system_symbol("kind",item.symbol,17.0,13.0,1,.Color(if selected { blood_red(1.0) } else { t.tone(0.68) }))
+        v.col("label",ui.Box { w:.Fill,h:.Hug }) { mut v =>
+            v.text_box("title",label,.Fill,.Fixed(17.0),title)
+            if i != 0 { v.text_box("site",item.detail,.Fill,.Fixed(15.0),secondary) }
+        }
+        if !cue.is_empty() { v.text("cue",cue,secondary) }
+    }
+    v.on_click(.Location { event:.Click { ticket:list.ticket,index:i } })
+    let description = if i == 0 { label.clone() } else { "${item.hint} · $label · ${item.detail}" }
+    v.describe_click_label(description)
+    if selected { v.describe_live_polite() }
+}
+
+fn draw_locations(mut v:ui.View<Intent>,s:Chrome) {
+    let rect = s.location_anchor
+    if rect.w <= 0.0 { return }
+    let t = s.look
+    if !s.editing && t.backdrop >= 4 && !s.art.wallpaper.image.is_none() { t.dark = true }
+    let width = std.num.min(if s.editing { 604.0 } else { rect.w },std.num.min(rect.w,v.width()-24.0))
+    let x = std.num.max(12.0,std.num.min(rect.x,v.width()-width-12.0))
+    let y = rect.y+rect.h+6.0
+    let count = s.location_list.rows.len()
+    let visible = std.num.min(count,(std.num.max(0.0,v.height()-y-22.0)/41.0).to_u64())
+    if visible == 0 { return }
+    let cursor = s.location_list.cursor
+    let first = if cursor >= visible { cursor+1-visible } else { 0 }
+    let panel = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.paper()),border:.Some(t.tone(0.14)),
+        border_w:1.0,radius:14.0,shadow_blur:22.0,shadow_alpha:if t.dark { 0.38 } else { 0.13 },shadow_dy:6.0 })
+    v.col("suggestions",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets { left:x,top:y } }) { mut v =>
+        v.col("panel",ui.Box { w:.Fixed(width),h:.Hug,pad:ui.Insets.all(6.0),style:panel }) { mut v =>
+            v.describe_pane_title("Address suggestions")
+            for i in first..first+visible { location_row(mut v,t,s.location_list,i,width < 360.0) }
+        }
+    }
+}

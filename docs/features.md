@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.125.0 · Build 110 · Apple Silicon · macOS 15+**
+**0.126.0 · Build 111 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -18,6 +18,10 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Reader View** — ⌥⌘R opens a simplified reading view on suitable articles. Exit without reloading the page.
 
 ## Command palette and web search
+
+- **Address suggestions** — Type in ⌘L or New Tab to find open tabs across workspaces, bookmarks and history. Matching stays on this Mac. Click a result or use ↑ and ↓, then Return. The first row always uses what you typed.
+- **Complete and edit** — Tab fills the selected URL, or the first local match if you haven’t moved. ⌘Z undoes completion. Escape closes the list and keeps your draft.
+- **Choose where to open** — ⌘Return opens a new tab and ⇧⌘Return queues one in the background. From a page, ⌥Return opens beside it and ⇧⌥Return starts a Side Trip when there’s no split.
 
 - **Go anywhere** — ⌘K accepts URLs, commands and searches. Search open tabs across workspaces, folders, bookmarks, history and recent closures. Type queued to find pages waiting to load.
 - **Actions on a result** — Press ⌘K again to filter the actions for the selected result. Pin, file, split, copy, duplicate or keep a tab live where available. Escape returns to the previous results and selection.
@@ -77,6 +81,8 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Privacy and site controls
 
+- **Suggestion privacy** — In Settings → Privacy → Address suggestions, choose Tabs & library, Tabs only or Off for this profile. Private windows can suggest only their own tabs. You can disable those too.
+
 - **Private windows** — ⇧⌘N opens a window with disposable website data and a separate in-memory reopen stack. Regular bookmarks and history stay out of it. Files you save still remain on disk.
 - **Ad Blocker** — Turn on Blood’s domain matcher and WebKit rules for selected third-party ads. Allow ads on a site for the window and reload. Blocking starts off and can miss first-party ads, embedded video ads and empty ad slots.
 - **Additional blocking** — Opt into analytics tracker protection and add or remove third-party request domains on the custom blocklist.
@@ -118,4 +124,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.125/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.126/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
