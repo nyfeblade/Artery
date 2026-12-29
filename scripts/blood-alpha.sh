@@ -31,6 +31,17 @@ git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock 
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"
 mv snapshot Artery-Blood
+python3 - <<'VERSION'
+from pathlib import Path
+import plistlib
+import re
+
+native = Path("Artery-Blood/native")
+app_version = plistlib.loads((native / "Info.plist").read_bytes())["CFBundleShortVersionString"]
+package = re.search(r'^\s*version:\s*"([^"]+)"', (native / "package.blood").read_text(), re.M)
+if not package or package[1] != app_version:
+    raise SystemExit("Match native/package.blood to native/Info.plist before packaging.")
+VERSION
 if [[ -n "$(find Artery-Blood \( -type l -o -name '*.swift' -o -name '*.rs' -o -name '*.dylib' \) -print)" ]]; then
     echo "Unexpected files in standalone source" >&2
     exit 1
