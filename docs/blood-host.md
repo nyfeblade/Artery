@@ -1,4 +1,4 @@
-# Artery Blood 0.124.0 for macOS
+# Artery Blood 0.125.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,15 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Organize tabs
+
+- Right-click a sidebar tab, top tab or pin. The menu targets the item you clicked. You can copy the address of a background tab without switching pages. Use the arrow keys and Return to choose, or Escape to cancel. Right-click a folder heading for its options.
+- Pick **Rename Tab** here, in Browse or in **⌘K**. Type a label and press Return. To go back to the live website title, clear the label and press Return. A name can use up to 192 UTF-8 bytes. It belongs to the tab, so it follows navigation, reopening and regular session restore. The address bar and history keep the page’s own identity.
+- Drag a tab over the upper or lower half of a row. The red arrow points to the insertion edge. In top tabs and the pin grid, use the left or right half. Use a folder heading to append, or a folder member to choose the position. Drop on an ordinary row to move a member out. Move regular tabs to the pin area to pin them. Use Unpin Tab to take a pin out.
+- **⌥⌘Z** rewinds a move or rename. A drag works within the visible rows. There is no automatic scrolling at the edges.
+
+See the [feature list](features.md) for the rest of the browser and current limitations.
 
 ## Settings and Home
 
@@ -2377,3 +2386,12 @@ Artery Blood 0.124.0 (build 109) adds [Settings and Home](#settings-and-home), [
 - WebKit rendered a screenshot from a synthetic page. The test decoded it, published it once, refused an overwrite and rejected a PDF as PNG. A separate pasteboard received the image and refused a delayed write after a newer copy.
 - The fixture created a print operation and sharing picker without presenting them. It used no system clipboard and sent nothing to another app or printer. Live keyboard routing, save dialogs and the macOS print and sharing interactions still need a foreground trial with permission.
 - [Executable details](results/blood-host/0.124/linkage.txt) record the local Apple Silicon build.
+
+## 0.125 verification
+
+Artery Blood 0.125.0 (build 110) adds [tab actions, custom tab names and drag reordering](#organize-tabs).
+
+- The [Blood 0.0.26 runners](results/blood-host/0.125/core.log) each passed 336 tests. All 17 helper tests passed and the public C interface matched. The two existing large-struct lint notices remain.
+- [Headless input tests](../core/tab_context_tests.blood) sent secondary clicks to a pin, sidebar row and horizontal tab. Each menu stayed inside a 720 × 440 window and operated on the intended tab. Tests also exercised drag targets, folder membership, Rewind, name editing and searching by site title.
+- The [546 offscreen checks](results/blood-host/0.125/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) renamed and reordered a queued tab beside a loaded page. The foreground page stayed selected, the queued tab acquired no web view and the saved session restored the label and order.
+- The [executable details](results/blood-host/0.125/linkage.txt) cover the local Apple Silicon build. Physical secondary clicks, trackpad drags, accessibility and the live Mac menu remain unverified.

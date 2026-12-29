@@ -27,7 +27,7 @@ git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock 
     tests/blood_icons.py tests/toolbar.html tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/provider_samples.py tests/extensions/fixture \
     tests/blood_providers.py tests/extensions/offline.blood.in tests/extensions/offline.ffi \
     scripts/bench-workspace-search.sh tests/workspace_search.blood.in tests/bookmark_search.blood.in scripts/bench-checkpoint.sh tests/checkpoint_input.blood.in \
-    docs/blood-host.md docs/results/blood-host \
+    docs/blood-host.md docs/features.md docs/results/blood-host \
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"
 mv snapshot Artery-Blood
@@ -38,7 +38,7 @@ fi
 cat >Artery-Blood/README.md <<'GUIDE'
 # Artery Blood
 
-See the [build guide and test results](docs/blood-host.md). This archive contains the standalone Blood host and shared core.
+See the [feature list](docs/features.md) and [build guide and test results](docs/blood-host.md). This archive contains the standalone Blood host and shared core.
 
 Use test pages and synthetic accounts only. Choose only trusted test apps or ZIP and XPI packages. A granted extension can read and change matching pages and transmit data.
 

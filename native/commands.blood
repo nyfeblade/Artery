@@ -602,6 +602,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
         return
     }
+    if cmd == "tabMenu" {
+        if !b.covered && !b.little_only && b.recovery == 0 &&
+            (std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d => d.show_tab_menu(id) }) { b.overlay(true) }
+        return
+    }
+    if cmd == "renameTab" {
+        if !b.covered && b.recovery == 0 && show_tab_name(b.slot,id) { b.overlay(true) }
+        return
+    }
     if cmd == "tabFolderPicker" || cmd == "tabFolderOptions" {
         if !b.covered && b.recovery == 0 && show_tab_folder_picker(b.slot,id,cmd == "tabFolderOptions") { b.overlay(true) }
         return
@@ -821,6 +830,16 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.find_command(cmd,id)
     } else if pane_command(cmd) {
         b.pane_action(cmd,id,r.value)
+    } else if cmd == "placeTab" {
+        if b.recovery != 0 || b.little_only { return }
+        if (std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.place_tab(r.id,r.value) }) {
+            b.dirty = true
+        } else { b.notify("Tabs changed · Drag again") }
+    } else if cmd == "saveTabName" {
+        if b.recovery != 0 || b.little_only { return }
+        if (std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.apply_tab_name(r.id,r.value) }) {
+            b.dirty = true
+        } else { b.notify("Tab changed · Choose it again") }
     } else if cmd == "groupTabs" {
         if b.recovery != 0 || b.little_only { return }
         if (std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.group_tabs(r) }) {

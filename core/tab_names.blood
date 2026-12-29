@@ -1,0 +1,77 @@
+namespace artery
+
+// This is a user label. Keep the website's own title and address intact for
+// history, page identity and export. Empty restores normal title tracking.
+pub fn valid_tab_name(name:str) -> bool {
+    if name.len() > 192 || name.trim() != name { return false }
+    for c in name.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 8232 && c <= 8238) || (c >= 8294 && c <= 8297) { return false }
+    }
+    true
+}
+
+pub fn Tab.row_title(tab:Tab) -> str {
+    if !tab.nickname.is_empty() && !login_handoff(tab.url) { return tab.nickname.clone() }
+    if !tab.title.is_empty() { return tab.title.clone() }
+    if tab.url.is_empty() { "New tab" } else { tab.url.clone() }
+}
+
+fn rename_tab_choice(id:u64) -> Choice {
+    Choice { title:"Rename Tab…",command:"renameTab",symbol:"pencil",id }
+}
+
+@derive(std.Json)
+pub struct TabNameEdit {
+    previous:str
+    name:str
+}
+
+pub fn Window.apply_tab_name(mut w:Window,id:u64,value:str) -> bool {
+    if value.len() > 2048 { return false }
+    let edit = std.json.decode_bytes<TabNameEdit>(std.bytes.of_str(value)) catch { std.json.Bad { .. } => { return false } }
+    if !valid_tab_name(edit.name) || edit.name == edit.previous { return false }
+    let .Some(i) = w.session.index(id) else { return false }
+    if w.session.tabs[i].nickname != edit.previous || login_handoff(w.session.tabs[i].url) { return false }
+    w.record_rewind("rename tab")
+    w.session.tabs[i].nickname = move edit.name
+    w.tabs_revision += 1
+    true
+}
+
+fn Search.tab_name_row(mut q:Search,value:str) {
+    let name = value.trim()
+    if q.filing_tab.id == 0 || !valid_tab_name(name) || name == q.filing_tab.previous { return }
+    let edit = TabNameEdit { previous:q.filing_tab.previous.clone(),name:name.clone() }
+    q.order.push(q.rows.len())
+    q.rows.push(Choice { source:10,id:q.filing_tab.id,command:"saveTabName",url:std.json.encode(edit),
+        title:if name.is_empty() { "Use website title" } else { "Save tab name" },
+        detail:q.filing_tab.title.clone(),symbol:"checkmark" })
+}
+
+pub fn Chrome.begin_tab_name(mut s:Chrome,id:u64) -> bool {
+    if s.recovery != 0 || s.little || s.sign_in || !s.tab_folders { return false }
+    let .Some(i) = s.session.index(id) else { return false }
+    let tab = s.session.tabs[i]
+    if login_handoff(tab.url) { return false }
+    let subject = if tab.url.is_empty() { "New tab" } else { visit_host(tab.url) }
+    let filing = TabFiling { id,previous:tab.nickname.clone(),title:move subject }
+    let initial = if !tab.nickname.is_empty() { tab.nickname.clone() }
+        else if !tab.title.is_empty() && tab.title != tab.url && valid_tab_name(tab.title) { tab.title.clone() } else { "" }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:29,filing_tab:move filing } }
+    s.palette.query.set(initial)
+    s.palette.query.select_all()
+    s.palette.search.filter(initial)
+    true
+}
+
+pub fn show_tab_name(slot:u64,id:u64) -> bool {
+    let d = std.hot.box_take<Desktop>(slot)
+    let show = d.state.begin_tab_name(id)
+    if show {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(slot,move d)
+    show
+}

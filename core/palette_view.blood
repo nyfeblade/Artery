@@ -57,9 +57,10 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let hint = v.style(ui.Style { color:.Some(t.tone(0.84)),font:ui.Font.sized(12.0,1) })
     let actions = !p.actions.is_empty()
     v.row("input",ui.Box { h:.Fixed(56.0),align:.Center,gap:11.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
+        v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 29 { "Tab name" }
         else if p.search.scope == 25 { "Bookmark name" }
         else if p.search.scope == 23 { "Filter tabs by title, site or folder" }
         else if p.search.scope == 20 { "Find a folder or type a new name" }
@@ -129,6 +130,9 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.on_click(pick(.GroupDestination))
                 v.describe_click_label("Choose a folder for selected tabs")
             }
+        } else if p.search.scope == 29 {
+            let help = if p.search.filing_tab.previous.is_empty() { "Name this tab" } else { "Clear to use the website title" }
+            v.text_box("tip",help,.Fill,.Fixed(18.0),muted)
         } else if p.search.scope == 25 {
             let path = p.search.filing.origin
             v.text_box("folder",if path.is_empty() { "Bookmarks" } else { folder_label(path) },.Fill,.Fixed(18.0),muted)
@@ -266,6 +270,9 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
+                        else if p.search.scope == 29 {
+                            if !valid_tab_name(p.query.value.trim()) { "Use one line up to 192 bytes" } else { "Enter a new name" }
+                        }
                         else if p.search.scope == 25 { p.search.filing.name_message(p.query.value) }
                         else if p.search.scope == 24 { "No matching profiles" }
                         else if p.search.scope == 19 && p.query.value.trim().is_empty() { "Type a folder name or a path like Studio / Research" }

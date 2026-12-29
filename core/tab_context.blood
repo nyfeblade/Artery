@@ -1,0 +1,72 @@
+namespace artery
+
+// Keep the clicked tab separate from the selected one. A background page
+// can navigate while this menu is open. Never act on its replacement.
+pub struct TabContext {
+    id:u64 = 0
+    active:u64 = 0
+    pinned:bool = false
+    home:str = ""
+    folder:str = ""
+    url:str = ""
+    x:f32 = 0.0
+    y:f32 = 0.0
+}
+
+fn TabContext.current(c:TabContext,s:Session) -> bool {
+    if s.active != c.active { return false }
+    let .Some(i) = s.index(c.id) else { return false }
+    let tab = s.tabs[i]
+    tab.pinned == c.pinned && tab.home_url == c.home && tab.tab_folder == c.folder && tab.url == c.url
+}
+
+fn Chrome.tab_key(s:Chrome,i:u64) -> ui.Id {
+    let id = s.session.tabs[i].id
+    let side = ui.key("window").child("root").child("sidebar")
+    if s.look.layout == 1 { return side.child("horizontal").index(id) }
+    if i < s.session.tile_count() { return side.child("pins").index(i/3).index(id) }
+    tab_scroll_id().index(id)
+}
+
+fn Chrome.begin_tab_menu(mut s:Chrome,id:u64,rect:ui.Rect) -> bool {
+    if !s.tab_folders || s.sign_in || s.little || s.recovery != 0 || s.palette.visible() || s.look.layout == 2 { return false }
+    let .Some(i) = s.session.index(id) else { return false }
+    let tab = s.session.tabs[i]
+    let active = s.session.active
+    let context = TabContext { id,active,url:tab.url.clone(),pinned:tab.pinned,home:tab.home_url.clone(),
+        folder:tab.tab_folder.clone(),x:rect.x+(if s.look.layout == 0 { rect.w*0.45 } else { 0.0 }),
+        y:rect.y+(if s.look.layout == 0 { rect.h*0.5 } else { rect.h+3.0 }) }
+    // Share ⌘K's eligibility rules, including temporary sign-in tabs,
+    // pin homes, ticketed live tabs and queued pages.
+    let search = Search {}
+    add_tab(mut search,s,i,0,false)
+    let choices = Palette { search:Search { can_file_tabs:true,beside:if s.page { active } else { 0 } } }
+    let item = search.rows[0]
+    choices.build_actions(item)
+    let menu = Palette { panel:.Options,context:move context }
+    for action in move choices.actions {
+        if id == active && action.command == "select" { continue }
+        if id == active && !item.handoff && action.command == "close" {
+            if s.session.has_other_unpinned(id) {
+                menu.actions.push(Choice { title:"Close Other Tabs",command:"closeOthers",symbol:"xmark.square" })
+            }
+            if s.session.has_unpinned_below(id) {
+                menu.actions.push(Choice { title:if s.look.layout == 0 { "Close Tabs Below" } else { "Close Tabs to the Right" },
+                    command:"closeBelow",symbol:"xmark.square" })
+            }
+        }
+        action.hint = if id == active && action.command == "close" { "⌘W" } else { "" }
+        menu.actions.push(move action)
+    }
+    s.palette = move menu
+    true
+}
+
+pub fn Desktop.show_tab_menu(mut d:Desktop,id:u64) -> bool {
+    let .Some(i) = d.state.session.index(id) else { return false }
+    let .Some(rect) = d.scene.rect_of(d.state.tab_key(i)) else { return false }
+    if !d.state.begin_tab_menu(id,rect) { return false }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+    d.scene.invalidate()
+    true
+}

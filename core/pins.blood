@@ -12,42 +12,6 @@ pub fn pin_grid_height(tiles:u64) -> f32 {
     if tiles == 0 { 0.0 } else if tiles <= 3 { 51.0 } else { 101.0 }
 }
 
-// The drop target includes the tiles and the New Tab row. Changing its
-// label during a drag keeps every tab at its original pointer position.
-pub fn Chrome.drag_to_pin(mut s:Chrome,id:u64,ev:ui.DragEvent) {
-    let moved = s.drag_tab == id
-    let previous = s.over_folder
-    s.over_folder = 0
-    if previous != 0 { s.revision += 1 }
-    s.drag_tab = 0
-    s.over_pins = false
-    if ev.kind is .Cancel || ev.kind is .Start || s.look.layout != 0 || s.palette.visible() { return }
-    if !moved && ev.dx*ev.dx+ev.dy*ev.dy < 25.0 {
-        if ev.kind is .End && ev.rect.contains(ev.x,ev.y) { s.outbox.push(Request { name:"select",id }) }
-        return
-    }
-    let inside = ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
-        ev.y >= 32.0 && ev.y < 77.0+pin_grid_height(s.session.tile_count())
-    if !inside && s.folder_drop(id,ev) is .Some(pos) {
-        let dest = s.session.tabs[pos]
-        if ev.kind is .Move {
-            s.drag_tab = id
-            s.over_folder = dest.id
-            if previous == 0 { s.revision += 1 }
-        } else if previous == dest.id && s.session.index(id) is .Some(i) {
-            let change = TabFolderEdit { before:s.session.tabs[i].tab_folder.clone(),after:dest.tab_folder.clone(),anchor:dest.id }
-            s.outbox.push(Request { name:"fileTab",id,value:std.json.encode(change) })
-        }
-        return
-    }
-    if ev.kind is .Move {
-        s.drag_tab = id
-        s.over_pins = inside
-    } else if inside && s.session.index(id) is .Some(i) && !s.session.tabs[i].pinned {
-        s.outbox.push(Request { name:"pin",id })
-    }
-}
-
 pub fn pin_target(mut v:ui.View<Intent>,s:Chrome) {
     let t = s.look
     let color = if s.over_pins { blood_red(1.0) } else { t.tone(0.8) }
@@ -117,12 +81,13 @@ pub fn pin_icon(slot: u64, id: u64, rgba: [u8]) -> bool {
     accepted
 }
 
-priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: Look, icon: ui.ImageId) {
+priv fn pin_tile(mut v: ui.View<Intent>, s: Chrome, tab: Tab, active: bool, kept: bool, t: Look, icon: ui.ImageId) {
     let raised = if t.dark { ui.Color.srgb(54,54,55,1.0) } else { ui.Color.srgb(255,255,255,1.0) }
     let resting = if t.dark { ui.Color.srgb(28,28,29,1.0) } else { t.tone(0.055) }
+    let inserting = s.drop_edge.id == tab.id
     let tile = v.style(ui.Style {
-        bg:.Some(if active { raised } else { resting })
-        hover_bg:.Some(if active { raised } else if t.dark { ui.Color.srgb(46,46,46,1.0) } else { t.tone(0.13) })
+        bg:.Some(if inserting { blood_red(0.12) } else if active { raised } else { resting })
+        hover_bg:.Some(if inserting { blood_red(0.12) } else if active { raised } else if t.dark { ui.Color.srgb(46,46,46,1.0) } else { t.tone(0.13) })
         pressed_bg:.Some(t.tone(if t.dark { 0.05 } else { 0.17 })), radius:11.0
         shadow_alpha:if active { 0.08 } else { 0.0 }
         shadow_blur:if active { 3.0 } else { 0.0 }
@@ -134,7 +99,8 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
     v.stack_ix(id,ui.Box { w:.Fixed(66.0),h:.Fixed(42.0),style:tile }) { mut v =>
         let key = v.scope_id()
         v.row("site",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center }) { mut v =>
-            if !icon.is_none() {
+            if inserting { insertion_arrow(mut v,false,s.drop_edge) }
+            else if !icon.is_none() {
                 v.image("icon",ui.Size { w:site_icon_points(),h:site_icon_points() },icon)
             } else {
                 v.system_symbol("pin","pin.fill",18.0,14.0,1,.Color(t.tone(0.64)))
@@ -153,7 +119,7 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
                 v.decorative()
             }
         }
-        if v.hover_within(key) {
+        if s.drag_tab == 0 && v.hover_within(key) {
             let control = v.style(ui.Style { radius:6.0,hover_bg:.Some(t.tone(0.12)) })
             v.row("actions",ui.Box { w:.Fill,h:.Fill,justify:.End }) { mut v =>
                 if drifted {
@@ -173,7 +139,11 @@ priv fn pin_tile(mut v: ui.View<Intent>, tab: Tab, active: bool, kept: bool, t: 
         }
     }
     v.on_click(.Action { name:"select",id })
-    let label = if tab.title.is_empty() { if host.is_empty() { "New tab" } else { host.clone() } } else { tab.title.clone() }
+    if s.tab_folders {
+        v.on_right_click(.Action { name:"tabMenu",id })
+        tab_drag(mut v,id)
+    }
+    let label = if !tab.nickname.is_empty() { tab.row_title() } else if tab.title.is_empty() { if host.is_empty() { "New tab" } else { host.clone() } } else { tab.title.clone() }
     let name = if drifted { "Pinned tab, $label, drifted from home" } else { "Pinned tab, $label" }
     v.describe_click_label(if kept { "$name, kept live" } else { name })
 }
@@ -185,7 +155,7 @@ pub fn pins(mut v: ui.View<Intent>, s: Chrome) {
         for row in 0..((n+2)/3) {
             v.row_ix(row,ui.Box { h:.Fixed(42.0),gap:8.0 }) { mut v =>
                 for i in (row*3)..std.num.min(n,row*3+3) {
-                    pin_tile(mut v,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.live_tab(s.session.tabs[i].id).kept,s.look,s.tab_image(s.session.tabs[i].id))
+                    pin_tile(mut v,s,s.session.tabs[i],s.session.active == s.session.tabs[i].id,s.live_tab(s.session.tabs[i].id).kept,s.look,s.tab_image(s.session.tabs[i].id))
                 }
             }
         }

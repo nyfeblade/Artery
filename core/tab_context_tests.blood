@@ -1,0 +1,170 @@
+namespace artery
+
+test "tab labels keep the site title searchable and survive title changes, reopening and Rewind" {
+    let w = restore([])
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://pay.test/","Receipts")
+    let change = std.json.encode(TabNameEdit { previous:"",name:"Invoices" })
+    assert w.apply_tab_name(id,change)
+    assert !w.apply_tab_name(id,change)
+    let s = Chrome { session:w.session.clone(),tab_folders:true }
+    let search = build_search(s,Library {},false,1)
+    for q in ["invoices","receipts","pay.test"] {
+        search.filter(q)
+        assert !search.order.is_empty() && search.result(0).title == "Invoices" && search.result(0).id == id
+    }
+    assert w.session.update(id,"https://pay.test/issued","Issued")
+    assert w.session.tabs[1].row_title() == "Invoices" && w.session.tabs[1].title == "Issued"
+    assert w.apply_tab_name(id,std.json.encode(TabNameEdit { previous:"Invoices",name:"" }))
+    assert w.session.tabs[1].row_title() == "Issued"
+    assert w.rewind(Set.new<u64>()).is_some()
+    assert w.session.tabs[1].row_title() == "Invoices"
+    let _ = w.close(id)
+    let back = w.reopen()
+    assert back != 0 && w.session.tabs[1].row_title() == "Invoices" && w.session.valid()
+    assert !w.apply_tab_name(back,std.json.encode(TabNameEdit { previous:"Invoices",name:"Bad\nlabel" }))
+    assert !w.apply_tab_name(id,change)
+}
+
+test "the tab name editor commits to its original background tab and empty restores the page title" {
+    let s = Chrome { page:true,tab_folders:true }
+    let a = s.session.open(false)
+    let b = s.session.open(true)
+    assert s.session.update(b,"https://keep.test/","Saved")
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let w = Window { session:s.session.clone() }
+    for label in ["Work",""] {
+        assert s.begin_tab_name(b)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        s.palette.query.set(label)
+        s.palette.search.filter(label)
+        assert s.palette.count() == 1
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+        assert s.outbox.len() == 2 && s.outbox[1].name == "saveTabName" && s.outbox[1].id == b
+        assert w.apply_tab_name(b,s.outbox[1].value)
+        assert w.session.active == a && w.session.tabs[1].nickname == label
+        s.outbox.clear()
+        s.session = w.session.clone()
+    }
+    scene.close()
+}
+
+test "secondary click on a pin, sidebar row or top tab opens actions for exactly that tab" {
+    provide { ui.WindowHost } {
+        let s = Chrome { page:true,tab_folders:true }
+        let active = s.session.open(false)
+        let pin = s.session.open(true)
+        let bg = s.session.open(true)
+        assert s.session.update(pin,"https://pin.test/","A")
+        assert s.session.update(bg,"https://bg.test/","B")
+        s.session.pin(pin)
+        let shell = ui.Window.headless(.Dark)
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        for mode in 0..3 {
+            let id = if mode == 0 { pin } else { bg }
+            s.look.layout = if mode == 2 { 1 } else { 0 }
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(i) = s.session.index(id) else { assert false;return }
+            let .Some(rect) = scene.rect_of(s.tab_key(i)) else { assert false;return }
+            let x = ((rect.x+rect.w*0.5)*16.0).to_i32()
+            let y = ((rect.y+rect.h*0.5)*16.0).to_i32()
+            for kind in [ui.engine.EV_DOWN,ui.engine.EV_UP] {
+                let _ = shell.route_event_with(ui.engine.HostEvent { kind,mods:1u32 << ui.engine.BUTTON_SHIFT,a:x,b:y,t_ns:1000000+mode*4000000 },
+                    mut scene,mut s,draw_chrome,on_intent)
+            }
+            assert s.outbox.len() == 1 && s.outbox[0].name == "tabMenu" && s.outbox[0].id == id
+            s.outbox.clear()
+            assert s.begin_tab_menu(id,rect)
+            ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let panel = ui.key("window").child("options").child("anchor").child("panel")
+            let .Some(bounds) = scene.rect_of(panel) else { assert false;return }
+            assert bounds.x >= 0.0 && bounds.x+bounds.w <= 720.0 && bounds.y+bounds.h <= 440.0
+            let row = 0u64
+            for j in 0..s.palette.actions.len() {
+                if s.palette.actions[j].command == "pin" { row = j+1 }
+            }
+            let .Some(action) = scene.rect_of(panel.index(row)) else { assert false;return }
+            let px = action.x+32.0
+            let py = action.y+14.0
+            scene.input_with(mut s,.Down { x:px,y:py },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x:px,y:py },draw_chrome,on_intent)
+            assert s.outbox.len() == 2 && s.outbox[1].name == "pin" && s.outbox[1].id == id
+            assert s.session.active == active && !s.palette.visible()
+            s.outbox.clear()
+        }
+        scene.close()
+        shell.close()
+    }
+}
+
+test "context actions expire on navigation and sign-in never offers clipboard or duplicate" {
+    let s = Chrome { tab_folders:true,page:true }
+    let a = s.session.open(false)
+    let b = s.session.open(true)
+    assert s.session.update(b,"https://a.test/","First")
+    let rect = ui.Rect { x:12.0,y:320.0,w:210.0,h:35.0 }
+    assert s.begin_tab_menu(b,rect)
+    assert s.palette.context.current(s.session)
+    assert s.session.update(b,"https://a.test/callback?code=123&state=x","Second")
+    assert !s.palette.context.current(s.session)
+    s.close_palette()
+    assert s.begin_tab_menu(b,rect)
+    assert s.palette.actions.len() == 2 && s.palette.actions[0].command == "select" && s.palette.actions[1].command == "close"
+    s.close_palette()
+    assert s.begin_tab_menu(a,rect)
+    assert s.palette.actions[0].command != "select"
+}
+
+test "dragging sidebar, grid and horizontal tabs reorders by identity without selecting" {
+    for mode in 0..3 {
+        let s = Chrome { tab_folders:true,page:true }
+        let a = s.session.open(false)
+        let b = s.session.open(true)
+        let c = s.session.open(true)
+        if mode == 1 { s.session.pin(a); s.session.pin(b); s.session.pin(c) }
+        if mode == 2 { s.look.layout = 1 }
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(first) = scene.rect_of(s.tab_key(0)) else { assert false;return }
+        let .Some(last) = scene.rect_of(s.tab_key(2)) else { assert false;return }
+        let x = first.x+12.0
+        let y = first.y+10.0
+        scene.input_with(mut s,.Down { x:last.x+24.0,y:last.y+21.0 },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.drop_edge.id == a && !s.drop_edge.after
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "placeTab" && s.outbox[0].id == c
+        let w = Window { session:s.session.clone() }
+        assert w.place_tab(c,s.outbox[0].value)
+        assert w.session.active == a && w.session.tabs[0].id == c && w.session.tabs[2].id == b && w.session.valid()
+        assert w.rewind(Set.new<u64>()).is_some()
+        assert w.session.tabs[0].id == a && w.session.tabs[2].id == c
+        scene.close()
+    }
+}
+
+test "dragging into or out of a folder maintains contiguity and rejects stale anchors" {
+    let w = restore([])
+    let two = w.session.open(true)
+    let three = w.session.open(true)
+    let four = w.session.open(true)
+    w.session.tabs[1].tab_folder = "Work"
+    w.session.tabs[2].tab_folder = "Work"
+    let edit = std.json.encode(TabPlacement { anchor:two,after:true,pinned:false,from_folder:"",to_folder:"Work" })
+    assert w.place_tab(four,edit)
+    assert w.session.tabs[2].id == four && w.session.tabs[2].tab_folder == "Work" && w.session.valid()
+    assert !w.place_tab(four,edit)
+    assert w.place_tab(three,std.json.encode(TabPlacement { anchor:1,after:false,pinned:false,from_folder:"Work",to_folder:"" }))
+    assert w.session.tabs[0].id == three && w.session.tabs[0].tab_folder.is_empty() && w.session.valid()
+    w.session.pin(two)
+    assert !w.place_tab(three,edit) && w.session.valid()
+}

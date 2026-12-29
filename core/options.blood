@@ -37,10 +37,13 @@ pub fn option_action(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<
         .Apply => { if !s.palette.key_focus { return } }
     }
     if s.palette.control >= n { return }
-    let name = s.palette.actions[s.palette.control].command.clone()
-    if name.is_empty() { return }
+    let item = s.palette.actions[s.palette.control]
+    if item.command.is_empty() { return }
+    let target = s.palette.context
+    let valid = target.id == 0 || target.current(s.session)
+    let request = Request { name:item.command.clone(),id:target.id,value:item.url.clone() }
     palette_dismiss(mut s,mut cmds)
-    s.outbox.push(Request { name })
+    if valid { s.outbox.push(move request) }
 }
 
 priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64) {
@@ -75,7 +78,13 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
         bg:.Some(t.paper()),border:.Some(t.tone(if t.dark { 0.17 } else { 0.095 }))
         border_w:1.0,radius:15.0,shadow_blur:24.0,shadow_alpha:if t.dark { 0.35 } else { 0.15 },shadow_dy:7.0
     })
-    let pad = if side { ui.Insets { left:12.0,bottom:54.0 } } else { ui.Insets { top:49.0,right:10.0 } }
+    let c = s.palette.context
+    let tab = c.id != 0
+    let height = 22.0+s.palette.actions.len().to_f32()*30.0
+    let pad = if tab {
+        ui.Insets { left:std.num.max(8.0,std.num.min(c.x,v.width()-264.0)),
+            top:std.num.max(8.0,std.num.min(c.y,v.height()-height-8.0)) }
+    } else if side { ui.Insets { left:12.0,bottom:54.0 } } else { ui.Insets { top:49.0,right:10.0 } }
     let last = s.palette.actions.len()-1
     v.stack("options",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("outside",ui.Box { w:.Fill,h:.Fill })
@@ -88,13 +97,14 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
         v.key(.Tab,ui.Mods { shift:true },menu_event(.Move { delta:last }))
         v.key(.Enter,ui.Mods {},menu_event(.Apply))
         v.key(.Space,ui.Mods {},menu_event(.Apply))
-        v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad,align:if side { .Start } else { .End },justify:if side { .End } else { .Start } }) { mut v =>
+        v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad,align:if side || tab { .Start } else { .End },justify:if side && !tab { .End } else { .Start } }) { mut v =>
             v.col("panel",ui.Box { w:.Fixed(256.0),h:.Hug,pad:ui.Insets.all(7.0),style:panel }) { mut v =>
-                v.describe_pane_title("More options")
+                v.describe_pane_title(if tab { "Tab actions" } else { "More options" })
                 for i in 0..s.palette.actions.len() {
-                    if i == 3 { v.spacer("go",.Fill,.Fixed(8.0)) }
-                    if i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
-                    if i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
+                    if !tab && i == 3 { v.spacer("go",.Fill,.Fixed(8.0)) }
+                    if !tab && i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
+                    if !tab && i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
+                    if tab && i == last && i != 0 { v.spacer("close",.Fill,.Fixed(8.0)) }
                     option_row(mut v,t,s.palette,i)
                 }
             }

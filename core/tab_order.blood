@@ -1,0 +1,140 @@
+namespace artery
+
+// Dragging identifies two tabs, never two slots. A folder heading still
+// files at the end of its group. A row inserts at the indicated edge.
+@derive(std.Json)
+pub struct TabPlacement {
+    anchor:u64
+    after:bool
+    pinned:bool
+    from_folder:str
+    to_folder:str
+}
+
+pub fn Window.place_tab(mut w:Window,id:u64,value:str) -> bool {
+    if value.len() > 2048 { return false }
+    let edit = std.json.decode_bytes<TabPlacement>(std.bytes.of_str(value)) catch { std.json.Bad { .. } => { return false } }
+    let .Some(src) = w.session.index(id) else { return false }
+    let .Some(target) = w.session.index(edit.anchor) else { return false }
+    if src == target || w.session.tabs[src].pinned != edit.pinned || w.session.tabs[target].pinned != edit.pinned ||
+        w.session.tabs[src].tab_folder != edit.from_folder || w.session.tabs[target].tab_folder != edit.to_folder { return false }
+    let insertion = if edit.after { target+1 } else { target }
+    let dest = if src < insertion { insertion-1 } else { insertion }
+    if src == dest && edit.from_folder == edit.to_folder { return true }
+    let folded = w.session.tabs[target].folded
+    w.record_rewind("reorder tabs")
+    w.session.slide(src,dest)
+    w.session.tabs[dest].tab_folder = move edit.to_folder
+    w.session.tabs[dest].folded = folded
+    w.tabs_revision += 1
+    true
+}
+
+@derive(Copy)
+pub struct DropEdge {
+    id:u64 = 0
+    after:bool = false
+}
+
+priv fn Chrome.edge(s:Chrome,i:u64,pos:u64,after:bool) -> DropEdge {
+    if pos >= s.session.tabs.len() || pos == i || s.session.tabs[i].pinned != s.session.tabs[pos].pinned { return DropEdge {} }
+    DropEdge { id:s.session.tabs[pos].id,after }
+}
+
+priv fn Chrome.find_edge(s:Chrome,i:u64,ev:ui.DragEvent,width:f32) -> DropEdge {
+    if !s.tab_folders { return DropEdge {} }
+    if s.look.layout == 1 {
+        if ev.y < ev.rect.y || ev.y >= ev.rect.y+ev.rect.h { return DropEdge {} }
+        let active = s.session.index(s.session.active) ?? 0
+        let range = top_tabs(s.session.tabs.len(),active,width)
+        if i < range.start || i >= range.end { return DropEdge {} }
+        let step = ev.rect.w+4.0
+        let x = ev.x-ev.rect.x+(i-range.start).to_f32()*step
+        if x < 0.0 { return DropEdge {} }
+        let col = (x/step).to_u64()
+        if col+range.start >= range.end { return DropEdge {} }
+        return s.edge(i,col+range.start,x-col.to_f32()*step >= ev.rect.w*0.5)
+    }
+    if ev.x < 12.0 || ev.x >= page_left(0).to_f32()-12.0 { return DropEdge {} }
+    let tiles = s.session.tile_count()
+    let top = 86.0+pin_grid_height(tiles)+(if s.private_mode { 0.0 } else { 37.0 })
+    if s.session.tabs[i].pinned && ev.y >= 45.0 && ev.y < 45.0+pin_grid_height(tiles) {
+        let col = ((ev.x-12.0)/74.0).to_u64()
+        let row = ((ev.y-45.0)/50.0).to_u64()
+        let slot = row*3+col
+        if slot < tiles { return s.edge(i,slot,ev.x-12.0-col.to_f32()*74.0 >= 33.0) }
+        if col < 3 && row*3 < tiles { return s.edge(i,tiles-1,true) }
+    }
+    if i < tiles || ev.y < top || ev.y >= s.sidebar_height-59.0 { return DropEdge {} }
+    let y = ev.y-ev.rect.y+s.sidebar_row(i).to_f32()*37.0
+    if y < 0.0 { return DropEdge {} }
+    let pos = (y/37.0).to_u64()
+    let after = y-pos.to_f32()*37.0 >= 17.5
+    if s.tab_rows.is_empty() { return s.edge(i,pos+tiles,after) }
+    if pos >= s.tab_rows.len() || s.tab_rows[pos].count != 0 { return DropEdge {} }
+    s.edge(i,s.tab_rows[pos].index,after)
+}
+
+fn Chrome.clear_tab_drag(mut s:Chrome) {
+    s.drag_tab = 0
+    s.drag_pin = false
+    s.over_pins = false
+    s.over_folder = 0
+    s.drop_edge = DropEdge {}
+}
+
+fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
+    let moved = s.drag_tab == id
+    let previous = s.over_folder
+    let edge = s.drop_edge
+    let pin = s.over_pins
+    s.clear_tab_drag()
+    if ev.kind is .Cancel || ev.kind is .Start || s.look.layout == 2 || s.palette.visible() {
+        if moved { s.revision += 1 }
+        return
+    }
+    let .Some(i) = s.session.index(id) else { return }
+    if !moved && ev.dx*ev.dx+ev.dy*ev.dy < 25.0 {
+        if ev.kind is .End && ev.rect.contains(ev.x,ev.y) { s.outbox.push(Request { name:"select",id }) }
+        return
+    }
+    let pinned = s.session.tabs[i].pinned
+    let inside = !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
+        ev.y >= 32.0 && ev.y < 77.0+pin_grid_height(s.session.tile_count())
+    let folder:Option<u64> = if s.look.layout == 0 && !inside { s.folder_drop(id,ev) } else { .None }
+    let next = if inside || folder.is_some() { DropEdge {} } else { s.find_edge(i,ev,width) }
+    if ev.kind is .Move {
+        s.drag_tab = id
+        s.drag_pin = pinned
+        s.over_pins = inside
+        if folder is .Some(pos) { s.over_folder = s.session.tabs[pos].id }
+        s.drop_edge = next
+        if !moved || previous != s.over_folder || edge.id != next.id || edge.after != next.after { s.revision += 1 }
+        return
+    }
+    if !moved { return }
+    s.revision += 1
+    if inside && pin { s.outbox.push(Request { name:"pin",id }); return }
+    if folder is .Some(pos) && previous == s.session.tabs[pos].id {
+        let dest = s.session.tabs[pos]
+        let change = TabFolderEdit { before:s.session.tabs[i].tab_folder.clone(),after:dest.tab_folder.clone(),anchor:dest.id }
+        s.outbox.push(Request { name:"fileTab",id,value:std.json.encode(change) })
+    } else if next.id != 0 && next.id == edge.id && next.after == edge.after && s.session.index(next.id) is .Some(target) {
+        let edit = TabPlacement { anchor:next.id,after:next.after,pinned,from_folder:s.session.tabs[i].tab_folder.clone(),
+            to_folder:s.session.tabs[target].tab_folder.clone() }
+        s.outbox.push(Request { name:"placeTab",id,value:std.json.encode(edit) })
+    }
+}
+
+fn tab_drag(mut v:ui.View<Intent>,id:u64) {
+    let width = v.width()
+    v.on_drag(|ev:ui.DragEvent| -> Option<Intent> { .Some(.TabDrag { id,event:ev,width }) })
+}
+
+fn insertion_arrow(mut v:ui.View<Intent>,vertical:bool,edge:DropEdge) {
+    let after = edge.after
+    let arrow = if vertical { if after { "arrow.down" } else { "arrow.up" } }
+        else if after { "arrow.right" } else { "arrow.left" }
+    v.system_symbol("insert",arrow,site_icon_points(),13.0,2,.Color(blood_red(1.0)))
+    v.decorative()
+}

@@ -15,6 +15,7 @@ pub fn scope_name(scope: u64) -> str {
         23 => "Group Tabs",
         24 => "Open in Profile",
         25 => "Rename Bookmark",
+        29 => "Rename Tab",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -239,6 +240,10 @@ pub fn Search.filter(mut search: Search, value: str) {
         if search.engine is .Some(id) { search.engines(input,id) }
         return
     }
+    if search.scope == 29 {
+        search.tab_name_row(value)
+        return
+    }
     if search.scope == 25 {
         search.previous = ""
         search.bookmark_name_row(value)
@@ -375,7 +380,7 @@ priv fn Search.add_handoff(mut search:Search,tab:Tab,hint:str,boost:u64,workspac
     true
 }
 
-priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
+fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
     let tab = s.session.tabs[i]
     let hint = if tab.id == s.session.active { "Current" }
         else if quick { "⌃⇥" }
@@ -400,6 +405,10 @@ priv fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) 
         terms.push(" $folder")
         clean = if clean.is_empty() { folder.clone() } else { "$folder · $clean" }
     }
+    if !tab.nickname.is_empty() {
+        if label != clean && !tab.title.is_empty() && tab.title != tab.url { terms.push(" "); terms.push(tab.title) }
+        label = tab.nickname.clone()
+    }
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint, folder:tab.tab_folder.clone(),
@@ -417,8 +426,11 @@ priv fn add_workspace_tabs(mut search:Search, parked:Vec<Workspace>) {
             let clean = search_detail(tab.url)
             let title = if !tab.title.is_empty() && tab.title != tab.url { tab.title.clone() }
                 else if clean.is_empty() { "New tab" } else { clean.clone() }
+            let original = if tab.nickname.is_empty() { "" } else { title.clone() }
+            if !tab.nickname.is_empty() { title = tab.nickname.clone() }
             let detail = if clean.is_empty() || title == clean { name.clone() } else { "$name · $clean" }
             let aliases = "$name $clean $name $title"
+            if !original.is_empty() { aliases.push(" "); aliases.push(original) }
             if search.can_file_tabs && !tab.tab_folder.is_empty() {
                 let folder = tab.tab_folder
                 aliases.push(" $folder")
@@ -739,6 +751,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if !login_handoff(active_tab.home_url) {
             drifted = active_tab.drifted()
             pin_home_url = active_tab.home_url.clone()
+        }
+        if search.can_file_tabs && !login_handoff(active_tab.url) {
+            search.command(rename_tab_choice(active_tab.id),"rename tab pin label nickname")
         }
         if search.can_file_tabs && !pinned {
             search.command(folder_picker_choice(active_tab.id),"group tabs create new tab folder organize move")

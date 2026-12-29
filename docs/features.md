@@ -1,0 +1,121 @@
+# Artery Blood · Feature guide
+
+**0.125.0 · Build 110 · Apple Silicon · macOS 15+**
+
+Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
+
+**Try this first** — While writing, Shift-click a source. Select a passage on the right and press ⇧⌘B. You land back in your draft with the quote and its source ready to copy. Nothing goes into your draft until you paste.
+
+## Research and writing
+
+- **Side Trips** — Shift-click a link to explore it alongside the current page. Press Escape to return to the original and keep the source as a tab, or keep both in Split View.
+- **Start from search** — In ⌘K, press ⇧⌥Return on an address, web search, bookmark or visit to open a Side Trip.
+- **Read in Place** — Shift-click more links on the original page to queue up to 32 sources on a reading shelf. Unread pages wait to load. Step through with ⌥⌘[ and ⌥⌘], or discard a source without visiting it.
+- **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
+- **Auto Side Trips** — Enable this for an individual pin. Links to another host open beside the pin, so a pinned inbox or reading list stays in place.
+- **Split View** — ⌘\ pairs two live pages. Choose an open tab, address, bookmark or history result. Switch away and return to either member to reopen the pair.
+- **Pane controls** — Focus the other pane with ⌥⌘\. Swap, replace, widen, narrow or equalize panes. Drag the divider or double-click to reset it. The focused pane gets navigation, Find, zoom and close.
+- **Reader View** — ⌥⌘R opens a simplified reading view on suitable articles. Exit without reloading the page.
+
+## Command palette and web search
+
+- **Go anywhere** — ⌘K accepts URLs, commands and searches. Search open tabs across workspaces, folders, bookmarks, history and recent closures. Type queued to find pages waiting to load.
+- **Actions on a result** — Press ⌘K again to filter the actions for the selected result. Pin, file, split, copy, duplicate or keep a tab live where available. Escape returns to the previous results and selection.
+- **Reuse a page** — Switch to Open Tab finds an exact address match for a bookmark or history result. When several tabs match, Artery prefers a live page.
+- **Local matching** — Multilingual search supports Unicode composition, case folding and partial matches. Filtering runs locally without waking sleeping tabs or sending suggestion requests.
+- **Search engines** — DuckDuckGo is the initial default. Choose Google or Startpage instead, or type ? followed by a search and press Tab to choose once.
+- **Search shortcuts** — Use ?ddg, ?g or ?sp in ⌘K, ⌘L or New Tab. Add GitHub, MDN, Wikipedia and YouTube shortcuts. Portable settings support up to 16 custom HTTPS engines.
+- **Open in the background** — ⇧⌘Return queues an address, search, bookmark or history result while you keep reading.
+- **Resume unfinished input** — ⌘L selects the address. Switch tabs mid-edit and return via the pencil or Resume Address Draft. New Tab has its own draft. Escape from ⌘K can restore the previous edit and selection.
+
+## Tabs, pins and folders
+
+- **Tab basics** — ⌘T creates a tab, ⌘W closes it and ⇧⌘T reopens the last closed tab. Duplicate tabs and move them up or down.
+- **Tab menu** — Right-click a sidebar tab, pin or top tab for actions on that tab. Copy its URL, duplicate it, pair it, file it, pin it or close it where available. Right-click a folder for its options.
+- **Custom names** — Choose Rename Tab from the tab menu, Browse or ⌘K. The label stays with the tab through page changes. Search open tabs by your name or the website title. Clear the field and press Return to follow the website title again.
+- **Drag to reorder** — Move a tab before or after another, arrange pins, or drag onto a folder member to insert at that spot. A red arrow shows the insertion edge. ⌥⌘Z reverses the move.
+- **Fast switching** — Control-Tab switches to the last used tab. ⇧⌘[ and ⇧⌘] move in order. ⌘1 through ⌘8 count from the first pin. ⌘9 jumps to the last tab. ⇧⌘A searches open tabs.
+- **Background links** — ⌘-click queues a regular link. The clock marks a page waiting for its first load.
+- **Sidebar pins** — Drag a tab to the pin area or use its pin button. Six tiles fit at the top and more pins stay above regular tabs. Artery looks for favicons and Apple touch icons and remembers pin artwork.
+- **Pin homes** — A pin remembers its starting address. Typing another destination opens a regular tab. A dot marks a pin that followed a link away from home. Return home or set a new home.
+- **Tab folders** — Create, collapse, expand, rename, search and ungroup single-level folders. Drag a tab to a folder heading, move it out, or start a new tab inside. A collapsed folder indicates when it contains the active tab.
+- **Group Tabs** — Filter by title, site or folder, select individual tabs or all matches, then move the selection to a new or existing folder. A single Rewind undoes the batch.
+- **Bulk cleanup** — Sort by domain. Close duplicates, other tabs or tabs below. Group closing protects pins, pairs, shelves, unfinished New Tab searches and tabs kept live. Artery checks live pages for edits and media, but custom editors can hide unsaved work.
+- **Recently Closed** — Find up to 25 closed web tabs per workspace in memory. Search closed plus a workspace or title in ⌘K. Reopen in the original workspace or restore in the background with ⇧⌘Return.
+- **Rewind Window** — ⌥⌘Z reverses layout changes, including pinning, filing, sorting, group closing and split changes. Up to 24 steps stay in memory. Tab names and drag moves are reversible too. A reopened page can lose unsaved edits.
+
+## Profiles, workspaces and other apps
+
+- **Profiles** — Create, rename and switch among up to eight local profiles. Each has separate WebKit site data, bookmarks, visits, tabs, workspaces and settings. Anyone who can use the app can switch profiles.
+- **Workspaces** — Keep up to eight workspaces per regular window. Create, switch or close one from ⌘K. Move tabs between them. Workspaces in a profile share logins and site storage.
+- **Route links** — Assign a host to a workspace for links arriving from Mac apps. When several links arrive at once, Artery queues earlier ones and selects the last.
+- **Open Site in Profile** — Send the current HTTPS origin to another profile and leave the original page open. Paths, queries and fragments stay behind.
+- **Use Another Account** — Open an eligible site in a fresh private window for a separate session.
+- **Little Artery** — Preview a single link from another app in a small window. ⌘Return keeps the live page in Artery. Escape or ⌘W dismisses it. This optional preview uses the original profile’s regular cookies and history settings.
+- **Home page** — Choose Use as home page in Page Tools or Settings. A house appears beside Reload. ⇧⌘H opens that profile’s home page and preserves a pin.
+
+## Bookmarks and history
+
+- **Bookmarks** — ⌘D saves or removes the current page. ⌥⌘B opens the searchable library. Store up to 10,000 bookmarks, rename entries and move them between nested folders.
+- **Queue Folder** — ⇧⌘Return on a bookmark folder queues up to 100 pages including subfolders. Pages load on selection.
+- **Undo removals** — Restore up to 25 consecutive bookmark removals while the window stays open. Additional library edits can reset this sequence.
+- **Import and export** — Review an HTML bookmark file before importing. Check folders, duplicates and unsupported links. Export to HTML. Undo the last import even after restarting.
+- **History** — ⌘Y opens up to 512 recent addresses. Search, pause recording, remove visits for a site or clear history. Visits omit queries and fragments. Saved tabs and bookmarks can contain full URLs.
+
+## Everyday browsing and page tools
+
+- **Navigation** — ⌘[ goes back, ⌘] goes forward and ⌘R reloads or stops. ⇧⌘R reloads without cache. Search ⌘K for a specific Back or Forward entry. Retry a failed page. User-opened popups get tabs and can return to their opener. Automatic popups are disabled.
+- **Find on Page** — ⌘F searches the focused page. Match case, wrap, go forward with ⌘G or backward with ⇧⌘G. Escape closes Find.
+- **Zoom** — Increase, decrease or reset page scale with ⌘+, ⌘− or ⌘0. Per-site zoom travels with exported preferences.
+- **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
+- **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S. This captures the visible area only.
+- **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
+- **Downloads** — ⌥⌘L shows progress, cancellation, completed files and Reveal in Finder. Resolve filename collisions without downloading again. Each window tracks eight active and 32 finished downloads. Pending transfers do not resume after quitting.
+- **Uploads** — Review the requesting origin in the Mac file picker. Choose files or folders as requested by the page.
+- **Media** — Suspend or resume media in a tab with ⇧⌘M. Pause media in background tabs.
+- **Web Inspector** — Enable inspection for an individual tab from Browse or ⌘K.
+
+## Privacy and site controls
+
+- **Private windows** — ⇧⌘N opens a window with disposable website data and a separate in-memory reopen stack. Regular bookmarks and history stay out of it. Files you save still remain on disk.
+- **Ad Blocker** — Turn on Blood’s domain matcher and WebKit rules for selected third-party ads. Allow ads on a site for the window and reload. Blocking starts off and can miss first-party ads, embedded video ads and empty ad slots.
+- **Additional blocking** — Opt into analytics tracker protection and add or remove third-party request domains on the custom blocklist.
+- **Clean Links** — Remove known tracking parameters on supported links. Copy Clean URL is available separately. Check the remaining address before sharing.
+- **Manage Site Data** — Find a site and clear only its cache, remove its visits, clear its WebKit data or forget both. A separate window-wide cache clear preserves cookies and offline storage.
+- **Site storage** — Regular profiles use persistent WebKit storage for cookies, caches, local storage and web databases such as IndexedDB. Compatibility varies by site.
+- **Camera and microphone** — Review the requesting site, allow or block capture, inspect active devices and stop capture for a page or the whole window. Real calls still need broader testing.
+- **Sign-in links** — Recognized temporary sign-in URLs stay out of saved sessions, history, Recently Closed and Rewind. A late popup can wait in the background while you edit.
+
+## Performance and recovery
+
+- **Memory Saver** — Limit how many recent pages stay ready to display. This setting is separate from explicitly sleeping inactive tabs.
+- **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits and playing media. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
+- **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
+- **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
+- **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
+- **Crash recovery** — Separate recovery copies protect the session and library. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
+
+## Appearance and settings
+
+- **Layouts** — Switch between the vertical sidebar, horizontal top tabs and Compact Mode. The page runs edge to edge with a borderless address area and adaptive toolbar color where supported.
+- **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
+- **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
+- **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
+- **Portable preferences** — Export and import settings, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
+
+## Sign-in and extensions · limited preview
+
+- **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
+- **One-click demo login** — Search login demos in ⌘K. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
+- **Artery Logins** — Try Artery Logins presents fictional accounts on a reserved test origin. Try sign-in, approval, save, update, removal and restore using a temporary macOS Keychain. Personal credentials are outside this preview.
+- **Site extensions** — On macOS 15.4 or later, review a trusted WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Grant temporary access to a test site in a new tab. Show the extension with ⇧⌘E, inspect permissions and close the extension tab to end access.
+- **Extension autofill** — On an approved test site, use the key icon or ⇧⌘L. Search logins in ⌘K to find approved tabs. Support depends on the package. Compatibility with everyday password managers remains unverified.
+- **Mac app sign-in** — A separate sign-in window handles a limited browser authentication flow. Actual delivery from third-party apps still needs confirmation.
+- **Passkeys** — Browser Passkey Access reports the missing Apple approval in this build. Creating and using browser passkeys is unavailable here.
+
+## Outside this build
+
+- **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
+- **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
+
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.125/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

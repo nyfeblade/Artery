@@ -216,6 +216,8 @@ Version 0.122.0 [checks sign-in during Side Trips](blood-host.md#0122-verificati
 
 Version 0.124.0 brings [Settings and Home](blood-host.md#settings-and-home) together with [Page Tools](blood-host.md#page-tools). [Windowless checks](blood-host.md#0124-verification) cover navigation, keyboard and pointer input, retained preferences and PNG capture. The macOS print, sharing and save dialogs still need interactive testing.
 
+Version 0.125.0 adds [tab menus, custom names and drag reordering](blood-host.md#organize-tabs) to the sidebar, pins and top tabs. The [feature list](features.md) covers the standalone preview. Follow up on scrolling long lists during drags, physical trackpad interactions and assistive technology.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

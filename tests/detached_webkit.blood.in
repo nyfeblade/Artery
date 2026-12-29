@@ -1091,6 +1091,18 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     assert !b2.import_settings_file(bad_path)
     assert b2.look.mode == 2 && b2.search_engine == 1
 
+    // Use the native commands on a background tab. Only the foreground
+    // page has a WebKit view and should stay selected throughout.
+    let foreground = b2.active
+    b2.act(Request { name:"saveTabName",id:keep_tab,value:std.json.encode(TabNameEdit { previous:"",name:"Invoices" }) })
+    b2.act(Request { name:"placeTab",id:keep_tab,value:std.json.encode(TabPlacement {
+        anchor:1,after:false,pinned:false,from_folder:"",to_folder:"" }) })
+    assert b2.active == foreground && b2.pages.len() == 1 && b2.pages[0].address == chosen
+    assert (std.hot.with_box<Window,bool>(b2.handle) { w =>
+        w.session.active == 1 && w.session.tabs[0].id == keep_tab && w.session.tabs[0].row_title() == "Invoices" &&
+            w.session.tabs[0].title == "Keep Me" && w.session.valid()
+    })
+
     // Persist through Profile.checkpoint and verify custom_engines round-trip.
     let input = std.sync.Channel.new<SaveJob>(1)
     let output = std.sync.Channel.new<SaveJob>(1)
@@ -1112,6 +1124,9 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
     assert site_zoom_for(reopened.site_zooms,"localhost") == 150
     assert p2.home_page == chosen
+    assert reopened.session.active == 1 && reopened.session.tabs[0].id == keep_tab
+    assert reopened.session.tabs[0].nickname == "Invoices" && reopened.session.tabs[0].url == "https://keep.test/work"
+    std.sys.Stdio.eprintln("PASS Renamed and moved a queued tab without loading it, kept the active page and restored order and label")
     std.sys.Stdio.eprintln("PASS Home page survived profile restore, rejected stale targets and stayed out of portable settings")
     assert commit_file("$root/settings_profile/window.open",[]) && Archive.release(p2.fd) == 0
     std.sys.Stdio.eprintln("PASS Custom search keywords, portable settings export/import, live zoom apply and profile persistence verified")

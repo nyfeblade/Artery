@@ -9,6 +9,7 @@ pub struct ClosedTab {
     id:u64
     url:str
     title:str
+    nickname:str = ""
     site:str
     pinned:bool
     home_url:str
@@ -32,7 +33,7 @@ fn Window.remember_closed(mut w:Window,move tab:Tab) {
     let ticket = std.sync.next_unique_id()
     if ticket == 0 { ticket = std.sync.next_unique_id() }
     w.closed.push(ClosedTab { ticket,site,workspace:w.space_id,id:tab.id,url:move tab.url,
-        title:move tab.title,pinned:tab.pinned,home_url:move tab.home_url,pin_trips:tab.pin_trips,
+        title:move tab.title,nickname:move tab.nickname,pinned:tab.pinned,home_url:move tab.home_url,pin_trips:tab.pin_trips,
         tab_folder:move tab.tab_folder,folded:tab.folded })
 }
 
@@ -72,6 +73,7 @@ pub fn Window.reopen(mut w:Window) -> u64 {
 priv fn Session.restore_closed(mut session:Session,move tab:ClosedTab,background:bool) -> u64 {
     let id = session.open(background)
     let _ = session.update(id,tab.url,tab.title)
+    session.tabs[session.tabs.len()-1].nickname = move tab.nickname
     if tab.pinned {
         session.pin(id)
         if !tab.home_url.is_empty() && restorable_address(tab.home_url) {
@@ -129,7 +131,8 @@ fn Search.index_closed(mut search:Search,closed:Vec<ClosedTab>,space:u64,name:st
         }
         if label.is_empty() { continue }
         let host = record.site
-        let title = if record.title.trim().is_empty() || record.title.len() > 512 ||
+        let title = if !record.nickname.is_empty() { record.nickname.clone() }
+            else if record.title.trim().is_empty() || record.title.len() > 512 ||
             record.title.contains("://") || record.title.starts_with(host) {
             host.clone()
         } else { record.title.clone() }

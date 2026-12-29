@@ -23,6 +23,7 @@ pub enum PickerEvent {
 pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options, Permission, Devices, Bookmarks, Logins }
 
 pub struct Palette {
+    context:TabContext = TabContext {}
     panel: Panel = .Closed
     logins: LoginCard = LoginCard {}
     login_refresh: LoginRefresh = LoginRefresh {}
@@ -110,7 +111,7 @@ pub fn Palette.more(mut p: Palette) {
     if !p.actions.is_empty() { p.descend(p.search.scope,"") }
 }
 
-priv fn Palette.build_actions(mut p: Palette, item: Choice) {
+fn Palette.build_actions(mut p: Palette, item: Choice) {
     if item.source == 6 { p.site_actions(item); return }
     if item.source == 8 {
         p.actions.push(Choice { title:"Reopen Tab",symbol:"arrow.uturn.backward",command:"restoreClosed",
@@ -172,6 +173,7 @@ priv fn Palette.build_actions(mut p: Palette, item: Choice) {
         p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
     }
     if item.source == 1 {
+        if p.search.can_file_tabs { p.actions.push(rename_tab_choice(item.id)) }
         p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
     } else if item.source == 2 {
         if p.search.folders && p.search.saved.revision != 0 {
