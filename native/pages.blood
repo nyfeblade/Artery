@@ -40,6 +40,8 @@ pub struct Surface {
     media_group:LiveDocument = LiveDocument {}
     inspectable: bool = false
     reader_active: bool = false
+    site_style:SiteStyle = SiteStyle {}
+    style_commit:u64 = 0
     practice_used: u64 = 0
     finishes: u64 = 0
     commits: u64 = 0
@@ -253,6 +255,12 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Appl
         changed = true
         if address != page.address {
             page.forget_address()
+            if page.reader_active {
+                let body = apple_string("globalThis.__arteryReader?.close(false)")
+                Apple.run_script(page.view,body,Apple.empty_dict(Apple.dict_class()),.None,reader_world(page.observer),.None)
+                Apple.release(body)
+                page.reader_active = false
+            }
             update = .Immediate
             page.awaiting_title = false
         } else if update is .Quiet { update = .Title }

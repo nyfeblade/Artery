@@ -1,4 +1,4 @@
-# Artery Blood 0.149.0 for macOS
+# Artery Blood 0.150.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -51,6 +51,18 @@ Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or t
 | Close the panel | Escape |
 
 The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
+
+## Reading an article
+
+Press **⌥⌘R** on a [loaded article](results/blood-host/0.150/article.png). **Contents** jumps to headings when available. The bar shows progress and estimated minutes remaining. **Aa** or **⌘K → [Reader Settings](results/blood-host/0.150/reader.png)** changes the paper, font, size, width and line spacing for articles in this profile. Turn on **Focus paragraph** to dim surrounding text. With focus in the article, use **J** and **K** to move by paragraph. Press **⌥⌘R** again to return to the original page near your paragraph. If you never moved, Artery leaves the original position alone.
+
+Reader runs on request in an isolated WebKit content world. It scores visible prose and builds a temporary article in a closed shadow tree. It retains headings, safe HTTP(S) links, nested lists, quotations, code and tables. It draws eligible loaded images to a bounded canvas, with alt text where possible. It makes no new image requests. Interactive widgets, unloaded images, iframe contents and some custom layouts may be missing. Short or very large pages can decline Reader. A page can still change or remove its own DOM while you read.
+
+## Site Styles
+
+Use **⌘K → Site Styles** or the [site menu](results/blood-host/0.150/menu.png). [Choose a font](results/blood-host/0.150/styles.png), give text more room, reduce CSS motion or hide standard sidebars. **Theme** asks WebKit for the site's own light or dark appearance. Sites with a fixed palette may look unchanged. Sidebar hiding targets complementary content and preserves common navigation, forms and dialogs. It cannot identify every custom sidebar. **Reset this site** removes Artery’s style rules and restores automatic appearance.
+
+Changes follow the exact hostname in this profile, including other open tabs. Up to 256 hosts are remembered. Private windows keep their own temporary styles and Reader choices. Portable settings include saved hostnames and Reader preferences. Forget Site clears matching styles. Pages with no custom style get no injected style script.
 
 ## Page Watches
 
@@ -1001,6 +1013,8 @@ blood pkg fetch
 scripts/blood-host.sh --no-windows
 ```
 
+Regular app builds exclude the foreground test driver and synthetic permission callbacks. Use `scripts/blood-host.sh --driver` to compile the diagnostic app without launching it. For the individual foreground commands below, use `.build/Artery Diagnostics.app`. Running those commands may take keyboard focus. Packaging always builds a clean release app.
+
 This path runs both core test runners, the fixture and frame-analysis unit tests, a rule check, a detached WebKit request test and a signed build. It never starts the browser. In a full checkout, use `scripts/blood-alpha.sh --no-windows` to package a preview with the same checks. The separate `scripts/blood-host.sh --test` suite opens browser windows and can take keyboard focus.
 
 The script stages a fresh copy of the shared core and the Blood host with the pinned dependency lock, checks and builds it, inspects linked libraries, signs the app and runs the keyboard, split, find, navigation, appearance, icon, extension, file, camera and microphone, site data, bookmark, app sign-in, external link and profile tests when requested. The tests post input to this application’s own event queue. When a test window is inactive, Blood UI suppresses ⌘W to protect other windows. In that case the test sends the key equivalent directly to the Browse menu. If AppKit has yet to activate key equivalents, the fixture selects Browse → Close Tab and logs that path. Inactive windows can also consume presses for activation. The test dispatches those mouse events to the native WebKit or divider view returned by hit testing and sets the page as first responder for a direct WebKit press. It logs direct delivery. Active windows use the normal input path. The [keyboard fixtures](../tests/blood_host.py) use temporary web data. The [profile fixtures](../tests/blood_profile.py) run a separate signed copy with a unique test identifier. They start hidden so repeated launches can test saving and restoring without taking the foreground. They use a local HTTP server and [in-app checks](../native/smoke.blood) to exercise clean and interrupted restarts, private browsing, local storage, file damage and concurrent launches. The profile tests delete the synthetic Artery folder on success. macOS can retain test containers and WebKit caches.
@@ -1008,7 +1022,7 @@ The script stages a fresh copy of the shared core and the Blood host with the pi
 Use a test Mac with sufficient memory for the loaded-page workload. It stops when macOS signals memory pressure. Keep the test window visible so WebKit can deliver animation callbacks. Run counts separately.
 
 ```sh
-exe=".build/Artery Blood.app/Contents/MacOS/ArteryBlood"
+exe=".build/Artery Diagnostics.app/Contents/MacOS/ArteryBlood"
 python3 tests/blood_host.py "$exe" art
 python3 tests/blood_icons.py "$exe"
 python3 tests/blood_host.py "$exe" palette-icons:100 icons.json
@@ -1032,15 +1046,17 @@ python3 tests/blood_host.py "$exe" wake
 python3 tests/blood_host.py "$exe" keys:100 next-after-idle.json --settle --family
 python3 tests/blood_host.py "$exe" palette-icons:100 palette-after-idle.json --settle
 python3 tests/blood_host.py "$exe" typing:100 edits.json
-python3 tests/blood_media.py ".build/Artery Blood.app"
-python3 tests/blood_sites.py ".build/Artery Blood.app"
-python3 tests/blood_bookmarks.py ".build/Artery Blood.app" library-keys.json
-python3 tests/blood_login.py ".build/Artery Blood.app"
+python3 tests/blood_media.py ".build/Artery Diagnostics.app"
+python3 tests/blood_sites.py ".build/Artery Diagnostics.app"
+python3 tests/blood_bookmarks.py ".build/Artery Diagnostics.app" library-keys.json
+python3 tests/blood_login.py ".build/Artery Diagnostics.app"
 python3 tests/blood_host.py "$exe" keys:100 next-tab.json
 python3 tests/blood_host.py "$exe" palette:100 commands.json
 ```
 
 ## Download size
+
+Release builds use `--release --opt z --lto full`. The foreground diagnostic target uses thin LTO for faster rebuilds. For a controlled comparison on 0.149 with the same resources, the signed executable fell from 5,452,512 bytes to 3,506,512 bytes with size optimization and full LTO. Moving the foreground fixtures out of the release left 3,225,920 bytes. Its ZIP with all assets was 4,079,689 bytes. With the new controls the 0.150 executable is 3,275,360 bytes, including 2,342,320 bytes of machine code in `__text`. These measurements do not establish browsing speed.
 
 The [packager](https://github.com/nyfeblade/Artery/blob/main/scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 5,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
@@ -1936,7 +1952,7 @@ Build with Blood 0.0.24. For each comparison run both commands with and without 
 
 ```sh
 scripts/blood-host.sh --test
-exe=".build/Artery Blood.app/Contents/MacOS/ArteryBlood"
+exe=".build/Artery Diagnostics.app/Contents/MacOS/ArteryBlood"
 python3 tests/blood_host.py "$exe" keys:100 .build/idle-saver.json --settle --family --saver
 scripts/blood-host.sh --test-frames keys:100 .build/frames-saver.json --saver
 ```
@@ -1987,7 +2003,7 @@ scripts/blood-host.sh --test-frames palette-icons:100 .build/command-detached.js
 scripts/blood-host.sh --test-frames keys:100 .build/rapid.json --burst
 scripts/blood-host.sh --test-frames keys:100 .build/rapid-detached.json --burst --detach
 scripts/blood-host.sh
-python3 tests/blood_host.py ".build/Artery Blood.app/Contents/MacOS/ArteryBlood" keys:100 .build/rest.json --settle --family
+python3 tests/blood_host.py ".build/Artery Diagnostics.app/Contents/MacOS/ArteryBlood" keys:100 .build/rest.json --settle --family
 ```
 
 The [core](results/blood-host/0.40/core.log) passed 75 tests in each runner with verdict caching disabled and the desktop interface stayed unchanged. The [browser suite](results/blood-host/0.40/host.log) passed 265 checks. The [development binary](results/blood-host/0.40/linkage.txt) links directly to WebKit. The packaged executable has a separate checksum. WebKit still logged two empty-path diagnostics on declined saves. The approved downloads passed.
@@ -2069,7 +2085,7 @@ The current probe described in the 0.42 verification section also clicks the sig
 
 ```sh
 scripts/blood-host.sh --test
-python3 tests/blood_extensions.py ".build/Artery Blood.app" --dashlane /path/to/dashlane.xpi --1password /path/to/1password.xpi
+python3 tests/blood_extensions.py ".build/Artery Diagnostics.app" --dashlane /path/to/dashlane.xpi --1password /path/to/1password.xpi
 scripts/blood-host.sh --test-provider /path/to/dashlane.xpi
 ```
 
@@ -2115,7 +2131,7 @@ The [permission checks](results/blood-host/0.35/manifests.log) canceled three Bi
 To repeat just the XPI permission check, supply the original local file. The [helper](../tests/provider_samples.py) checks the expected SHA-256 digest.
 
 ```sh
-python3 tests/blood_extensions.py ".build/Artery Blood.app" --proton "/path/to/proton_pass-1.46.0.xpi"
+python3 tests/blood_extensions.py ".build/Artery Diagnostics.app" --proton "/path/to/proton_pass-1.46.0.xpi"
 ```
 
 The [66 core tests](results/blood-host/0.35/core.log) passed separately with the default and native runners and verdict caching disabled. The desktop interface stayed unchanged. WebKit emitted ten empty-path sandbox diagnostics during the download tests. File contents, quarantine and cleanup checks passed. The [linkage record](results/blood-host/0.35/linkage.txt) describes the development build. The distribution includes its own SHA256SUMS.
@@ -2168,7 +2184,7 @@ A [separate offline startup run](results/blood-host/0.33/safari-startup.json) us
 To run the manifest review after building, supply the two original [browser ZIPs](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2) in the first directory and the separate desktop ZIP as the last argument.
 
 ```sh
-python3 tests/blood_extensions.py ".build/Artery Blood.app" "/path/to/browser-zips" --safari "/path/to/oss-Bitwarden-2026.11.2-universal-mac.zip"
+python3 tests/blood_extensions.py ".build/Artery Diagnostics.app" "/path/to/browser-zips" --safari "/path/to/oss-Bitwarden-2026.11.2-universal-mac.zip"
 ```
 
 [Core tests](results/blood-host/0.33/core.log) cover the new ⌘K aliases and their availability by host. Both runners passed 63 checks with verdict caching off. The desktop interface stayed unchanged. WebKit again emitted ten empty-path sandbox diagnostics in the download tests. File, quarantine and cleanup checks passed. [Binary details](results/blood-host/0.33/linkage.txt) describe the development build. Use the bundled SHA256SUMS for the packaged executable and archives.
@@ -2358,7 +2374,7 @@ The [loopback driver](../tests/blood_files.py) signs a copy of the app with a te
 The optional [native dialog check](results/blood-host/0.22/sheets.log) also opened and cancelled the system Open and Save sheets. Its handler always refuses a selection from those sheets. Run it separately to avoid opening system dialogs during routine tests.
 
 ```sh
-python3 tests/blood_files.py ".build/Artery Blood.app" --sheets
+python3 tests/blood_files.py ".build/Artery Diagnostics.app" --sheets
 ```
 
 Each run logged ten empty-path `sandbox_extension_issue_file` diagnostics during downloads. The cause is unresolved. Native acceptance outside the container, actual Finder reveal, nested folders, external and cloud volumes, disk exhaustion and recovery after force-quit still need testing. A crash can leave temporary data behind. The app discards download resume data.
@@ -2378,7 +2394,7 @@ On the clean localhost page, WebKit exposed the credentials API and PublicKeyCre
 [Bitwarden review](results/blood-host/0.21/manifests.log) used the Chrome and Firefox OSS ZIPs from [browser-v2026.11.2](https://github.com/bitwarden/clients/releases/tag/browser-v2026.11.2). The driver checks the pinned SHA-256 values, parses each package through the importer and cancels before loading its scripts. Artery withheld 15 named permissions for Chrome and 11 for Firefox. WebKit did not recognize five and three, respectively. To repeat the manifest-only check with both original ZIPs in a local folder, run the following command from the source tree.
 
 ```sh
-python3 tests/blood_extensions.py ".build/Artery Blood.app" "/path/to/verified-packages"
+python3 tests/blood_extensions.py ".build/Artery Diagnostics.app" "/path/to/verified-packages"
 ```
 
 The system file picker, a trusted account selector, real HTTPS sign-in, password saving and changes, MFA and passkey registration and use still need testing. Never use live vaults or real credentials in this development build.
@@ -2960,3 +2976,11 @@ Artery Blood 0.149.0 (build 134) adds [Page Watches](#page-watches) and lowers t
 - Both [Blood runners](results/blood-host/0.149/core.log) passed 460 tests each. All 17 helper tests passed. The C interface matched the fixture. Tests cover price parsing, crossing a limit, text matches, failure handling, keyboard input and stale panel actions.
 - [701 windowless checks](results/blood-host/0.149/detached.log) include repeated page loads. Local WebKit fixtures exercised a public price check, private live updates, form exclusion, route changes and delayed replies after watch removal and actual tab closure. No cookies or referrer reached the public checks. Private watches made no additional requests.
 - [Linkage](results/blood-host/0.149/linkage.txt) uses system WebKit. ImageIO decoded all eight wallpapers at original dimensions, both wordmarks and the thumbnails. The fixtures used a controlled clock for intervals. Live shopping sites, physical input and VoiceOver remain unverified.
+
+## 0.150 verification
+
+Artery Blood 0.150.0 (build 135) adds [Reader Settings](#reading-an-article) and [Site Styles](#site-styles). The screenshots use a local article in detached WebKit and synthetic data in windowless Blood UI scenes.
+
+- Both [core runners](results/blood-host/0.150/core.log) passed 462 tests each. All 17 helper tests passed and the public C interface matched the fixture.
+- The [704 detached assertions and page loads](results/blood-host/0.150/detached.log) include preserving article structure, refusing short pages, navigating by section, adjusting type without losing position, returning to the original page and preserving an author stylesheet across reset. Two regular models and a private window model exercised site controls. A settings transfer and a profile restart preserved both kinds of preferences.
+- The [signed app](results/blood-host/0.150/linkage.txt) links system WebKit. Foreground interaction, real-world article coverage, screen reader behavior and performance on this build remain unmeasured.

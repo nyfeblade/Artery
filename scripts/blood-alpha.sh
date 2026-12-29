@@ -71,6 +71,7 @@ diff -qr Artery-Blood unpacked/Artery-Blood
     cd unpacked/Artery-Blood
     blood pkg fetch --offline
     scripts/blood-host.sh "$checks"
+    if [[ "$checks" == "--test" ]]; then scripts/blood-host.sh; fi
     mv ".build/Artery Blood.app" "$stage/release/"
 )
 cd release
@@ -79,8 +80,8 @@ if [[ "$checks" == "--no-windows" ]]; then
 fi
 app="Artery Blood.app"
 exe="$app/Contents/MacOS/ArteryBlood"
-if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit' "$exe"; then
-    echo "Unexpected window measurement code in the release executable" >&2
+if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit|Unexpected close in step|--verify-store|artery_fixture_property' "$exe"; then
+    echo "Unexpected diagnostic code in the release executable" >&2
     exit 1
 fi
 version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")

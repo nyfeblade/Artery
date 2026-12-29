@@ -15,6 +15,8 @@ pub struct SettingsTransfer {
 
 pub fn NativeWindow.capture_settings(b:NativeWindow) -> BrowserSettings {
     let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(b.handle) { w => w.custom_engines.clone() }
+    let site_styles = std.hot.with_box<Window,Vec<HostStyle>>(b.handle) { w => w.site_styles.clone() }
+    let reader_look = std.hot.with_box<Window,ReaderLook>(b.handle) { w => w.reader_look }
     let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(b.handle) { w => w.site_zooms.clone() }
     let custom_ad_domains = b.ad_custom.clone()
     BrowserSettings {
@@ -31,7 +33,7 @@ pub fn NativeWindow.capture_settings(b:NativeWindow) -> BrowserSettings {
         bindings:b.bindings.clone(),
         search_engine:b.search_engine,
         custom_engines:move custom_engines,
-        site_zooms:move site_zooms,
+        site_zooms:move site_zooms,site_styles:move site_styles,reader_look,
         custom_ad_domains:move custom_ad_domains
     }
 }
@@ -66,13 +68,17 @@ pub fn NativeWindow.apply_settings(mut b:NativeWindow,settings:BrowserSettings) 
     std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
         w.custom_engines = move engines
         w.site_zooms = move zooms
+        w.site_styles = settings.site_styles.clone()
+        w.reader_look = settings.reader_look
         w.custom_ad_domains = move next_ads
         w.tabs_revision += 1
     }
     for i in 0..b.pages.len() {
         b.pages[i].zoom_host = ""
         b.sync_page_zoom(i)
+        b.sync_page_style(i)
     }
+    b.apply_reader_look()
     b.dirty = true
     true
 }

@@ -647,8 +647,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         return
     }
     if cmd == "controlPlayback" { b.control_playback(r.id); return }
-    if cmd == "siteControls" {
+    if cmd == "siteControls" || cmd == "pageDesign" {
         if Apple.sheet(b.window).is_none() && b.prepare_site_controls(r.id) {
+            if cmd == "pageDesign" {
+                std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+                    d.state.palette.open_design()
+                    d.scene.invalidate()
+                }
+            }
             b.files.visible = false
             b.overlay(true)
         } else if !b.covered { b.notify("Wait for the page, then try again") }

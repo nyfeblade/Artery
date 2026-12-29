@@ -1,0 +1,102 @@
+namespace artery
+
+fn Palette.open_design(mut p:Palette) {
+    if !(p.panel is .Site) { return }
+    p.controls.design = true
+    p.control = 1
+    p.rebuild_site()
+}
+
+priv fn design_choices(mut rows:Vec<Choice>,title:str,key:str,selected:u64,items:Vec<str>) {
+    for i in 0..items.len() {
+        rows.push(Choice { title:items[i].clone(),command:key.clone(),id:i,hint:title.clone(),
+            symbol:if selected == i { "checkmark" } else { "" } })
+    }
+}
+
+priv fn design_toggle(mut rows:Vec<Choice>,title:str,key:str,on:bool) {
+    rows.push(Choice { title:title.clone(),command:key.clone(),hint:if on { "On" } else { "Off" },symbol:"" })
+}
+
+fn SiteSettings.design_rows(a:SiteSettings,mut rows:Vec<Choice>) {
+    rows.push(Choice { title:"Site controls",symbol:"chevron.left",command:"back" })
+    if a.reading {
+        let r = a.look
+        let size = r.size
+        design_choices(mut rows,"Page","paper",r.paper,["Auto","Light","Warm","Night"])
+        design_choices(mut rows,"Font","type",r.face,["Serif","Sans","Mono"])
+        rows.push(Choice { title:"−",hint:"Decrease font size",command:if size > 15 { "smaller" } else { "" },symbol:"" })
+        rows.push(Choice { title:"$size px",hint:"Reset font size",command:"normal",symbol:"" })
+        rows.push(Choice { title:"+",hint:"Increase font size",command:if size < 32 { "larger" } else { "" },symbol:"" })
+        design_choices(mut rows,"Width","width",r.width,["Narrow","Default","Wide"])
+        design_choices(mut rows,"Spacing","leading",r.leading,["Tight","Default","Open"])
+        design_toggle(mut rows,"Focus paragraph","focus",r.focus)
+    } else {
+        let s = a.style
+        design_choices(mut rows,"Theme","theme",s.theme,["Auto","Light","Dark"])
+        design_choices(mut rows,"Font","font",s.face,["Site","Sans","Serif"])
+        design_toggle(mut rows,"Roomier lines","roomy",s.roomy)
+        design_toggle(mut rows,"Reduce motion","calm",s.calm)
+        design_toggle(mut rows,"Hide sidebars","sides",s.sides)
+    }
+    rows.push(Choice { title:if a.reading { "Reset Reader" } else { "Reset this site" },
+        symbol:"arrow.counterclockwise",command:"resetDesign" })
+}
+
+priv fn design_group(mut v:ui.View<Intent>,p:Palette,t:Look,start:u64,count:u64) {
+    let label = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.ink()) })
+    let title = if p.actions[start].command == "smaller" || p.actions[start+1].command == "normal" {
+        "Size"
+    } else { p.actions[start].hint.clone() }
+    let surface = v.style(ui.Style { radius:9.0,bg:.Some(t.tone(0.05)) })
+    v.row_ix(start+1,ui.Box { h:.Fixed(39.0),pad:ui.Insets.xy(9.0,0.0),align:.Center }) { mut v =>
+        v.text_box("label",title,.Fill,.Fixed(19.0),label)
+        v.row("options",ui.Box { w:.Fixed(219.0),h:.Fixed(30.0),pad:ui.Insets.all(2.0),align:.Center,style:surface }) { mut v =>
+            for i in start..start+count {
+                let item = p.actions[i]
+                let chosen = item.symbol == "checkmark"
+                let style = site_highlight(t,p,i)
+                style.radius = 7.0
+                if chosen { style.bg = .Some(if t.dark { t.tone(0.14) } else { t.paper() }) }
+                let bg = v.style(style)
+                let ink = v.style(ui.Style { font:ui.Font.sized(12.0,if chosen { 2 } else { 1 }),
+                    color:.Some(t.tone(if item.command.is_empty() { 0.35 } else if chosen { 1.0 } else { 0.78 })) })
+                v.row_ix(i+1,ui.Box { w:.Fill,h:.Fill,style:bg,align:.Center,justify:.Center }) { mut v =>
+                    v.text("choice",item.title,ink)
+                }
+                site_row_action(mut v,p,i)
+            }
+        }
+    }
+}
+
+fn draw_design_rows(mut v:ui.View<Intent>,p:Palette,t:Look) {
+    let reading = p.controls.settings.reading
+    site_option_row(mut v,p,t,0)
+    design_group(mut v,p,t,1,if reading { 4 } else { 3 })
+    design_group(mut v,p,t,if reading { 5 } else { 4 },3)
+    if reading {
+        design_group(mut v,p,t,8,3)
+        design_group(mut v,p,t,11,3)
+        design_group(mut v,p,t,14,3)
+    }
+    let first = if reading { 17u64 } else { 7u64 }
+    let last = p.actions.len()-1
+    let label = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.ink()) })
+    for i in first..last {
+        let item = p.actions[i]
+        let on = item.hint == "On"
+        let bg = v.style(site_highlight(t,p,i))
+        let toggle = v.style(ui.Style { radius:10.0,bg:.Some(if on { blood_red(1.0) } else { t.tone(0.23) }) })
+        let thumb = v.style(ui.Style { radius:8.0,bg:.Some(if t.dark { t.ink() } else { t.paper() }) })
+        v.row_ix(i+1,ui.Box { h:.Fixed(39.0),pad:ui.Insets.xy(9.0,0.0),align:.Center,style:bg }) { mut v =>
+            v.text_box("name",item.title,.Fill,.Fixed(19.0),label)
+            v.row("track",ui.Box { w:.Fixed(32.0),h:.Fixed(20.0),pad:ui.Insets.all(2.0),style:toggle }) { mut v =>
+                if on { v.spacer("gap",.Fixed(12.0),.Fill) }
+                v.rect("knob",ui.Box { w:.Fixed(16.0),h:.Fixed(16.0),style:thumb })
+            }
+        }
+        site_row_action(mut v,p,i)
+    }
+    site_option_row(mut v,p,t,last)
+}

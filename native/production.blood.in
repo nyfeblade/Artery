@@ -1,0 +1,32 @@
+namespace artery
+
+// The release target has no automation driver, never treats a re-signed
+// bundle ID as a test port, and always uses the normal event wait policy.
+@derive(Copy)
+pub struct HostDriver {
+    temporary:bool
+    integration:bool = true
+    startup:DesktopStartup = .Visible
+    activate:bool = true
+    cold:bool = false
+}
+
+fn launch_driver() -> Option<HostDriver> needs { std.sys.Env } {
+    let arg = std.sys.Env.arg(0) ?? ""
+    if arg.starts_with("--verify") { return .None }
+    .Some(HostDriver { temporary:arg == "--private" })
+}
+
+fn fixture_port() -> u64 { 0 }
+fn HostDriver.register(_d:HostDriver) {}
+fn HostDriver.configure(_d:HostDriver,mut _b:NativeWindow) {}
+fn HostDriver.check_pressure(_d:HostDriver,_memory:u64) {}
+fn HostDriver.begin(_d:HostDriver,_profile:Profile) -> u64 { 0 }
+fn HostDriver.interval(_d:HostDriver) -> u64 { 1000 }
+fn HostDriver.ready(_d:HostDriver) -> bool { false }
+fn HostDriver.selection(_d:HostDriver,_id:u64) {}
+fn HostDriver.waiting(_d:HostDriver) -> bool { false }
+fn HostDriver.login(_d:HostDriver,mut _windows:Vec<NativeWindow>,_sys:SystemBridge) {}
+fn HostDriver.step(_d:HostDriver,mut _b:NativeWindow,mut _p:Profile,_count:u64) {}
+fn HostDriver.closed(_d:HostDriver,_b:NativeWindow) {}
+fn HostDriver.finish(_d:HostDriver) {}

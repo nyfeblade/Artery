@@ -110,7 +110,7 @@ def stage(root, options):
     # can cover the marker before the first frame reaches the window server.
     delay = 0 if "--burst" in options else 50000000
     patch("main", "                    if !exiting && Apple.count(sys.links) != 0 {",
-          """                    if trial.live != 0 && trial.stage == 7 { wait = wait_until(wait,now,trial.began) }
+          """                    if driver.trial.live != 0 && driver.trial.stage == 7 { wait = wait_until(wait,now,driver.trial.began) }
                     if !exiting && Apple.count(sys.links) != 0 {""")
     patch("shortcut_checks", "    if t.stage == 5 {", """    if t.stage == 7 {
         if Apple.clock(8) < t.began { return false }

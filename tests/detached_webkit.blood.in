@@ -1394,6 +1394,8 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     let w1 = restore([])
     assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" })
     assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"docs",name:"Local Docs",template:"https://docs.example.test/search?q=%s" })
+    assert w1.save_style("localhost",SiteStyle { roomy:true })
+    w1.reader_look = ReaderLook { paper:2,size:23,focus:true }
     assert set_site_zoom(mut w1.site_zooms,"localhost",150)
     assert set_site_zoom(mut w1.site_zooms,"127.0.0.1",90)
     assert destination_with("?g blood lang",0,w1.custom_engines) == "https://www.google.com/search?q=blood%20lang"
@@ -1439,6 +1441,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     // Import portable settings: preferences and live page zoom update immediately,
     // while existing tabs stay untouched.
     assert b2.import_settings_file(export_path)
+    assert b2.pages[0].site_style.roomy && b2.reader_preferences().size == 23
     assert b2.bindings.len() == 2 && binding_hint(b2.bindings,"pinCurrent","") == "⌥⌘B"
     assert b2.home_page == chosen
     assert b2.look.mode == 2 && b2.look.layout == 1 && b2.look.backdrop == 3
@@ -1521,6 +1524,8 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     std.sys.Stdio.eprintln("PASS Cleared and reassigned shortcuts survived a portable settings round trip and a clean profile reopen")
     assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
     assert site_zoom_for(reopened.site_zooms,"localhost") == 150
+    assert reopened.style_for("localhost").roomy && reopened.reader_look.paper == 2 && reopened.reader_look.focus
+    std.sys.Stdio.eprintln("PASS Imported live Site Styles and Reader preferences survived profile reopen")
     assert p2.home_page == chosen
     assert reopened.session.active == 1 && reopened.session.tabs[0].id == keep_tab
     assert reopened.session.tabs[0].nickname == "Invoices" && reopened.session.tabs[0].url == "https://keep.test/work"
@@ -1984,7 +1989,7 @@ priv fn eval_reader_step(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,mode:Reader
     let reply = Apple.object_error_handler({ value,error =>
         let _ = receive_reader_result(win,ticket,value,error)
     })
-    run_reader_view(Cocoa { raw:b.reader.view },b.reader.mode,b.reader.address,reply)
+    run_reader_view(b.pages[0],b.reader.mode,b.reader.address,b.reader_preferences(),reply)
     objc.block_release(move reply)
     let deadline = Apple.clock(8)+5000000000
     while associated_number(win,Apple.selector(c"arteryReaderDone")) != ticket && Apple.clock(8) < deadline {
@@ -2048,6 +2053,32 @@ priv fn check_reader_view(app:Cocoa,loop_ref:Cocoa,local:str)
     assert probe_reader_dom(app,loop_ref,b.pages[0].view,b.pages[0].observer,
         "return (globalThis.__arteryReader && globalThis.__arteryReader.host.isConnected && globalThis.__arteryReader.root.className === 'wrap light' && document.querySelectorAll('[data-artery-reader=\"1\"]').length === 1) ? 1 : 0;") == 1
 
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const r = globalThis.__arteryReader.root;
+        return r.querySelectorAll('article h2').length === 3 && r.querySelector('ul ul li')?.textContent === 'Nested' &&
+            r.querySelector('table td')?.textContent === 'Value' && r.querySelector('pre code')?.textContent === 'let calm = true;' &&
+            r.querySelectorAll('a[href]').length === 1 && r.querySelector('a[href]').pathname === '/safe' &&
+            r.textContent.split('Repeated line').length === 3 && !/Not the article|Hidden detail|Unpublished|Nav Clutter/.test(r.textContent) &&
+            !globalThis.__arteryReader.host.shadowRoot ? 1 : 0;
+    "#) == 1
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const r = globalThis.__arteryReader.root, menu = r.querySelector('select');
+        menu.selectedIndex = 2;
+        menu.dispatchEvent(new Event('change'));
+        return r.scrollTop > 0 && Math.abs(r.querySelectorAll('h2')[1].getBoundingClientRect().top-68)<2 ? 1 : 0;
+    "#) == 1
+    b.change_design(0,"paper",2)
+    b.change_design(0,"larger",0)
+    b.change_design(0,"focus",0)
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const r = globalThis.__arteryReader.root;
+        return r.className === 'wrap warm' && getComputedStyle(r.querySelector('main')).fontSize === '21px' &&
+            r.querySelectorAll('.focus .current').length === 1 &&
+            Math.abs(r.querySelectorAll('h2')[1].getBoundingClientRect().top-68)<2 ? 1 : 0;
+    "#) == 1
+    b.change_design(0,"resetDesign",0)
+    assert b.reader_preferences() == (ReaderLook {})
+    std.sys.Stdio.eprintln("PASS Reader preserved tables, nested lists, code and repeated lines, excluded hidden text and unsafe links, retained the section on reflow")
     // Live theme switch to dark without reloading.
     b.look.dark = true
     assert eval_reader_step(app,loop_ref,mut b,.Dark,true) == 1
@@ -2061,6 +2092,28 @@ priv fn check_reader_view(app:Cocoa,loop_ref:Cocoa,local:str)
     assert probe_reader_dom(app,loop_ref,b.pages[0].view,b.pages[0].observer,
         "return (!globalThis.__arteryReader && document.querySelectorAll('[data-artery-reader=\"1\"]').length === 0 && document.getElementById('note').value === 'keep-me') ? 1 : 0;") == 1
 
+    assert probe_reader_dom(app,loop_ref,view,observer,"return scrollY > 0 && document.documentElement.style.overflow === '' ? 1 : 0;") == 1
+    // Verify reversible site styling alongside an author-owned sheet.
+    assert probe_reader_dom(app,loop_ref,view,observer,"document.adoptedStyleSheets = [new CSSStyleSheet()]; return 1;") == 1
+    b.change_design(0,"font",1)
+    b.change_design(0,"theme",2)
+    b.change_design(0,"sides",0)
+    b.change_design(0,"roomy",0)
+    b.change_design(0,"calm",0)
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const p = getComputedStyle(document.querySelector('p'));
+        return document.adoptedStyleSheets.length === 2 && getComputedStyle(document.querySelector('aside')).display === 'none' &&
+            p.fontFamily.includes('system-ui') && parseFloat(p.lineHeight)>24 && parseFloat(p.animationDuration)>0 ? 1 : 0;
+    "#) == 1
+    let names = appearance_names()
+    defer Apple.release(names)
+    let .Some(dark) = Apple.best(Apple.appearance(view),names) else { assert false; return }
+    assert read_string(dark,100) == "NSAppearanceNameDarkAqua"
+    b.change_design(0,"resetDesign",0)
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        return document.adoptedStyleSheets.length === 1 && getComputedStyle(document.querySelector('aside')).display !== 'none' ? 1 : 0;
+    "#) == 1
+    std.sys.Stdio.eprintln("PASS Site Styles set view appearance, type, motion, spacing and sidebars, then removed only their own rules")
     // Short non-article page refuses cleanly without mounting an overlay.
     read_fixture(app,loop_ref,b.pages[0].view,local,"reader-short")
     let _ = b.pages[0].refresh(b.handle)
@@ -3183,6 +3236,23 @@ priv fn check_site_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
         b.covered = true
         assert b.current_controls(true) && b.sites.phase is .Controls
         assert associated_number(b.window,Apple.selector(c"arterySiteTicket")) == 0
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette.open_design() }
+        let toggle = control_action(b,"roomy")
+        b.act(toggle)
+        b.act(toggle)
+        assert b.pages[0].site_style.roomy
+        let stale_design = control_action(b,"roomy")
+        b.person += 1
+        b.act(stale_design)
+        b.person -= 1
+        b.act(stale_design)
+        assert b.pages[0].site_style.roomy
+        b.act(control_action(b,"resetDesign"))
+        assert !b.pages[0].site_style.roomy
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let ticket = d.state.palette.controls.ticket
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.Site { ticket,event:.Select { index:0 } },draw_chrome,on_intent)
+        }
         let zoom = control_action(b,"zoomIn")
         b.act(zoom)
         b.act(zoom)

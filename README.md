@@ -10,13 +10,15 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.149.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.150.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+On a long article, press **⌥⌘R**. Jump between sections and adjust type, width or paragraph focus with **Aa**. Press the shortcut again to return to the source. For everyday pages, **⌘K → [Site Styles](docs/blood-host.md#site-styles)** remembers your choices for that site.
 
 Open a favorite website, then choose **⌘K → Add to New Tab…**. Give it a short name. Your [Quick Links](docs/blood-host.md#quick-links) appear below the search box across workspaces in this profile. Leave the list empty for a clean start page.
 

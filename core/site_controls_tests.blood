@@ -148,3 +148,54 @@ test "only a loaded ordinary document can open site controls" {
     assert s.show_site_controls(example_controls(s))
     assert s.palette.controls.data.is_none()
 }
+
+test "Reader and Site Styles fit the smallest window and reject stale controls" {
+    for reading in [true,false] {
+        let s = panel_example()
+        s.look = Look { layout:1,dark:reading }
+        s.reader_active = reading
+        let card = example_controls(s)
+        card.settings.reading = reading
+        assert s.show_site_controls(move card)
+        let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let first = s.palette.controls.ticket
+        ui.dispatch_with(mut scene,mut s,Intent.Site { ticket:first,event:.Select { index:7 } },draw_chrome,on_intent)
+        assert s.palette.controls.design && s.outbox.is_empty()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("sitePanel").child("anchor").child("panel")
+        let .Some(box) = scene.rect_of(panel) else { assert false;return }
+        assert box.y+box.h <= 432.0
+        ui.dispatch_with(mut scene,mut s,Intent.Site { ticket:first,event:.Select { index:2 } },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        let .Some(choice) = scene.rect_of(panel.index(2).child("options").index(4)) else { assert false;return }
+        let x = choice.x+5.0
+        let y = choice.y+5.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "controlSite"
+        let row = s.palette.actions[s.palette.control]
+        assert row.id == 2 && row.command == (if reading { "paper" } else { "theme" })
+        scene.close()
+    }
+}
+
+test "Site Styles are exact-host, reversible, validated and included in Forget Site" {
+    let w = restore([])
+    let s = SiteStyle { theme:2,roomy:true }
+    assert !w.save_style("bad/path",s) && !w.save_style("example.test",SiteStyle { face:3 })
+    assert w.save_style("example.test",s) && !w.save_style("example.test",s)
+    assert w.style_for("example.test") == s && w.style_for("docs.example.test") == (SiteStyle {})
+    assert w.save_style("docs.example.test",s) && w.save_style("myexample.test",s)
+    assert w.forget_styles(["EXAMPLE.test."]) && w.site_styles.len() == 1
+    assert w.style_for("myexample.test") == s
+    assert w.save_style("myexample.test",SiteStyle {}) && w.site_styles.is_empty()
+    let bad = BrowserSettings { reader_look:ReaderLook { size:99 } }
+    assert !bad.valid() && encode_settings(bad).is_empty()
+    let a = ReaderLook { size:15 }
+    assert a.adjust("smaller",0) == a && a.adjust("width",3) == a
+    assert a.adjust("larger",0).size == 16 && a.adjust("resetDesign",0) == (ReaderLook {})
+    let pair = HostStyle { host:"example.test",style:s }
+    assert !valid_site_styles([pair.clone(),pair.clone()])
+}

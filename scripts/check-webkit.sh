@@ -16,7 +16,7 @@ for f in core/*.blood; do
     if [[ "$f" != core/ad_domains.blood ]]; then cp "$f" "$root/app/core/"; fi
 done
 for f in native/*.blood; do
-    if [[ "$f" != native/main.blood ]]; then cp "$f" "$root/app/"; fi
+    if [[ "$f" != native/main.blood && "$f" != native/driver_checks.blood ]]; then cp "$f" "$root/app/"; fi
 done
 cp tests/detached_webkit.blood.in "$root/app/main.blood"
 cp tests/detached_popup.blood.in "$root/app/popup.blood"

@@ -1,0 +1,92 @@
+namespace artery
+
+// A per-view appearance asks WebKit to use the site's own color scheme.
+// Avoid blanket color inversions, which break photographs and form controls.
+priv fn request_scheme(view:Cocoa,theme:u64) needs { Apple } {
+    if theme == 0 { Apple.set_appearance(view,.None); return }
+    let name = apple_string(if theme == 2 { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" })
+    defer Apple.release(name)
+    Apple.set_appearance(view,Apple.named_appearance(Apple.appearance_class(),name))
+}
+
+priv fn SiteStyle.has_rules(s:SiteStyle) -> bool { s.roomy || s.face != 0 || s.calm || s.sides }
+
+priv fn Surface.install_rules(page:Surface,s:SiteStyle) needs { Apple } {
+    let body = apple_string(r#"
+        if (location.href !== expected) return;
+        const cfg = JSON.parse(options);
+        const old = globalThis.__arteryRules;
+        if (old) old.remove();
+        let css = '';
+        const copy = ':is(p,li,blockquote,dd,figcaption,h1,h2,h3,h4):not([contenteditable], [contenteditable] *)';
+        if (cfg.face) css += copy + '{font-family:' + (cfg.face === 1 ? 'system-ui,sans-serif' : 'Georgia,serif') + '!important}';
+        if (cfg.roomy) css += copy + '{line-height:1.8!important}';
+        if (cfg.calm) css += '*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;transition-delay:0s!important}';
+        if (cfg.sides) css += ':is(aside,[role=complementary]):not(:has(nav,form,dialog,main,[role=navigation],[role=dialog],[contenteditable])){display:none!important}';
+        if (!css) return;
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets,sheet];
+        function remove() {
+            document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+            removeEventListener('pagehide',remove);
+            delete globalThis.__arteryRules;
+        }
+        globalThis.__arteryRules = {remove};
+        addEventListener('pagehide',remove);
+    "#)
+    let name = apple_string("dev.artery.styles")
+    let url = apple_string(page.address)
+    let key = apple_string("expected")
+    let options = apple_string(std.json.encode(s))
+    let opt = apple_string("options")
+    let args = Apple.make(Apple.argument_class())
+    defer Apple.release(args)
+    defer Apple.release(opt)
+    defer Apple.release(options)
+    defer Apple.release(key)
+    defer Apple.release(url)
+    defer Apple.release(name)
+    defer Apple.release(body)
+    Apple.argument(args,url,key)
+    Apple.argument(args,options,opt)
+    let world = Apple.world(Apple.world_class(),name)
+    Apple.attach(page.observer,Apple.selector(c"arteryStyleWorld"),world,1)
+    Apple.run_script(page.view,body,args,.None,world,.None)
+}
+
+fn NativeWindow.sync_page_style(mut b:NativeWindow,i:u64) needs { Apple } {
+    let page = b.pages[i]
+    if !page.committed || page.provisional || page.failed || page.addon.is_some() { return }
+    let prior = page.site_style
+    let style = std.hot.with_box<Window,SiteStyle>(b.handle) { w =>
+        if w.site_styles.is_empty() || login_handoff(page.address) { return SiteStyle {} }
+        w.style_for(ad_site_host(visit_host(page.address)))
+    }
+    let fresh = page.style_commit != page.commits
+    if !fresh && prior == style { return }
+    if prior.theme != style.theme { request_scheme(page.view,style.theme) }
+    if style.has_rules() || (!fresh && prior.has_rules()) { page.install_rules(style) }
+    b.pages[i].site_style = style
+    b.pages[i].style_commit = b.pages[i].commits
+}
+
+fn NativeWindow.change_design(mut b:NativeWindow,i:u64,op:str,value:u64) needs { Apple } {
+    let reader = b.pages[i].reader_active
+    let host = ad_site_host(visit_host(b.pages[i].address))
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
+        if reader {
+            let next = w.reader_look.adjust(op,value)
+            if next == w.reader_look { return false }
+            w.reader_look = next
+            w.tabs_revision += 1
+            return true
+        }
+        let next = w.style_for(host).adjust(op,value)
+        w.save_style(host,next)
+    }
+    if !changed { return }
+    if reader { b.apply_reader_look() }
+    else { for j in 0..b.pages.len() { b.sync_page_style(j) } }
+    b.dirty = true
+}

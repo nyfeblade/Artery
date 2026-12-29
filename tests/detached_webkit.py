@@ -557,7 +557,15 @@ header{background:#d20b35}footer{background:#137635}main{height:2040px}</style>
                     b"<blockquote>Focused typography turns crowded pages into calm reading spaces.</blockquote>"
                     b"<p>Reader View extracts clean headings, paragraphs, code and links into an isolated closed Shadow DOM "
                     b"overlay while keeping the original document untouched beneath it.</p>"
-                    b"<pre><code>let calm = true;</code></pre></article>"
+                    b"<pre><code>let calm = true;</code></pre>"
+                    b"<h2>Getting started</h2><p hidden>Hidden detail</p><p style='display:none'>Unpublished</p>"
+                    b"<aside>Not the article</aside><ul><li>First<ul><li>Nested</li></ul></li></ul>"
+                    b"<table><tr><th>Test</th><td>Value</td></tr></table>"
+                    b"<a href='javascript:void(0)'>Ignored</a><a href='/safe'>Safe</a>"
+                    b"<p>Repeated line</p><p>Repeated line</p>"
+                    b"<h2>Design and rhythm</h2>"
+                    + b"<p>The simplest interface leaves space for the article. Keep the original document intact.</p>" * 22
+                    + b"<h2>Returning to the page</h2><p>Keep your place when you return.</p></article>"
                 )
             elif stage == "sleep-article":
                 data = b"<!doctype html><title>ready-sleep-article</title><body style='height:6000px'>Read</body>"

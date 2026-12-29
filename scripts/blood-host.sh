@@ -4,6 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/toolchain.sh
+case "${1:-}" in
+    --test|--test-frames|--test-provider|--driver) diagnostics=1 ;;
+    ""|--no-windows) diagnostics=0 ;;
+    *) echo "Unknown host build mode" >&2; exit 2 ;;
+esac
 mkdir -p .build
 stage=$(mktemp -d "$PWD/.build/blood-host.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -28,7 +33,20 @@ bin="$app/Contents/MacOS/ArteryBlood"
 mkdir -p "$app/Contents/"{MacOS,Resources/Licenses} "$stage/src"
 mkdir "$stage/src/app"
 cp -R core "$stage/src/app/"
-cp native/*.blood "$stage/src/app/"
+# Keep automation, synthetic permission callbacks and test URL handling
+# in the diagnostic target. The event loop is shared with the normal app.
+for src in native/*.blood; do
+    case "$src" in
+        native/smoke.blood|native/*_checks.blood|native/login_fixture.blood|native/capture_fixture.blood)
+            if (( ! diagnostics )); then continue; fi ;;
+    esac
+    cp "$src" "$stage/src/app/"
+done
+if (( ! diagnostics )); then
+    cp native/production.blood.in "$stage/src/app/production.blood"
+    # Blood permits wiring external services only at the entry point.
+    sed -i '' 's/, LoginFixture, CaptureFixture } {/ } {/' "$stage/src/app/main.blood"
+fi
 cp -R native/objc package.lock "$stage/src/"
 printf 'Workspace { members: ["app","objc"], toolchain: "%s" }\n' "$pin" > "$stage/src/workspace.blood"
 cp native/Info.plist "$app/Contents/"
@@ -46,7 +64,9 @@ fi
     cd "$stage/src"
     blood check --frozen
     blood lint --frozen
-    blood build artery.main --frozen --release -o "$bin"
+    link=full
+    if (( diagnostics )); then link=thin; fi
+    blood build artery.main --frozen --release --opt z --lto "$link" -o "$bin"
 )
 if otool -L "$bin" | grep -Eq 'libswift|libArtery'; then
     echo "Unexpected desktop runtime dependency" >&2
@@ -101,6 +121,7 @@ if [[ "${1:-}" == "--test" ]]; then
     python3 tests/blood_profile.py "$app"
 fi
 dest="$PWD/.build/Artery Blood.app"
+if (( diagnostics )); then dest="$PWD/.build/Artery Diagnostics.app"; fi
 if [[ -e "$dest" ]]; then
     [[ ! -L "$dest" && $(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist") == dev.artery.bloodhost ]]
     mv "$dest" "$stage/previous.app"

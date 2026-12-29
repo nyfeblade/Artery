@@ -23,7 +23,8 @@ fn NativeWindow.control_settings(b:NativeWindow,i:u64) -> SiteSettings needs { A
             else if ad_site_allowed(b.ad_allowed,host) { .Excepted }
             else { .On }
         }
-    SiteSettings { zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
+    let look = std.hot.with_box<Window,ReaderLook>(b.handle) { w => w.reader_look }
+    SiteSettings { look,reading:page.reader_active,style:page.site_style,zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
         devices:capture.devices,muted:capture.muted,granted:capture.granted,blocked:capture.blocked,
         stopping:capture.stopping,suspended:page.media_suspended }
 }
@@ -147,6 +148,11 @@ fn NativeWindow.control_site(mut b:NativeWindow,id:u64) needs { Apple,objc.Block
     let .Some(row) = b.take_site_choice(id) else { return }
     let op = row.command
     let .Some(i) = b.index(b.active) else { return }
+    if (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.controls.design }) {
+        b.change_design(i,op,row.id)
+        b.sync_site_controls(i,false)
+        return
+    }
     let reload = false
     if op == "data" {
         if b.view_site_records() { b.request_sites() }

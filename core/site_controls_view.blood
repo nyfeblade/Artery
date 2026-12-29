@@ -17,20 +17,23 @@ priv fn site_event(p:Palette,move event:ControlEvent) -> Intent {
     .Site { ticket:p.controls.ticket,event:move event }
 }
 
-priv fn site_highlight(t:Look,p:Palette,i:u64) -> ui.Style {
+fn site_highlight(t:Look,p:Palette,i:u64) -> ui.Style {
     let focus = p.key_focus && p.control == i
     ui.Style { radius:9.0,hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.1)),
         bg:if focus { .Some(t.tone(0.08)) } else { .None },
         border:if focus { .Some(blood_red(0.9)) } else { .None },border_w:if focus { 1.5 } else { 0.0 } }
 }
 
-priv fn site_row_action(mut v:ui.View<Intent>,p:Palette,i:u64) {
+fn site_row_action(mut v:ui.View<Intent>,p:Palette,i:u64) {
     let item = p.actions[i]
     if item.command.is_empty() { return }
     v.on_click(site_event(p,.Select { index:i }))
     let title = item.title.clone()
     let sub = item.detail.clone()
-    v.describe_click_label(if item.command == "zoomReset" { "Reset zoom, currently $title" }
+    v.describe_click_label(if p.controls.design && !item.hint.is_empty() {
+        let group = item.hint.clone()
+        if item.symbol == "checkmark" { "$group, $title, selected" } else { "$group, $title" }
+    } else if item.command == "zoomReset" { "Reset zoom, currently $title" }
         else if sub.is_empty() { title.clone() } else { "$title, $sub" })
     if p.key_focus && p.control == i { v.describe_live_polite() }
 }
@@ -54,7 +57,7 @@ priv fn site_zoom_row(mut v:ui.View<Intent>,p:Palette,t:Look) {
     }
 }
 
-priv fn site_option_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
+fn site_option_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
     let item = p.actions[i]
     let ink = t.tone(if item.command.is_empty() { 0.56 } else { 1.0 })
     let main = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(ink) })
@@ -67,7 +70,7 @@ priv fn site_option_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
             v.text_box("title",item.title,.Fill,.Fixed(17.0),main)
             if !item.detail.is_empty() { v.text_box("hint",item.detail,.Fill,.Fixed(16.0),sub) }
         }
-        if item.command == "data" || item.command == "allSites" {
+        if item.command == "data" || item.command == "allSites" || item.command == "design" {
             v.system_symbol("more","chevron.right",12.0,11.0,1,.Color(t.tone(0.55)))
         }
     }
@@ -88,12 +91,16 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
     let left = std.num.max(8.0,std.num.min(c.left-8.0,v.width()-344.0))
     let top = if t.layout == 0 { 42.0f32 } else { 52.0f32 }
     let pad = ui.Insets { left,top }
-    let headline = if c.detail { if c.data is .Some(g) { g.name.clone() } else { c.authority.clone() } }
+    let headline = if c.design { if c.settings.reading { "Reader Settings" } else { "Site Styles" } }
+        else if c.detail { if c.data is .Some(g) { g.name.clone() } else { c.authority.clone() } }
         else { c.authority.clone() }
     let scope = if c.private_mode { "Private window" }
         else if c.person != 0 && c.person <= s.profiles.len() { s.profiles[c.person-1].clone() } else { "This profile" }
     let protocol = if c.https { "HTTPS" } else { "HTTP" }
-    let status = if c.detail {
+    let status = if c.design {
+        let host = if c.settings.reading { "All articles" } else { c.authority.clone() }
+        "$host · $scope"
+    } else if c.detail {
         if !c.message.is_empty() { c.message.clone() }
         else if c.data is .Some(g) { g.detail.clone() }
         else if c.loaded { "No matching site data or visits" } else { "Checking site data…" }
@@ -109,8 +116,8 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
         v.key(.Tab,ui.Mods { shift:true },site_event(p,.Move { delta:last }))
         v.key(.Enter,ui.Mods {},site_event(p,.Apply))
         v.key(.Space,ui.Mods {},site_event(p,.Apply))
-        if c.detail { v.key(.Left,ui.Mods {},site_event(p,.Select { index:0 })) }
-        else { v.key(.Right,ui.Mods {},site_event(p,.Select { index:6 })) }
+        if c.detail || c.design { v.key(.Left,ui.Mods {},site_event(p,.Select { index:0 })) }
+        else { v.key(.Right,ui.Mods {},site_event(p,.Select { index:if p.key_focus && p.control == 7 { 7 } else { 6 } })) }
         v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad }) { mut v =>
             v.col("panel",ui.Box { w:.Fixed(336.0),h:.Hug,pad:ui.Insets.all(8.0),style:bg }) { mut v =>
                 v.describe_pane_title("Site controls for $headline")
@@ -127,9 +134,12 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
                     v.text_box("scope",status,.Fill,.Fixed(17.0),hint)
                     if c.detail { v.describe_live_polite() }
                 }
-                if !c.detail { site_zoom_row(mut v,p,t) }
-                let start = if c.detail { 0u64 } else { 3u64 }
-                for i in start..p.actions.len() { site_option_row(mut v,p,t,i) }
+                if c.design { draw_design_rows(mut v,p,t) }
+                else {
+                    if !c.detail { site_zoom_row(mut v,p,t) }
+                    let start = if c.detail { 0u64 } else { 3u64 }
+                    for i in start..p.actions.len() { site_option_row(mut v,p,t,i) }
+                }
             }
         }
     }

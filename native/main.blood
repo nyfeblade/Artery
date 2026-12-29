@@ -3,34 +3,21 @@ namespace artery
 // One application menu. Each window owns its own UI scene, event queue,
 // session and WebKit store. The main thread is their only owner.
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
-    let check = std.sys.Env.arg(0) ?? ""
-    let port = if check == "--verify" { std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0 } else { 0u64 }
-    if check == "--verify" { assert port > 0 && port < 65536 }
     provide { std.Unsafe } {
-        provide { Apple, MemoryEvents, PaletteInput, SystemSessions, LoginFixture, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, CaptureFixture } {
+        provide { Apple, MemoryEvents, PaletteInput, SystemSessions, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, LoginFixture, CaptureFixture } {
             let pool = Apple.pool()
             defer Apple.drain(pool)
-            let temporary = check == "--private" || check == "--verify"
-            let fixture = fixture_port()
-            if check == "--verify-store" && fixture == 0 { return }
-            let scenario = if fixture != 0 && check == "--verify-store" { std.sys.Env.arg(1) ?? "" } else { "" }
-            if fixture != 0 && scenario.is_empty() { return }
-
-            let auth_test = fixture != 0 && (scenario == "login" || scenario == "login-cold" || scenario == "links")
-            let integration = (fixture == 0 && port == 0) || auth_test
+            let .Some(driver) = launch_driver() else { return }
+            let temporary = driver.temporary
+            let integration = driver.integration
+            let startup = driver.startup
             start_input()
             let sys = system_bridge(integration)
-            let book_test = fixture != 0 && (scenario == "books" || scenario == "books-undo" || scenario == "books-scale")
-            let media_test = fixture != 0 && scenario == "media"
-            let site_test = fixture != 0 && scenario == "sites"
-            let file_test = fixture != 0 && (scenario == "files" || scenario == "file-sheets")
-            let startup:DesktopStartup = if fixture != 0 && scenario != "extensions" && scenario != "manifests" && !file_test && !site_test && !book_test && !media_test { .Hidden } else { .Visible }
             let launch_app:Option<Cocoa> = if integration { preview_return_app() } else { .None }
             let slot = open_desktop(temporary,if integration { .Hidden } else { startup })
             assert slot != 0
-            let auth_launch = sys.listen(slot,auth_test && scenario == "login-cold")
-            if auth_test { register_login_fixture() }
-            if media_test { register_capture_fixture() }
+            let auth_launch = sys.listen(slot,driver.cold)
+            driver.register()
             let target = native_class()
             register_divider()
             register_file_tray()
@@ -44,7 +31,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let memory = pressure_source(false)
             defer stop_pressure(memory)
             if memory == 0 { set_pressure(2) }
-            if port != 0 { assert memory != 0 }
+            driver.check_pressure(memory)
             let shortcuts_key = Apple.selector(c"arteryNavigationItems")
             Apple.attach(app,shortcuts_key,navigation,1)
             defer Apple.associate(app,shortcuts_key,.None,1)
@@ -60,39 +47,16 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             let windows:Vec<NativeWindow> = []
             if !auth_launch {
                 let browser = launch_browser(slot,temporary,target,menu,supported,mut profiles[0],mut directory,sys.links,launch_app)
-                browser.files.fixture = file_test
-                browser.files.native_check = file_test && scenario == "file-sheets"
-                if !browser.little_only && (integration || media_test || scenario == "books-scale" || (fixture != 0 && scenario == "extensions")) {
+                driver.configure(mut browser)
+                if !browser.little_only && driver.activate {
                     Apple.front(browser.window,.None)
                     SystemSessions.activate_app(Apple.app(Apple.application_class()))
                 }
                 windows.push(move browser)
             }
 
-            let workload = if port != 0 { std.sys.Env.arg(2) ?? "" } else { "" }
-            let signal = if workload == "memory" { pressure_source(true) } else { 0u64 }
+            let signal = driver.begin(profiles[0])
             defer stop_pressure(signal)
-            if workload == "memory" { assert signal != 0 }
-            let test_port = if fixture == 0 { port } else { fixture }
-            let via = if port != 0 { std.sys.Env.arg(3) ?? "" } else { "" }
-            let trial = Trial {
-                base:"http://127.0.0.1:$test_port",live:std.num.parse_u64(workload) ?? 0,via,
-                settle:port != 0 && (std.sys.Env.arg(5) ?? "") == "settle",
-                signal,saver_test:port != 0 && (std.sys.Env.arg(7) ?? "") == "saver",
-                live_icons:port != 0 && (std.sys.Env.arg(4) ?? "") == "icons",
-                wake:workload == "wake",sweep:workload == "sweep",quick:workload == "quick",rapid:workload == "rapid",handoff:workload == "handoff",split_check:workload == "split",find_check:workload == "find",
-                trip_check:workload == "trip",navigation_check:workload == "navigation",search_check:workload == "search",
-                art_check:workload == "art",icon_check:workload == "icons"
-            }
-            if port != 0 && trial.live != 0 {
-                let order = std.sys.Env.arg(6) ?? ""
-                if !order.is_empty() { trial.set_order(order) }
-            }
-            let child = Trial { base:trial.base.clone() }
-            if fixture != 0 {
-                let folder = profiles[0].folder
-                std.sys.Stdio.eprintln("PROFILE $folder")
-            }
             let input = std.sync.Channel.new<SaveJob>(1)
             let output = std.sync.Channel.new<SaveJob>(1)
             let threaded = (profiles[0].fd >= 0 || integration) && std.tasks.Tasks.width() > 1
@@ -108,7 +72,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let copier = fork { package_worker(copies,copied) }
                 let writer = fork { write_loop(input,output) }
                 let exiting = false
-                while !windows.is_empty() || sys.has_work() || (auth_test && !trial.passed) {
+                while !windows.is_empty() || sys.has_work() || driver.waiting() {
                     let frame = Apple.pool()
                     defer Apple.drain(frame)
                     let quit = false
@@ -121,19 +85,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     let private_engine = 0u64
                     let private_custom:Vec<SearchEngine> = []
                     let private_ad_custom:Vec<str> = []
-                    // Step-driven fixtures need regular turns. The wake, autosave,
-                    // second window and live-page checks exercise production waits.
-                    let scripted = test_port != 0 && trial.live == 0 && !trial.wake && scenario != "seed" && scenario != "hold"
-                    let wait = if scripted { 6u64 } else { 1000u64 }
+                    let wait = driver.interval()
                     if sys.waiting != 0 || sys.active.is_some() { wait = std.num.min(150u64,wait) }
                     let now = Apple.clock(8)
                     for view in windows {
                         wait = view.event_wait(wait,now,profiles[view.person-1],owners.saves.turn(view.slot))
                         if wait == 0 { break }
                     }
-                    // A queued fixture command is ready input. While waiting for
-                    // a page confirmation, use the regular app's wait policy.
-                    if trial.live != 0 && (trial.stage == 0 || trial.stage == 2) { wait = 0 }
+                    if driver.ready() { wait = 0 }
                     let delivery = 0u64
                     let returning = Apple.selector(c"arteryExternalReturn")
                     if Apple.count(sys.links) == 0 {
@@ -174,7 +133,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 if current == delivery && !quit && before == windows[i].active {
                                     let _ = windows[i].deliver_links(sys.links,false,Apple.attached(sys.owner,returning))
                                 }
-                                if trial.live != 0 { trial.measure_selection(windows[i].active) }
+                                driver.selection(windows[i].active)
                             } else if quit_requested(current) { quit = true }
                             else { windows[i].running = false }
                             // This writer also owns the preview. A window close
@@ -247,32 +206,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 private_custom = std.hot.with_box<Window,Vec<SearchEngine>>(windows[i].handle) { w => w.custom_engines.clone() }
                                 private_ad_custom = windows[i].ad_custom.clone()
                             }
-                            if port != 0 && trial.step(mut windows[i]) { windows[i].running = false }
-                            if fixture != 0 && !auth_test {
-                                if media_test {
-                                    if windows[i].temporary { child.private_capture(mut windows[i]) }
-                                    else { trial.check_capture(mut windows[i],child.passed) }
-                                } else if book_test {
-                                    if windows[i].temporary { child.check_private_books(mut windows[i]) }
-                                    else { trial.check_books(mut windows[i],mut profiles[index],scenario,child.passed) }
-                                } else if site_test {
-                                    if windows[i].temporary { child.check_private_sites(mut windows[i]) }
-                                    else { trial.check_sites(mut windows[i],mut profiles[index],child.passed) }
-                                } else if file_test {
-                                    let count = windows.len()
-                                    if windows[i].temporary { child.private_files(mut windows[i]) }
-                                    else { trial.exercise_files(mut windows[i],profiles[index].folder,count) }
-                                } else if windows[i].temporary {
-                                    if child.profile_step(mut windows[i],Profile {},"private") { windows[i].running = false }
-                                } else if trial.profile_step(mut windows[i],profiles[index],scenario) { windows[i].running = false }
-                            }
+                            let count = windows.len()
+                            driver.step(mut windows[i],mut profiles[index],count)
                         }
                         if !windows[i].running {
-                            if port != 0 && !trial.passed {
-                                let stage = trial.stage
-                                let pages = windows[i].pages.len()
-                                std.sys.Stdio.eprintln("Unexpected close in step $stage with $pages pages")
-                            }
+                            driver.closed(windows[i])
                             if windows.try_remove(i) is .Some(old) {
                                 if old.pending.ticket != 0 { old.poll_import(copies,copied,true) }
                                 if !(old.books.phase is .Idle) { old.poll_books(books_in,books_out,true) }
@@ -282,10 +220,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                         }
                     }
-                    if auth_test && !trial.passed {
-                        if scenario == "links" { trial.check_links(mut windows) }
-                        else { trial.check_logins(mut windows,sys,scenario == "login-cold") }
-                    }
+                    if driver.waiting() { driver.login(mut windows,sys) }
                     let coordinated = for w in windows { if w.files.app_prompt { break true } } else { false }
                     process_quit(mut windows,quit)
                     if quit || coordinated || exiting {
@@ -351,7 +286,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             std.sync.Channel.release(move output)
             directory.close()
             sys.release()
-            if test_port != 0 { assert trial.passed }
+            driver.finish()
         }
     }
 }

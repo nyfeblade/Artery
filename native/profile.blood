@@ -39,6 +39,8 @@ pub struct SavedWindow {
     snoozed:Vec<SnoozedTab> = []
     preview_pins:Vec<PreviewPin> = []
     site_zooms:Vec<SiteZoom> = []
+    site_styles:Vec<HostStyle> = []
+    reader_look:ReaderLook = ReaderLook {}
     custom_engines:Vec<SearchEngine> = []
     custom_ad_domains:Vec<str> = []
 }
@@ -341,6 +343,8 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.pin_art = move saved.pin_art
         w.trim_images()
         w.site_zooms = move saved.site_zooms
+        if valid_site_styles(saved.site_styles) { w.site_styles = move saved.site_styles }
+        if saved.reader_look.valid() { w.reader_look = saved.reader_look }
         w.custom_engines = move saved.custom_engines
         w.custom_ad_domains = move saved.custom_ad_domains
         p.active = w.session.active
@@ -586,6 +590,8 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             if w.parked_spaces.is_empty() && w.space_name == "Main" { "" } else { w.space_name.clone() }
         }
         let space_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.space_domains.clone() }
+        let site_styles = std.hot.with_box<Window,Vec<HostStyle>>(handle) { w => w.site_styles.clone() }
+        let reader_look = std.hot.with_box<Window,ReaderLook>(handle) { w => w.reader_look }
         let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(handle) { w => w.site_zooms.clone() }
         let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
         let custom_ad_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
@@ -593,7 +599,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
-            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,snoozed:move snoozed,preview_pins:move preview_pins,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
+            pairs:move pairs,pin_art:move pin_art,space_name,active_space,space_options:move space_options,snoozed:move snoozed,preview_pins:move preview_pins,quick:move quick,quick_art:move quick_art,space_domains:move space_domains,spaces:move spaces,site_zooms:move site_zooms,site_styles:move site_styles,reader_look,custom_engines:move custom_engines,custom_ad_domains:move custom_ad_domains })
     }
     if approved.is_some() {
         job.reviewed = true

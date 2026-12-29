@@ -405,6 +405,7 @@ pub fn NativeWindow.sync_page_zoom(mut b:NativeWindow,i:u64) needs { Apple } {
 
 fn NativeWindow.refresh_page(mut b:NativeWindow,i:u64) -> PageUpdate needs { Apple } {
     let update = b.pages[i].refresh(b.handle)
+    if update is .Immediate { b.sync_page_style(i) }
     if b.covered && !(update is .Quiet) && b.pages[i].addon.is_some() { b.project_login_tab(i) }
     update
 }
@@ -446,7 +447,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         b.look.dark = dark
         b.look.contrast = contrast
         if b.split.left != 0 { b.arrange() }
-        if theme_changed { b.sync_reader_theme() }
+        if theme_changed { b.apply_reader_look() }
         b.dirty = true
     }
     let rect = b.frame()

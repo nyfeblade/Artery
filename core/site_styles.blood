@@ -1,0 +1,109 @@
+namespace artery
+
+// Fixed choices only. Profiles and imports cannot supply executable styles.
+@derive(Copy,Eq,std.Json)
+pub struct ReaderLook {
+    paper:u64 = 0
+    face:u64 = 0
+    size:u64 = 20
+    width:u64 = 1
+    leading:u64 = 1
+    focus:bool = false
+}
+
+@derive(Copy,Eq,std.Json)
+pub struct SiteStyle {
+    theme:u64 = 0
+    face:u64 = 0
+    roomy:bool = false
+    calm:bool = false
+    sides:bool = false
+}
+
+@derive(std.Json)
+pub struct HostStyle {
+    host:str
+    style:SiteStyle
+}
+
+pub fn ReaderLook.valid(a:ReaderLook) -> bool {
+    a.paper <= 3 && a.face <= 2 && a.size >= 15 && a.size <= 32 && a.width <= 2 && a.leading <= 2
+}
+
+pub fn SiteStyle.valid(a:SiteStyle) -> bool { a.theme <= 2 && a.face <= 2 }
+
+pub fn valid_site_styles(styles:Vec<HostStyle>) -> bool {
+    if styles.len() > 256 { return false }
+    let seen = Set.new<str>()
+    for a in styles {
+        if a.host.is_empty() || ad_site_host(a.host) != a.host || !a.style.valid() ||
+            a.style == (SiteStyle {}) || !seen.insert(a.host.clone()) { return false }
+    }
+    true
+}
+
+pub fn Window.style_for(w:Window,host:str) -> SiteStyle {
+    for item in w.site_styles { if item.host == host { return item.style } }
+    SiteStyle {}
+}
+
+pub fn Window.save_style(mut w:Window,host:str,style:SiteStyle) -> bool {
+    if host.is_empty() || host != ad_site_host(host) || !style.valid() || w.style_for(host) == style { return false }
+    w.tabs_revision += 1
+    for i in 0..w.site_styles.len() {
+        if w.site_styles[i].host != host { continue }
+        if style == (SiteStyle {}) { let _ = w.site_styles.try_remove(i) }
+        else { w.site_styles[i].style = style }
+        return true
+    }
+    if w.site_styles.len() == 256 { let _ = w.site_styles.try_remove(0) }
+    w.site_styles.push(HostStyle { host:host.clone(),style })
+    true
+}
+
+pub fn Window.forget_styles(mut w:Window,hosts:Vec<str>) -> bool {
+    let old = w.site_styles.len()
+    for raw in hosts {
+        let host = ad_site_host(raw)
+        if host.is_empty() { continue }
+        let suffix = ".$host"
+        let i = w.site_styles.len()
+        while i > 0 {
+            i -= 1
+            let name = w.site_styles[i].host
+            if name == host || name.ends_with(suffix) { let _ = w.site_styles.try_remove(i) }
+        }
+    }
+    old != w.site_styles.len()
+}
+
+pub fn ReaderLook.adjust(a:ReaderLook,op:str,value:u64) -> ReaderLook {
+    let next = a
+    match op {
+        "paper" => next.paper = value
+        "type" => next.face = value
+        "width" => next.width = value
+        "leading" => next.leading = value
+        "smaller" => { if a.size > 15 { next.size -= 1 } }
+        "normal" => next.size = 20
+        "larger" => { if a.size < 32 { next.size += 1 } }
+        "focus" => next.focus = !a.focus
+        "resetDesign" => return ReaderLook {}
+        _ => return a
+    }
+    if next.valid() { next } else { a }
+}
+
+pub fn SiteStyle.adjust(a:SiteStyle,op:str,value:u64) -> SiteStyle {
+    let next = a
+    match op {
+        "theme" => next.theme = value
+        "font" => next.face = value
+        "roomy" => next.roomy = !a.roomy
+        "calm" => next.calm = !a.calm
+        "sides" => next.sides = !a.sides
+        "resetDesign" => return SiteStyle {}
+        _ => return a
+    }
+    if next.valid() { next } else { a }
+}

@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.149.0 · Build 134 · Apple Silicon · macOS 15+**
+**0.150.0 · Build 135 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -48,6 +48,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Appearance and settings
 
+- **Site Styles** — Press ⌘K to adjust text, reduce motion, hide sidebars or request a light or dark theme on this site. Reset it in one click.
 - **Resize the sidebar** — Drag the right edge for longer titles or pull left for icons only. Hover for names. Click the bottom sidebar icon to expand. Double-click the edge for the default width.
 - **Customize Sidebar** — Right-click New tab or go to Settings → Sidebar. Adjust row spacing and choose up to three shortcuts. Hover over a pin to see its title and site.
 - **Pin previews** — Right-click a pin and choose Turn On Pin Preview. Hover to see its open page without switching. A preview can show personal information. Use ⌘K to turn off all pin previews.
@@ -111,7 +112,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Auto Side Trips** — Enable this for an individual pin. Links to another host open beside the pin, so a pinned inbox or reading list stays in place.
 - **Split View** — ⌘\ pairs two live pages. Choose an open tab, address, bookmark or history result. Switch away and return to either member to reopen the pair.
 - **Pane controls** — Focus the other pane with ⌥⌘\. Swap, replace, widen, narrow or equalize panes. Drag the divider or double-click to reset it. The focused pane gets navigation, Find, zoom and close.
-- **Reader View** — ⌥⌘R opens a simplified reading view on suitable articles. Exit without reloading the page.
+- **Reader View** — ⌥⌘R opens an article. Jump to a section or use Aa for type, spacing, width, paper and paragraph focus. Press ⌥⌘R again to return to your place.
 
 ## Everyday browsing and page tools
 
@@ -167,4 +168,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.149/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.150/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

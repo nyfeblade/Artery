@@ -191,13 +191,14 @@ priv fn NativeWindow.apply_site(mut b:NativeWindow,mut profile:Profile,records:C
         if op == "siteForget" {
             let cleared = std.hot.with_box_mut<Window,bool>(b.handle) { mut w =>
                 let previews = w.forget_site_previews(group.hosts)
-                if clear_site_zooms(mut w.site_zooms,group.hosts) || previews {
+                let styles = w.forget_styles(group.hosts)
+                if clear_site_zooms(mut w.site_zooms,group.hosts) || previews || styles {
                     w.tabs_revision += 1
                     true
                 } else { false }
             }
             if cleared {
-                for i in 0..b.pages.len() { b.pages[i].zoom_host = "" }
+                for i in 0..b.pages.len() { b.pages[i].zoom_host = ""; b.sync_page_style(i) }
                 b.dirty = true
             }
         }
