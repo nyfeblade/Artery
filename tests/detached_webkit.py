@@ -875,6 +875,7 @@ def main():
     expected[("queued", "site", "little-discard")] = 1
     expected[("queued", "site", "little-attachment")] = 1
     expected[("queued", "site", "pin-editor")] = 1
+    expected[("queued", "site", "pin-window")] = 1
     expected[("queued", "site", "folder-editor")] = 1
     expected[("queued", "site", "overview-editor")] = 1
     expected[("queued", "site", "space-editor")] = 1

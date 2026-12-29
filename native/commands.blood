@@ -68,6 +68,7 @@ pub fn NativeWindow.transfer_pin_home(mut b:NativeWindow,id:u64,frame:Rect) -> O
     let result = w.return_pin_home(id,keep_detour)
     std.hot.box_put(b.handle,move w)
     let .Some(outcome) = result else { return .None }
+    b.park_pin(id)
     if live_idx is .Some(i) {
         b.warm.forget(id)
         if b.mounted_left == id { b.mounted_left = 0 }
@@ -238,7 +239,7 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
         let active = std.hot.with_box<Window,u64>(b.handle) { w => w.space_id }
         if id != active { return }
         if b.workspace_kept() {
-            b.notify("Move or release kept tabs first")
+            b.notify(if b.has_pin_windows() { "Return pinned windows and release kept tabs first" } else { "Move or release kept tabs first" })
             return
         }
     }
@@ -505,6 +506,18 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         return
     } else if cmd == "endPresentation" || cmd == "presentNext" || cmd == "presentPrevious" ||
         cmd == "presentShow" || cmd == "presentBlank" || cmd == "presentStopDevices" { return }
+    if cmd == "pinWindows" {
+        if Apple.sheet(b.window).is_none() && b.prepare_pin_windows() {
+            b.end_find(false)
+            b.files.visible = false
+            b.overlay(true)
+        }
+        return
+    }
+    if cmd == "popPin" || cmd == "pinWindowAction" {
+        b.request_pin(r)
+        return
+    }
     if cmd == "tabArchive" || cmd == "archiveIdle" {
         if Apple.sheet(b.window).is_none() && b.prepare_archive(cmd == "archiveIdle") {
             b.end_find(false)

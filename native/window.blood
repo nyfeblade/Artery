@@ -78,6 +78,8 @@ pub struct NativeWindow {
     memory_saver:bool = false
     little_links:bool = false
     little:Option<LittleWindow> = .None
+    pin_apps:Vec<CompactWindow> = []
+    pin_launch:Option<PinLaunch> = .None
     little_only:bool = false
     clean_links:bool = false
     pause_history:bool = false
@@ -210,6 +212,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     reply_capture(b.window,false)
     b.stop_files()
     if (move b.little) is .Some(preview) { preview.discard() }
+    for win in move b.pin_apps { win.close_pin_shell() }
     for page in move b.pages { page.retire() }
     Apple.remove(b.divider.view)
     Apple.release(b.divider.view)
@@ -289,7 +292,12 @@ pub fn NativeWindow.resume_page(mut b:NativeWindow) needs { Apple } {
 fn NativeWindow.wake_tab(mut b:NativeWindow,id:u64,frame:Rect) needs { Apple } {
     if id == 0 || b.recovery != 0 || (id != b.active && id != b.split.other(b.active)) ||
         b.index(id).is_some() { return }
-    let link = b.saved_link(id)
+    b.wake_location(id,frame,b.saved_link(id))
+}
+
+fn NativeWindow.wake_location(mut b:NativeWindow,id:u64,frame:Rect,url:str) needs { Apple } {
+    if id == 0 || b.recovery != 0 || b.index(id).is_some() { return }
+    let link = url.clone()
     let .Some(request) = page_request(link) else { return }
     let i = b.make_view(id,frame)
     if b.dormant.take(id,link) is .Some(row) {
@@ -362,6 +370,11 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     if b.dirty || b.defer_keys || b.has_commands() { return 0 }
     let wait = input_wait(b.window,wait_until(limit,now,b.until),now)
     if b.little is .Some(preview) { wait = preview.preview_wait(wait,b.ads) }
+    if b.pin_launch.is_some() { return 0 }
+    for win in b.pin_apps {
+        if win.pin == 0 { return 0 }
+        if b.index(win.pin) is .Some(i) { wait = win.compact_wait(wait,b.ads,!b.pages[i].deferred.is_empty()) }
+    }
     wait = wait_until(wait,now,b.sidebar_due)
     wait = wait_until(wait,now,b.pin_preview.deadline)
     wait = wait_until(wait,now,b.warm.deadline())
@@ -582,6 +595,8 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let zoom_level = if b.web() is .Some(view) { (Apple.zoom(view)*100.0+0.5).to_u64() } else { 100u64 }
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.rewind_label = rewind.clone()
+        d.state.separate_pins.clear()
+        for win in b.pin_apps { if win.pin != 0 { d.state.separate_pins.push(win.pin) } }
         d.state.shelf = shelf
         d.state.space_name = space_name.clone()
         d.state.sidebar_swipes = swipes

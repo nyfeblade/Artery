@@ -164,7 +164,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].little is .Some(preview) {
                                 windows[i].running = true
                                 windows[i].notify("Close or keep Little Artery first")
-                                Apple.front(preview.window,.None)
+                                Apple.front(preview.bar.window,.None)
+                            }
+                            if !windows[i].running && !quit && windows[i].has_pin_windows() {
+                                windows[i].running = true
+                                windows[i].notify("Return or close pinned windows first")
                             }
                             if !windows[i].running && windows[i].files.closing { windows[i].running = true }
                             if !windows[i].running && windows[i].files.downloading() {
@@ -176,6 +180,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         if !quit && windows[i].running && windows[i].little.is_some() && windows[i].pump_little() { quit = true }
                         if windows[i].running {
                             windows[i].refresh()
+                            if !quit && (windows[i].pin_launch.is_some() || !windows[i].pin_apps.is_empty()) &&
+                                windows[i].pump_pin_windows() { quit = true }
                             windows[i].update_menu()
                             if windows[i].pending.ticket != 0 && (owners.package_owner == 0 || owners.package_owner == current) {
                                 windows[i].poll_import(copies,copied,false)

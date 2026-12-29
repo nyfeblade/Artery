@@ -161,6 +161,7 @@ fn Palette.build_actions(mut p: Palette, item: Choice) {
             p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
             return
         }
+        if item.pin_display != 0 { p.actions.push(window_pin_choice(item.id,item.url,item.pin_display)) }
         if item.pinned && !item.home_url.is_empty() && item.url != item.home_url {
             p.actions.push(Choice { title:"Return Pin to Home", symbol:"house", command:"pinHome", id:item.id, detail:search_detail(item.home_url) })
             if !item.url.is_empty() {
@@ -229,6 +230,7 @@ pub fn palette_id() -> ui.Id {
 }
 
 pub fn Chrome.close_palette(mut s: Chrome) {
+    s.pin_window_request = .None
     s.tab_set_action = .None
     s.reading_action = .None
     s.location_list = LocationList {}
@@ -256,6 +258,7 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 }
 
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    if s.palette.search.scope == 72 { s.choose_pin_window(mut cmds,false);return }
     if s.palette.search.is_archive() { s.pick_archive(mut cmds,false);return }
     if s.palette.search.is_snooze() { s.pick_snooze(mut cmds);return }
     if s.palette.search.is_quick() { s.pick_quick(mut cmds);return }
@@ -488,6 +491,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
+            if s.palette.search.scope == 72 {
+                if destination is .Background { s.choose_pin_window(mut cmds,true) }
+                return
+            }
             if s.palette.search.is_archive() {
                 if destination is .Background { s.pick_archive(mut cmds,true) }
                 return

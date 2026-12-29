@@ -35,6 +35,7 @@ pub fn scope_name(scope: u64) -> str {
         49 => "Rename", 50 => "Note", 51 => "Delete Notebook", 52 => "Read",
         53 => "Workspaces", 54 => "Move Tab", 55 => "New Workspace",
         56 => "Edit Workspace", 57 => "New Workspace", 58 => "Library",
+        72 => "Pinned Windows",
         67 => "Idle Tabs", 68 => "Review", 69 => "Archive", 70 => "Restore", 71 => "Remove",
         64 => "Snooze", 65 => "Snoozed Tabs", 66 => "Snoozed Tab",
         59 => "Quick Links", 60 => "Quick Link", 61 => "Rename", 62 => "New Tab",
@@ -61,6 +62,7 @@ pub struct Choice {
     hint: str = ""
     pinned: bool = false
     handoff: bool = false
+    pin_display:u64 = 0
     pin_trips: Option<bool> = .None
     pin_preview:Option<bool> = .None
     live: LiveTab = LiveTab {}
@@ -82,6 +84,7 @@ pub struct Search {
     library:LibrarySearch = LibrarySearch {}
     spaces:SpacePicker = SpacePicker {}
     can_send:bool = false
+    pins:PinList = PinList {}
     archive:ArchivePicker = ArchivePicker {}
     snooze:Option<SnoozePicker> = .None
     snooze_slot:u64 = 0
@@ -252,6 +255,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope == 72 { search.pin_rows(input);return }
     if search.is_archive() { search.archive_rows(input);return }
     if search.is_snooze() { search.snooze_rows(input);return }
     if search.is_quick() { search.quick_rows(input);return }
@@ -459,7 +463,7 @@ fn add_tab(mut search: Search, s: Chrome, i: u64, boost: u64, quick: bool) {
     if live.kept { terms.push(" kept live protected tabs") }
     search.add(Choice { title: label, symbol: if waiting { "clock" } else if live.kept { "bolt.fill" } else if tab.pinned { "pin.fill" } else { "square.on.square" },
         source: 1, command: "select", hint, folder:tab.tab_folder.clone(),
-        id: tab.id, live, pin_trips, pin_preview:s.preview_option(tab), url: tab.url.clone(), home_url: move home, detail: move clean, pinned: tab.pinned, boost },
+        id: tab.id, live, pin_trips, pin_display:s.pin_display(tab), pin_preview:s.preview_option(tab), url: tab.url.clone(), home_url: move home, detail: move clean, pinned: tab.pinned, boost },
         terms)
 }
 
@@ -659,6 +663,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if s.recovery != 0 {
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
+    }
+    if s.pin_windows_available() {
+        search.command(Choice { title:"Pinned Windows",symbol:"macwindow.on.rectangle",command:"pinWindows",
+            detail:"Open or return a pin from any workspace" },"pinned windows web apps separate pop out detach")
     }
     if s.can_schedule() {
         if s.offer_snooze(s.session.active) && s.session.index(s.session.active) is .Some(pos) {
@@ -893,6 +901,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                         id:active_tab.id,detail:name.clone(),url:value.clone() },"toggle tab folder")
                 }
             }
+        }
+        let display = s.pin_display(active_tab)
+        if display != 0 {
+            search.command(window_pin_choice(active_tab.id,active_tab.url,display),"open pin in window web app separate detach pop out")
         }
         if s.preview_option(active_tab) is .Some(enabled) {
             search.command(preview_choice(active_tab.id,pin_home_url,enabled),"pin hover preview thumbnail glance")

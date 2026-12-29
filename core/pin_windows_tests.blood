@@ -1,0 +1,109 @@
+namespace artery
+
+priv fn window_pin_model() -> Window {
+    let w = restore([])
+    assert w.session.update(1,"https://mail.test/inbox","Mail")
+    w.session.pin(1)
+    move w
+}
+
+test "a pin leaves its current page and home intact and can return without a duplicate" {
+    let w = window_pin_model()
+    assert w.session.update(1,"https://mail.test/draft","Draft")
+    let data = w.pin_list(3,Set.new<u64>())
+    assert data.items.len() == 1
+    let a = data.items[0].launch
+    assert !w.valid_pin_launch(a,2,false) && !w.valid_pin_launch(a,3,true)
+    assert w.leave_pin(a,0) && w.session.active == 2 && w.session.tabs.len() == 2
+    assert !w.leave_pin(a,0) && w.return_to_pin(1) && w.session.active == 1
+    assert w.session.tabs[0].home_url == "https://mail.test/inbox" && w.session.tabs[0].url == "https://mail.test/draft"
+    assert w.leave_pin(a,0) && w.session.active == 2 && w.session.tabs.len() == 2 && w.session.valid()
+}
+
+test "prefer a previous live tab and reject a moved, changed or no longer pinned target" {
+    let w = window_pin_model()
+    let other = w.session.open(true)
+    assert w.session.update(other,"https://read.test/news","Local news")
+    let _ = w.session.open(true)
+    let a = w.pin_list(1,Set.new<u64>()).items[0].launch.clone()
+    assert w.leave_pin(a,other) && w.session.active == other
+    assert w.return_to_pin(1)
+    let old = a.clone()
+    old.target = 2
+    assert !w.valid_pin_launch(old,1,false)
+    old.target = 1
+    old.home = "https://mail.test/changed"
+    assert !w.valid_pin_launch(old,1,false)
+    assert w.session.update(1,"https://mail.test/new","New")
+    assert !w.valid_pin_launch(a,1,false)
+    w.session.pin(1)
+    assert w.pin_location(1) == 0 && !w.return_to_pin(1) && w.pin_list(1,Set.new<u64>()).items.is_empty()
+}
+
+test "a pin opens from a parked workspace without pulling the browser away" {
+    let w = window_pin_model()
+    let space = w.create_space("Shopping")
+    let selected = w.session.active
+    let list = w.pin_list(1,Set.new<u64>())
+    let a = list.items[0].launch
+    assert a.target == 1 && a.space == space && a.origin == selected
+    assert w.leave_pin(a,0) && w.space_id == space && w.session.active == selected && w.pin_location(1) == 1
+    assert w.return_to_pin(1) && w.space_id == 1 && w.session.active == 1 && w.total_tabs() == 2
+    assert !w.valid_pin_launch(a,1,false)
+}
+
+test "the pin window list rejects split, blank, unsafe and private tabs" {
+    let w = window_pin_model()
+    let other = w.session.open(true)
+    w.session.pin(other)
+    let bad = w.session.open(true)
+    assert w.session.update(bad,"https://me:secret@shop.test/","Store")
+    w.session.pin(bad)
+    assert w.pin_list(1,Set.new<u64>()).items.len() == 1
+    let a = w.pin_list(1,Set.new<u64>()).items[0].launch.clone()
+    w.pairs.push(TabSplit { left:1,right:other })
+    assert w.pin_list(1,Set.new<u64>()).items.is_empty() && !w.valid_pin_launch(a,1,false)
+    let s = Chrome { session:w.session.clone(),page:true,pin_trip_controls:true,private_mode:true }
+    assert !s.begin_pins(PinList {}) && s.pin_display(s.session.tabs[0]) == 0
+    s.private_mode = false
+    assert s.pin_display(s.session.tabs[0]) == 1
+    s.separate_pins.push(1)
+    assert s.pin_display(s.session.tabs[0]) == 2
+    let q = build_search(s,Library {},false,0)
+    q.filter("pinned windows")
+    assert q.result(0).command == "pinWindows"
+    q.filter("show pin window")
+    assert q.result(0).command == "popPin" && q.result(0).id == 1
+}
+
+test "filter pin windows by workspace and site and ignore clicks on results from a previous search" {
+    let w = window_pin_model()
+    let _ = w.create_space("Travel")
+    let shown = Set.new<u64>()
+    let _ = shown.insert(1)
+    let s = Chrome { session:w.session.clone(),location_space:w.space_id,pin_trip_controls:true }
+    assert s.begin_pins(w.pin_list(1,shown))
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let stale = s.palette.search.click_ticket()
+    scene.input_with(mut s,.Commit { text:"mail.test Main" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "showPin"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0,ticket:stale } },draw_chrome,on_intent)
+    assert s.pin_window_request.is_none()
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Quick { destination:.Background } },draw_chrome,on_intent)
+    assert s.pin_window_request is .Some(a) && a.returning && a.id == 1 && a.target == 1
+    assert s.outbox.len() == 2 && s.outbox[1].name == "pinWindowAction" && s.outbox[1].id == s.pin_window_ticket
+    s.close_palette()
+    assert s.pin_window_request.is_none()
+    scene.close()
+}
+
+test "compact pin windows preserve page editing shortcuts and support close and return" {
+    assert pin_window_command(53,0) == 0 && pin_window_command(36,1048576) == 0
+    assert pin_window_command(36,1179648) == 2 && pin_window_command(76,3276800) == 2
+    assert pin_window_command(13,1048576) == 1 && pin_window_command(13,1179648) == 0
+    assert pin_window_command(36,1703936) == 0 && little_command(36,1048576) == 2
+}

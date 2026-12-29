@@ -1,4 +1,4 @@
-# Artery Blood 0.154.0 for macOS
+# Artery Blood 0.155.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -483,6 +483,16 @@ Keep a tab out of the way until you need it. Right-click a regular tab and choos
 Each regular profile holds up to 64 snoozed tabs. Like an open tab, a snoozed tab saves its address, including the query, in the session. Clearing browsing history leaves it there. The profile also keeps the tab name, folder, workspace and return time. Back and forward state and scroll position can survive in the in-memory cache. They do not survive quitting. Reopening an address may show different content. Save any work on the site before leaving it.
 
 [Choose a time](results/blood-host/0.141/snooze-times.png) · [Type a duration](results/blood-host/0.141/snooze-short.png) · [Find a tab](results/blood-host/0.141/snooze-list.png) · [Open or reschedule](results/blood-host/0.141/snooze-actions.png)
+
+## Pinned Windows
+
+To keep a chat, playlist or calendar beside another app, [right-click a pin](results/blood-host/0.155/menu.png) and choose **Open Pin in Window**. The tab stays in its workspace. The small window uses the same live WebKit page, profile and history settings. Opening a sleeping pin loads it on demand.
+
+- **Find a pin** with **⌘K → [Pinned Windows](results/blood-host/0.155/windows.png)** or the Browse menu. Filter by title, hostname or workspace. Return opens the pin or brings its existing window forward. The workspace you’re using stays selected.
+- **Return to Tab** moves the page back and selects its workspace. Use the button, press ⇧⌘Return in the small window, click the sidebar pin, or press ⇧⌘Return on a [result marked In window](results/blood-host/0.155/return.png). The website keeps Escape and ⌘Return for its own shortcuts.
+- **Close** with ⌘W in the small window to leave the pin in the background. If you move the active page out, Artery prefers your previous live tab or a blank tab. The pin’s saved home stays intact.
+
+These windows belong to the current regular profile. A private window, a sign-in handoff, a Split View pair or a Side Trip cannot become a pinned window. Wait for a page to finish loading and exit Reader, full screen, inspection or device capture before moving it. Return to the browser for pop-ups, file transfers or device access. Close or return pinned windows before closing the main window or their workspace. Quitting ends the live session. Unsaved page contents and separate window positions do not persist across launches.
 
 ## Pin previews
 
@@ -3069,3 +3079,11 @@ Artery Blood 0.154.0 (build 139) adds [Tab Archive](#tab-archive). The examples 
 - [723 offscreen checks and page loads](results/blood-host/0.154/detached.log) include [archiving and restoring 100 links](../tests/detached_webkit.blood.in) across a restart without loading any pages. A separate WebKit test retained a form and playing media, ignored an interrupted check and released only a clean page.
 - In the 100-tab checkpoint test, two paired saves wrote 78,160 JSON bytes with idle timestamps and archive metadata, up from 72,104 in 0.153. The save count stayed the same.
 - [Core tests](../core/tab_archive_tests.blood) cover age boundaries, protected tabs, filtering, keyboard actions, stale selection, recovery, removal and capacity. Native menu focus and real conferencing apps still need a foreground check.
+
+## 0.155 verification
+
+Artery Blood 0.155.0 (build 140) adds [Pinned Windows](#pinned-windows). The examples use offscreen Blood UI and synthetic pins.
+
+- Both [Blood runners](results/blood-host/0.155/core.log) passed 491 tests each. All 17 helper tests passed and the public C interface matched the baseline. The [pin tests](../core/pin_windows_tests.blood) cover workspace switching, selection, pin homes, stale clicks, private mode and keyboard handling.
+- The [729 offscreen checks and page loads](results/blood-host/0.155/detached.log) include a [live WebKit editor](../tests/detached_links.blood.in). The same document and observer survived the move with one navigation commit, the original draft, both selection endpoints and the scroll position intact. The test rejected stale tickets, replacement views, other profiles and active capture.
+- A cold pin loaded once in its own WebKit store after the blocking rules were ready. The original workspace stayed selected. Native window focus, shortcut delivery, resizing and VoiceOver still need a foreground check.

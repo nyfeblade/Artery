@@ -204,11 +204,11 @@ priv fn check_little(app:Cocoa,loop_ref:Cocoa,owner:Cocoa,queue:Cocoa,base:str,l
     let delegate = page.observer
     let slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
         scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
-    let pending = LittleWindow { slot,window:b.window,root:b.root,initial:link.clone(),page:move page }
+    let pending = LittleWindow { bar:CompactWindow { slot,window:b.window,root:b.root,initial:link.clone() },page:move page }
     assert pending.preview_wait(1000,b.ads) == 0
-    pending.first = false
+    pending.bar.first = false
     assert pending.preview_wait(1000,AdBlock {}) == 0
-    pending.busy = true
+    pending.bar.busy = true
     assert pending.preview_wait(1000,b.ads) <= 16 && pending.preview_wait(5,b.ads) <= 5
     std.sys.Stdio.eprintln("PASS Little Artery skipped idle wait on first paint and after rule compilation")
     b.little = .Some(move pending)
@@ -258,8 +258,8 @@ priv fn check_little(app:Cocoa,loop_ref:Cocoa,owner:Cocoa,queue:Cocoa,base:str,l
     let .Some(second) = page_request(discard_url) else { assert false;return }
     let discard_slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
         scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
-    let sample = LittleWindow { slot:discard_slot,window:b.window,root:b.root,
-        initial:discard_url.clone(),page:b.make_little_page(second) }
+    let sample = LittleWindow { bar:CompactWindow { slot:discard_slot,window:b.window,root:b.root,
+        initial:discard_url.clone() },page:b.make_little_page(second) }
     await_title(app,loop_ref,sample.page.view,"queued-little-discard")
     assert !sample.read_page(b.handle,b.ads,true)
     let .Some(attachment) = page_request("$base/queued/little-attachment") else { assert false;return }
@@ -279,6 +279,116 @@ priv fn check_little(app:Cocoa,loop_ref:Cocoa,owner:Cocoa,queue:Cocoa,base:str,l
     std.sys.Stdio.eprintln("PASS Little Artery kept the same WebKit view, observer, draft, selection, scroll and pin through adoption")
     std.sys.Stdio.eprintln("PASS Little Artery held the request for blocking rules, kept the fragment and rejected busy, private, other-store and batch delivery")
     std.sys.Stdio.eprintln("PASS Little Artery dismissal with history paused left no preview tab or visit")
+    // Move the live editor to a second detached NSView. The page only reports
+    // narrow/back if both selection endpoints, the draft and scroll survived.
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        w.session.pin(id)
+        let _ = w.session.open(false)
+    }
+    b.active = 3
+    project_session_test(b)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.pin_trip_controls = true }
+    assert b.prepare_pin_windows()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        assert d.state.palette.count() == 2 && d.state.palette.search.scope == 72
+        d.state.palette.select(1)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    }
+    let ticket = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.pin_window_ticket }
+    assert ticket != 0
+    b.request_pin(Request { name:"pinWindowAction",id:ticket+1 })
+    assert b.pin_launch.is_none()
+    b.request_pin(Request { name:"pinWindowAction",id:ticket })
+    let .Some(a) = std.mem.replace(mut b.pin_launch,.None) else { assert false;return }
+    assert a.id == id && a.origin == 3 && b.pin_ready(a)
+    b.request_pin(Request { name:"pinWindowAction",id:ticket })
+    b.request_pin(Request { name:"popPin",id,value:"https://old.test/" })
+    assert b.pin_launch.is_none()
+    b.temporary = true
+    assert !b.pin_ready(a) && !b.prepare_pin_windows()
+    b.temporary = false
+    b.person = 2
+    assert !b.pin_ready(a)
+    b.person = 1
+    b.pages[0].inspectable = true
+    assert !b.pin_ready(a)
+    b.pages[0].inspectable = false
+    b.pages[0].capture.devices = 1
+    assert !b.pin_ready(a)
+    b.pages[0].capture.devices = 0
+    std.sys.Stdio.eprintln("PASS Pinned Windows matched a single-use picker ticket and rejected a stale site, private window, wrong owner, inspector and active capture")
+    let pin_slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
+        scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
+    let detached = Apple.make(Apple.class_named(c"NSView"))
+    defer Apple.release(detached)
+    let stub = Apple.make(Apple.array())
+    defer Apple.release(stub)
+    assert b.mount_pin(a,pin_slot,stub,detached)
+    assert b.pin_open(id) && b.active == 3 && b.workspace_kept() && !b.pin_ready(a)
+    assert b.pages.len() == 1 && b.pin_surface(id).is_some()
+    assert Apple.parent(view) is .Some(parent) && parent.raw == detached.raw && Apple.event_window(view).is_none()
+    assert associated_number(delegate,Apple.selector(c"arteryLittlePage")) == 1
+    b.request_pin(Request { name:"popPin",id,value:link.clone() })
+    let .Some(show) = std.mem.replace(mut b.pin_launch,.None) else { assert false;return }
+    assert show.shown && b.pin_ready(show)
+    b.pin_apps[0].view_id = 0
+    assert !b.pin_ready(show)
+    b.pin_apps[0].view_id = view.raw
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:550.0,h:475.0 })
+    await_title(app,loop_ref,view,"narrow")
+    b.park_pin(id)
+    assert Apple.parent(view).is_none() && !b.has_pin_windows() && !b.workspace_kept()
+    assert associated_number(delegate,Apple.selector(c"arteryLittlePage")) == 0
+    assert Apple.attached(stub,Apple.selector(c"arteryLittleView")).is_none()
+    assert !b.pin_ready(show) && !b.pin_open(id)
+    let .Some(empty) = b.pin_apps.try_remove(0) else { assert false;return }
+    empty.close_pin_shell()
+    assert std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.return_to_pin(id) }
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:980.0,h:665.0 })
+    await_title(app,loop_ref,view,"back")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    assert b.pages[0].commits == 1 && b.pages[0].view.raw == view.raw && b.pages[0].observer.raw == delegate.raw
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.session.active == id && w.session.tabs.len() == 3 && w.session.tabs[1].home_url == link &&
+        w.session.tabs[1].title == "ready-back" && w.library.history.len() == 1
+    }
+    std.sys.Stdio.eprintln("PASS Pinned Windows moved a live WebKit editor through a detached root with one commit, the same observer, draft, selection, scroll and pin home")
+    // A pin in a different workspace can still be a cold address-only tab.
+    // Loading it must leave the new workspace and unrelated tabs untouched.
+    let cold = "$base/queued/pin-window"
+    let data = std.hot.with_box_mut<Window,PinList>(b.handle) { mut w =>
+        assert w.session.update(1,cold,"Notes")
+        let _ = w.create_space("Study")
+        w.pin_list(1,Set.new<u64>())
+    }
+    b.active = data.items[0].launch.origin
+    let parked = data.items[0].launch
+    assert parked.id == 1 && parked.target != parked.space && b.pin_ready(parked)
+    let cold_slot = std.hot.box_new(Desktop { shell:ui.Window.headless(.Light),
+        scene:ui.Scene.open<Intent>(256,704.0,560.0),state:Chrome { little:true } })
+    let ad_wait = b.begin_ads()
+    assert b.mount_pin(parked,cold_slot,stub,detached)
+    let .Some(position) = b.pin_surface(1) else { assert false;return }
+    let other_view = b.pages[position].view
+    assert b.pages[position].deferred == cold && !Apple.loading(other_view)
+    assert receive_ad_result(b.window,ad_wait,list.raw,0)
+    b.poll_ads()
+    b.pages[position].release_waiting(b.ads)
+    await_title(app,loop_ref,other_view,"queued-pin-window")
+    b.pages[position].read_events()
+    let _ = b.pages[position].refresh(b.handle)
+    assert installed_ads(Apple.configuration(other_view)).is_some()
+    assert Apple.store(Apple.configuration(other_view)).raw == Apple.store(b.config).raw
+    assert b.pages.len() == 2 && b.active == parked.origin && !b.workspace_kept()
+    assert std.hot.with_box<Window,bool>(b.handle) { w =>
+        w.space_id == parked.space && w.session.active == parked.origin && w.pin_location(1) == parked.target &&
+            w.parked_spaces[0].session.tabs[0].title == "ready-queued-pin-window"
+    }
+    b.park_pin(1)
+    let .Some(closed) = b.pin_apps.try_remove(0) else { assert false;return }
+    closed.close_pin_shell()
+    std.sys.Stdio.eprintln("PASS Pinned Windows opened a cold pin behind ad rules in its original store and kept the selected workspace intact")
     close_model(move b)
 }
 

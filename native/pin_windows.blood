@@ -1,0 +1,187 @@
+namespace artery
+
+// Only the regular browser owns the page, observers, history and storage.
+// A compact shell holds a lease on this exact native view until it returns.
+fn NativeWindow.has_pin_windows(b:NativeWindow) -> bool {
+    for win in b.pin_apps { if win.pin != 0 { return true } }
+    false
+}
+
+fn NativeWindow.pin_open(b:NativeWindow,id:u64) -> bool {
+    for win in b.pin_apps { if win.pin == id && id != 0 && win.owner == b.person { return true } }
+    false
+}
+
+fn NativeWindow.prepare_pin_windows(b:NativeWindow) -> bool {
+    if !b.library_ready() || b.presenting() { return false }
+    let shown = Set.new<u64>()
+    for win in b.pin_apps { if win.pin != 0 && win.owner == b.person { let _ = shown.insert(win.pin) } }
+    let list = std.hot.with_box<Window,PinList>(b.handle) { w => w.pin_list(b.person,shown) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ready = d.state.person == b.person && d.state.session.active == b.active && d.state.begin_pins(move list)
+    if ready {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ready
+}
+
+fn NativeWindow.request_pin(mut b:NativeWindow,r:Request) {
+    if r.id == 0 || b.pin_launch.is_some() { return }
+    if r.name == "pinWindowAction" {
+        let launch = std.hot.with_box_mut<Desktop,Option<PinLaunch>>(b.slot) { mut d =>
+            if d.state.pin_window_ticket != r.id { return .None }
+            d.state.pin_window_ticket = 0
+            std.mem.replace(mut d.state.pin_window_request,.None)
+        }
+        if b.library_ready() { b.pin_launch = move launch }
+    } else if r.name == "popPin" && b.library_ready() {
+        let shown = b.pin_open(r.id)
+        b.pin_launch = std.hot.with_box<Window,Option<PinLaunch>>(b.handle) { w =>
+            let .Some(i) = w.session.index(r.id) else { return .None }
+            let tab = w.session.tabs[i]
+            if !tab.window_link() || tab.url != r.value { return .None }
+            .Some(PinLaunch { person:b.person,space:w.space_id,origin:b.active,target:w.space_id,
+                id:r.id,url:tab.url.clone(),home:tab.home_url.clone(),shown })
+        }
+    }
+}
+
+fn NativeWindow.pin_ready(b:NativeWindow,a:PinLaunch) -> bool needs { Apple } {
+    if !b.library_ready() || b.presenting() || a.origin != b.active || b.pin_open(a.id) != a.shown ||
+        !(std.hot.with_box<Window,bool>(b.handle) { w => w.valid_pin_launch(a,b.person,b.temporary) }) { return false }
+    if a.shown { return b.pin_surface(a.id).is_some() }
+    if !b.ready_page(ShowPage { id:a.id,url:a.url.clone() }) { return false }
+    let .Some(i) = b.index(a.id) else { return true }
+    let check = b.sleep_candidate(i,Set.new<u64>())
+    let page = b.pages[i]
+    !check.split && !check.loading && !check.capture && !check.popup && !check.picker &&
+        !check.inspecting && !check.reader && page.address_draft.is_none() && Apple.fullscreen_state(page.view) == 0 &&
+        Apple.store(Apple.configuration(page.view)).raw == Apple.store(b.config).raw
+}
+
+// A tab ID can survive discarding or reopening a document. Never apply an
+// event from an old window to a replacement WebKit instance.
+fn NativeWindow.pin_surface(b:NativeWindow,id:u64) -> Option<u64> {
+    if id == 0 || b.temporary { return .None }
+    let .Some(i) = b.index(id) else { return .None }
+    for win in b.pin_apps {
+        if win.pin == id && win.owner == b.person && b.pages[i].view.raw == win.view_id { return .Some(i) }
+    }
+    .None
+}
+
+fn NativeWindow.mount_pin(mut b:NativeWindow,a:PinLaunch,slot:u64,window:Cocoa,root:Cocoa) -> bool needs { Apple,objc.BlockRuntime } {
+    if a.shown || !b.pin_ready(a) { return false }
+    let previous = if b.index(b.quick_tab).is_some() { b.quick_tab } else { 0u64 }
+    if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.leave_pin(a,previous) }) { return false }
+    if b.active == a.id {
+        if b.find_owner != 0 { b.end_find(false) }
+        b.activate_workspace(b.frame())
+        b.present()
+    }
+    if b.index(a.id).is_none() { b.wake_location(a.id,Rect { x:0.0,y:0.0,w:704.0,h:508.0 },a.url) }
+    let .Some(i) = b.index(a.id) else { return false }
+    let view = b.pages[i].view
+    b.warm.forget(a.id)
+    Apple.remove(view)
+    Apple.hide(view,true)
+    set_associated_number(b.pages[i].observer,Apple.selector(c"arteryLittlePage"),1)
+    Apple.attach(window,Apple.selector(c"arteryLittleView"),view,1)
+    set_associated_number(window,Apple.selector(c"arteryPinWindow"),a.id)
+    set_associated_number(view,Apple.selector(c"arteryPaneSide"),1)
+    Apple.add(root,view)
+    b.pin_apps.push(CompactWindow { slot,window,root,initial:a.url.clone(),pin:a.id,owner:b.person,view_id:view.raw })
+    b.dirty = true
+    true
+}
+
+fn CompactWindow.detach_pin(win:CompactWindow) needs { Apple } {
+    let key = Apple.selector(c"arteryLittleView")
+    if Apple.attached(win.window,key) is .Some(view) && view.raw == win.view_id {
+        if Apple.parent(view) is .Some(parent) && parent.raw == win.root.raw {
+            Apple.hide(view,true)
+            Apple.remove(view)
+        }
+    }
+    Apple.associate(win.window,key,.None,1)
+    Apple.associate(win.window,Apple.selector(c"arteryPinWindow"),.None,1)
+}
+
+// Called from the ordinary pane layout too. Select a pin in the sidebar
+// and the same document comes home before that pane is drawn.
+fn NativeWindow.park_pin(mut b:NativeWindow,id:u64) needs { Apple } {
+    if id == 0 { return }
+    for j in 0..b.pin_apps.len() {
+        if b.pin_apps[j].pin != id { continue }
+        b.pin_apps[j].detach_pin()
+        if b.index(id) is .Some(i) && b.pages[i].view.raw == b.pin_apps[j].view_id {
+            Apple.associate(b.pages[i].observer,Apple.selector(c"arteryLittlePage"),.None,1)
+        }
+        b.pin_apps[j].pin = 0
+        b.dirty = true
+    }
+}
+
+fn CompactWindow.close_pin_shell(move win:CompactWindow) needs { Apple,ui.WindowHost } {
+    bind_resize(win.window,0)
+    if win.pin != 0 { win.detach_pin() }
+    close_desktop(win.slot)
+}
+
+fn NativeWindow.return_pin_window(mut b:NativeWindow,id:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    if !b.library_ready() || b.presenting() || b.pin_surface(id).is_none() || Apple.sheet(b.window).is_some() { return false }
+    if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.return_to_pin(id) }) { return false }
+    if b.find_owner != 0 { b.end_find(false) }
+    b.park_pin(id)
+    b.activate_workspace(b.frame())
+    b.present()
+    Apple.front(b.window,.None)
+    true
+}
+
+priv fn NativeWindow.open_pin_window(mut b:NativeWindow,a:PinLaunch) -> bool
+    needs { Apple,SystemSessions,Mac,ui.WindowHost,objc.BlockRuntime } {
+    if !b.pin_ready(a) || Apple.sheet(b.window).is_some() { return false }
+    if a.returning { return b.return_pin_window(a.id) }
+    if a.shown {
+        for win in b.pin_apps { if win.pin == a.id { Apple.front(win.window,.None);return true } }
+        return false
+    }
+    let slot = desktop_shell(false,.Hidden,true)
+    if slot == 0 { return false }
+    let window = Cocoa { raw:nswindow(slot) }
+    let root = Apple.content(window)
+    Apple.attach(window,Apple.selector(c"makeFirstResponder:"),Apple.last(Apple.children(root)),1)
+    SystemSessions.restorable(window,false)
+    SystemSessions.center(window)
+    if !b.mount_pin(a,slot,window,root) { close_desktop(slot);return false }
+    bind_resize(window,slot)
+    true
+}
+
+fn NativeWindow.pump_pin_windows(mut b:NativeWindow) -> bool
+    needs { Apple,SystemSessions,Mac,ui.WindowHost,objc.BlockRuntime } {
+    if std.mem.replace(mut b.pin_launch,.None) is .Some(a) && !b.open_pin_window(a) {
+        b.notify("Pin unavailable · Try again when the page is ready")
+    }
+    let j = b.pin_apps.len()
+    while j > 0 {
+        j -= 1
+        let id = b.pin_apps[j].pin
+        if b.pin_surface(id) is .Some(i) && (std.hot.with_box<Window,bool>(b.handle) { w => w.pin_location(id) != 0 }) {
+            b.pages[i].release_waiting(b.ads)
+            let action = b.pin_apps[j].action(mut b.pages[i],b.keys)
+            if action == 3 { return true }
+            if action == 2 && !b.return_pin_window(id) { b.pin_apps[j].refused = true }
+            if action != 1 && b.pin_apps[j].pin != 0 {
+                b.pin_apps[j].paint(b.pages[i],b.look,b.ads)
+                continue
+            }
+        }
+        b.park_pin(id)
+        if b.pin_apps.try_remove(j) is .Some(closed) { closed.close_pin_shell() }
+    }
+    false
+}

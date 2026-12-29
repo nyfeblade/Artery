@@ -1,0 +1,167 @@
+namespace artery
+
+// A pin window borrows one existing tab. No new session, pin or saved
+// preference. Track both the owning workspace and the visible selection.
+pub struct PinLaunch {
+    person:u64
+    origin:u64
+    space:u64
+    target:u64
+    id:u64
+    url:str
+    home:str
+    shown:bool = false
+    returning:bool = false
+}
+
+pub struct WindowPin {
+    launch:PinLaunch
+    title:str
+    detail:str
+    terms:str
+}
+
+pub struct PinList {
+    ticket:u64 = 0
+    items:Vec<WindowPin> = []
+}
+
+fn Tab.window_link(tab:Tab) -> bool {
+    tab.pinned && restorable_address(tab.url) && restorable_address(tab.home_url) &&
+        !login_handoff(tab.url) && !login_handoff(tab.home_url) && !visit_host(tab.url).is_empty()
+}
+
+fn Chrome.pin_windows_available(s:Chrome) -> bool {
+    s.pin_trip_controls && !s.private_mode && !s.sign_in && !s.little && s.recovery == 0 &&
+        s.person != 0 && s.session.active != 0 && s.location_space != 0 && !s.presentation.active()
+}
+
+fn Chrome.pin_display(s:Chrome,tab:Tab) -> u64 {
+    if !tab.pinned || !s.pin_windows_available() || !tab.window_link() ||
+        tab.id == s.split.left || tab.id == s.split.right { return 0 }
+    for id in s.separate_pins { if id == tab.id { return 2 } }
+    1
+}
+
+fn window_pin_choice(id:u64,url:str,display:u64) -> Choice {
+    Choice { title:if display == 2 { "Show Pin Window" } else { "Open Pin in Window" },
+        command:"popPin",symbol:"macwindow",detail:visit_host(url),id,url:url.clone() }
+}
+
+priv fn PinList.collect_pins(mut list:PinList,s:Session,space:u64,name:str,active:u64,
+    origin:u64,person:u64,shown:Set<u64>,pairs:Vec<TabSplit>,trips:Vec<SideTrip>) {
+    let linked = Set.new<u64>()
+    for pair in pairs { let _ = linked.insert(pair.left);let _ = linked.insert(pair.right) }
+    for trip in trips { let _ = linked.insert(trip.home);let _ = linked.insert(trip.away) }
+    for tab in s.tabs {
+        if !tab.pinned { break }
+        if linked.contains(tab.id) || !tab.window_link() { continue }
+        let title = snooze_title(tab)
+        let detail = "${visit_host(tab.url)}  ·  $name"
+        let terms = search_key("$title $detail")
+        let launch = PinLaunch { person,origin,space:active,target:space,id:tab.id,
+            url:tab.url.clone(),home:tab.home_url.clone(),shown:shown.contains(tab.id) }
+        list.items.push(WindowPin { launch:move launch,title,detail,terms })
+    }
+}
+
+fn Window.pin_list(w:Window,person:u64,shown:Set<u64>) -> PinList {
+    let list = PinList {}
+    list.collect_pins(w.session,w.space_id,w.space_name,w.space_id,w.session.active,person,shown,w.pairs,w.trips)
+    for sp in w.parked_spaces {
+        list.collect_pins(sp.session,sp.id,sp.name,w.space_id,w.session.active,person,shown,sp.pairs,sp.trips)
+    }
+    move list
+}
+
+fn Window.pin_location(w:Window,id:u64) -> u64 {
+    if w.session.index(id) is .Some(i) { return if w.session.tabs[i].pinned { w.space_id } else { 0 } }
+    for sp in w.parked_spaces {
+        if sp.session.index(id) is .Some(i) { return if sp.session.tabs[i].pinned { sp.id } else { 0 } }
+    }
+    0
+}
+
+priv fn PinLaunch.matches_tab(a:PinLaunch,s:Session,pairs:Vec<TabSplit>,trips:Vec<SideTrip>) -> bool {
+    let .Some(i) = s.index(a.id) else { return false }
+    let tab = s.tabs[i]
+    if tab.url != a.url || tab.home_url != a.home || !tab.window_link() { return false }
+    for pair in pairs { if pair.left == a.id || pair.right == a.id { return false } }
+    for trip in trips { if trip.home == a.id || trip.away == a.id { return false } }
+    true
+}
+
+fn Window.valid_pin_launch(w:Window,a:PinLaunch,person:u64,temporary:bool) -> bool {
+    if temporary || person == 0 || a.person != person || a.space != w.space_id ||
+        a.origin == 0 || a.origin != w.session.active || a.id == 0 || (a.returning && !a.shown) { return false }
+    if a.target == w.space_id { return a.matches_tab(w.session,w.pairs,w.trips) }
+    for sp in w.parked_spaces { if sp.id == a.target { return a.matches_tab(sp.session,sp.pairs,sp.trips) } }
+    false
+}
+
+// Never wake an unrelated page to fill the old pane. Prefer the last
+// live ordinary tab, then an existing New Tab, then create a blank tab.
+fn Window.leave_pin(mut w:Window,a:PinLaunch,previous:u64) -> bool {
+    if !w.valid_pin_launch(a,a.person,false) || a.shown { return false }
+    if w.session.active != a.id { return true }
+    let blank = 0u64
+    for tab in w.session.tabs {
+        if tab.pinned || (tab.id != previous && !tab.url.is_empty()) { continue }
+        let linked = for pair in w.pairs { if pair.left == tab.id || pair.right == tab.id { break true } } else { false }
+        if linked { continue }
+        if tab.id == previous { w.session.active = tab.id;return true }
+        if blank == 0 { blank = tab.id }
+    }
+    if blank != 0 { w.session.active = blank;return true }
+    if w.total_tabs() >= 20000 || w.session.next >= std.u64.MAX/2 { return false }
+    let _ = w.session.open(false)
+    w.tabs_revision += 1
+    true
+}
+
+fn Window.return_to_pin(mut w:Window,id:u64) -> bool {
+    let space = w.pin_location(id)
+    if space == 0 { return false }
+    if space != w.space_id { return w.select_space_tab(space,id) }
+    let _ = w.session.select(id)
+    true
+}
+
+fn Search.pin_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.pins.ticket = std.sync.next_unique_id()
+    let words = search_key(input).split(" ")
+    for item in q.pins.items {
+        let match_all = for word in words { if !item.terms.contains(word) { break false } } else { true }
+        if !match_all { continue }
+        let shown = item.launch.shown
+        q.order.push(q.rows.len())
+        q.rows.push(Choice { source:10,id:item.launch.id,title:item.title.clone(),detail:item.detail.clone(),
+            symbol:if shown { "macwindow" } else { "pin" },command:if shown { "showPin" } else { "popPin" },
+            hint:if shown { "In window" } else { "" } })
+    }
+}
+
+fn Chrome.begin_pins(mut s:Chrome,move list:PinList) -> bool {
+    if !s.pin_windows_available() || s.palette.visible() { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:72,pins:move list } }
+    s.palette.search.filter("")
+    true
+}
+
+fn Chrome.choose_pin_window(mut s:Chrome,mut cmds:ui.Cmds<Intent>,returning:bool) {
+    if s.palette.search.scope != 72 || s.palette.count() == 0 { return }
+    let id = s.palette.row(s.palette.cursor()).id
+    let launch = for item in s.palette.search.pins.items { if item.launch.id == id { break item.launch.clone() } } else { return }
+    if returning && !launch.shown { return }
+    let current = s.pin_windows_available() && launch.person == s.person &&
+        launch.origin == s.session.active && launch.space == s.location_space
+    palette_dismiss(mut s,mut cmds)
+    if !current { return }
+    launch.returning = returning
+    let ticket = std.sync.next_unique_id()
+    s.pin_window_request = .Some(move launch)
+    s.pin_window_ticket = ticket
+    s.outbox.push(Request { name:"pinWindowAction",id:ticket })
+}

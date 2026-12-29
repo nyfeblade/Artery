@@ -3,10 +3,18 @@ namespace artery
 // A preview borrows the original profile's WebKit configuration. The regular
 // window remains the sole writer. No second session or profile lock exists.
 pub struct LittleWindow {
+    bar:CompactWindow
+    page:Surface
+}
+
+// A preview owns a new page. A pin borrows an existing one by identity.
+pub struct CompactWindow {
+    pin:u64 = 0
+    owner:u64 = 0
+    view_id:u64 = 0
     slot:u64
     window:Cocoa
     root:Cocoa
-    page:Surface
     initial:str
     origin:str = ""
     status:str = ""
@@ -25,7 +33,11 @@ pub struct LittleWindow {
 // Paint the new window in the delivery turn. A completed rules build
 // must release the pending GET without another input event or idle wait.
 fn LittleWindow.preview_wait(preview:LittleWindow,limit:u64,ads:AdBlock) -> u64 {
-    if preview.first || (!preview.page.deferred.is_empty() && !ads.waiting()) { return 0 }
+    preview.bar.compact_wait(limit,ads,!preview.page.deferred.is_empty())
+}
+
+fn CompactWindow.compact_wait(preview:CompactWindow,limit:u64,ads:AdBlock,waiting:bool) -> u64 {
+    if preview.first || (waiting && !ads.waiting()) { return 0 }
     if (preview.busy && !ads.unavailable) ||
         (std.hot.with_box<Desktop,bool>(preview.slot) { d => d.scene.wants_frame() }) {
         return std.num.min(16u64,limit)
@@ -84,7 +96,7 @@ fn NativeWindow.deliver_links(mut b:NativeWindow,queue:Cocoa,arrival:LinkArrival
             set_associated_number(page.view,Apple.selector(c"arteryPaneSide"),1)
             Apple.add(root,page.view)
             b.little_only = arrival is .Launch
-            b.little = .Some(LittleWindow { slot,window,root,initial:move link,page:move page })
+            b.little = .Some(LittleWindow { bar:CompactWindow { slot,window,root,initial:move link },page:move page })
             return true
         }
     }
@@ -100,7 +112,9 @@ pub fn little_menu(window:Cocoa,code:u64) -> bool needs { Apple } {
 }
 
 pub fn little_key(window:Cocoa,view:Cocoa,event:Cocoa) -> bool needs { Apple } {
-    let choice = little_command(Apple.input_code(event),Apple.event_flags(event))
+    let choice = if associated_number(window,Apple.selector(c"arteryPinWindow")) != 0 {
+        pin_window_command(Apple.input_code(event),Apple.event_flags(event))
+    } else { little_command(Apple.input_code(event),Apple.event_flags(event)) }
     if choice == 0 || !foreground_window(window) || Apple.fullscreen_state(view) != 0 { return false }
     if Apple.responder(window) is .Some(focus) {
         if Apple.responds(focus,Apple.selector(c"hasMarkedText")) && Apple.composing(focus) { return false }
@@ -112,10 +126,10 @@ pub fn little_key(window:Cocoa,view:Cocoa,event:Cocoa) -> bool needs { Apple } {
 }
 
 fn LittleWindow.discard(move preview:LittleWindow) needs { Apple,ui.WindowHost } {
-    bind_resize(preview.window,0)
-    Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
+    bind_resize(preview.bar.window,0)
+    Apple.associate(preview.bar.window,Apple.selector(c"arteryLittleView"),.None,1)
     preview.page.retire()
-    close_desktop(preview.slot)
+    close_desktop(preview.bar.slot)
 }
 
 // Use the displayed document, never a provisional URL. A failed load can
@@ -139,10 +153,9 @@ fn little_origin(address:str) -> str {
     "$scheme://$authority"
 }
 
-priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs { Apple,SystemSessions,ui.WindowHost } {
+fn CompactWindow.paint(mut preview:CompactWindow,page:Surface,look:Look,ads:AdBlock) needs { Apple,SystemSessions,ui.WindowHost } {
     let area = Apple.bounds(preview.root)
     let resized = preview.width != area.w || preview.height != area.h
-    let page = preview.page
     if resized {
         preview.width = area.w
         preview.height = area.h
@@ -157,6 +170,7 @@ priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs
     let status = if preview.refused { "Finish in the main window first" }
         else if ads.unavailable && !page.deferred.is_empty() { "Ad blocker unavailable" }
         else if !page.message.is_empty() { page.message.clone() }
+        else if preview.pin != 0 { if busy { "Pinned · Loading…" } else { "Pinned window" } }
         else if busy { "Regular window · Loading…" } else { "Regular window" }
     if preview.first || resized || preview.committed != page.committed || preview.origin != origin || preview.status != status ||
         preview.busy != busy || preview.back != back || preview.forward != forward ||
@@ -174,6 +188,7 @@ priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs
         defer Apple.release(key)
         let label = apple_string(origin)
         defer Apple.release(label)
+        if preview.pin != 0 { Apple.set_title(preview.window,label) }
         let width = SystemSessions.measure(label,SystemSessions.attributes(Apple.dict_class(),font,key)).x
         let fits = !origin.is_empty() && width > 0.0 && width <= area.w-363.0
         let d = std.hot.box_take<Desktop>(preview.slot)
@@ -181,6 +196,7 @@ priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs
             let _ = d.shell.set_theme(if look.dark { .Dark } else { .Light })
         }
         d.state.look = look
+        d.state.pin_window = preview.pin != 0
         d.state.page_title = move status
         d.state.site = if fits { move origin } else { "Open to view address" }
         d.state.loading = busy
@@ -202,7 +218,7 @@ priv fn LittleWindow.paint(mut preview:LittleWindow,look:Look,ads:AdBlock) needs
     }
 }
 
-fn LittleWindow.action(mut preview:LittleWindow,keys:Vec<Shortcut>) -> u64 needs { Apple,ui.WindowHost } {
+fn CompactWindow.action(mut preview:CompactWindow,mut page:Surface,keys:Vec<Shortcut>) -> u64 needs { Apple,ui.WindowHost } {
     if !poll_browser(preview.slot,0) { return if quit_requested(preview.slot) { 3 } else { 1 } }
     let items = std.hot.with_box_mut<Desktop,Vec<Request>>(preview.slot) { mut d =>
         let out = move d.state.outbox
@@ -219,15 +235,15 @@ fn LittleWindow.action(mut preview:LittleWindow,keys:Vec<Shortcut>) -> u64 needs
     if code > 0 && code <= keys.len() { items.push(Request { name:keys[code-1].command.clone() }) }
     for item in items {
         let command = item.name
-        let view = preview.page.view
+        let view = page.view
         if command == "keepLittle" { return 2 }
         if command == "closeCurrent" { return 1 }
         if command == "back" && Apple.has_back(view) { let _ = Apple.back(view) }
         if command == "forward" && Apple.has_forward(view) { let _ = Apple.forward(view) }
         if command == "reload" {
-            if preview.page.cancel_waiting() { continue }
+            if page.cancel_waiting() { continue }
             if Apple.loading(view) { Apple.stop(view) }
-            else if !preview.page.retry.is_empty() && page_request(preview.page.retry) is .Some(request) {
+            else if !page.retry.is_empty() && page_request(page.retry) is .Some(request) {
                 let _ = Apple.navigate(view,request)
             } else { let _ = Apple.reload(view) }
         }
@@ -239,7 +255,7 @@ fn NativeWindow.reserve_little(mut b:NativeWindow,preview:LittleWindow) -> u64 n
     if b.temporary || b.person != 1 || !b.ready_for_links() || b.recovery != 0 ||
         preview.page.id != 0 || associated_number(preview.page.observer,Apple.selector(c"arteryLittlePage")) == 0 ||
         Apple.store(Apple.configuration(preview.page.view)).raw != Apple.store(b.config).raw { return 0 }
-    let link = if preview.page.address.is_empty() { preview.initial.clone() } else { preview.page.address.clone() }
+    let link = if preview.page.address.is_empty() { preview.bar.initial.clone() } else { preview.page.address.clone() }
     std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.keep_preview(link) }
 }
 
@@ -247,8 +263,8 @@ fn NativeWindow.reserve_little(mut b:NativeWindow,preview:LittleWindow) -> u64 n
 // reload, reconstruction of history, or handoff of a request body.
 fn NativeWindow.adopt_little(mut b:NativeWindow,move preview:LittleWindow,id:u64) needs { Apple,ui.WindowHost } {
     let page = move preview.page
-    bind_resize(preview.window,0)
-    Apple.associate(preview.window,Apple.selector(c"arteryLittleView"),.None,1)
+    bind_resize(preview.bar.window,0)
+    Apple.associate(preview.bar.window,Apple.selector(c"arteryLittleView"),.None,1)
     Apple.remove(page.view)
     Apple.associate(page.observer,Apple.selector(c"arteryLittlePage"),.None,1)
     page.id = id
@@ -260,18 +276,18 @@ fn NativeWindow.adopt_little(mut b:NativeWindow,move preview:LittleWindow,id:u64
     b.pair_dirty = true
     b.dirty = true
     b.little_only = false
-    close_desktop(preview.slot)
+    close_desktop(preview.bar.slot)
 }
 
 pub fn NativeWindow.pump_little(mut b:NativeWindow) -> bool needs { Apple,SystemSessions,ui.WindowHost,objc.BlockRuntime } {
     let .Some(preview) = move b.little else { b.little = .None; return false }
     b.little = .None
     if b.little_only && Apple.visible(b.window) { b.little_only = false }
-    let action = preview.action(b.keys)
+    let action = preview.bar.action(mut preview.page,b.keys)
     if preview.read_page(b.handle,b.ads,b.pause_history) { b.library_dirty = true }
     if action == 1 || action == 3 {
-        if action == 1 && foreground_window(preview.window) {
-            if Apple.attached(preview.window,Apple.selector(c"arteryLittleReturn")) is .Some(app) && !Apple.terminated(app) {
+        if action == 1 && foreground_window(preview.bar.window) {
+            if Apple.attached(preview.bar.window,Apple.selector(c"arteryLittleReturn")) is .Some(app) && !Apple.terminated(app) {
                 Apple.yield_to(Apple.app(Apple.application_class()),app)
                 let _ = Apple.resume_app(app,0)
             }
@@ -289,9 +305,9 @@ pub fn NativeWindow.pump_little(mut b:NativeWindow) -> bool needs { Apple,System
             Apple.front(b.window,.None)
             return false
         }
-        preview.refused = true
+        preview.bar.refused = true
     }
-    preview.paint(b.look,b.ads)
+    preview.bar.paint(preview.page,b.look,b.ads)
     b.little = .Some(move preview)
     false
 }
