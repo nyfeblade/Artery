@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.143.0 · Build 128 · Apple Silicon · macOS 15+**
+**0.144.0 · Build 129 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -32,6 +32,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Reopen a project** — ⇧⌘U finds sessions by name, page title, tab label, folder or site. Open one in a fresh workspace. Only the selected page and its split partner load immediately. Open a single result in a new tab or queue it with ⇧⌘Return.
 - **Manage a session** — Rename, replace or delete a saved copy while leaving the live workspace alone. Copy Links as Markdown puts a source list on the clipboard. URLs can include queries and fragments.
 
+- **Shared tab sets** — Select tabs, click the count and choose Share. Review the HTTPS links before saving a text file. Queries and fragments are stripped. Use ⌘K → Open Tab Set to review a file and open checked links in a new workspace.
 - **Profiles** — Create, rename and switch among up to eight local profiles. Each has separate WebKit site data, bookmarks, visits, tabs, workspaces and settings. Anyone who can use the app can switch profiles.
 - **Workspaces** — Keep up to eight named workspaces per regular window. Each has its own tabs and pins. Workspaces in a profile share logins and site storage. Close a workspace from ⌘K.
 - **Workspace chooser** — Click Main above your pins or press ⌃⌘\ to search by name and see tab counts. Press Return to switch or ⌘Return to edit. Type a new name and choose Create.
@@ -119,7 +120,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
 - **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S. This captures the visible area only.
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
-- **File Shelf** — Choose Show File Shelf in ⌘K to keep up to 12 files handy in a regular window. While open it collects new downloads and saved pages. Clearing the shelf leaves files on disk.
+- **File Shelf** — Choose Show File Shelf in ⌘K to keep up to 12 files handy in a regular window. It floats on New Tab and collects downloads and saved pages while open. Clearing the shelf leaves files on disk.
 - **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
 - **Search Downloads** — Use ⌘K → Search Downloads or press Space in Downloads. Filter by file or site. Switch among All, Active, Saved and Needs attention with ⌥← and ⌥→.
 - **Download history** — Choose Remember downloads to save up to 200 completed file locations per regular profile. This starts off. Private windows and paused history skip recording. Removing a row leaves the file on disk.

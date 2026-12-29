@@ -1,0 +1,78 @@
+namespace artery
+
+fn NativeWindow.tab_set_current(b:NativeWindow,a:SharedTabs) -> bool {
+    b.session_allowed() && b.person == a.person && b.active == a.origin &&
+        std.hot.with_box<Window,bool>(b.handle) { w => w.tab_set_current(a) }
+}
+
+fn NativeWindow.review_tab_set(b:NativeWindow,move a:SharedTabs) -> bool needs { Apple } {
+    if !b.tab_set_current(a) { return false }
+    // Reject the entire file if the platform would rewrite an address.
+    // NSURL parsing here never starts a request or resolves a hostname.
+    for link in a.links {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let text = apple_string(link)
+        defer Apple.release(text)
+        let .Some(url) = Apple.parse(Apple.url_class(),text) else { return false }
+        if read_string(Apple.address(url),1024) != link { return false }
+    }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = d.state.begin_tab_set(move a)
+    if ok { d.scene.invalidate() }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+fn NativeWindow.prepare_tab_set(b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if !b.session_allowed() { return false }
+    let excluded = Set.new<u64>()
+    for page in b.pages {
+        if page.opener != 0 || !page.committed || page.failed || page.provisional || login_handoff(page.address) {
+            let _ = excluded.insert(page.id)
+        }
+    }
+    let preview = std.hot.with_box<Window,Option<SharedTabs>>(b.handle) { w => w.share_tabs(b.person,excluded,r) }
+    let .Some(a) = preview else { return false }
+    b.review_tab_set(move a)
+}
+
+fn NativeWindow.preview_tab_file(b:NativeWindow,path:str) -> bool needs { Apple,Archive } {
+    if !b.session_allowed() { return false }
+    let .Some(source) = snapshot(path,16384) else { return false }
+    if !source.exists { return false }
+    let preview = std.hot.with_box<Window,Option<SharedTabs>>(b.handle) { w => w.read_tab_set(b.person,source.data) }
+    let .Some(a) = preview else { return false }
+    b.review_tab_set(move a)
+}
+
+fn NativeWindow.take_tab_set(b:NativeWindow,ticket:u64) -> Option<SharedTabs> {
+    let action = std.hot.with_box_mut<Desktop,Option<SharedTabs>>(b.slot) { mut d =>
+        std.mem.replace(mut d.state.tab_set_action,.None)
+    }
+    let .Some(a) = action else { return .None }
+    if ticket == 0 || a.ticket != ticket || a.selected() == 0 || a.through < a.links.len() ||
+        !b.tab_set_current(a) { return .None }
+    .Some(move a)
+}
+
+fn NativeWindow.handle_tab_set(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
+    if !b.session_allowed() || b.settings.phase != 0 || Apple.sheet(b.window).is_some() { return }
+    if r.name == "openTabSet" {
+        let source = std.hot.with_box<Window,SharedTabs>(b.handle) { w => w.tab_set(b.person,true) }
+        b.begin_transfer(false,.Some(move source))
+        return
+    }
+    if r.name == "tabSetAction" {
+        let .Some(a) = b.take_tab_set(r.id) else { b.notify("Tabs changed · Choose again");return }
+        if !a.incoming { b.begin_transfer(true,.Some(move a));return }
+        let frame = b.frame()
+        let opened = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.open_tab_set(a) }
+        if !opened { b.notify("Couldn’t open another workspace");return }
+        b.activate_workspace(frame)
+        b.present()
+        return
+    }
+    if b.prepare_tab_set(r) { b.overlay(true) }
+    else { b.notify("Choose 1–100 shareable HTTPS links") }
+}

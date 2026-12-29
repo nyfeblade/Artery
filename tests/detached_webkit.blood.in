@@ -1102,6 +1102,74 @@ priv fn project_session_test(b:NativeWindow) {
     std.hot.box_put(b.slot,move d)
 }
 
+priv fn check_tab_sets(root:str) needs { Apple,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let path = "$root/shared.txt"
+    let w = restore([])
+    assert w.session.update(1,"https://trains.example/test?owner=private","Private")
+    let second = w.session.open(true)
+    assert w.session.update(second,"https://guide.example/caf%C3%A9#intro","Café")
+    let third = w.session.open(true)
+    assert w.session.update(third,"https://parks.example/walks","Parks")
+    let b = detached_model(std.hot.box_new(move w),false)
+    project_session_test(b)
+    assert b.prepare_tab_set(Request { name:"shareTabs" })
+    let token = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        let ticket = d.state.palette.shared.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.TabSet { ticket,event:.Toggle { row:3 } },draw_chrome,on_intent)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.TabSet { ticket,event:.Confirm },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].value.is_empty()
+        d.state.outbox[1].id
+    }
+    let .Some(choice) = b.take_tab_set(token) else { assert false;return }
+    assert b.take_tab_set(token).is_none() && choice.selected() == 2
+    assert publish_transfer(path,std.bytes.of_str(choice.export_text()),root)
+    assert !publish_transfer(path,std.bytes.of_str("replacement"),root)
+    let .Some(file) = snapshot(path,16384) else { assert false;return }
+    assert (std.text.from_utf8_slice(file.data) ?? "") == ("Artery Tabs 1\nhttps://trains.example/test\nhttps://guide.example/caf%C3%A9\n")
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS shared tabs wrote only reviewed links without query or fragment and refused a second write to the same path")
+
+    let receiver = detached_model(std.hot.box_new(restore([])),false)
+    project_session_test(receiver)
+    assert receiver.preview_tab_file(path) && receiver.pages.is_empty()
+    assert commit_file(path,std.bytes.of_str("Artery Tabs 1\nhttps://replacement.example/\n"))
+    let incoming = std.hot.with_box_mut<Desktop,u64>(receiver.slot) { mut d =>
+        let ticket = d.state.palette.shared.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.TabSet { ticket,event:.Toggle { row:1 } },draw_chrome,on_intent)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.TabSet { ticket,event:.Confirm },draw_chrome,on_intent)
+        d.state.outbox[1].id
+    }
+    let .Some(review) = receiver.take_tab_set(incoming) else { assert false;return }
+    assert receiver.pages.is_empty() && review.incoming
+    assert (std.hot.with_box_mut<Window,bool>(receiver.handle) { mut model =>
+        model.open_tab_set(review) && model.session.tabs.len() == 1 && model.session.tabs[0].url == "https://guide.example/caf%C3%A9" &&
+            model.parked_spaces.len() == 1 && model.parked_spaces[0].session.active == 1
+    })
+    close_model(move receiver)
+    std.sys.Stdio.eprintln("PASS shared tab preview created no page and kept the reviewed workspace links when the source file changed")
+
+    let other = detached_model(std.hot.box_new(restore([])),true)
+    project_session_test(other)
+    assert !other.preview_tab_file(path) && !other.prepare_tab_set(Request { name:"shareTabs" })
+    close_model(move other)
+    let host = detached_model(std.hot.box_new(restore([])),false)
+    project_session_test(host)
+    assert host.preview_tab_file(path)
+    let stale = std.hot.with_box_mut<Desktop,u64>(host.slot) { mut d =>
+        let ticket = d.state.palette.shared.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.TabSet { ticket,event:.Confirm },draw_chrome,on_intent)
+        ticket
+    }
+    host.person += 1
+    assert host.take_tab_set(stale).is_none()
+    host.person -= 1
+    assert host.take_tab_set(stale).is_none()
+    assert commit_file(path,std.bytes.of_str("Artery Tabs 1\nhttps://ok.example/\nfile:///etc/\n")) && !host.preview_tab_file(path)
+    assert commit_file(path,Vec.filled<u8>(16385,65)) && !host.preview_tab_file(path)
+    close_model(move host)
+    std.sys.Stdio.eprintln("PASS shared tab file handling refused private windows, stale profiles, a mixed file and an oversized file")
+}
+
 priv fn check_saved_sessions(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let dir = "$root/named"
@@ -1217,6 +1285,7 @@ priv fn check_saved_sessions(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
 
 priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    check_tab_sets(root)
     check_saved_sessions(app,loop_ref,local,root)
     let w1 = restore([])
     assert add_custom_engine(mut w1.custom_engines,SearchEngine { keyword:"gh",name:"GitHub",template:"https://github.com/search?q=%s" })

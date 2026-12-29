@@ -24,6 +24,7 @@ pub enum Intent {
     Menu { event: ControlEvent }
     Playback { ticket:u64,event:PlaybackEvent }
     FocusOverview
+    TabSet { ticket:u64,event:TabSetEvent }
     Overview { ticket:u64,event:OverviewEvent }
     Site { ticket:u64,event:ControlEvent }
     Device { event: MediaEvent }
@@ -119,6 +120,7 @@ pub struct Chrome {
     location_anchor:ui.Rect = ui.Rect { x:0.0,y:0.0,w:0.0,h:0.0 }
     location_list:LocationList = LocationList {}
     location_pick:Option<LocationPick> = .None
+    tab_set_action:Option<SharedTabs> = .None
     session_action:Option<SessionAction> = .None
     reading_action:Option<ReadingAction> = .None
     notebook_revision:u64 = 0
@@ -188,6 +190,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
         .FocusOverview => cmds.focus(overview_id())
+        .TabSet { ticket,event } => s.tab_set_event(ticket,event,mut cmds)
         .Overview { ticket,event } => s.overview_event(ticket,move event,mut cmds)
         .Folder { name,id,folder } => s.outbox.push(Request { name,id,value:std.json.encode(TabFolderEdit { before:move folder }) })
         .SidebarBatch { name,ticket } => s.pick_action(name,ticket)

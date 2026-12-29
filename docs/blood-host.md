@@ -1,4 +1,4 @@
-# Artery Blood 0.143.0 for macOS
+# Artery Blood 0.144.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -449,9 +449,21 @@ The count and actions temporarily replace **New tab**. Your tabs stay in place. 
 
 [Selection](results/blood-host/0.143/sidebar-selected.png) · [Narrow window](results/blood-host/0.143/sidebar-narrow.png) · [Icons only](results/blood-host/0.143/sidebar-rail.png) · [Review](results/blood-host/0.143/sidebar-review.png) · [Confirmation](results/blood-host/0.143/sidebar-confirm.png)
 
+## Shared tab sets
+
+1. **Choose tabs.** In a regular window, ⌘-click tabs in the sidebar, click the selection count and choose **Share…**. When a filter hides a selection, clear the filter first. To start with the whole workspace, use **⌘K → Share Tabs**.
+2. **Review the file.** Click a row to include or exclude its link. Artery strips queries and fragments, so a search or video link may lead to a different page. Check the remaining paths for personal details and private access links. Use **Next** to review every page, then **Save file…**. Choose a new filename and send the file yourself.
+3. **Open a set.** Use **⌘K → Open Tab Set** and choose the text file. Previewing the links loads no websites. Review the domains and full addresses, then choose **Open in new workspace**. The first checked link loads with your current profile. Other links wait for you to visit them. The original workspace stays open.
+
+Use the up and down arrows to move, Space to toggle, left and right to change pages and ⌘Return to confirm after review. Escape cancels.
+
+The file begins with `Artery Tabs 1` followed by one HTTPS URL per line. There are no titles, cookies, page contents, folder names or login records in the file. Export skips duplicates, temporary popups, recognized sign-in handoffs and unsupported addresses. Each set holds up to 100 distinct links. To keep the entire address visible, Artery accepts up to 144 ASCII bytes per link, with a lowercase DNS hostname, an alphabetic suffix and no explicit port. Invalid files are rejected as a whole. Private windows and Little Artery cannot send or open sets.
+
+[Selection](results/blood-host/0.144/sidebar-review.png) · [Review outgoing links](results/blood-host/0.144/sidebar-share.png) · [Open a set](results/blood-host/0.144/sidebar-open.png)
+
 ## File Shelf
 
-In a regular window, press **⌘K** and choose **Show File Shelf** or **Add Files to Shelf**. Use **+** to pick files or as a drop target. The [shelf](results/blood-host/0.139/file-shelf.png) lives below the page and stays with this window across workspaces. It holds up to twelve files. When visible it also collects completed downloads, screenshots saved to disk, PDFs and web archives. To add a completed download from this window later, use its tray button in Downloads or press **⌘Return** on the selected row.
+In a regular window, press **⌘K** and choose **Show File Shelf** or **Add Files to Shelf**. Use **+** to pick files or as a drop target. The [shelf floats over the wallpaper](results/blood-host/0.144/sidebar-shelf.png) on New Tab and sits below websites. It stays with this window across workspaces. In [narrow windows](results/blood-host/0.144/sidebar-small.png), use the arrows to reach more files. It holds up to twelve files. When visible it also collects completed downloads, screenshots saved to disk, PDFs and web archives. To add a completed download from this window later, use its tray button in Downloads or press **⌘Return** on the selected row.
 
 Drag from a tile, click its copy button or search for the filename in ⌘K to copy it. Remove one file with its × button. Hiding the shelf retains its list. Clearing it or closing the window releases the file references and leaves the originals alone. If a file changes or moves, add it again. This feature is unavailable in private and Little Artery windows. Finder drag and drop still needs a real desktop test.
 
@@ -2817,3 +2829,12 @@ Artery Blood 0.143.0 (build 128) adds [direct sidebar selection](#select-tabs-in
 - All [681 windowless checks](results/blood-host/0.143/detached.log) passed, including repeated page loads. Command and Shift clicks crossed separate input batches in both sidebar layouts. Four tabs reached the folder picker and Tab Overview while the live editor stayed in place and the other pages stayed dormant.
 - In separate regular and private fixtures, the selected close removed two dormant tabs. Both live editors, the unfinished New Tab query and unselected pages stayed open. One Rewind brought the closed tabs back without a reload. The nested editor kept its text and selection.
 - The two existing login code copy advisories and the isolated File Shelf pasteboard sandbox warnings remain. Physical pointer events, live window focus and VoiceOver still need a foreground check.
+
+## 0.144 verification
+
+Artery Blood 0.144.0 (build 129) adds [shared tab sets](#shared-tab-sets) and floats the [File Shelf](#file-shelf) on New Tab. The [start page](results/blood-host/0.144/sidebar-start.png) and other examples above use synthetic pages and icons in offscreen Blood UI. Native window controls do not appear in these renders.
+
+- Each [Blood runner](results/blood-host/0.144/core.log) passed 438 tests. The 17 helpers passed and the public C interface matched its fixture. The [standalone executable](results/blood-host/0.144/linkage.txt) links to system WebKit.
+- All [685 windowless checks](results/blood-host/0.144/detached.log) passed, including repeated page loads. The shared set fixture saved only checked links, refused to overwrite a file and opened the reviewed snapshot in a separate workspace model even when the file changed on disk. No external sites were loaded. Private windows, stale profiles and invalid files were rejected.
+- In a detached native view the file drag target stayed aligned after widening the sidebar, switching to icons and docking the shelf below a website. Blood UI tests covered the smallest window, empty and full shelves and all three layouts.
+- The two existing login copy advisories and private pasteboard sandbox warnings remain. Native Save and Open dialogs, cross-app dragging, live website navigation from a shared file and VoiceOver still need a foreground trial.

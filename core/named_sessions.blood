@@ -112,6 +112,11 @@ priv fn Window.session_space_name(w:Window,name:str) -> str {
 pub fn Window.restore_named(mut w:Window,slot:u64) -> bool {
     if slot == 0 || slot > w.sessions.items.len() || w.parked_spaces.len() >= 7 { return false }
     let item = w.sessions.items[slot-1].clone()
+    w.restore_set(move item)
+}
+
+fn Window.restore_set(mut w:Window,move item:NamedSession) -> bool {
+    if w.parked_spaces.len() >= 7 { return false }
     let n = item.pages.tabs.len()
     if w.total_tabs()+n > 20000 || !item.valid() { return false }
     w.sync_next_id()

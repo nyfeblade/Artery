@@ -40,10 +40,9 @@ fn Chrome.save_marked_session(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
     s.outbox.push(move r)
 }
 
-fn Window.session_picker(w:Window,person:u64,excluded:Set<u64>,r:Request) -> Option<SessionPicker> {
-    if w.sessions_blocked || person == 0 || w.session.active == 0 { return .None }
+fn Window.chosen_tabs(w:Window,r:Request,operation:str) -> Option<Set<u64>> {
     let selection = Set.new<u64>()
-    if r.name == "saveSelectedSession" {
+    if r.name == operation {
         if r.id != w.tabs_revision || r.value.len() > 524288 { return .None }
         let chosen = std.json.decode_bytes<SessionSelection>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return .None } }
         if chosen.space != w.space_id || chosen.origin != w.session.active || chosen.ids.is_empty() { return .None }
@@ -51,6 +50,12 @@ fn Window.session_picker(w:Window,person:u64,excluded:Set<u64>,r:Request) -> Opt
             if !selection.insert(id) || w.session.index(id).is_none() { return .None }
         }
     }
+    .Some(move selection)
+}
+
+fn Window.session_picker(w:Window,person:u64,excluded:Set<u64>,r:Request) -> Option<SessionPicker> {
+    if w.sessions_blocked || person == 0 || w.session.active == 0 { return .None }
+    let .Some(selection) = w.chosen_tabs(r,"saveSelectedSession") else { return .None }
     let result = SessionPicker { person,origin:w.session.active,space:w.space_id,revision:w.sessions_revision,
         room:w.parked_spaces.len() < 7,
         book:w.sessions.clone(),capture:w.capture_session(excluded,selection) }

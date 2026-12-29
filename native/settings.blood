@@ -3,8 +3,10 @@ namespace artery
 // Portable settings export/import (appearance, Memory Saver, Ad Blocker,
 // default search engine, custom search engines and per-site zoom).
 // Never exports or modifies open tabs, history, bookmarks, cookies or extensions.
-@derive(Copy)
+// The same window-bound panel can also carry a reviewed link file.
+// Both kinds of import use a bounded regular-file snapshot.
 pub struct SettingsTransfer {
+    tabs:Option<SharedTabs> = .None
     phase: u64 = 0
     ticket: u64 = 0
     exporting: bool = false
@@ -77,9 +79,13 @@ pub fn NativeWindow.apply_settings(mut b:NativeWindow,settings:BrowserSettings) 
 
 pub fn NativeWindow.export_settings_file(b:NativeWindow,path:str,staging:str) -> bool needs { Archive } {
     let text = encode_settings(b.capture_settings())
-    if text.is_empty() || path.is_empty() { return false }
-    let base = if staging.is_empty() { path.clone() } else { "$staging/Settings" }
-    let .Some(temp) = staged_file(base,std.bytes.of_str(text)) else { return false }
+    publish_transfer(path,std.bytes.of_str(text),staging)
+}
+
+fn publish_transfer(path:str,data:[u8],staging:str) -> bool needs { Archive } {
+    if data.is_empty() || path.is_empty() { return false }
+    let base = if staging.is_empty() { path.clone() } else { "$staging/Transfer" }
+    let .Some(temp) = staged_file(base,data) else { return false }
     // RENAME_EXCL refuses to overwrite an existing file or follow a symlink.
     if (Archive.publish(temp,std.bytes.of_str("$path\0"),4) ?? -1) == 0 { return true }
     let _ = Archive.discard(temp)
@@ -103,25 +109,32 @@ pub fn NativeWindow.end_settings(mut b:NativeWindow,feedback:str) needs { Apple 
 }
 
 pub fn NativeWindow.begin_settings(mut b:NativeWindow,exporting:bool) needs { Apple,objc.BlockRuntime } {
+    b.begin_transfer(exporting,.None)
+}
+
+fn NativeWindow.begin_transfer(mut b:NativeWindow,exporting:bool,move tabs:Option<SharedTabs>) needs { Apple,objc.BlockRuntime } {
     if b.temporary || b.files.closing || b.settings.phase != 0 || Apple.sheet(b.window).is_some() { return }
     let number = Apple.window_number(b.window)
     let ticket = Apple.clock(8)
-    b.settings = SettingsTransfer { phase:1,ticket,exporting }
+    let sharing = tabs.is_some()
+    b.settings = SettingsTransfer { phase:1,ticket,exporting,tabs:move tabs }
     set_associated_number(b.window,Apple.selector(c"arterySettingsTicket"),ticket)
     set_associated_number(b.window,Apple.selector(c"arterySettingsResult"),0)
     let picker = if exporting { Apple.save_panel(Apple.save_class()) } else { Apple.open_panel(Apple.open_class()) }
-    let ext = apple_string("json")
+    let ext = apple_string(if sharing { "txt" } else { "json" })
     defer Apple.release(ext)
     if Apple.file_type(Apple.type_class(),ext) is .Some(kind) {
         Apple.restrict_types(picker,Apple.single(Apple.list_class(),kind))
     }
     if exporting {
-        let name = apple_string("Artery Settings.json")
+        let name = apple_string(if sharing { "Artery Tabs.txt" } else { "Artery Settings.json" })
         Apple.suggest(picker,name)
         Apple.release(name)
         Apple.allow_dirs(picker,true)
     }
-    let message = apple_string(if exporting { "Choose a new filename. Excludes open tabs, history, bookmarks and site data." }
+    let message = apple_string(if sharing && exporting { "Save the reviewed links as a new plain text file." }
+        else if sharing { "Choose an Artery tab set to review before opening any links." }
+        else if exporting { "Choose a new filename. Excludes open tabs, history, bookmarks and site data." }
         else { "Choose an Artery Settings JSON file to apply preferences" })
     Apple.panel_message(picker,message)
     Apple.release(message)
@@ -149,18 +162,33 @@ pub fn NativeWindow.poll_settings(mut b:NativeWindow) needs { Apple,Archive,objc
     defer { if scoped { Apple.end_access(file) } }
     let path = file_path(file)
     if path.is_empty() { b.end_settings("File unavailable"); return }
+    let sharing = b.settings.tabs.is_some()
+    if b.settings.tabs is .Some(a) {
+        if !b.tab_set_current(a) { b.end_settings("Tabs changed · Choose again");return }
+    }
     if b.settings.exporting {
         if file_present(file) { b.end_settings("Choose a new filename"); return }
         let manager = Apple.manager(Apple.files_class())
         let .Some(dir) = Apple.directory(manager,99,1,.Some(file),true,.None) else {
-            b.end_settings("Couldn’t export settings")
+            b.end_settings(if sharing { "Couldn’t save links" } else { "Couldn’t export settings" })
             return
         }
         let staging = file_path(dir)
         defer { if !staging.is_empty() { let _ = Apple.remove_empty(std.bytes.of_str("$staging\0")) } }
+        if b.settings.tabs is .Some(a) {
+            let ok = !staging.is_empty() && publish_transfer(path,std.bytes.of_str(a.export_text()),staging)
+            b.end_settings(if ok { "Tab set saved" } else { "Couldn’t save links" })
+            return
+        }
         let ok = !staging.is_empty() && b.export_settings_file(path,staging)
         b.end_settings(if ok { "Settings exported" } else { "Couldn’t export settings" })
     } else {
+        if sharing {
+            b.end_settings("")
+            if b.preview_tab_file(path) { b.overlay(true) }
+            else { b.notify("Couldn’t read this tab set") }
+            return
+        }
         let ok = b.import_settings_file(path)
         b.end_settings(if ok { "Settings imported" } else { "Couldn’t read settings file" })
     }

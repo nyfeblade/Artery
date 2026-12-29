@@ -28,8 +28,10 @@ fn shelf_slots(width:f32) -> u64 {
     else if width >= 755.0 { 3 } else if width >= 565.0 { 2 } else { 1 }
 }
 
-fn shelf_origin(layout:u64) -> ui.Id {
-    page_root(layout).child("fileShelf")
+fn shelf_origin(layout:u64,page:bool) -> ui.Id {
+    let parent = page_root(layout)
+    if page { parent.child("fileShelf") }
+    else { parent.child("floatingShelf").child("fileShelf") }
 }
 
 fn FileShelfView.limit(s:FileShelfView) -> u64 { std.num.min(s.rows.len(),s.first+s.slots) }
@@ -62,16 +64,38 @@ priv fn shelf_tool(mut v:ui.View<Intent>,t:Look,command:str,glyph:str,desc:str,i
 
 fn draw_file_shelf(mut v:ui.View<Intent>,s:Chrome) {
     if !s.has_file_shelf() { return }
+    if s.page { shelf_contents(mut v,s,0.0);return }
+    // Leave wallpaper visible around files. Keep the same vertical budget as
+    // the docked shelf so switching tabs does not shift content underneath.
+    let files = s.file_shelf
+    let more = files.rows.len() > files.slots
+    let n = std.num.min(files.rows.len(),files.slots)
+    let ideal = if n == 0 { 312.0f32 } else { 98.0+n.to_f32()*212.0+if more { 64.0 } else { 0.0 } }
+    let width = std.num.min(ideal,v.width()-s.content_left(v.width())-32.0)
+    v.row("floatingShelf",ui.Box { w:.Fill,h:.Fixed(file_shelf_height()),justify:.Center,align:.Center,
+        pad:ui.Insets { bottom:14.0 } }) { mut v =>
+        shelf_contents(mut v,s,width)
+    }
+}
+
+priv fn shelf_contents(mut v:ui.View<Intent>,s:Chrome,width:f32) {
     let t = s.look
-    let bar = v.style(ui.Style { bg:.Some(t.paper()),clip_children:true })
-    let card = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:11.0,clip_children:true })
+    let floating = width > 0.0
+    let bar = v.style(if floating {
+        ui.Style { bg:.Some(t.fill(if t.contrast { 1.0 } else { 0.97 })),radius:15.0,
+            border:.Some(t.tone(0.09)),border_w:1.0,shadow_dy:3.0,shadow_blur:14.0,shadow_alpha:0.16 }
+    } else { ui.Style { bg:.Some(t.paper()),clip_children:true } })
+    let card = v.style(ui.Style { bg:.Some(t.tone(if floating { 0.0 } else { 0.045 })),radius:10.0,
+        hover_bg:.Some(t.tone(0.07)),clip_children:true })
     let name = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.5,1) })
     let files = s.file_shelf
     let count = files.rows.len()
     let more = count > files.slots
-    let drop = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(0.045)),hover_bg:.Some(t.tone(0.08)) })
-    v.row("fileShelf",ui.Box { w:.Fill,h:.Fixed(file_shelf_height()),align:.Center,gap:8.0,pad:ui.Insets.xy(14.0,10.0),style:bar }) { mut v =>
-        v.row("drop",ui.Box { w:if count == 0 { .Fill } else { .Fixed(42.0) },h:.Fill,align:.Center,justify:.Center,gap:6.0,style:drop }) { mut v =>
+    let drop = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(if floating { 0.0 } else { 0.045 })),hover_bg:.Some(t.tone(0.08)) })
+    let pad = if floating { ui.Insets.xy(10.0,5.0) } else { ui.Insets.xy(14.0,10.0) }
+    v.row("fileShelf",ui.Box { w:if floating { .Fixed(width) } else { .Fill },
+        h:.Fixed(if floating { 48.0 } else { file_shelf_height() }),align:.Center,gap:8.0,pad,style:bar }) { mut v =>
+        v.row("drop",ui.Box { w:if count == 0 { .Fill } else { .Fixed(if floating { 28.0 } else { 42.0 }) },h:.Fill,align:.Center,justify:.Center,gap:6.0,style:drop }) { mut v =>
             v.system_symbol("plus","plus",16.0,13.0,1,.Color(t.ink()))
             if count == 0 { v.text("caption","Drop files here or choose files…",name) }
         }
@@ -92,7 +116,7 @@ fn draw_file_shelf(mut v:ui.View<Intent>,s:Chrome) {
                 shelf_tool(mut v,t,"shelfRemove","xmark","Remove $title from shelf",f.id)
             }
         }
-        if count > 0 && count < files.slots { v.spacer("rest",.Fill,.Fixed(1.0)) }
+        if count > 0 && count < files.slots && !floating { v.spacer("rest",.Fill,.Fixed(1.0)) }
         if more { shelf_tool(mut v,t,"shelfNext","chevron.right","Next files",files.ticket) }
         shelf_tool(mut v,t,"shelfHide","chevron.down","Hide File Shelf",files.ticket)
     }

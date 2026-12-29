@@ -1883,6 +1883,22 @@ priv fn check_file_tray() needs { Apple,Archive,LoadCheck,InputCheck,ImeCheck,ui
     let target = b.file_tray.targets[1]
     let token = b.file_tray.rows[0].id
     assert Apple.parent(target).is_some() && Apple.event_window(target).is_none()
+    for step in 0..4 {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            d.state.page = step == 3
+            d.set_sidebar(SidebarOptions { width:if step == 0 { 238 } else { 348 },icons:step == 2 })
+            d.scene.invalidate()
+        }
+        render_desktop(b.slot)
+        b.sync_file_targets()
+        let frame = Apple.frame(target)
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let key = shelf_origin(d.state.look.layout,d.state.page).index(token).child("drag")
+            let .Some(box) = d.scene.rect_of(key) else { return false }
+            frame.x == box.x.to_f64() && frame.w == box.w.to_f64() && frame.h == box.h.to_f64()
+        })
+    }
+    std.sys.Stdio.eprintln("PASS File Shelf drag targets followed sidebar resizing, icons only and the transition from wallpaper to a page")
     let .Some(item) = shelf_drag_item(target,Point { x:22.0,y:20.0 }) else { assert false;return }
     Apple.release(item)
     let _ = Apple.clear(board)

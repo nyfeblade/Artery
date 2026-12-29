@@ -1,0 +1,176 @@
+namespace artery
+
+// A tab set is deliberately smaller than a saved session. Never serialize
+// the source tab, its title, pin home, nickname, profile or workspace name.
+pub struct SharedTabs {
+    ticket:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    person:u64 = 0
+    revision:u64 = 0
+    incoming:bool = false
+    skipped:u64 = 0
+    trimmed:u64 = 0
+    links:Vec<str> = []
+    included:Vec<bool> = []
+    cursor:u64 = 0
+    through:u64 = 4
+}
+
+@derive(Copy)
+pub enum TabSetEvent {
+    Step { next:bool,page:bool = false }
+    Toggle { row:u64 = 0 }
+    All
+    Confirm
+    Cancel
+}
+
+priv fn link_hex(c:u8) -> bool {
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+
+// Only accept addresses we can show completely. Require a DNS name with
+// an alphabetic suffix and reject alternate ports, literal IPs and user info.
+fn tab_set_url(url:str) -> bool {
+    if url.len() > 144 || !url.starts_with("https://") || !restorable_address(url) ||
+        url.contains("?") || url.contains("#") { return false }
+    let host = url.split("/")[2].clone()
+    if host != ad_site_host(host) || host.contains("_") || !host.contains(".") { return false }
+    let labels = host.split(".")
+    for part in labels {
+        if part.is_empty() || part.len() > 63 || part.starts_with("-") || part.ends_with("-") { return false }
+    }
+    let suffix = labels[labels.len()-1]
+    if suffix.len() < 2 || suffix == "local" || suffix == "localhost" || suffix == "internal" ||
+        suffix == "lan" || suffix == "home" || suffix == "arpa" { return false }
+    for c in suffix.chars() { if c < 97 || c > 122 { return false } }
+    for i in 8+host.len()..url.len() {
+        let c = url.byte(i)
+        if c > 126 || c == 34 || c == 60 || c == 62 || c == 96 || (c >= 123 && c <= 125) { return false }
+        if c == 37 && (i+2 >= url.len() || !link_hex(url.byte(i+1)) || !link_hex(url.byte(i+2))) { return false }
+    }
+    true
+}
+
+fn Window.tab_set(w:Window,person:u64,incoming:bool) -> SharedTabs {
+    SharedTabs { ticket:std.sync.next_unique_id(),origin:w.session.active,space:w.space_id,
+        person,revision:w.tabs_revision,incoming }
+}
+
+fn Window.tab_set_current(w:Window,a:SharedTabs) -> bool {
+    a.ticket != 0 && a.origin == w.session.active && a.space == w.space_id && a.revision == w.tabs_revision
+}
+
+fn Window.share_tabs(w:Window,person:u64,excluded:Set<u64>,r:Request) -> Option<SharedTabs> {
+    if person == 0 || w.session.active == 0 || (r.name != "shareTabs" && r.name != "shareSelectedTabs") { return .None }
+    let .Some(selection) = w.chosen_tabs(r,"shareSelectedTabs") else { return .None }
+    let a = w.tab_set(person,false)
+    let seen = Set.new<str>()
+    for tab in w.session.tabs {
+        if !selection.is_empty() && !selection.contains(tab.id) { continue }
+        if excluded.contains(tab.id) || !can_share_link(tab.url) { a.skipped += 1;continue }
+        let url = tab.url.split("?")[0].split("#")[0].clone()
+        if !tab_set_url(url) || !seen.insert(url.clone()) { a.skipped += 1;continue }
+        if url != tab.url { a.trimmed += 1 }
+        a.links.push(move url)
+        if a.links.len() > 100 { return .None }
+    }
+    if a.links.is_empty() { return .None }
+    a.included = Vec.filled<bool>(a.links.len(),true)
+    .Some(move a)
+}
+
+fn Window.read_tab_set(w:Window,person:u64,bytes:[u8]) -> Option<SharedTabs> {
+    if person == 0 || w.session.active == 0 || bytes.len() > 16384 { return .None }
+    let source = std.text.from_utf8_slice(bytes) ?? ""
+    let lines = source.split("\n")
+    if lines.len() < 2 || lines.len() > 102 || lines[0] != "Artery Tabs 1" { return .None }
+    let a = w.tab_set(person,true)
+    let seen = Set.new<str>()
+    for i in 1..lines.len() {
+        if lines[i].is_empty() && i+1 == lines.len() { break }
+        if !tab_set_url(lines[i]) || !seen.insert(lines[i].clone()) || a.links.len() >= 100 { return .None }
+        a.links.push(lines[i].clone())
+    }
+    if a.links.is_empty() { return .None }
+    a.included = Vec.filled<bool>(a.links.len(),true)
+    .Some(move a)
+}
+
+fn SharedTabs.selected(a:SharedTabs) -> u64 {
+    let count = 0u64
+    for keep in a.included { if keep { count += 1 } }
+    count
+}
+
+fn SharedTabs.export_text(a:SharedTabs) -> str {
+    if a.incoming || a.selected() == 0 || a.links.len() > 100 || a.links.len() != a.included.len() { return "" }
+    let text = "Artery Tabs 1\n"
+    for i in 0..a.links.len() {
+        if !a.included[i] { continue }
+        if !tab_set_url(a.links[i]) { return "" }
+        text.push(a.links[i])
+        text.push("\n")
+    }
+    move text
+}
+
+fn Window.open_tab_set(mut w:Window,a:SharedTabs) -> bool {
+    if !a.incoming || !w.tab_set_current(a) || a.links.len() > 100 || a.included.len() != a.links.len() { return false }
+    let item = NamedSession { name:"Shared tabs" }
+    for i in 0..a.links.len() {
+        if !a.included[i] { continue }
+        if !tab_set_url(a.links[i]) { return false }
+        let id = item.pages.next
+        item.pages.tabs.push(Tab { id,url:a.links[i].clone(),title:visit_host(a.links[i]) })
+        item.pages.next += 1
+    }
+    item.pages.active = 1
+    w.restore_set(move item)
+}
+
+fn Chrome.accepts_tab_set(s:Chrome,a:SharedTabs) -> bool {
+    s.can_use_sessions() && a.ticket != 0 && s.session.active == a.origin && s.person == a.person &&
+        s.location_space == a.space && !a.links.is_empty() && a.links.len() == a.included.len()
+}
+
+fn Chrome.begin_tab_set(mut s:Chrome,move a:SharedTabs) -> bool {
+    if s.palette.visible() || !s.accepts_tab_set(a) { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.TabSet,shared:move a }
+    true
+}
+
+fn Chrome.tab_set_event(mut s:Chrome,ticket:u64,event:TabSetEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .TabSet) || ticket != s.palette.shared.ticket { return }
+    if event is .Cancel || !s.accepts_tab_set(s.palette.shared) {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    let n = s.palette.shared.links.len()
+    let i = s.palette.shared.cursor
+    match event {
+        .Step { next,page } => {
+            let by = if page { 4u64 } else { 1u64 }
+            s.palette.shared.cursor = if next { std.num.min(i+by,n-1) } else { i-std.num.min(i,by) }
+            let end = (s.palette.shared.cursor/4+1)*4
+            s.palette.shared.through = std.num.max(s.palette.shared.through,end)
+        }
+        .Toggle { row } => {
+            if row > n || (row != 0 && (row-1)/4 != i/4) { return }
+            let j = if row == 0 { i } else { row-1 }
+            s.palette.shared.cursor = j
+            s.palette.shared.included[j] = !s.palette.shared.included[j]
+        }
+        .All => { s.palette.shared.included = Vec.filled<bool>(n,s.palette.shared.selected() != n) }
+        .Confirm => {
+            if s.palette.shared.through < n || s.palette.shared.selected() == 0 { return }
+            let choice = std.mem.replace(mut s.palette.shared,SharedTabs {})
+            palette_dismiss(mut s,mut cmds)
+            s.tab_set_action = .Some(move choice)
+            s.outbox.push(Request { name:"tabSetAction",id:ticket })
+        }
+        .Cancel => {}
+    }
+}

@@ -14,7 +14,7 @@ test "File Shelf follows the page edge in all layouts and restores the full page
             s.file_shelf.visible = true
             scene.invalidate()
             let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-            let key = shelf_origin(layout)
+            let key = shelf_origin(layout,true)
             let .Some(box) = scene.rect_of(key) else { assert false;return }
             let .Some(web) = scene.rect_of(page_root(layout).child("web")) else { assert false;return }
             assert box.y+box.h == 440.0 && box.y == web.y+web.h && box.w == web.w
@@ -77,4 +77,33 @@ test "Downloads adds only eligible window files to File Shelf with Command Retur
         if i < 3 { assert s.outbox.is_empty() }
     }
     assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].id == 76 && s.outbox[1].name == "shelfSaved"
+}
+
+test "New Tab floats the file shelf inside the wallpaper and keeps controls in reach across sidebar widths" {
+    for width in [720.0f32,880.0f32,1320.0f32] {
+        let scene = ui.Scene.open<Intent>(512,width,440.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for layout in [0u64,1u64,2u64] {
+            for count in [0u64,1u64,2u64,12u64] {
+                let s = Chrome { look:Look { layout },sidebar:SidebarOptions { width:380 },file_shelf:FileShelfView { visible:true,ticket:50 } }
+                let left = s.content_left(width)
+                s.file_shelf.slots = shelf_slots(width-left)
+                for i in 0..count { s.file_shelf.rows.push(ShelfLabel { id:i+1,name:"Schedule.pdf",detail:"10 KB" }) }
+                scene.invalidate()
+                let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                let key = shelf_origin(layout,false)
+                let .Some(box) = scene.rect_of(key) else { assert false;return }
+                assert box.x >= left+15.0 && box.x+box.w <= width-15.0 && box.y+box.h <= 427.0
+                let .Some(drop) = scene.rect_of(key.child("drop")) else { assert false;return }
+                let .Some(hide) = scene.rect_of(key.child("shelfHide")) else { assert false;return }
+                assert drop.w >= 27.0 && drop.x >= box.x && hide.x+hide.w <= box.x+box.w
+                for i in 0..s.file_shelf.limit() {
+                    let .Some(body) = scene.rect_of(key.index(i+1).child("drag")) else { assert false;return }
+                    assert body.w > 62.0 && body.x+body.w < hide.x
+                }
+            }
+        }
+    }
 }

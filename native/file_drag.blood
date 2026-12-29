@@ -160,19 +160,21 @@ fn NativeWindow.sync_file_targets(mut b:NativeWindow) needs { Apple } {
     let bounds = Apple.bounds(b.root)
     // Changing shelf contents or pages unmounts the targets immediately.
     // Reuse their native frames until layout changes or another layer covers them.
-    let visible = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+    let (visible,left,page) = std.hot.with_box<Desktop,(bool,f32,bool)>(b.slot) { d =>
         let s = d.state
-        s.has_file_shelf() && s.file_shelf.ticket == b.file_tray.ticket && !s.palette.visible() && !s.suggesting()
+        let mounted = s.has_file_shelf() && s.file_shelf.ticket == b.file_tray.ticket && !s.palette.visible() && !s.suggesting()
+        (mounted,s.content_left(d.scene.vp().w),s.page)
     }
     if !visible { b.file_tray.unmount();return }
     if !b.file_tray.targets.is_empty() && b.file_tray.mounted_w == bounds.w &&
-        b.file_tray.mounted_h == bounds.h && b.file_tray.mounted_layout == b.look.layout { return }
+        b.file_tray.mounted_h == bounds.h && b.file_tray.mounted_layout == b.look.layout &&
+        b.file_tray.mounted_left == left && b.file_tray.mounted_page == page { return }
     let flipped = Apple.flipped(b.root)
     let height = bounds.h
     let rects = std.hot.with_box<Desktop,Vec<(u64,Rect)>>(b.slot) { d =>
         let s = d.state
         let out:Vec<(u64,Rect)> = []
-        let origin = shelf_origin(s.look.layout)
+        let origin = shelf_origin(s.look.layout,s.page)
         for i in 0..1+s.file_shelf.limit()-s.file_shelf.first {
             let id = if i == 0 { 0u64 } else { s.file_shelf.rows[s.file_shelf.first+i-1].id }
             let key = if id == 0 { origin.child("drop") } else { origin.index(id).child("drag") }
@@ -186,6 +188,8 @@ fn NativeWindow.sync_file_targets(mut b:NativeWindow) needs { Apple } {
     b.file_tray.mounted_w = bounds.w
     b.file_tray.mounted_h = height
     b.file_tray.mounted_layout = b.look.layout
+    b.file_tray.mounted_left = left
+    b.file_tray.mounted_page = page
     if rects.len() != b.file_tray.targets.len() { b.file_tray.unmount() }
     for i in 0..b.file_tray.targets.len() {
         let (id,_) = rects[i]

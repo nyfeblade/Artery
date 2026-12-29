@@ -1,0 +1,103 @@
+namespace artery
+
+priv fn set_action(a:SharedTabs,event:TabSetEvent) -> Intent {
+    .TabSet { ticket:a.ticket,event }
+}
+
+priv fn tab_set_row(mut v:ui.View<Intent>,t:Look,a:SharedTabs,i:u64) {
+    let keep = a.included[i]
+    let focus = i == a.cursor
+    let style = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(if focus { 0.065 } else { 0.0 })),
+        hover_bg:.Some(t.tone(0.08)),border:.Some(t.tone(if focus && t.contrast { 0.85 } else { 0.0 })),border_w:1.0 })
+    let title = v.style(ui.Style { font:ui.Font.sized(13.0,2),color:.Some(t.tone(if keep { 1.0 } else { 0.65 })) })
+    let url = a.links[i]
+    let lines = (url.len()+47)/48
+    let address = v.style(ui.Style { font:ui.Font.sized(if lines == 1 { 12.0 } else { 11.0 },0),color:.Some(t.tone(0.74)) })
+    v.row_ix(i+1,ui.Box { h:.Fixed(64.0),w:.Fill,pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:12.0,style }) { mut v =>
+        v.system_symbol("check",if keep { "checkmark.circle.fill" } else { "circle" },20.0,17.0,1,
+            .Color(if keep { t.ink() } else { t.tone(0.52) }))
+        v.col("label",ui.Box { w:.Fill,h:.Fill,justify:.Center }) { mut v =>
+            v.text_box("host",visit_host(url),.Fill,.Fixed(19.0),title)
+            // Each bounded ASCII address fits in at most three lines.
+            for j in 0..lines {
+                let end = std.num.min(url.len(),(j+1)*48)
+                let height = if lines == 1 { 17.0f32 } else { 14.0f32 }
+                v.row_ix(j+1,ui.Box { w:.Fill,h:.Fixed(height) }) { mut v =>
+                    v.text_box("address",url[j*48..end].clone(),.Fill,.Fixed(height),address)
+                }
+            }
+        }
+    }
+    v.on_click(set_action(a,.Toggle { row:i+1 }))
+    v.describe_click_label(if keep { "Exclude $url" } else { "Include $url" })
+    if focus { v.describe_live_polite() }
+}
+
+fn draw_tab_set(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let a = s.palette.shared
+    let n = a.links.len()
+    let first = a.cursor/4*4
+    let end = std.num.min(n,first+4)
+    let count = a.selected()
+    let height = std.num.min(4u64,n).to_f32()*64.0+150.0
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.14)),border_w:1.0,
+        radius:20.0,shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
+    let main = v.style(ui.Style { font:ui.Font.sized(19.0,2),color:.Some(t.ink()) })
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.76)) })
+    let title = if a.incoming { "Open shared tabs" } else { "Share tabs" }
+    let note = if a.incoming { "Open only links you trust. The first site will load using this profile." }
+        else { "Only the links below go into the file. Check paths for private details." }
+    v.stack("tabSet",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(set_action(a,.Cancel))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},set_action(a,.Cancel))
+        v.key(.Up,ui.Mods {},set_action(a,.Step { next:false }))
+        v.key(.Down,ui.Mods {},set_action(a,.Step { next:true }))
+        v.key(.Tab,ui.Mods {},set_action(a,.Step { next:true }))
+        v.key(.Tab,ui.Mods { shift:true },set_action(a,.Step { next:false }))
+        v.key(.Left,ui.Mods {},set_action(a,.Step { next:false,page:true }))
+        v.key(.Right,ui.Mods {},set_action(a,.Step { next:true,page:true }))
+        v.key(.Space,ui.Mods {},set_action(a,.Toggle {}))
+        v.key(.Enter,ui.Mods { cmd:true },set_action(a,.Confirm))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(660.0),h:.Fixed(height),pad:ui.Insets.all(20.0),gap:12.0,style:card }) { mut v =>
+                v.describe_pane_title(title)
+                v.col("header",ui.Box { h:.Fixed(54.0),pad:ui.Insets.xy(8.0,0.0),gap:4.0 }) { mut v =>
+                    v.row("heading",ui.Box { h:.Fixed(30.0),align:.Center,gap:8.0 }) { mut v =>
+                        v.text("title",title,main)
+                        v.spacer("gap",.Fill,.Fixed(2.0))
+                        if n > 4 {
+                            let start = first+1
+                            v.text("page","$start–$end of $n",hint)
+                            if first != 0 { overview_button(mut v,t,"prev","Previous","Previous links",false,set_action(a,.Step { next:false,page:true })) }
+                            if end != n { overview_button(mut v,t,"next","Next","Next links",false,set_action(a,.Step { next:true,page:true })) }
+                        }
+                        let label = if count == n { "Deselect all" } else { "Select all" }
+                        overview_button(mut v,t,"all",label,label,false,set_action(a,.All))
+                    }
+                    v.text("note",note,hint)
+                }
+                v.col("links",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+                    for i in first..end { tab_set_row(mut v,t,a,i) }
+                }
+                v.row("footer",ui.Box { h:.Fixed(32.0),align:.Center,gap:8.0,pad:ui.Insets { left:8.0 } }) { mut v =>
+                    let info = "$count selected"
+                    if a.trimmed != 0 { info.push(" · Queries and fragments removed") }
+                    let skipped = a.skipped
+                    if skipped != 0 { info.push(" · $skipped skipped") }
+                    v.text_box("summary",info,.Fill,.Fixed(18.0),hint)
+                    v.describe_live_polite()
+                    overview_button(mut v,t,"cancel","Cancel","Cancel",false,set_action(a,.Cancel))
+                    if a.through < n { v.text("more","Review all pages to continue",hint) }
+                    else if count != 0 {
+                        let label = if a.incoming { "Open in new workspace" } else { "Save file…" }
+                        overview_button(mut v,t,"confirm",label,"$label, Command Return",true,set_action(a,.Confirm))
+                    }
+                }
+            }
+        }
+    }
+}

@@ -52,6 +52,7 @@ pub enum OverviewEvent {
     ConfirmClose { ticket:u64 }
     Group
     Save
+    Share
     Escape
     Dismiss
 }
@@ -271,6 +272,18 @@ fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cm
         }
         .Group => { s.overview_batch(false,mut cmds);return }
         .Save => { s.overview_batch(true,mut cmds);return }
+        .Share => {
+            let o = s.palette.overview
+            if !s.can_use_sessions() || o.marked == 0 || o.visible_marks != o.marked { return }
+            let ids:Vec<u64> = []
+            for card in o.cards { if card.marked && card.selectable(o.space) { ids.push(card.id) } }
+            if ids.len() != o.marked { return }
+            let selected = SessionSelection { space:o.space,origin:o.origin,ids:move ids }
+            let r = Request { name:"shareSelectedTabs",id:o.revision,value:std.json.encode(selected) }
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(move r)
+            return
+        }
         .Escape => return
         .Dismiss => return
     }

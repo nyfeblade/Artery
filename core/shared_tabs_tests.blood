@@ -1,0 +1,169 @@
+namespace artery
+
+priv fn link_sample(n:u64) -> Window {
+    let w = Window {}
+    for i in 1..n+1 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://sample.test/$i?utm_campaign=private#detail","Private title $i")
+    }
+    w
+}
+
+test "a tab set exports just the reviewed links, with duplicates, credentials and handoffs left out" {
+    let w = link_sample(8)
+    w.session.tabs[0].nickname = "Private nickname"
+    w.session.tabs[0].tab_folder = "Private folder"
+    w.session.tabs[1].url = "https://sample.test/1#again"
+    w.session.tabs[2].url = "https://sample.test/callback?code=1&state=2"
+    w.session.tabs[3].url = "http://sample.test/"
+    w.session.tabs[4].url = "https://name:password@sample.test/"
+    w.session.tabs[5].url = ""
+    let blocked = Set.new<u64>()
+    let _ = blocked.insert(7)
+    let .Some(a) = w.share_tabs(1,blocked,Request { name:"shareTabs" }) else { assert false;return }
+    assert a.skipped == 6 && a.trimmed == 2 && a.selected() == 2
+    assert a.export_text() == "Artery Tabs 1\nhttps://sample.test/1\nhttps://sample.test/8\n"
+    a.included[0] = false
+    assert a.export_text() == "Artery Tabs 1\nhttps://sample.test/8\n"
+    a.included[1] = false
+    assert a.export_text().is_empty()
+    assert w.session.tabs[0].url.contains("?utm_campaign")
+}
+
+test "incoming tab sets reject malformed, oversized and mixed content without partial acceptance" {
+    let w = link_sample(1)
+    let header = "Artery Tabs 1\nhttps://ok.test/a\n"
+    for link in ["javascript:alert(1)","file:///target","https://localhost/","https://test.local/",
+        "https://192.0.2.3/","https://[::1]/","https://a.test:443/","https://example.test@other.test/",
+        "https://x.test/%","https://x.test/%0q","https://a.test/#key","https://a.test/?q=a",
+        "https://a.test/\n\nhttps://b.test/","https://a.test/ä","https://a.test/\\","https://a.test/\r",
+        "https://ok.test/a","https://-x.test/","https://a.test/\0","https://a.test/a b"] {
+        assert w.read_tab_set(1,std.bytes.of_str("$header$link\n")).is_none()
+    }
+    for source in ["","Artery Tabs 1\n","Artery Tabs 2\nhttps://ok.test","https://ok.test\n"] {
+        assert w.read_tab_set(1,std.bytes.of_str(source)).is_none()
+    }
+    assert w.read_tab_set(1,[255,254]).is_none()
+    let max = "https://a.test/"
+    while max.len() < 144 { max.push("W") }
+    assert tab_set_url(max) && !tab_set_url("$max/") && tab_set_url("https://a.test/caf%C3%A9")
+    let links = link_sample(100)
+    let .Some(a) = links.share_tabs(1,Set.new<u64>(),Request { name:"shareTabs" }) else { assert false;return }
+    let text = a.export_text()
+    assert w.read_tab_set(1,std.bytes.of_str(text)).is_some()
+    text.push("https://extra.test/\n")
+    assert w.read_tab_set(1,std.bytes.of_str(text)).is_none()
+    assert link_sample(101).share_tabs(1,Set.new<u64>(),Request { name:"shareTabs" }).is_none()
+    assert w.parked_spaces.is_empty()
+}
+
+test "opening a reviewed set creates a separate workspace with fresh IDs and never replaces saved sessions" {
+    let w = link_sample(4)
+    w.space_name = "Shared tabs"
+    let source = "Artery Tabs 1\nhttps://one.test/a\nhttps://two.test/b\nhttps://three.test/c\n"
+    let .Some(a) = w.read_tab_set(1,std.bytes.of_str(source)) else { assert false;return }
+    assert a.export_text().is_empty()
+    a.included[0] = false
+    assert w.open_tab_set(a) && w.session.valid() && w.space_name != "Shared tabs"
+    assert w.session.tabs.len() == 2 && w.session.active == w.session.tabs[0].id && w.session.active > 4
+    assert w.session.tabs[0].url == "https://two.test/b" && w.session.tabs[1].url == "https://three.test/c"
+    assert !w.open_tab_set(a) && w.parked_spaces.len() == 1 && w.sessions.items.is_empty()
+    assert w.switch_space(1) && w.session.tabs.len() == 4 && w.session.active == 1
+    for i in 3..9 { assert w.create_space("Extra $i") != 0 }
+    let .Some(full) = w.read_tab_set(1,std.bytes.of_str(source)) else { assert false;return }
+    assert !w.open_tab_set(full) && w.space_name == "Extra 8"
+}
+
+test "sidebar share uses only visible marks, a fresh revision and a one-shot review, never private tabs" {
+    for temporary in [false,true] {
+        let w = link_sample(8)
+        let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:1,private_mode:temporary }
+        s.row_mods = 2
+        s.click_tab(6)
+        s.row_mods = 0
+        assert s.begin_overview(w)
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        defer scene.close()
+        let shell = ui.FakeShell {}
+        scene.prefer(.Instant)
+        let ticket = s.palette.overview.ticket
+        ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Commit { text:"title 2" },draw_chrome,on_intent)
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Share },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        s.palette.overview.field.set("")
+        s.palette.overview.filter(0)
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Share },draw_chrome,on_intent)
+        if temporary { assert s.outbox.is_empty();continue }
+        assert s.outbox.len() == 2 && s.outbox[1].name == "shareSelectedTabs"
+        let r = s.outbox[1].clone()
+        let .Some(a) = w.share_tabs(1,Set.new<u64>(),r) else { assert false;return }
+        assert a.selected() == 6 && a.links[5] == "https://sample.test/6"
+        w.tabs_revision += 1
+        assert w.share_tabs(1,Set.new<u64>(),r).is_none() && !w.tab_set_current(a)
+    }
+}
+
+test "shared link review pages fit the small window and require deliberate confirmation after the last page" {
+    let w = link_sample(6)
+    let s = Chrome { tab_folders:true,session:w.session.clone() }
+    let .Some(a) = w.share_tabs(1,Set.new<u64>(),Request { name:"shareTabs" }) else { assert false;return }
+    let ticket = a.ticket
+    assert s.begin_tab_set(move a)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("tabSet").child("position").child("panel")
+    let confirm = panel.child("footer").child("confirm")
+    assert scene.rect_of(confirm).is_none()
+    ui.dispatch_with(mut scene,mut s,Intent.TabSet { ticket,event:.Confirm },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.shared.selected() == 5 && s.palette.shared.cursor == 4
+    ui.dispatch_with(mut scene,mut s,Intent.TabSet { ticket:ticket+1,event:.Confirm },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(box) = scene.rect_of(confirm) else { assert false;return }
+    assert box.x+box.w <= 720.0 && box.y+box.h <= 440.0
+    let x = box.x+box.w/2.0
+    let y = box.y+box.h/2.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "tabSetAction" && s.outbox[1].value.is_empty()
+    let .Some(reviewed) = s.tab_set_action else { assert false;return }
+    assert reviewed.ticket == ticket && !reviewed.included[0] && reviewed.selected() == 5
+}
+
+test "the palette finds both tab set commands in regular windows and Escape abandons the preview" {
+    let w = link_sample(3)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    for private_mode in [true,false] {
+        let s = Chrome { session:w.session.clone(),tab_folders:true,private_mode,live_tabs:.Some(Map.new<u64,LiveTab>()) }
+        for query in ["share tabs","open tab set"] {
+            let search = w.open_search(mut s,0)
+            search.filter(query)
+            if private_mode {
+                for row in search.rows { assert row.command != "shareTabs" && row.command != "openTabSet" }
+                continue
+            }
+            let expected = if query == "share tabs" { "shareTabs" } else { "openTabSet" }
+            assert search.result(0).command == expected
+            s.palette = Palette { panel:.Search,search:move search }
+            ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+            assert s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus" && s.outbox[1].name == expected
+            s.outbox.clear()
+        }
+        let .Some(preview) = w.share_tabs(1,Set.new<u64>(),Request { name:"shareTabs" }) else { assert false;return }
+        let ticket = preview.ticket
+        if private_mode { assert !s.begin_tab_set(move preview);continue }
+        assert s.begin_tab_set(move preview)
+        ui.dispatch_with(mut scene,mut s,Intent.TabSet { ticket,event:.Cancel },draw_chrome,on_intent)
+        ui.dispatch_with(mut scene,mut s,Intent.TabSet { ticket,event:.Confirm },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus" && s.tab_set_action.is_none()
+    }
+}
