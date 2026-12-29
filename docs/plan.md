@@ -296,3 +296,5 @@ Version 0.148.0 adds [Volume Mixer](blood-host.md#volume-mixer) for tab-level co
 Version 0.149.0 adds [Page Watches](blood-host.md#page-watches) for prices and status labels. The [5 MB app ZIP review threshold](blood-host.md#download-size) retains offline artwork. [Windowless checks](blood-host.md#0149-verification) cover private isolation and callbacks after closure. Check longer intervals and changing site layouts before extending the feature beyond open documents.
 
 Version 0.150.0 adds [Reader settings and Site Styles](blood-host.md#reading-an-article), with per-profile preferences and private-window isolation. The production app excludes the foreground test harness. The [verification record](blood-host.md#0150-verification) identifies the remaining interaction checks.
+
+Version 0.151.0 adds [Product Reviews](blood-host.md#product-reviews) as a source search beside a listing and [Compare Products](blood-host.md#compare-products) for up to six loaded pages. [Windowless checks](blood-host.md#0151-verification) use local storefronts.

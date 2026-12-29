@@ -22,9 +22,11 @@ pub enum Intent {
     Design { event: ControlEvent }
     Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
+    Products { ticket:u64,event:ProductEvent }
     Watches { ticket:u64,event:WatchEvent }
     Playback { ticket:u64,event:PlaybackEvent }
     FocusOverview
+    FocusReview
     Markup { revision:u64,event:MarkEvent }
     Phone { ticket:u64,event:PhoneEvent }
     TabSet { ticket:u64,event:TabSetEvent }
@@ -196,6 +198,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
     match move msg {
         .FocusPalette => cmds.focus(palette_id())
         .FocusOverview => cmds.focus(overview_id())
+        .FocusReview => cmds.focus(review_field_id())
         .Markup { revision,event } => s.mark_event(revision,event,mut cmds)
         .Phone { ticket,event } => s.phone_event(ticket,event,mut cmds)
         .TabSet { ticket,event } => s.tab_set_event(ticket,event,mut cmds)
@@ -213,6 +216,7 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Design { event } => configure(mut s,move event,mut cmds)
         .Preferences { event } => preference_action(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
+        .Products { ticket,event } => s.product_event(ticket,move event,mut cmds)
         .Watches { ticket,event } => s.watch_input(ticket,move event,mut cmds)
         .Playback { ticket,event } => s.playback_input(ticket,move event,mut cmds)
         .Site { ticket,event } => s.site_input(ticket,move event,mut cmds)

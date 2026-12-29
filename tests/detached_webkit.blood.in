@@ -2874,6 +2874,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
             check_watches(app,loop_ref,local)
+            check_products(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
             check_download_library(app,loop_ref,local,profiles)
@@ -4625,4 +4626,115 @@ priv fn check_watches(app:Cocoa,loop_ref:Cocoa,base:str)
     std.sys.Stdio.eprintln("PASS Page Watches checked a public price without cookies or referrer, left the tab alone and canceled on a route change")
     std.sys.Stdio.eprintln("PASS late WebKit watch reply after tab closure left the active tab and empty watch list intact")
     std.sys.Stdio.eprintln("PASS private live watch skipped a form and network, protected the tab from sleep, alerted once and ignored a late result after removal")
+}
+
+priv fn await_products(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck } {
+    let end = Apple.clock(8)+4000000000
+    while b.products.deadline != 0 {
+        assert Apple.clock(8) < end
+        tick(loop_ref,app)
+        b.poll_products(Apple.clock(8))
+    }
+    assert b.products.ticket != 0
+}
+
+priv fn check_products(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    for temporary in [false,true] {
+        let stages = ["listing-one","listing-two","listing-many","listing-form"]
+        let w = restore([])
+        for i in 0..stages.len() {
+            let stage = stages[i]
+            if i > 0 { assert w.session.open(true) == i+1 }
+            assert w.session.update(i+1,"$base/$stage","Order details")
+        }
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        for i in 0..stages.len() {
+            let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },b.config)
+            let observer = listener(b.target)
+            configure_page(view,observer)
+            let page = Surface { id:i+1,view,observer }
+            page.watch(true)
+            b.pages.push(move page)
+            read_fixture(app,loop_ref,view,base,stages[i])
+            b.pages[i].read_events()
+            let _ = b.pages[i].refresh(b.handle)
+            if i > 0 { Apple.hide(view,true) }
+        }
+        project_session_test(b)
+        b.record_selection()
+        b.project_live_tabs()
+        b.project_address()
+        let epoch = b.pages[0].address_epoch
+        assert epoch != 0 && !b.begin_products(Request { name:"productReviews",id:epoch+1 },Apple.clock(8))
+        assert b.begin_products(Request { name:"productReviews",id:epoch },Apple.clock(8))
+        b.covered = true
+        await_products(mut b,app,loop_ref)
+        let token = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+            let ticket = d.state.palette.products.ticket
+            assert d.state.palette.products.field.value == "Studio One review"
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.Products { ticket,event:.Run { op:.Search } },draw_chrome,on_intent)
+            assert d.state.outbox.len() == 1 && d.state.outbox[0].value.is_empty()
+            let token = d.state.outbox[0].id
+            d.state.outbox.clear()
+            token
+        }
+        assert b.take_product_action(token+1).is_none()
+        let .Some(action) = b.take_product_action(token) else { assert false;return }
+        assert action.op is .Search && action.url == "https://www.reddit.com/search/?q=Studio%20One%20review"
+        assert b.take_product_action(token).is_none()
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        b.covered = false
+        b.poll_products(Apple.clock(8))
+        assert b.products.ticket == 0 && b.prepare_products()
+        b.covered = true
+        let id = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+            assert d.state.palette.overview.marked == 1
+            for i in 2..5 { d.state.palette.overview.mark(i,false) }
+            assert d.state.palette.overview.can_compare()
+            d.state.palette.overview.ticket
+        }
+        assert b.begin_products(Request { name:"compareSelected",id },Apple.clock(8))
+        await_products(mut b,app,loop_ref)
+        std.hot.with_box<Desktop,()>(b.slot) { d =>
+            let p = d.state.palette.products
+            assert p.listings.len() == 4
+            let f = p.listings[0].facts
+            assert f.name == "Studio One" && f.variant == "Red · M" && f.line(0) == "USD 71.25"
+            assert f.delivery == "Free · US" && f.returns == "30 days" && f.rating == "4.5/5 (15)"
+            assert p.listings[1].line(0) == "USD 70" && p.listings[1].line(2) == "In stock"
+            assert p.listings[2].state is .Unavailable && p.listings[3].state is .Unavailable && p.lowest() == 0
+        }
+        assert Apple.hidden(b.pages[1].view) && b.active == 1
+        let d = std.hot.box_take<Desktop>(b.slot)
+        let ticket = d.state.palette.products.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Products { ticket,event:.Reviews { index:1 } },draw_chrome,on_intent)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Products { ticket,event:.Run { op:.Search } },draw_chrome,on_intent)
+        let stale = d.state.outbox[0].id
+        std.hot.box_put(b.slot,move d)
+        test_route_cycle(app,loop_ref,b.pages[1])
+        assert b.take_product_action(stale).is_none()
+        b.poll_products(Apple.clock(8))
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            assert d.state.palette.products.listings[1].state is .Changed && d.state.palette.products.field.value.is_empty()
+            d.state.close_palette()
+        }
+        b.covered = false
+        b.poll_products(Apple.clock(8))
+        assert b.begin_products(Request { name:"productReviews",id:epoch },Apple.clock(8))
+        let .Some(mail) = b.products.jobs[0].box else { assert false;return }
+        let hold = Apple.retain(mail)
+        b.products.clear()
+        let end = Apple.clock(8)+3000000000
+        while associated_number(hold,Apple.selector(c"arteryProductReady")) == 0 {
+            assert Apple.clock(8) < end
+            tick(loop_ref,app)
+        }
+        Apple.release(hold)
+        assert b.products.jobs.is_empty() && b.products.ticket == 0
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS Compare Products read local JSON-LD and Open Graph in regular and private windows and skipped ambiguous products and forms")
+    std.sys.Stdio.eprintln("PASS Product Reviews prepared only the confirmed product terms, rejected reused and stale tickets and retired late replies without contacting a provider")
 }

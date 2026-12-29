@@ -1,15 +1,19 @@
 namespace artery
 
 fn NativeWindow.prepare_overview(mut b:NativeWindow) -> bool {
-    b.open_overview(0,false)
+    b.open_overview(0,false,false)
+}
+
+fn NativeWindow.prepare_products(mut b:NativeWindow) -> bool {
+    b.open_overview(0,false,true)
 }
 
 fn NativeWindow.prepare_picks(mut b:NativeWindow,r:Request) -> bool {
     if r.id == 0 || (r.name != "reviewPicks" && r.name != "groupPicks") { return false }
-    b.open_overview(r.id,r.name == "groupPicks")
+    b.open_overview(r.id,r.name == "groupPicks",false)
 }
 
-priv fn NativeWindow.open_overview(mut b:NativeWindow,ticket:u64,group:bool) -> bool {
+priv fn NativeWindow.open_overview(mut b:NativeWindow,ticket:u64,group:bool,shopping:bool) -> bool {
     if b.covered || b.active == 0 || !b.running || b.little_only || b.files.closing ||
         b.prompt.ticket != 0 || b.recovery != 0 { return false }
     b.project_live_tabs()
@@ -21,6 +25,7 @@ priv fn NativeWindow.open_overview(mut b:NativeWindow,ticket:u64,group:bool) -> 
             d.state.begin_overview(w)
         }
     if opened {
+        if shopping { d.state.palette.overview.choose_products() }
         let intent = if group { Intent.Overview { ticket:d.state.palette.overview.ticket,event:.Group } }
             else { Intent.FocusOverview }
         ui.dispatch_with(mut d.scene,mut d.state,move intent,draw_chrome,on_intent)

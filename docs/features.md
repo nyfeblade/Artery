@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.150.0 · Build 135 · Apple Silicon · macOS 15+**
+**0.151.0 · Build 136 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -73,6 +73,8 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Local matching** — Multilingual search supports Unicode composition, case folding and partial matches. Filtering runs locally without waking sleeping tabs or sending suggestion requests.
 - **Search engines** — DuckDuckGo is the initial default. Choose Google or Startpage instead, or type ? followed by a search and press Tab to choose once.
 - **Search shortcuts** — Use ?ddg, ?g or ?sp in ⌘K, ⌘L or New Tab. Add GitHub, MDN, Wikipedia and YouTube shortcuts. Portable settings support up to 16 custom HTTPS engines.
+- **Product Reviews** — In ⌘K, edit the product name and choose Reddit, YouTube, TikTok or Instagram. Search opens beside the item. Instagram uses your search engine.
+- **Compare Products** — Choose two to six loaded tabs in ⌘K. Compare listed prices, variants, stock, delivery, returns and store ratings. Missing details show as Unknown.
 - **Open in the background** — ⇧⌘Return queues an address, search, bookmark or history result while you keep reading.
 - **Resume unfinished input** — ⌘L selects the address. Switch tabs mid-edit and return via the pencil or Resume Address Draft. New Tab has its own draft. Escape from ⌘K can restore the previous edit and selection.
 
@@ -168,4 +170,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.150/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.151/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

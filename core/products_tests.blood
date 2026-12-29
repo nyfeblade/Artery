@@ -1,0 +1,129 @@
+namespace artery
+
+priv fn sample_products() -> ProductPanel {
+    let p = ProductPanel { ticket:22,engine:1 }
+    for i in 1..5 {
+        let facts = ProductFacts { name:"A & B",price:"$i.05",currency:"USD",variant:"Blue",availability:"In stock" }
+        p.listings.push(Listing { id:i,host:"shop.test",title:"Order details",facts:move facts,state:.Ready })
+    }
+    p
+}
+
+test "Product prices require complete comparable offers and never claim a winner on a tie" {
+    let p = sample_products()
+    assert p.lowest() == 1 && p.listings[0].line(0) == "USD 1.05"
+    assert p.same(1) && !p.same(0) && p.listings[1].line(4) == "Unknown"
+    p.listings[0].facts.price = "2.05"
+    assert p.lowest() == 0
+    p.listings[0].facts.price = "2.15"
+    assert p.lowest() == 2
+    p.listings[1].facts.availability = "Preorder"
+    assert p.lowest() == 0
+    p.listings[1].facts.availability = "In stock"
+    p.listings[2].facts.currency = "CAD"
+    assert p.lowest() == 0
+    p.listings[2].facts.currency = "usd"
+    assert !p.listings[2].facts.valid()
+    p.listings[2].facts.currency = "USD"
+    for price in ["$1","9.876","2,000.00","0–4",""] {
+        p.listings[2].facts.price = price.clone()
+        assert p.lowest() == 0 && p.listings[2].line(0) == "Unknown"
+    }
+    p.listings[2].state = .Changed
+    assert !p.same(1) && !p.listings[2].available()
+}
+
+test "Product review links encode exactly the editable terms and ignore URLs and private titles" {
+    let p = sample_products()
+    p.start_reviews(1)
+    let suffix = "A%20%26%20B%20review"
+    assert p.review_url() == "https://www.reddit.com/search/?q=$suffix"
+    p.source = 1
+    assert p.review_url() == "https://www.youtube.com/results?search_query=$suffix"
+    p.source = 2
+    assert p.review_url() == "https://www.tiktok.com/search?q=$suffix"
+    p.source = 3
+    assert p.review_url() == "https://www.google.com/search?q=site%3Ainstagram.com%20$suffix"
+    p.engine = 0
+    assert p.review_url().starts_with("https://duckduckgo.com/")
+    p.listings[1].facts.name = ""
+    p.start_reviews(1)
+    assert p.field.value.is_empty() && p.review_url().is_empty()
+    for bad in ["https://store.test","name@store.test","!shop", " a?b", "a#b","x\ny"] {
+        p.field.value = bad.clone()
+        assert p.review_url().is_empty()
+    }
+    p.field.value = "Été + 2"
+    assert p.review_url().ends_with("%C3%89t%C3%A9%20%2B%202")
+    p.listings[1].state = .Changed
+    assert p.review_url().is_empty()
+}
+
+test "Compare Products includes live pins and rejects sleeping or hidden selections and batch commands" {
+    let w = restore([])
+    let live = Map.new<u64,LiveTab>()
+    for i in 1..9 {
+        if i > 1 { assert w.session.open(true) == i }
+        assert w.session.update(i,"https://store.test/$i","Model $i")
+        if i <= 7 { live.insert(i,LiveTab { ticket:i }) }
+    }
+    w.session.pin(1)
+    assert w.session.select(1) == 1
+    let s = Chrome { session:w.session.clone(),page:true,tab_folders:true,live_tabs:.Some(move live),
+        url:"https://store.test/1",address_epoch:72 }
+    let q = build_search(s,Library {},false,0)
+    q.filter("product reviews")
+    assert q.result(0).command == "productReviews" && q.result(0).id == 72
+    q.filter("compare products")
+    assert q.result(0).command == "compareProducts"
+    assert s.begin_overview(w)
+    s.palette.overview.choose_products()
+    let ticket = s.palette.overview.ticket
+    assert s.palette.overview.order.len() == 7 && s.palette.overview.marked == 1
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Open { id:2 } },draw_chrome,on_intent)
+    assert s.palette.overview.can_compare()
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Group },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.ReviewClose },draw_chrome,on_intent)
+    assert s.outbox.is_empty() && s.palette.panel is .Overview && s.palette.overview.close_ticket == 0
+    for i in 3..9 { s.palette.overview.mark(i,false) }
+    assert s.palette.overview.marked == 6
+    s.palette.overview.field.set("Model 2")
+    s.palette.overview.filter(0)
+    assert !s.palette.overview.can_compare()
+    s.palette.overview.field.set("")
+    s.palette.overview.filter(0)
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Compare },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "compareSelected" && s.outbox[0].id == ticket
+}
+
+test "Reviews open by pointer at minimum size and submit only once from the keyboard" {
+    let s = Chrome { private_mode:true,palette:Palette { panel:.Products,products:sample_products() } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let panel = ui.key("window").child("products").child("position").child("panel")
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert s.palette.products.cursor == 3
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(r) = scene.rect_of(panel.child("footer").child("reviews")) else { assert false;return }
+    assert r.x+r.w < 720.0 && r.y+r.h < 440.0
+    scene.input_with(mut s,.Down { x:r.x+4.0,y:r.y+6.0 },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:r.x+4.0,y:r.y+6.0 },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.products.reviews && scene.rect_of(review_field_id()).is_some() && s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.products.source == 1
+    ui.dispatch_with(mut scene,mut s,Intent.Products { ticket:21,event:.Run { op:.Search } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    for _ in 0..2 { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+    let .Some(action) = s.palette.products.pending else { assert false;return }
+    assert action.url.starts_with("https://www.youtube.com/") && action.id == 4
+    assert s.outbox.len() == 1 && s.outbox[0].name == "productAction" && s.outbox[0].value.is_empty()
+}

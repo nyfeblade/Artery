@@ -1,4 +1,4 @@
-# Artery Blood 0.150.0 for macOS
+# Artery Blood 0.151.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -51,6 +51,25 @@ Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or t
 | Close the panel | Escape |
 
 The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
+
+## Product Reviews
+
+On a listing, open **⌘K → [Product Reviews](results/blood-host/0.151/reviews.png)**. Check the model name and edit the query. Try adding “after six months” or “battery problems”. Press Tab to cycle sources and Return to search. Escape cancels.
+
+- Reddit, YouTube and TikTok open their search pages. Instagram uses your selected web search engine with the restriction `site:instagram.com`. The destination appears before you search. Results, sign-in prompts and regional availability depend on the provider.
+- The results open in a Side Trip beside the product. Escape returns to the listing. If the listing already belongs to a split, results open in a new tab.
+- Artery suggests terms from product metadata only. It leaves the field blank when it cannot identify a name. Opening the panel makes no review request. Once you search, the provider receives the query and the results page follows the usual history, cookie and session rules for the window.
+- The store supplies its own rating. Artery does not combine it with social posts, certify authors or detect paid or generated content.
+
+## Compare products
+
+In **⌘K → Compare Products**, select two to six loaded tabs from this workspace, including pins. The current page starts selected when eligible. Click a card or press Return to toggle it. Clear a filter hiding selections before pressing **⌘Return**. Sleeping tabs stay asleep.
+
+In the [comparison](results/blood-host/0.151/compare.png), use the arrow keys or click a column. **Differences only** hides matching details. **Open listing** or Return switches tabs. **Product Reviews** or ⌘Return opens the review panel for that column. **Edit tabs** returns to your selection.
+
+The [local reader](../native/product_probe.blood) checks structured Product and Offer data and a limited Open Graph fallback. Stores can omit details or publish stale prices. Unknown means Artery could not read a value. The refresh button reads the current pages again without reloading. A navigation invalidates that column. Reopen the picker to include the changed page.
+
+“Lowest listed” requires a unique minimum among all selected offers, all explicitly in stock in one currency. Verify the variant, shipping, taxes and return terms at checkout. The comparison never calculates a delivered total or makes a purchase.
 
 ## Reading an article
 
@@ -2984,3 +3003,11 @@ Artery Blood 0.150.0 (build 135) adds [Reader Settings](#reading-an-article) and
 - Both [core runners](results/blood-host/0.150/core.log) passed 462 tests each. All 17 helper tests passed and the public C interface matched the fixture.
 - The [704 detached assertions and page loads](results/blood-host/0.150/detached.log) include preserving article structure, refusing short pages, navigating by section, adjusting type without losing position, returning to the original page and preserving an author stylesheet across reset. Two regular models and a private window model exercised site controls. A settings transfer and a profile restart preserved both kinds of preferences.
 - The [signed app](results/blood-host/0.150/linkage.txt) links system WebKit. Foreground interaction, real-world article coverage, screen reader behavior and performance on this build remain unmeasured.
+
+## 0.151 verification
+
+Artery Blood 0.151.0 (build 136) adds [Product Reviews](#product-reviews) and [Compare Products](#compare-products). [Light](results/blood-host/0.151/compare.png), [dark](results/blood-host/0.151/compare-dark.png) and [small-window](results/blood-host/0.151/reviews.png) examples use synthetic listings in offscreen Blood UI.
+
+- Both [Blood runners](results/blood-host/0.151/core.log) passed 466 tests each. All 17 helper tests passed and the public C interface matched. Four existing lint advisories remain.
+- The [714 detached checks and page loads](results/blood-host/0.151/detached.log) include two runs of four local listings, in regular and private windows. Artery read JSON-LD and Open Graph, declined ambiguous metadata and a password form, invalidated an edited route and ignored a late callback. The fixture checked the outgoing address without submitting it to a provider.
+- [Core tests](../core/products_tests.blood) cover mixed currencies, ties, inactive offers, hidden selections, keyboard and pointer controls and all four destinations. The [signed host](results/blood-host/0.151/linkage.txt) uses system WebKit. Live provider pages, retailer coverage, accessibility on a physical Mac and end-to-end foreground interactions still need verification.

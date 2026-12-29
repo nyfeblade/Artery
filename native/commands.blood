@@ -479,6 +479,7 @@ priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { App
     b.dismiss_across()
     b.dismiss_playback()
     b.watches.cancel_setup()
+    b.products.clear()
     let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
         d.state.editing && d.state.session.active == b.active
     }
@@ -552,8 +553,18 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if b.look.layout != 0 { b.notify("Workspace · $label") }
         return
     }
-    if cmd == "tabOverview" || cmd == "reviewPicks" || cmd == "groupPicks" {
-        if Apple.sheet(b.window).is_none() && (if cmd == "tabOverview" { b.prepare_overview() } else { b.prepare_picks(r) }) {
+    if cmd == "productAction" { b.product_action(r.id,Apple.clock(8));return }
+    if cmd == "compareSelected" || cmd == "productReviews" {
+        if Apple.sheet(b.window).is_none() && b.begin_products(r,Apple.clock(8)) {
+            b.end_find(false)
+            b.files.visible = false
+            b.overlay(true)
+        } else { b.notify("Check that the selected pages are still loaded") }
+        return
+    }
+    if cmd == "tabOverview" || cmd == "reviewPicks" || cmd == "groupPicks" || cmd == "compareProducts" {
+        if Apple.sheet(b.window).is_none() && (if cmd == "tabOverview" { b.prepare_overview() }
+            else if cmd == "compareProducts" { b.prepare_products() } else { b.prepare_picks(r) }) {
             b.end_find(false)
             b.files.visible = false
             b.overlay(true)

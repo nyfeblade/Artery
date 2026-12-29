@@ -106,9 +106,10 @@ priv fn overview_card(mut v:ui.View<Intent>,s:Chrome,pos:u64) {
             }
         }
         v.on_click(overview_action(o,.Open { id }))
-        v.describe_click_label("Go to $label, $host, $trail, $pin$state")
+        v.describe_click_label(if o.shopping { if c.marked { "Deselect $label, $host" } else { "Select $label, $host" } }
+            else { "Go to $label, $host, $trail, $pin$state" })
         if focused { v.describe_live_polite() }
-        if c.selectable(o.space) {
+        if o.shopping || c.selectable(o.space) {
             let mark = if c.marked { "checkmark.circle.fill" } else { "circle" }
             v.system_symbol("select",mark,28.0,17.0,1,.Color(if c.marked { blood_red(1.0) } else { t.tone(0.48) }))
             v.on_click(overview_action(o,.Mark { id }))
@@ -168,13 +169,13 @@ priv fn overview_head(mut v:ui.View<Intent>,s:Chrome,layout:OverviewLayout) {
     v.row("head",ui.Box { h:.Fixed(36.0),align:.Center,gap:10.0,pad:ui.Insets.xy(5.0,0.0) }) { mut v =>
         v.system_symbol("glass","magnifyingglass",24.0,17.0,1,.Color(t.tone(0.73)))
         let ticket = o.ticket
-        v.text_field("query","Search tabs, sites, folders or workspaces",o.field,ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:ink }) { move change =>
+        v.text_field("query",if o.shopping { "Find shopping tabs…" } else { "Search tabs, sites, folders or workspaces" },o.field,ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:ink }) { move change =>
             .Overview { ticket,event:.Edit { change:move change } }
         }
         v.on_key(.Enter,ui.Mods {},overview_action(o,.Open {}))
         v.on_key(.Enter,ui.Mods { opt:true },overview_action(o,.Mark {}))
         v.on_key(.Enter,ui.Mods { shift:true },overview_action(o,.Matches))
-        v.on_key(.Enter,ui.Mods { cmd:true },overview_action(o,.Group))
+        v.on_key(.Enter,ui.Mods { cmd:true },overview_action(o,if o.shopping { OverviewEvent.Compare } else { .Group }))
         v.on_key(.Enter,ui.Mods { cmd:true,shift:true },overview_action(o,.Save))
         v.on_key(.Escape,ui.Mods {},overview_action(o,.Escape))
         v.on_key(.Up,ui.Mods {},overview_action(o,.Step { forward:false,amount:layout.columns }))
@@ -185,11 +186,19 @@ priv fn overview_head(mut v:ui.View<Intent>,s:Chrome,layout:OverviewLayout) {
         v.on_key(.PageDown,ui.Mods {},overview_action(o,.Step { forward:true,amount:page }))
         v.on_key(.Right,ui.Mods { opt:true },overview_action(o,.Filter { mode:(o.mode+1)%6 }))
         v.on_key(.Left,ui.Mods { opt:true },overview_action(o,.Filter { mode:(o.mode+5)%6 }))
-        v.text("count",if s.private_mode { "Private · $summary" } else { summary.clone() },detail)
+        v.text("count",if o.shopping { if s.private_mode { "Private" } else { "This workspace" } } else if s.private_mode { "Private · $summary" } else { summary.clone() },detail)
         v.describe_live_polite()
         v.system_symbol("close","xmark",28.0,14.0,1,.Color(t.tone(0.8)))
         v.on_click(overview_action(o,.Dismiss))
-        v.describe_click_label("Close Tab Overview")
+        v.describe_click_label(if o.shopping { "Close Compare Products" } else { "Close Tab Overview" })
+    }
+    if o.shopping {
+        v.row("help",ui.Box { h:.Fixed(30.0),gap:8.0,align:.Center,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+            v.text("title","Compare Products",detail)
+            v.spacer("space",.Fill,.Fixed(1.0))
+            v.text("which","Choose 2–6 loaded tabs in this workspace",detail)
+        }
+        return
     }
     v.row("filters",ui.Box { h:.Fixed(30.0),gap:5.0,align:.Center }) { mut v =>
         let labels = ["All","Here","Pinned","Live","Sleeping","Selected"]
@@ -215,6 +224,17 @@ priv fn overview_footer(mut v:ui.View<Intent>,s:Chrome) {
     let hint = v.style(ui.Style { color:.Some(t.tone(0.76)),font:ui.Font.sized(12.0,1) })
     v.row("foot",ui.Box { h:.Fixed(32.0),align:.Center,gap:8.0,pad:ui.Insets { left:5.0 } }) { mut v =>
         let n = o.marked
+        if o.shopping {
+            let caption = if n != o.visible_marks { "Clear the search to review all selected tabs" }
+                else if o.eligible < 2 && o.field.value.is_empty() { "Open at least two product pages first" }
+                else if n == 6 { "6 selected   ·   Deselect one to change tabs" }
+                else { "$n selected   ·   Return to toggle" }
+            v.text_box("caption",caption,.Fill,.Fixed(18.0),hint)
+            v.describe_live_polite()
+            if n != 0 { overview_button(mut v,t,"clear","Clear","Clear selections",false,overview_action(o,.Clear)) }
+            if o.can_compare() { overview_button(mut v,t,"compare","Compare  ⌘↵","Compare selected tabs",true,overview_action(o,.Compare)) }
+            return
+        }
         let closable = o.close_count()
         if o.close_ticket != 0 && closable > 0 {
             let label = if closable == 1 { "Close 1 background tab?" } else { "Close $closable background tabs?" }
@@ -229,6 +249,9 @@ priv fn overview_footer(mut v:ui.View<Intent>,s:Chrome) {
             v.describe_live_polite()
             overview_button(mut v,t,"clear","Clear","Clear all selections",false,overview_action(o,.Clear))
             v.spacer("room",.Fill,.Fixed(1.0))
+            if o.can_compare() && (o.mode != 5 || v.width() >= 800.0 || !s.can_use_sessions()) {
+                overview_button(mut v,t,"compare","Compare","Compare products in selected tabs",false,overview_action(o,.Compare))
+            }
             if closable > 0 {
                 overview_button(mut v,t,"reviewClose","Close…","Review closing selected background tabs",false,overview_action(o,.ReviewClose))
             }
@@ -266,7 +289,7 @@ fn draw_overview(mut v:ui.View<Intent>,s:Chrome) {
         v.key(.Escape,ui.Mods {},overview_action(o,.Escape))
         v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
             v.col("panel",ui.Box { w:.Fixed(layout.width),h:.Fixed(layout.height),pad:ui.Insets.all(20.0),gap:12.0,style:card }) { mut v =>
-                v.describe_pane_title("Tab Overview")
+                v.describe_pane_title(if o.shopping { "Compare Products" } else { "Tab Overview" })
                 overview_head(mut v,s,layout)
                 overview_grid(mut v,s,layout)
                 overview_footer(mut v,s)

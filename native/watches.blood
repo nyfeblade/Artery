@@ -83,14 +83,7 @@ fn WatchDesk.index(desk:WatchDesk,id:u64) -> Option<u64> {
 }
 
 fn WatchSource.current(src:WatchSource,b:NativeWindow) -> bool needs { Apple } {
-    if src.live.id == 0 || !b.running || b.little_only || b.person != src.person ||
-        b.temporary != src.temporary || b.recovery != 0 { return false }
-    let .Some(i) = b.index(src.live.id) else { return false }
-    let page = b.pages[i]
-    if page.live_document() != src.live || page.address != src.address || page.addon.is_some() ||
-        page.opener != 0 || !page.handoff_title.is_empty() || Apple.loading(page.view) { return false }
-    let .Some(url) = Apple.url(page.view) else { return false }
-    read_string(Apple.address(url),4096) == src.address
+    src.live.matches_source(b,src.address,src.person,src.temporary)
 }
 
 fn NativeWindow.watch_owner(b:NativeWindow) -> bool needs { Apple } {

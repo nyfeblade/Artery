@@ -18,3 +18,14 @@ fn Surface.live_document(page:Surface) -> LiveDocument needs { Apple } {
     if document == 0 { return LiveDocument {} }
     LiveDocument { id:page.id,view:page.view.raw,document,route:track_page_route(page.observer) }
 }
+
+fn LiveDocument.matches_source(live:LiveDocument,b:NativeWindow,address:str,person:u64,temporary:bool) -> bool needs { Apple } {
+    if live.id == 0 || !b.running || b.little_only || b.person != person ||
+        b.temporary != temporary || b.recovery != 0 { return false }
+    let .Some(i) = b.index(live.id) else { return false }
+    let page = b.pages[i]
+    if page.live_document() != live || page.address != address || page.addon.is_some() ||
+        page.opener != 0 || !page.handoff_title.is_empty() || Apple.loading(page.view) { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),4096) == address
+}

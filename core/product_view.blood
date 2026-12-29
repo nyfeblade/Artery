@@ -1,0 +1,158 @@
+namespace artery
+
+fn review_field_id() -> ui.Id {
+    ui.key("window").child("products").child("position").child("panel").child("target").child("input")
+}
+
+priv fn product_intent(p:ProductPanel,move event:ProductEvent) -> Intent {
+    .Products { ticket:p.ticket,event:move event }
+}
+
+priv fn review_form(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let p = s.palette.products
+    let a = p.listings[p.cursor]
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.74)) })
+    if !a.available() {
+        v.row("status",ui.Box { h:.Fixed(28.0),align:.Center }) { mut v =>
+            v.text_box("state",a.line(0),.Fill,.Fixed(20.0),hint)
+            if p.listings.len() > 1 {
+                overview_button(mut v,t,"back","Back","Back to comparison",false,product_intent(p,.Back))
+            }
+        }
+        v.describe_live_polite()
+        return
+    }
+    let ticket = p.ticket
+    let rating = a.facts.rating
+    let host = a.host
+    v.text_box("site",if rating.is_empty() { host.clone() } else { "$host    ·    Store rating  $rating" },.Fill,.Fixed(18.0),hint)
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.055)),radius:10.0 })
+    v.row("target",ui.Box { h:.Fixed(44.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),gap:8.0,style }) { mut v =>
+        v.system_symbol("glass","magnifyingglass",19.0,15.0,1,.Color(t.tone(0.7)))
+        let field = v.style(ui.Style { bg:.Some(t.tone(0.0)),font:ui.Font.sized(15.0,1),color:.Some(t.ink()),caret_ink:.Some(blood_red(1.0)) })
+        v.text_field("input","Product name and model",p.field,ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }) { move change =>
+            .Products { ticket,event:.Edit { change:move change } }
+        }
+        v.on_key(.Enter,ui.Mods {},product_intent(p,.Run { op:.Search }))
+        v.on_key(.Escape,ui.Mods {},product_intent(p,.Back))
+        v.on_key(.Tab,ui.Mods {},product_intent(p,.Step { next:true }))
+        v.on_key(.Tab,ui.Mods { shift:true },product_intent(p,.Step { next:false }))
+    }
+    let sources = ["Reddit","YouTube","TikTok","Instagram"]
+    v.row("sources",ui.Box { h:.Fixed(30.0),align:.Center,gap:6.0 }) { mut v =>
+        for i in 0..4 {
+            let label = sources[i]
+            overview_button(mut v,t,label,label,"Choose $label",i == p.source,product_intent(p,.Source { i }))
+        }
+    }
+    let provider = engine_name(p.engine)
+    let source = sources[p.source]
+    let destination = if p.source == 3 { "$provider with site:instagram.com" } else { source.clone() }
+    let valid = !p.review_url().is_empty()
+    let message = if !valid && !p.field.value.trim().is_empty() { "Use a short product name. Leave out links and email addresses." }
+        else { "Search sends the terms above to $destination." }
+    v.text_box("destination",message,.Fill,.Fixed(18.0),hint)
+    v.describe_live_polite()
+    v.row("actions",ui.Box { h:.Fixed(30.0),align:.Center,gap:4.0 }) { mut v =>
+        v.text_box("mode",if a.paired { "Opens in a new tab" } else { "Opens beside the product" },.Fill,.Fixed(18.0),hint)
+        if p.listings.len() > 1 {
+            overview_button(mut v,t,"back","Back","Back to comparison",false,product_intent(p,.Back))
+        }
+        if valid {
+            overview_button(mut v,t,"search","Search  ↵","Search $destination",true,product_intent(p,.Run { op:.Search }))
+        }
+    }
+}
+
+priv fn product_table(mut v:ui.View<Intent>,t:Look,p:ProductPanel) {
+    let n = p.listings.len()
+    let columns = std.num.min(n,if v.width() >= 1050.0 { 4u64 } else if v.width() >= 850.0 { 3u64 } else { 2u64 })
+    let first = std.num.min(p.cursor/columns*columns,n-columns)
+    let best = p.lowest()
+    let labels = ["Price","Variant","Availability","Delivery","Returns","Store rating"]
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.72)) })
+    let ink = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.ink()) })
+    let bold = v.style(ui.Style { font:ui.Font.sized(14.0,2),color:.Some(t.ink()) })
+    let rows:Vec<u64> = []
+    for i in 0..6 { if !p.differences || !p.same(i) { rows.push(i) } }
+    v.row("matrix",ui.Box { h:.Fill,gap:8.0 }) { mut v =>
+        v.col("labels",ui.Box { w:.Fixed(96.0),pad:ui.Insets.xy(0.0,10.0) }) { mut v =>
+            v.spacer("top",.Fixed(1.0),.Fixed(55.0))
+            for i in rows { v.text_box("label$i",labels[i],.Fill,.Fixed(31.0),hint) }
+        }
+        for j in first..first+columns {
+            let a = p.listings[j]
+            let active = j == p.cursor
+            let style = v.style(ui.Style { radius:11.0,bg:.Some(t.tone(if active { 0.07 } else { 0.022 })),
+                hover_bg:.Some(t.tone(if active { 0.08 } else { 0.045 })) })
+            let name = a.name()
+            let site = a.host
+            v.col_ix(a.id,ui.Box { w:.Fill,h:.Hug,pad:ui.Insets.xy(12.0,10.0),style }) { mut v =>
+                v.text_box("site",site,.Fill,.Fixed(20.0),hint)
+                v.text_box("product",name,.Fill,.Fixed(24.0),bold)
+                v.spacer("space",.Fixed(1.0),.Fixed(11.0))
+                for i in rows {
+                    let value = a.line(i)
+                    let text = if i == 0 && a.id == best { "$value   ·   Lowest listed" } else { value.clone() }
+                    v.text_box("cell$i",text,.Fill,.Fixed(31.0),if value == "Unknown" { hint } else if i == 0 { bold } else { ink })
+                }
+            }
+            v.on_click(product_intent(p,.Choose { index:j }))
+            v.describe_click_label("Select $name from $site")
+            if active { v.describe_live_polite() }
+        }
+    }
+    v.row("footer",ui.Box { h:.Fixed(30.0),align:.Center,gap:4.0 }) { mut v =>
+        overview_button(mut v,t,"back","Edit tabs","Edit selected tabs",false,product_intent(p,.Back))
+        panel_icon(mut v,t,"refresh","arrow.clockwise","Read product details again",product_intent(p,.Run { op:.Refresh }))
+        v.spacer("gap",.Fill,.Fixed(1.0))
+        let pos = p.cursor+1
+        panel_icon(mut v,t,"left","chevron.left","Previous product",product_intent(p,.Step { next:false }))
+        v.text("position","$pos of $n",hint)
+        panel_icon(mut v,t,"right","chevron.right","Next product",product_intent(p,.Step { next:true }))
+        if p.listings[p.cursor].available() {
+            overview_button(mut v,t,"open","Open listing","Switch to this tab",false,product_intent(p,.Run { op:.Visit }))
+            overview_button(mut v,t,"reviews","Product Reviews","Find product reviews",true,product_intent(p,.Reviews { index:p.cursor }))
+        }
+    }
+}
+
+fn draw_products(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let p = s.palette.products
+    if p.cursor >= p.listings.len() { return }
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),radius:19.0,shadow_blur:32.0,shadow_alpha:0.2,shadow_dy:12.0,
+        border:.Some(t.tone(0.13)),border_w:1.0 })
+    let title = v.style(ui.Style { font:ui.Font.sized(18.0,2),color:.Some(t.ink()) })
+    let heading = if p.reviews { "Product Reviews" } else { "Compare Products" }
+    let width = if p.reviews { 520.0f32 } else { std.num.min(v.width()-48.0,1020.0f32) }
+    let height = if p.reviews { if p.listings[p.cursor].available() { 264.0f32 } else { 108.0f32 } } else { 386.0f32 }
+    v.stack("products",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(product_intent(p,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},product_intent(p,.Back))
+        if !p.reviews {
+            v.key(.Left,ui.Mods {},product_intent(p,.Step { next:false }))
+            v.key(.Right,ui.Mods {},product_intent(p,.Step { next:true }))
+            v.key(.Enter,ui.Mods {},product_intent(p,.Run { op:.Visit }))
+            v.key(.Enter,ui.Mods { cmd:true },product_intent(p,.Reviews { index:p.cursor }))
+        }
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),pad:ui.Insets.all(20.0),gap:10.0,style:card }) { mut v =>
+                v.describe_pane_title(heading)
+                v.row("header",ui.Box { h:.Fixed(30.0),align:.Center,gap:8.0 }) { mut v =>
+                    v.text("title",heading,title)
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                    if !p.reviews {
+                        overview_button(mut v,t,"filterSame","Differences only","Hide matching details",p.differences,product_intent(p,.Differences))
+                    }
+                    panel_icon(mut v,t,"close","xmark","Close",product_intent(p,.Close))
+                }
+                if p.reviews { review_form(mut v,s) } else { product_table(mut v,t,p) }
+            }
+        }
+    }
+}

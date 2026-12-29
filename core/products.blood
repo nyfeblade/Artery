@@ -1,0 +1,211 @@
+namespace artery
+
+// The page supplies untrusted display text. Keep URLs, WebKit handles and
+// callbacks outside the palette. Never persist an offer or a review query.
+@derive(std.Json)
+pub struct ProductFacts {
+    name:str = ""
+    variant:str = ""
+    price:str = ""
+    currency:str = ""
+    availability:str = ""
+    delivery:str = ""
+    returns:str = ""
+    rating:str = ""
+}
+
+fn ProductFacts.valid(f:ProductFacts) -> bool {
+    valid_tab_name(f.name) && valid_tab_name(f.variant) && valid_tab_name(f.price) &&
+        valid_tab_name(f.availability) && valid_tab_name(f.delivery) && valid_tab_name(f.returns) &&
+        valid_tab_name(f.rating) && valid_tab_name(f.currency) &&
+        (f.currency.is_empty() || (f.currency.len() == 3 && for c in f.currency.chars() {
+            if c < 65 || c > 90 { break false }
+        } else { true }))
+}
+
+fn ProductFacts.amount(f:ProductFacts) -> Option<u64> {
+    if f.price.is_empty() || f.currency.len() != 3 || f.price.contains(",") { return .None }
+    let .Some(p) = watch_price(f.price) else { return .None }
+    if !p.unit.is_empty() { return .None }
+    .Some(p.cents)
+}
+
+fn ProductFacts.line(f:ProductFacts,i:u64) -> str {
+    if i == 0 {
+        if f.amount().is_none() { return "Unknown" }
+        let price = f.price
+        let code = f.currency
+        return "$code $price"
+    }
+    let v = match i {
+        1 => f.variant.clone()
+        2 => f.availability.clone()
+        3 => f.delivery.clone()
+        4 => f.returns.clone()
+        _ => f.rating.clone()
+    }
+    if v.is_empty() { "Unknown" } else { move v }
+}
+
+@derive(Copy,Eq)
+pub enum ListingState { Reading, Ready, Unavailable, Changed }
+
+pub struct Listing {
+    id:u64
+    host:str
+    title:str
+    paired:bool = false
+    facts:ProductFacts = ProductFacts {}
+    state:ListingState = .Reading
+}
+
+fn Listing.name(a:Listing) -> str {
+    if a.facts.name.is_empty() { a.title.clone() } else { a.facts.name.clone() }
+}
+
+fn Listing.available(a:Listing) -> bool { a.state is .Ready || a.state is .Unavailable }
+
+fn Listing.line(a:Listing,i:u64) -> str {
+    match a.state {
+        .Ready => a.facts.line(i)
+        .Reading => if i == 0 { "Reading…" } else { "" }
+        .Changed => if i == 0 { "Page changed" } else { "" }
+        .Unavailable => if i == 0 { "No product details" } else { "Unknown" }
+    }
+}
+
+@derive(Copy,Eq)
+pub enum ProductOp { Visit, Search, Refresh }
+
+pub struct ProductAction {
+    ticket:u64
+    id:u64
+    op:ProductOp
+    url:str = ""
+}
+
+pub struct ProductPanel {
+    ticket:u64 = 0
+    listings:Vec<Listing> = []
+    cursor:u64 = 0
+    reviews:bool = false
+    differences:bool = false
+    source:u64 = 0
+    engine:u64 = 0
+    field:ui.TextField = ui.TextField {}
+    pending:Option<ProductAction> = .None
+}
+
+pub enum ProductEvent {
+    Close
+    Back
+    Edit { change:ui.FieldChange }
+    Source { i:u64 }
+    Step { next:bool }
+    Choose { index:u64 }
+    Reviews { index:u64 }
+    Differences
+    Run { op:ProductOp }
+}
+
+fn ProductPanel.same(p:ProductPanel,i:u64) -> bool {
+    if p.listings.is_empty() || i == 0 { return false }
+    let first = p.listings[0].line(i)
+    for row in p.listings { if !(row.state is .Ready) || row.line(i) != first { return false } }
+    true
+}
+
+// Only mark a unique lowest listed price across comparable, complete
+// in-stock offers. Never infer a currency, convert money or promise a total.
+fn ProductPanel.lowest(p:ProductPanel) -> u64 {
+    if p.listings.len() < 2 { return 0 }
+    let best = 0u64
+    let id = 0u64
+    for i in 0..p.listings.len() {
+        let a = p.listings[i]
+        if !(a.state is .Ready) || a.facts.availability != "In stock" ||
+            a.facts.currency != p.listings[0].facts.currency { return 0 }
+        let .Some(n) = a.facts.amount() else { return 0 }
+        if i == 0 || n < best { best = n; id = a.id }
+        else if n == best { id = 0 }
+    }
+    id
+}
+
+fn review_query(text:str) -> bool {
+    !text.is_empty() && text.len() <= 128 && valid_tab_name(text) && !text.contains("://") &&
+        !text.contains("@") && !text.contains("?") && !text.contains("#") && !text.starts_with("!")
+}
+
+fn ProductPanel.review_url(p:ProductPanel) -> str {
+    if !p.reviews || p.cursor >= p.listings.len() || !p.listings[p.cursor].available() { return "" }
+    let query = p.field.value.trim()
+    if !review_query(query) { return "" }
+    let terms = escape_terms(query)
+    match p.source {
+        0 => "https://www.reddit.com/search/?q=$terms"
+        1 => "https://www.youtube.com/results?search_query=$terms"
+        2 => "https://www.tiktok.com/search?q=$terms"
+        3 => search_url(escape_terms("site:instagram.com $query"),p.engine)
+        _ => ""
+    }
+}
+
+fn ProductPanel.start_reviews(mut p:ProductPanel,index:u64) {
+    if index >= p.listings.len() || !p.listings[index].available() { return }
+    p.cursor = index
+    p.reviews = true
+    p.field = ui.TextField {}
+    // Use a product name only. A tab title can contain personal details.
+    let name = p.listings[index].facts.name
+    if name.len() <= 110 && review_query(name) { p.field.value = "$name review" }
+}
+
+fn Chrome.product_event(mut s:Chrome,ticket:u64,move event:ProductEvent,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.products
+    if !(s.palette.panel is .Products) || p.ticket != ticket || ticket == 0 || p.pending.is_some() { return }
+    let n = p.listings.len()
+    if event is .Close || n == 0 { palette_dismiss(mut s,mut cmds);return }
+    match move event {
+        .Close => return
+        .Back => {
+            if p.reviews && n > 1 {
+                s.palette.products.reviews = false
+                s.palette.products.field = ui.TextField {}
+                cmds.focus(ui.Id.none())
+            } else if s.palette.overview.ticket != 0 && s.overview_valid() {
+                s.palette.products = ProductPanel {}
+                s.back_to_overview(mut cmds)
+            } else { palette_dismiss(mut s,mut cmds) }
+        }
+        .Edit { change } => {
+            if p.reviews { let _ = s.palette.products.field.apply_change(change) }
+        }
+        .Source { i } => {
+            if p.reviews && i < 4 { s.palette.products.source = i;cmds.focus(review_field_id()) }
+        }
+        .Step { next } => {
+            if p.reviews { s.palette.products.source = (p.source+if next { 1u64 } else { 3u64 })%4 }
+            else { s.palette.products.cursor = (p.cursor+if next { 1u64 } else { n-1 })%n }
+        }
+        .Choose { index } => { if !p.reviews && index < n { s.palette.products.cursor = index } }
+        .Reviews { index } => {
+            if !p.reviews && index < n && p.listings[index].available() {
+                s.palette.products.start_reviews(index)
+                cmds.focus(review_field_id())
+            }
+        }
+        .Differences => s.palette.products.differences = !p.differences
+        .Run { op } => {
+            if p.cursor >= n { return }
+            let a = p.listings[p.cursor]
+            if !(op is .Refresh) && !a.available() { return }
+            let url = if op is .Search { p.review_url() } else { "" }
+            if (op is .Search && url.is_empty()) || (p.reviews && !(op is .Search)) { return }
+            let token = std.sync.next_unique_id()
+            let action = ProductAction { ticket:token,id:a.id,op,url:move url }
+            s.palette.products.pending = .Some(move action)
+            s.outbox.push(Request { name:"productAction",id:token })
+        }
+    }
+}
