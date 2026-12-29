@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.148.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.149.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -165,7 +165,7 @@ scripts/blood-host.sh --no-windows
 
 Run `scripts/blood-alpha.sh --no-windows` to package a local preview from the Git index. The script extracts the source ZIP, builds offline and verifies the signed app inside the binary ZIP. The last line gives the output folder under `.build/`. Unstaged edits and untracked files stay out of the package.
 
-We keep the [Apple Silicon download](docs/blood-host.md#download-size) small while preserving full browser functionality. Crossing 8 MB prompts a size review and packaging continues. It includes all eight full-resolution backgrounds for offline use. The developer archive contains the original PNGs and has a separate size.
+We keep the [Apple Silicon download](docs/blood-host.md#download-size) small while preserving full browser functionality. Crossing 5 MB prompts a size review and packaging continues. It includes all eight full-resolution backgrounds for offline use. The developer archive contains the original PNGs and has a separate size.
 
 The full app tests open windows and can take keyboard focus. On a test Mac, use `scripts/blood-host.sh --test` to run them or `scripts/blood-alpha.sh` to include them in packaging.
 
@@ -230,6 +230,8 @@ Click the sliders beside a loaded HTTPS address or choose **Browse → [Site Con
 Working on a draft? Shift-click a link, select a passage and press **⇧⌘B**. Use the books icon to collect it in [Research Notebooks](docs/blood-host.md#research-notebooks). Add your own notes, order the sources with **⌥↑** and **⌥↓**, then press **⌘Return** inside the notebook to copy a Markdown outline.
 
 Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Find Across Tabs](docs/blood-host.md#find-across-tabs). Search the live pages in this window and jump straight into Find on Page.
+
+Waiting for a ticket price to drop? Select the price and choose **⌘K → Watch Selection**. Pick a limit and interval. [Page Watches](docs/blood-host.md#page-watches) shows the previous and current prices while that page stays open.
 
 Listening to music while you watch a tutorial? Open [Volume Mixer](docs/blood-host.md#volume-mixer) in **⌘K** and turn down the music tab. Click its percentage to restore the player’s own level.
 

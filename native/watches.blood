@@ -1,0 +1,335 @@
+namespace artery
+
+// No watch metadata is part of a profile, site data or a saved session.
+// The original view, document and route must all still describe this tab.
+pub struct WatchSource {
+    live:LiveDocument = LiveDocument {}
+    person:u64 = 0
+    temporary:bool = false
+    address:str = ""
+    path:str = ""
+    web:bool = false
+}
+
+pub struct WatchItem {
+    source:WatchSource
+    row:WatchRow
+    due:u64
+    notice:bool = false
+}
+
+// Keep this move-only. A pending job owns one retain on its mailbox,
+// independent of the retain held until the WebKit callback returns.
+pub struct WatchJob {
+    box:Option<Cocoa> = .None
+    deadline:u64 = 0
+    id:u64 = 0
+}
+
+pub struct WatchDesk {
+    setup:WatchSource = WatchSource {}
+    epoch:u64 = 0
+    selection:WatchJob = WatchJob {}
+    items:Vec<WatchItem> = []
+    probe:WatchJob = WatchJob {}
+}
+
+fn WatchJob.clear(mut job:WatchJob) needs { Apple } {
+    if job.box is .Some(box) { Apple.release(box) }
+    job.box = .None
+    job.id = 0
+    job.deadline = 0
+}
+
+fn WatchJob.ready(job:WatchJob,now:u64) -> bool needs { Apple } {
+    let .Some(box) = job.box else { return false }
+    now >= job.deadline || associated_number(box,Apple.selector(c"arteryWatchReady")) == 1
+}
+
+fn WatchJob.take(mut job:WatchJob,now:u64) -> Option<WatchReading> needs { Apple } {
+    let .Some(box) = job.box else { return .None }
+    let result:Option<WatchReading> = if now < job.deadline { watch_reading(box) } else { .None }
+    job.clear()
+    move result
+}
+
+fn WatchDesk.cancel_setup(mut desk:WatchDesk) needs { Apple } {
+    desk.selection.clear()
+    desk.setup = WatchSource {}
+    desk.epoch = 0
+}
+
+fn WatchDesk.finish(mut desk:WatchDesk) needs { Apple } {
+    desk.cancel_setup()
+    desk.probe.clear()
+    desk.items.clear()
+}
+
+fn WatchDesk.deadline(desk:WatchDesk) -> u64 {
+    let next = desk.selection.deadline
+    if desk.probe.deadline != 0 {
+        if next == 0 { return desk.probe.deadline }
+        return std.num.min(next,desk.probe.deadline)
+    }
+    for item in desk.items {
+        if !item.row.paused && (next == 0 || item.due < next) { next = item.due }
+    }
+    next
+}
+
+fn WatchDesk.index(desk:WatchDesk,id:u64) -> Option<u64> {
+    for i in 0..desk.items.len() { if desk.items[i].row.id == id { return .Some(i) } }
+    .None
+}
+
+fn WatchSource.current(src:WatchSource,b:NativeWindow) -> bool needs { Apple } {
+    if src.live.id == 0 || !b.running || b.little_only || b.person != src.person ||
+        b.temporary != src.temporary || b.recovery != 0 { return false }
+    let .Some(i) = b.index(src.live.id) else { return false }
+    let page = b.pages[i]
+    if page.live_document() != src.live || page.address != src.address || page.addon.is_some() ||
+        page.opener != 0 || !page.handoff_title.is_empty() || Apple.loading(page.view) { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),4096) == src.address
+}
+
+fn NativeWindow.watch_owner(b:NativeWindow) -> bool needs { Apple } {
+    let source = b.watches.setup
+    b.covered && b.active == source.live.id && b.watches.epoch == associated_number(b.window,Apple.selector(c"arteryFileEpoch")) &&
+        source.current(b) && !b.presenting() && b.prompt.ticket == 0 && !b.files.closing
+}
+
+fn NativeWindow.begin_watches(mut b:NativeWindow,r:Request,now:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    if b.covered || !b.running || b.little_only || b.presenting() || b.prompt.ticket != 0 ||
+        b.files.closing || b.active == 0 || b.recovery != 0 || b.accounts.ticket != 0 { return false }
+    let setup = r.name == "watchSelection"
+    let panel = WatchPanel { ticket:std.sync.next_unique_id(),setup }
+    let source = WatchSource {}
+    if setup {
+        let .Some(i) = b.index(b.active) else { return false }
+        let page = b.pages[i]
+        if r.id != b.active || page.address != r.value || !phone_url(r.value) || Apple.hidden(page.view) { return false }
+        source = WatchSource { live:page.live_document(),address:page.address.clone(),person:b.person,temporary:b.temporary }
+        if !source.current(b) { return false }
+        panel.host = visit_host(page.address)
+        if b.watches.items.len() >= 8 { panel.error = "Stop a watch in Page Watches first. This window has eight." }
+    } else {
+        for item in b.watches.items {
+            if item.source.current(b) { panel.rows.push(item.row.clone()) }
+        }
+    }
+    let read = setup && panel.error.is_empty()
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = !d.state.palette.visible() && d.state.session.active == b.active && !d.state.sign_in &&
+        d.state.person == b.person && !d.state.little && d.state.private_mode == b.temporary
+    if ok {
+        d.state.close_palette()
+        d.state.palette = Palette { panel:.Watches,watches:move panel }
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    if !ok { return false }
+    b.watches.cancel_setup()
+    if setup {
+        b.watches.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+        if read {
+            let box = Apple.make(Apple.base())
+            b.watches.selection = WatchJob { box:.Some(box),deadline:now+2000000000 }
+            read_watch(Cocoa { raw:source.live.view },source.address,"",false,box)
+        }
+        b.watches.setup = move source
+    }
+    true
+}
+
+priv fn NativeWindow.finish_selection(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.watches.setup.live.id == 0 { return }
+    let editing = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.palette.panel is .Watches && d.state.palette.watches.setup && !d.state.sign_in &&
+            d.state.person == b.person && d.state.private_mode == b.temporary
+    }
+    if !editing || !b.watch_owner() {
+        b.watches.cancel_setup()
+        if editing {
+            std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette();d.scene.invalidate() }
+            if b.covered { b.overlay(false) }
+        }
+        return
+    }
+    if !b.watches.selection.ready(now) { return }
+    let result = b.watches.selection.take(now)
+    let a = b.watches.setup.address
+    let allowed = !b.temporary && (a.starts_with("https://") || a.starts_with("http://localhost:")) &&
+        !a.contains("?") && !a.contains("#") && !a.contains("@")
+    if result is .Some(sample) {
+        b.watches.setup.path = sample.path.clone()
+        b.watches.setup.web = allowed && sample.anchored
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if result is .Some(sample) {
+            d.state.palette.watches.value = sample.text.clone()
+            d.state.palette.watches.web_allowed = allowed && sample.anchored
+        } else {
+            d.state.palette.watches.error = "Select a short, visible price or label outside a form, then try again."
+        }
+        d.state.palette.watches.ticket = std.sync.next_unique_id()
+        d.scene.invalidate()
+    }
+}
+
+fn NativeWindow.sync_watches(mut b:NativeWindow) needs { Apple } {
+    if !b.covered { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if !(d.state.palette.panel is .Watches) || d.state.palette.watches.setup { return }
+        let old = d.state.palette.watches
+        let rows:Vec<WatchRow> = []
+        for item in b.watches.items { rows.push(item.row.clone()) }
+        let keep = if old.control < old.rows.len() { old.rows[old.control].id } else { 0u64 }
+        let fresh = WatchPanel { ticket:std.sync.next_unique_id(),rows:move rows }
+        fresh.control = fresh.find(keep) ?? 0
+        d.state.palette.watches = move fresh
+        d.scene.invalidate()
+    }
+}
+
+fn NativeWindow.start_watch(mut b:NativeWindow,now:u64) -> bool needs { Apple } {
+    if !b.watch_owner() || b.watches.setup.path.is_empty() || b.watches.items.len() >= 8 { return false }
+    let .Some(row) = (std.hot.with_box<Desktop,Option<WatchRow>>(b.slot) { d =>
+        let p = d.state.palette.watches
+        if !(d.state.palette.panel is .Watches) || !p.valid() || d.state.sign_in ||
+            d.state.person != b.person || d.state.private_mode != b.temporary ||
+            !p.spec.accepts(p.value,b.watches.setup.web) { return .None }
+        .Some(WatchRow { id:std.sync.next_unique_id(),host:p.host.clone(),spec:p.spec.clone(),value:p.value.clone() })
+    }) else { return false }
+    let due = if row.spec.web { now } else { now+row.spec.interval() }
+    let source = b.watches.setup
+    for item in b.watches.items {
+        if item.source.live == source.live && item.source.path == source.path && item.row.spec == row.spec { return false }
+    }
+    b.watches.items.push(WatchItem { source:source.clone(),row:move row,due })
+    b.watches.cancel_setup()
+    true
+}
+
+fn NativeWindow.watch_change(mut b:NativeWindow,op:WatchOp,id:u64,now:u64) -> bool needs { Apple } {
+    let .Some(i) = b.watches.index(id) else { return false }
+    if !b.watches.items[i].source.current(b) { return false }
+    let row = b.watches.items[i].row
+    if op is .Remove || op is .Pause {
+        if b.watches.probe.id == id { b.watches.probe.clear() }
+        if op is .Remove { let _ = b.watches.items.try_remove(i);return true }
+        let paused = !row.paused
+        b.watches.items[i].row.paused = paused
+        b.watches.items[i].row.checking = false
+        if !paused {
+            b.watches.items[i].row.failures = 0
+            b.watches.items[i].due = now
+        }
+    } else if op is .Check && !row.checking && !row.paused {
+        b.watches.items[i].due = now
+    } else if op is .Read {
+        b.watches.items[i].row.alert = false
+        b.watches.items[i].notice = false
+    } else { return false }
+    true
+}
+
+fn NativeWindow.watch_action(mut b:NativeWindow,token:u64,now:u64) needs { Apple } {
+    if token == 0 || !b.covered || b.presenting() || b.prompt.ticket != 0 { return }
+    let .Some(action) = (std.hot.with_box_mut<Desktop,Option<WatchRequest>>(b.slot) { mut d =>
+        if !(d.state.palette.panel is .Watches) || d.state.person != b.person ||
+            d.state.private_mode != b.temporary || d.state.sign_in { return .None }
+        let .Some(req) = d.state.palette.watches.pending else { return .None }
+        if req.ticket != token { return .None }
+        d.state.palette.watches.pending = .None
+        .Some(req)
+    }) else { return }
+    if action.op is .Start {
+        let ok = b.start_watch(now)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        b.overlay(false)
+        b.notify(if ok { "Watching · ⌘K → Page Watches" } else { "Already watching or page changed" })
+        return
+    }
+    if action.op is .Visit {
+        let .Some(i) = b.watches.index(action.id) else { return }
+        let src = b.watches.items[i].source
+        if !src.current(b) { return }
+        let id = src.live.id
+        let .Some(space) = (std.hot.with_box<Window,Option<u64>>(b.handle) { w =>
+            if w.session.index(id).is_some() { return .Some(0) }
+            for item in w.parked_spaces { if item.session.index(id).is_some() { return .Some(item.id) } }
+            .None
+        }) else { return }
+        let _ = b.watch_change(.Read,action.id,now)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        if space == 0 { tab_change(mut b,"select",id) }
+        else if b.select_workspace_tab(space,id,b.frame()) { b.present() }
+        b.overlay(false)
+        return
+    }
+    let _ = b.watch_change(action.op,action.id,now)
+    b.sync_watches()
+}
+
+
+// Serialize checks within the window. Idle windows sleep until the next
+// chosen interval, a completion callback, or the in-flight timeout.
+fn NativeWindow.poll_watches(mut b:NativeWindow,now:u64,front:bool) needs { Apple,objc.BlockRuntime } {
+    b.finish_selection(now)
+    let changed = false
+    let i = 0u64
+    while i < b.watches.items.len() {
+        let source = b.watches.items[i].source
+        let valid = if b.index(source.live.id) is .Some(pos) {
+            let page = b.pages[pos]
+            source.live == page.live_document() && source.person == b.person && source.temporary == b.temporary &&
+                page.address == source.address && page.addon.is_none() && page.handoff_title.is_empty() && b.recovery == 0
+        } else { false }
+        if valid { i += 1;continue }
+        if b.watches.items[i].row.id == b.watches.probe.id { b.watches.probe.clear() }
+        let _ = b.watches.items.try_remove(i)
+        changed = true
+    }
+    if b.watches.probe.ready(now) {
+        let id = b.watches.probe.id
+        let result = b.watches.probe.take(now)
+        if b.watches.index(id) is .Some(pos) {
+            let item = b.watches.items[pos]
+            let value = ""
+            if item.source.current(b) && result is .Some(sample) && sample.path == item.source.path {
+                // The first anonymous request must agree with the displayed
+                // selection. A guest price or absent variant is not a change.
+                if !item.row.spec.web || item.row.checked || item.row.value == sample.text {
+                    value = sample.text.clone()
+                }
+            }
+            let due = now+item.row.spec.interval()
+            if b.watches.items[pos].row.observe(value) { b.watches.items[pos].notice = true }
+            b.watches.items[pos].due = due
+            changed = true
+        }
+    }
+    for pos in 0..b.watches.items.len() {
+        if b.watches.items[pos].notice && front && !b.covered && !b.presenting() && b.prompt.ticket == 0 &&
+            b.until <= now && b.accounts.ticket == 0 {
+            b.notify("Page changed · ⌘K → Page Watches")
+            b.watches.items[pos].notice = false
+        }
+        let item = b.watches.items[pos]
+        if item.row.paused || item.due > now || b.watches.probe.id != 0 { continue }
+        if !item.source.current(b) {
+            b.watches.items[pos].due = now+item.row.spec.interval()
+            b.watches.items[pos].row.miss()
+            changed = true
+            continue
+        }
+        let box = Apple.make(Apple.base())
+        b.watches.probe = WatchJob { box:.Some(box),id:item.row.id,deadline:now+10000000000 }
+        read_watch(Cocoa { raw:item.source.live.view },item.source.address,item.source.path,item.row.spec.web,box)
+        b.watches.items[pos].row.checking = true
+        changed = true
+    }
+    if changed { b.sync_watches() }
+}

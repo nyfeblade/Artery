@@ -1,4 +1,4 @@
-# Artery Blood 0.148.0 for macOS
+# Artery Blood 0.149.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -51,6 +51,17 @@ Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or t
 | Close the panel | Escape |
 
 The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
+
+## Page Watches
+
+Select a short price or label on a loaded page. Open **⌘K → Watch Selection** and check the [value Artery found](results/blood-host/0.149/setup.png). Artery reads the whole element containing your selection. Use a visible label in the main page, outside forms and editors.
+
+- Choose **Changes** for any text change, **Matches text** for an exact match such as “In stock” or **At or below** for a price. Text matching ignores ASCII letter case. Prices use a decimal point and optional comma groups. Artery compares amounts in the same currency. An alert fires when a value first crosses into the condition.
+- Pick 1, 5, 15 or 60 minutes. **Live tab** reads updates already on the page. It leaves the page in place and makes no extra requests. [Private windows](results/blood-host/0.149/private.png) only offer this option.
+- On eligible public pages, **Website** requests fresh HTML at the same address without cookies or a referrer. The site can see these requests. Use this only for public URLs. Artery requires an element ID on the label or an ancestor, HTTPS outside local testing, and a URL without a query or fragment. It rejects redirects and responses over 2 MiB. The first reading must match the live page. Personalized content or prices rendered by scripts may be unavailable.
+- Choose **Start watch**. An in-app notice points to **⌘K → Page Watches** without showing the watched text. [Review changes](results/blood-host/0.149/alerts.png), check now, clear an alert or stop a watch. Use ↑ and ↓ to choose a row, Space to pause or resume and Return to visit its tab.
+
+Each window can hold eight watches in memory. Running watches keep their tabs awake. Three missed checks pause a watch. Reloading, leaving or closing the page ends it. A watch cannot follow a tab into a new document, even at the same address.
 
 ## Volume Mixer
 
@@ -972,6 +983,15 @@ These deadlines set when a save becomes due. A busy event loop, another profile 
 
 Blood 0.0.24 rejected the fetched `objc` package’s class-builder functions because they require `std.Unsafe`. The host uses the compiler’s Objective-C bindings, a local list of permitted symbols and two [unmodified files from Blood](../native/objc/README.md) to handle a local mouse monitor and WebKit’s asynchronous Find results. [input.blood](../native/input.blood) routes toolbar presses through the editor while leaving sites and native window controls alone. Native message signatures, ownership and callback lifetimes require review. The desktop alpha still uses its separate Swift host.
 
+### Late WebKit replies
+
+Closing a tab runs [Surface.retire](../native/pages.blood). It unregisters property observers, clears the navigation and UI delegates, stops loading, removes the view and releases the tab’s references. A completion can still run afterward.
+
+- [Find Across Tabs](../native/across_probe.blood) checks the window, batch ticket and unfilled result slot. Before using a match, [the host](../native/across.blood) looks up the tab ID again and compares its workspace and [live document](../native/live_document.blood). The document includes the WebKit view identity and separate document and route counters. A same-URL reload or an observed route change away and back invalidates the old match.
+- [Page Watches](../native/watches.blood) gives each [callback](../native/watch_probe.blood) a retained result box. Canceling the request drops the host’s reference. A late completion can finish writing to its own box and release it. The callback never has to dereference a tab. The host only consumes a pending result for a current watch and checks the original page before applying a reading.
+
+The [windowless fixture](../tests/detached_webkit.blood.in) starts a check, closes its background tab, waits for the reply and verifies that the watch stays gone and the other tab stays active.
+
 ## Build and verify
 
 Use the official Blood 0.0.26 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
@@ -1022,9 +1042,9 @@ python3 tests/blood_host.py "$exe" palette:100 commands.json
 
 ## Download size
 
-The [packager](https://github.com/nyfeblade/Artery/blob/main/scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 8,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
+The [packager](https://github.com/nyfeblade/Artery/blob/main/scripts/blood-alpha.sh) reports the signed app ZIP size, expanded file bytes and compressed contributions from the executable, resources and everything else. Above 5,000,000 bytes it prints a review reminder and finishes packaging. Keep the download as small as practical while retaining full browser functionality, image quality and offline availability. Measure the shipped file with `stat -f %z Artery-Blood-mac-arm64.zip` on macOS. The installed app expands on disk. The separate source archive includes the PNG originals and verification material.
 
-The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. The red folds in Flight use the highest quality setting to retain fine color detail. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
+The [artwork step](../scripts/pack-art.sh) uses macOS `sips` to encode all eight opaque wallpapers as high-quality HEIC. This is lossy compression at the original dimensions, including both 3840 × 2160 film images. Flight uses a quality setting of 90 for the red folds. The other six images use 80. Both transparent wordmarks ship at the 780 × 130 pixel size used by the browser’s image loader. The [resource packer](../scripts/pack-resources.py) recompresses the existing DEFLATE streams in the wordmarks, small previews and Dock icon. It keeps the smaller representation and checks that all decompressed bytes and surrounding PNG metadata match. The original assets stay in the source tree. The browser loads local files through ImageIO. Choosing a background requires no download.
 
 ## 0.108 verification
 
@@ -2932,3 +2952,11 @@ Artery Blood 0.148.0 (build 133) adds [Volume Mixer](#volume-mixer) to ⌘K and 
 - Both [Blood runners](results/blood-host/0.148/core.log) passed 457 tests each. All 17 helper tests passed. The C interface matched the fixture. Pointer and keyboard tests exercised clicks, drag previews, both limits, mute, restore and a tab replacement mid-drag.
 - [695 windowless checks](results/blood-host/0.148/detached.log) include repeated page loads. In regular and private windows, three silent players continued playing while the hidden tab changed level. A new video picked up the scale, reset respected a site edit, a MediaStream stayed unchanged and a route change canceled a stale request.
 - [Linkage](results/blood-host/0.148/linkage.txt) uses system WebKit. We measured element levels and playback state. Audible output, physical input, VoiceOver and third-party players remain unverified.
+
+## 0.149 verification
+
+Artery Blood 0.149.0 (build 134) adds [Page Watches](#page-watches) and lowers the [download size review threshold](#download-size) to 5 MB. The screenshots above use sample prices and labels.
+
+- Both [Blood runners](results/blood-host/0.149/core.log) passed 460 tests each. All 17 helper tests passed. The C interface matched the fixture. Tests cover price parsing, crossing a limit, text matches, failure handling, keyboard input and stale panel actions.
+- [701 windowless checks](results/blood-host/0.149/detached.log) include repeated page loads. Local WebKit fixtures exercised a public price check, private live updates, form exclusion, route changes and delayed replies after watch removal and actual tab closure. No cookies or referrer reached the public checks. Private watches made no additional requests.
+- [Linkage](results/blood-host/0.149/linkage.txt) uses system WebKit. ImageIO decoded all eight wallpapers at original dimensions, both wordmarks and the thumbnails. The fixtures used a controlled clock for intervals. Live shopping sites, physical input and VoiceOver remain unverified.

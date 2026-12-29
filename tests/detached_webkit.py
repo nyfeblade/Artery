@@ -149,7 +149,7 @@ ACROSS = {
         <p>paper<input>moon</p><script>window.value = 'paper moon'</script>""",
     "phrase-account": b"""<title>ready-phrase-account</title><p>paper moon</p><input type=password>""",
 }
-TRIP = SHADOW + tuple(ACROSS) + PLAYERS + ("present-1", "present-2", "present-3", "present-away", "canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+TRIP = SHADOW + tuple(ACROSS) + PLAYERS + ("watch-public", "watch-private", "watch-close", "present-1", "present-2", "present-3", "present-away", "canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("pin-glance", "pin-password", "pin-edit", "controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -566,7 +566,17 @@ header{background:#d20b35}footer{background:#137635}main{height:2040px}</style>
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
         elif stage in TRIP and host == origin and not name:
-            if stage in ACROSS:
+            if stage in ("watch-public", "watch-private", "watch-close"):
+                with self.server.lock:
+                    request = self.server.hits[stage, "site", ""]
+                if request > 1 and (self.headers.get("Cookie") or self.headers.get("Referer")):
+                    return self.send_error(403)
+                price = "100.00" if request < 3 else "64.50"
+                extra = ('<script>document.cookie="test_watch=1; path=/watch-public"</script>' if request == 1 else
+                         '<img src="/watch-public/unexpected"><script>fetch("/watch-public/script")</script>')
+                data = (f"<!doctype html><meta charset=utf-8><title>ready-{stage}</title>"
+                        f'<span id="fare">USD {price}</span><form><span id="form">Input</span></form>{extra}').encode()
+            elif stage in ACROSS:
                 data = ACROSS[stage]
             elif stage in ("draft", "pin-draft", "rewind-draft", "shelf-home", "space-home", "route-main", "org-main"):
                 data = EDITOR
@@ -777,6 +787,7 @@ def main():
     expected.update((stage, "site", "") for stage in ACROSS)
     expected["phrase-form", "site", ""] += 10
     expected.update((stage, "site", "") for stage in PLAYERS)
+    expected["watch-public", "site", ""] += 2
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4
     expected[("storage-asset", "site", "data")] = 2

@@ -1,0 +1,148 @@
+namespace artery
+
+@derive(std.Json)
+pub struct WatchReading {
+    path:str
+    text:str
+    anchored:bool
+}
+
+// A path is data in an isolated content world. Never turn a DOM attribute
+// into executable source. A website check requires a stable anchor and
+// returns only the selected element of an inert, size-bounded response.
+fn read_watch(view:Cocoa,address:str,path:str,web:bool,box:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let body = apple_string(r#"
+        if (location.href !== expected || window !== top || document.contentType !== 'text/html' ||
+            !document.body || document.designMode === 'on') return null;
+        const sensitive = 'input[type=password i],input[autocomplete~=username i],input[autocomplete~=one-time-code i],input[autocomplete~=current-password i],input[autocomplete~=new-password i],input[autocomplete*="cc-" i]';
+        const ignore = 'form,input,textarea,select,option,output,iframe,object,embed,canvas,svg,script,style,noscript,template,[contenteditable],[role=textbox i],[role=searchbox i],[aria-hidden=true i],[hidden],[inert]';
+        if (document.querySelector(sensitive)) return null;
+        const clean = s => s.normalize('NFC').replace(/\s+/gu,' ').trim();
+        const sample = (node, live) => {
+            if (!node || node.closest(ignore) || node.querySelector(ignore) || node.childElementCount > 8) return '';
+            if (live) {
+                if (!node.isConnected || !node.getClientRects().length || node.isContentEditable) return '';
+                for (let e = node; e; e = e.parentElement) {
+                    const s = getComputedStyle(e);
+                    if (s.visibility !== 'visible' || s.display === 'none' || s.opacity === '0' ||
+                        s.contentVisibility === 'hidden' || s.webkitTextSecurity && s.webkitTextSecurity !== 'none') return '';
+                }
+            }
+            if (node.textContent.length > 512) return '';
+            const text = clean(node.textContent);
+            if (live && clean(node.innerText ?? '') !== text) return '';
+            return text.length <= 192 ? text : '';
+        };
+        let route = locator;
+        if (!route) {
+            if (remote) return null;
+            const pick = getSelection();
+            if (!pick || pick.isCollapsed || pick.rangeCount !== 1 || document.activeElement?.closest(ignore)) return null;
+            const range = pick.getRangeAt(0);
+            const common = range.commonAncestorContainer;
+            if (common.getRootNode() !== document) return null;
+            let el = common.nodeType === Node.TEXT_NODE ? common.parentElement : common;
+            if (!el || el === document.body || el === document.documentElement || !document.body.contains(el)) return null;
+            const text = sample(el,true);
+            const selected = clean(pick.toString());
+            if (!selected || !text.includes(selected)) return null;
+            const steps = [];
+            let anchor = '';
+            while (el && el !== document.body) {
+                if (steps.length >= 24) return null;
+                if (el.id && el.id.length <= 128 && document.querySelectorAll('#'+CSS.escape(el.id)).length === 1) {
+                    anchor = el.id;
+                    break;
+                }
+                const parent = el.parentElement;
+                if (!parent || parent.children.length > 1024) return null;
+                steps.unshift([Array.prototype.indexOf.call(parent.children,el),el.localName]);
+                el = parent;
+            }
+            if (!el) return null;
+            route = JSON.stringify([anchor,el.localName,steps]);
+        }
+        const [id,tag,steps] = JSON.parse(route);
+        const lookup = root => {
+            let node = root.body;
+            if (id) {
+                const hits = root.querySelectorAll('#'+CSS.escape(id));
+                if (hits.length !== 1) return null;
+                node = hits[0];
+            }
+            if (node?.localName !== tag) return null;
+            for (const [index,name] of steps) {
+                node = node.children[index];
+                if (node?.localName !== name) return null;
+            }
+            return node;
+        };
+        let text = sample(lookup(document),true);
+        if (!text) return null;
+        if (remote) {
+            const url = new URL(expected);
+            if (!id || url.username || url.password || url.search || url.hash ||
+                url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === 'localhost')) return null;
+            const response = await fetch(url.href,{ mode:'same-origin',redirect:'error',credentials:'omit',
+                cache:'no-store',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000) });
+            if (response.status !== 200 || response.url !== expected || !response.body ||
+                !/^text\/html(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) return null;
+            const reader = response.body.getReader(), decoder = new TextDecoder('utf-8',{fatal:true});
+            let html = '', bytes = 0;
+            for (;;) {
+                const {done,value} = await reader.read();
+                if (done) break;
+                bytes += value.byteLength;
+                if (bytes > 2097152) { await reader.cancel(); return null; }
+                html += decoder.decode(value,{stream:true});
+            }
+            // A detached template never connects scripts, images or frames to a page.
+            const template = document.createElement('template');
+            template.innerHTML = html + decoder.decode();
+            const root = template.content;
+            if (root.querySelector(sensitive) || location.href !== expected) return null;
+            text = sample(lookup(root),false);
+        }
+        return text ? JSON.stringify({path:route,text,anchored:!!id}) : null;
+    "#)
+    let world = apple_string("dev.artery.watch")
+    let expected = apple_string("expected")
+    let locator = apple_string("locator")
+    let remote = apple_string("remote")
+    let url = apple_string(address)
+    let route = apple_string(path)
+    let args = Apple.make(Apple.argument_class())
+    defer Apple.release(world)
+    defer Apple.release(expected)
+    defer Apple.release(locator)
+    defer Apple.release(remote)
+    defer Apple.release(url)
+    defer Apple.release(route)
+    defer Apple.release(args)
+    defer Apple.release(body)
+    Apple.argument(args,url,expected)
+    Apple.argument(args,route,locator)
+    Apple.argument(args,Apple.number(Apple.number_class(),if web { 1 } else { 0 }),remote)
+    let mailbox = Apple.retain(box)
+    let done = Apple.object_error_handler({ raw,error =>
+        if error == 0 && raw != 0 {
+            let value = Cocoa { raw }
+            if Apple.kind(value,Apple.string_class()) && Apple.length(value,4) <= 4096 {
+                Apple.attach(mailbox,Apple.selector(c"arteryWatchReading"),value,1)
+            }
+        }
+        set_associated_number(mailbox,Apple.selector(c"arteryWatchReady"),1)
+        Apple.release(mailbox)
+        wake_app()
+    })
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),world),done)
+    objc.block_release(move done)
+}
+
+fn watch_reading(box:Cocoa) -> Option<WatchReading> needs { Apple } {
+    let .Some(raw) = Apple.attached(box,Apple.selector(c"arteryWatchReading")) else { return .None }
+    let text = read_string(raw,4096)
+    let data = std.json.decode_bytes<WatchReading>(std.bytes.of_str(text)) catch { std.json.Bad { .. } => { return .None } }
+    if !watch_text(data.text) || data.path.is_empty() || data.path.len() > 2048 { return .None }
+    .Some(move data)
+}

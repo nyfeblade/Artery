@@ -1,0 +1,228 @@
+namespace artery
+
+// The window owns each watch. Search only exposes commands, never the
+// selection, condition, element path or a previous value.
+@derive(Copy,Eq)
+pub enum WatchRule { Change, Equals, Price }
+
+@derive(Eq)
+pub struct WatchSpec {
+    rule:WatchRule = .Change
+    target:str = ""
+    minutes:u64 = 5
+    web:bool = false
+}
+
+pub struct WatchPrice {
+    cents:u64
+    unit:str
+}
+
+// Only compare unambiguous decimal prices. Avoid floats and refuse ranges,
+// multiple amounts, malformed thousands groups and changes of currency.
+fn watch_price(text:str) -> Option<WatchPrice> {
+    let s = text.trim()
+    if s.is_empty() || s.len() > 32 { return .None }
+    let unit = ""
+    for mark in ["$","€","£","¥","₹","USD","CAD","EUR","GBP","AUD"] {
+        if s.starts_with(mark) { unit = mark.clone();s = s[mark.len()..s.len()].trim();break }
+    }
+    let whole = 0u64
+    let part = 0u64
+    let digits = 0u64
+    let group = 0u64
+    let decimals = 0u64
+    let grouped = false
+    let dot = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !dot && (c == 44 || c == 46) {
+            if group == 0 || (grouped && group != 3) { return .None }
+            if c == 46 { dot = true }
+            else {
+                if group > 3 { return .None }
+                grouped = true
+                group = 0
+            }
+            continue
+        }
+        if c < 48 || c > 57 { return .None }
+        let d = c.to_u64()-48
+        if dot {
+            decimals += 1
+            if decimals > 2 { return .None }
+            part = part*10+d
+        } else {
+            digits += 1
+            group += 1
+            if digits > 12 { return .None }
+            whole = whole*10+d
+        }
+    }
+    if digits == 0 || (grouped && group != 3) || (dot && decimals == 0) { return .None }
+    if decimals == 1 { part *= 10 }
+    .Some(WatchPrice { cents:whole*100+part,unit })
+}
+
+fn watch_text(value:str) -> bool { !value.is_empty() && valid_tab_name(value) }
+
+fn WatchSpec.accepts(spec:WatchSpec,first:str,web_allowed:bool) -> bool {
+    if spec.web && !web_allowed { return false }
+    let n = spec.minutes
+    if (n != 1 && n != 5 && n != 15 && n != 60) || !watch_text(first) { return false }
+    if spec.rule is .Change { return spec.target.is_empty() }
+    if !watch_text(spec.target) { return false }
+    if spec.rule is .Equals { return true }
+    let .Some(price) = watch_price(first) else { return false }
+    let .Some(limit) = watch_price(spec.target) else { return false }
+    limit.unit.is_empty() || limit.unit == price.unit
+}
+
+fn WatchSpec.interval(spec:WatchSpec) -> u64 { spec.minutes*60000000000 }
+
+fn WatchSpec.summary(spec:WatchSpec) -> str {
+    let goal = spec.target.clone()
+    let rule = match spec.rule { .Change => "Any change", .Equals => "Equals $goal", .Price => "At or below $goal" }
+    let n = spec.minutes
+    let source = if spec.web { "Website" } else { "Live tab" }
+    "$source · $n min · $rule"
+}
+
+@derive(Eq)
+pub struct WatchRow {
+    id:u64
+    host:str
+    spec:WatchSpec
+    value:str
+    prior:str = ""
+    paused:bool = false
+    failures:u64 = 0
+    checking:bool = false
+    alert:bool = false
+    checked:bool = false
+}
+
+fn WatchRow.miss(mut row:WatchRow) {
+    row.checking = false
+    row.failures += 1
+    if row.failures >= 3 { row.paused = true }
+}
+
+// Trigger once on entering a condition. Keep the last confirmed reading
+// across failures so an unavailable price never compares as zero.
+fn WatchRow.observe(mut row:WatchRow,value:str) -> bool {
+    row.checking = false
+    if !watch_text(value) { row.miss();return false }
+    let hit = value != row.value
+    if row.spec.rule is .Price {
+        let .Some(next) = watch_price(value) else { row.miss();return false }
+        let .Some(old) = watch_price(row.value) else { row.miss();return false }
+        let .Some(limit) = watch_price(row.spec.target) else { row.miss();return false }
+        if old.unit != next.unit { row.miss();return false }
+        hit = old.cents > limit.cents && next.cents <= limit.cents
+    } else if row.spec.rule is .Equals {
+        let target = std.text.ascii_lower_str(row.spec.target)
+        hit = std.text.ascii_lower_str(value) == target && std.text.ascii_lower_str(row.value) != target
+    }
+    row.failures = 0
+    row.checked = true
+    if value != row.value {
+        row.prior = row.value.clone()
+        row.value = value.clone()
+    }
+    if hit { row.alert = true }
+    hit
+}
+
+@derive(Copy,Eq)
+pub enum WatchOp { Start, Check, Pause, Remove, Visit, Read }
+
+@derive(Copy)
+pub struct WatchRequest {
+    ticket:u64
+    id:u64
+    op:WatchOp
+}
+
+pub struct WatchPanel {
+    ticket:u64 = 0
+    setup:bool = false
+    web_allowed:bool = false
+    host:str = ""
+    value:str = ""
+    error:str = ""
+    spec:WatchSpec = WatchSpec {}
+    field:ui.TextField = ui.TextField {}
+    rows:Vec<WatchRow> = []
+    control:u64 = 0
+    pending:Option<WatchRequest> = .None
+}
+
+pub enum WatchEvent {
+    Close
+    Rule { rule:WatchRule }
+    Edit { change:ui.FieldChange }
+    Time { minutes:u64 }
+    Source { web:bool }
+    Step { next:bool }
+    Run { op:WatchOp,id:u64 = 0 }
+}
+
+fn WatchPanel.valid(p:WatchPanel) -> bool {
+    p.setup && p.error.is_empty() && p.spec.accepts(p.value,p.web_allowed)
+}
+
+fn WatchPanel.find(p:WatchPanel,id:u64) -> Option<u64> {
+    for i in 0..p.rows.len() { if p.rows[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn Chrome.watch_input(mut s:Chrome,ticket:u64,move event:WatchEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Watches) { return }
+    let p = s.palette.watches
+    if ticket == 0 || ticket != p.ticket { return }
+    if event is .Close { palette_dismiss(mut s,mut cmds);return }
+    if p.pending.is_some() || s.sign_in || s.little || s.recovery != 0 { return }
+    match move event {
+        .Close => return
+        .Rule { rule } => {
+            if !p.setup || (rule is .Price && watch_price(p.value).is_none()) { return }
+            s.palette.watches.spec.rule = rule
+            s.palette.watches.field = ui.TextField {}
+            s.palette.watches.spec.target = ""
+            if rule is .Change { cmds.focus(ui.Id.none()) }
+            else { cmds.focus(watch_field_id()) }
+        }
+        .Edit { change } => {
+            if !p.setup || p.spec.rule is .Change { return }
+            if s.palette.watches.field.apply_change(change) is .Changed {
+                s.palette.watches.spec.target = s.palette.watches.field.value.trim()
+            }
+        }
+        .Time { minutes } => {
+            if p.setup { s.palette.watches.spec.minutes = minutes }
+        }
+        .Source { web } => {
+            if p.setup && (!web || p.web_allowed) { s.palette.watches.spec.web = web }
+        }
+        .Step { next } => {
+            let n = p.rows.len()
+            if n != 0 { s.palette.watches.control = (p.control+if next { 1u64 } else { n-1 })%n }
+        }
+        .Run { op,id } => {
+            let target = id
+            if op is .Start {
+                if !p.valid() || id != 0 { return }
+            } else {
+                if p.setup || p.control >= p.rows.len() { return }
+                if id == 0 { target = p.rows[p.control].id }
+                let .Some(i) = p.find(target) else { return }
+                if op is .Check && (p.rows[i].checking || p.rows[i].paused) { return }
+                s.palette.watches.control = i
+            }
+            let token = std.sync.next_unique_id()
+            s.palette.watches.pending = .Some(WatchRequest { ticket:token,id:target,op })
+            s.outbox.push(Request { name:"watchAction",id:token })
+        }
+    }
+}

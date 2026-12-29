@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.148.0 · Build 133 · Apple Silicon · macOS 15+**
+**0.149.0 · Build 134 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -83,6 +83,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Queue Folder** — ⇧⌘Return on a bookmark folder queues up to 100 pages including subfolders. Pages load on selection.
 - **Undo removals** — Restore up to 25 consecutive bookmark removals while the window stays open. Additional library edits can reset this sequence.
 - **Import and export** — Review an HTML bookmark file before importing. Check folders, duplicates and unsupported links. Export to HTML. Undo the last import even after restarting.
+- **Page Watches** — Select a price or label and choose Watch Selection in ⌘K. Set a trigger and interval. Reloading, leaving or closing the page ends the watch.
 - **History** — ⌘Y opens up to 512 recent addresses. Search, pause recording, remove visits for a site or clear history. Visits omit queries and fragments. Saved tabs and bookmarks can contain full URLs.
 
 ## Performance and recovery
@@ -166,4 +167,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.148/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.149/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

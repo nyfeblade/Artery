@@ -2820,6 +2820,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_library_search(app,loop_ref,local)
             check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
+            check_watches(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
             check_reading(app,loop_ref,local,profiles)
             check_download_library(app,loop_ref,local,profiles)
@@ -4450,4 +4451,108 @@ priv fn check_full_page(mut b:NativeWindow,data:Cocoa,root:str)
     b.dismiss_stale_markup()
     assert b.mark.image.is_none() && b.mark.ticket == 0
     std.sys.Stdio.eprintln("PASS edited PNG round-tripped via a private clipboard and rejected stale routes, revisions, profiles and workspaces")
+}
+
+priv fn await_watch(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,now:u64)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let end = Apple.clock(8)+5000000000
+    b.poll_watches(now,false)
+    while b.watches.selection.box.is_some() || b.watches.probe.box.is_some() {
+        assert Apple.clock(8) < end
+        tick(loop_ref,app)
+        b.poll_watches(now+1,false)
+    }
+}
+
+priv fn check_watches(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    for stage in ["watch-public","watch-private","watch-close"] {
+        let temporary = stage != "watch-public"
+        let url = "$base/$stage"
+        let w = restore([])
+        assert w.session.update(1,url,"Fares")
+        let b = detached_model(std.hot.box_new(move w),temporary)
+        let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id:1,view,observer }
+        page.watch(true)
+        b.pages.push(move page)
+        read_fixture(app,loop_ref,view,base,stage)
+        b.pages[0].read_events()
+        let _ = b.pages[0].refresh(b.handle)
+        project_session_test(b)
+        b.record_selection()
+        let now = Apple.clock(8)
+        let request = Request { name:"watchSelection",id:1,value:url.clone() }
+        for id in ["form","fare"] {
+            assert probe_reader_dom(app,loop_ref,view,observer,"getSelection().selectAllChildren(document.getElementById('$id'));return 1") == 1
+            assert b.begin_watches(request,now)
+            b.covered = true
+            await_watch(mut b,app,loop_ref,now)
+            if id == "form" {
+                assert b.watches.setup.path.is_empty() && !b.start_watch(now)
+                b.watches.cancel_setup()
+                std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+                b.covered = false
+            }
+        }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            assert d.state.palette.watches.value == "USD 100.00" && d.state.palette.watches.web_allowed != temporary
+            d.state.palette.watches.spec = WatchSpec { rule:.Price,target:"75.00",minutes:1,web:!temporary }
+        }
+        assert b.start_watch(now)
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        b.covered = false
+        let id = b.watches.items[0].row.id
+        assert b.guarded_tabs().contains(1)
+        await_watch(mut b,app,loop_ref,now)
+        assert b.watches.items[0].row.checked == !temporary && !b.watches.items[0].row.alert
+        let due = b.watches.deadline()
+        assert due >= now+60000000000
+        if temporary {
+            assert probe_reader_dom(app,loop_ref,view,observer,"document.getElementById('fare').textContent='USD 64.50';return 1") == 1
+        }
+        Apple.hide(view,true)
+        b.poll_watches(due-1,false)
+        assert b.watches.probe.id == 0 && b.watches.items[0].row.value == "USD 100.00"
+        await_watch(mut b,app,loop_ref,due)
+        assert b.watches.items[0].row.alert && b.watches.items[0].notice && b.watches.items[0].row.value == "USD 64.50"
+        assert b.watches.items[0].row.prior == "USD 100.00"
+        b.poll_watches(due+2,true)
+        assert b.notice.contains("Page Watches") && !b.notice.contains("64.50") && !b.watches.items[0].notice
+        assert b.watch_change(.Read,id,due) && !b.watches.items[0].row.alert
+        assert b.watch_change(.Pause,id,due) && b.watches.deadline() == 0 && !b.guarded_tabs().contains(1)
+        assert !b.watch_change(.Check,id,due)
+        if temporary {
+            assert b.watch_change(.Pause,id,due)
+            b.poll_watches(due+3,false)
+            assert b.watches.probe.id == id
+            let .Some(mail) = b.watches.probe.box else { assert false;return }
+            let hold = Apple.retain(mail)
+            assert associated_number(hold,Apple.selector(c"arteryWatchReady")) == 0
+            if stage == "watch-close" {
+                // Retire the background view before WebKit can deliver its result.
+                b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.open(false) }
+                tab_change(mut b,"close",1)
+                assert b.index(1).is_none() && b.active == 2
+                b.poll_watches(due+4,false)
+                assert b.watches.items.is_empty() && b.watches.probe.box.is_none()
+            } else { assert b.watch_change(.Remove,id,due+4) }
+            let deadline = Apple.clock(8)+3000000000
+            while associated_number(hold,Apple.selector(c"arteryWatchReady")) == 0 && Apple.clock(8) < deadline {
+                tick(loop_ref,app)
+            }
+            assert associated_number(hold,Apple.selector(c"arteryWatchReady")) == 1
+            Apple.release(hold)
+        } else { test_route_cycle(app,loop_ref,b.pages[0]) }
+        b.poll_watches(due+5,false)
+        if stage == "watch-close" { assert b.active == 2 && b.index(1).is_none() }
+        assert b.watches.items.is_empty() && b.watches.probe.id == 0 && b.watches.deadline() == 0
+        b.watches.finish()
+        close_model(move b)
+    }
+    std.sys.Stdio.eprintln("PASS Page Watches checked a public price without cookies or referrer, left the tab alone and canceled on a route change")
+    std.sys.Stdio.eprintln("PASS late WebKit watch reply after tab closure left the active tab and empty watch list intact")
+    std.sys.Stdio.eprintln("PASS private live watch skipped a form and network, protected the tab from sleep, alerted once and ignored a late result after removal")
 }

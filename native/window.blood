@@ -110,6 +110,7 @@ pub struct NativeWindow {
     notebook:NotebookCapture = NotebookCapture {}
     across:AcrossRun = AcrossRun {}
     playback:PlaybackMonitor = PlaybackMonitor {}
+    watches:WatchDesk = WatchDesk {}
     site_serial:u64 = 0
     prompt:CapturePrompt = CapturePrompt {}
     devices_dirty:bool = false
@@ -203,6 +204,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     b.finish_sites()
     b.dismiss_across()
     b.dismiss_playback()
+    b.watches.finish()
     reply_capture(b.window,false)
     b.stop_files()
     if (move b.little) is .Some(preview) { preview.discard() }
@@ -366,6 +368,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     wait = wait_until(wait,now,b.quote.deadline())
     wait = wait_until(wait,now,b.across.due)
     wait = wait_until(wait,now,b.playback.due)
+    wait = wait_until(wait,now,b.watches.deadline())
     wait = wait_until(wait,now,b.sleep.deadline)
     wait = wait_until(wait,now,b.reader.deadline())
     if !b.temporary {

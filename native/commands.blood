@@ -478,6 +478,7 @@ priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { App
     b.dismiss_sites()
     b.dismiss_across()
     b.dismiss_playback()
+    b.watches.cancel_setup()
     let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
         d.state.editing && d.state.session.active == b.active
     }
@@ -626,6 +627,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     if cmd == "stopDevices" {
         let review = std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.panel is .Devices }
         if review && r.id != 0 { b.stop_devices(r.id) }
+        return
+    }
+    if cmd == "watchAction" { b.watch_action(r.id,Apple.clock(8));return }
+    if cmd == "watchSelection" || cmd == "pageWatches" {
+        if Apple.sheet(b.window).is_none() && b.begin_watches(r,Apple.clock(8)) { b.overlay(true) }
+        else if !b.covered { b.notify("Choose a loaded page first") }
         return
     }
     if cmd == "mediaCenter" || cmd == "volumeMixer" {

@@ -1,0 +1,74 @@
+namespace artery
+
+test "Page Watches compare exact prices and reject ambiguity or unit changes" {
+    for price in ["from 100","9-12","£100 USD","4,10","00,00.10","10.999","9999999999999","15.","1.2.3","free",""] {
+        assert watch_price(price).is_none()
+    }
+    let .Some(quote) = watch_price("£1,200.09") else { assert false;return }
+    assert quote.unit == "£" && quote.cents == 120009
+    let rule = WatchSpec { rule:.Price,target:"75.50",web:true }
+    assert rule.accepts("USD 92",true) && !rule.accepts("USD 92",false)
+    let row = WatchRow { id:3,host:"example.test",spec:rule.clone(),value:"USD 100" }
+    assert !row.observe("USD 75.51") && !row.observe("EUR 1") && row.value == "USD 75.51"
+    assert row.observe("USD 75.50") && row.prior == "USD 75.51" && row.alert
+    row.alert = false
+    assert !row.observe("USD 74") && !row.alert
+    assert !row.observe("USD 80") && row.observe("USD 60.9")
+    for _ in 0..3 { assert !row.observe("") }
+    assert row.paused && row.value == "USD 60.9"
+}
+
+test "Page Watches match exact stock text once per transition and never include samples in commands" {
+    let rule = WatchSpec { rule:.Equals,target:"In stock" }
+    let row = WatchRow { id:4,host:"store.test",spec:move rule,value:"Sold out" }
+    assert !row.observe("Not in stock") && row.observe("IN STOCK") && !row.observe("In stock")
+    let w = restore([])
+    let url = "https://store.test/tickets"
+    assert w.session.update(1,url,"Tickets")
+    let s = Chrome { page:true,session:w.session.clone(),url:url.clone(),private_mode:true }
+    let q = build_search(s,Library {},false,0)
+    q.filter("watch selection")
+    assert q.result(0).command == "watchSelection" && q.result(0).id == 1 && q.result(0).url == url
+    q.filter("page watches")
+    assert q.result(0).command == "pageWatches"
+    s.palette = Palette { panel:.Watches,watches:WatchPanel { ticket:32,rows:[move row] } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    ui.dispatch_with(mut scene,mut s,Intent.Watches { ticket:31,event:.Run { op:.Remove,id:4 } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].value.is_empty() && s.outbox[0].name == "watchAction"
+    let .Some(request) = s.palette.watches.pending else { assert false;return }
+    assert request.op is .Pause && request.id == 4 && request.ticket == s.outbox[0].id
+}
+
+test "Watch setup accepts a typed price after a click and keeps requests local on the smallest window" {
+    let setup = WatchPanel { ticket:27,setup:true,host:"shop.test",value:"£105.00",web_allowed:false }
+    let s = Chrome { private_mode:true,palette:Palette { panel:.Watches,watches:move setup } }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    let panel = ui.key("window").child("watches").child("position").child("panel")
+    scene.prefer(.Instant)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(panel.child("source").child("filterWeb")).is_none()
+    let .Some(r) = scene.rect_of(panel.child("rules").child("filterPrice")) else { assert false;return }
+    let x = r.x+8.0
+    let y = r.y+10.0
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert !s.palette.watches.valid() && scene.rect_of(watch_field_id()).is_some()
+    scene.input_with(mut s,.Commit { text:"90.50" },draw_chrome,on_intent)
+    assert s.palette.watches.valid() && s.palette.watches.spec.target == "90.50"
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(button) = scene.rect_of(panel.child("footer").child("start")) else { assert false;return }
+    assert button.x+button.w <= 720.0 && button.y+button.h <= 440.0
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let .Some(request) = s.palette.watches.pending else { assert false;return }
+    assert request.op is .Start && s.outbox.len() == 1 && s.outbox[0].value.is_empty()
+}

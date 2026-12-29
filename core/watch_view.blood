@@ -1,0 +1,164 @@
+namespace artery
+
+fn watch_field_id() -> ui.Id {
+    ui.key("window").child("watches").child("position").child("panel").child("target").child("input")
+}
+
+priv fn watch_action(p:WatchPanel,move event:WatchEvent) -> Intent {
+    .Watches { ticket:p.ticket,event:move event }
+}
+
+priv fn watch_form(mut v:ui.View<Intent>,t:Look,p:WatchPanel) {
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.74)) })
+    if p.value.is_empty() {
+        v.col("empty",ui.Box { h:.Fill,justify:.Center,align:.Center,gap:9.0 }) { mut v =>
+            let text = if p.error.is_empty() { "Reading selection…" } else { p.error.clone() }
+            v.text("error",text,hint)
+            v.describe_live_polite()
+        }
+        return
+    }
+    let title = v.style(ui.Style { font:ui.Font.sized(17.0,2),color:.Some(t.ink()) })
+    let rule = p.spec.rule
+    let ticket = p.ticket
+    let accept = watch_action(p,.Run { op:.Start })
+    v.text_box("value",p.value,.Fill,.Fixed(24.0),title)
+    v.row("rules",ui.Box { h:.Fixed(30.0),gap:6.0,align:.Center }) { mut v =>
+        overview_button(mut v,t,"filterChange","Changes","Any text change",rule is .Change,watch_action(p,.Rule { rule:.Change }))
+        overview_button(mut v,t,"filterEquals","Matches text","Matches exact text",rule is .Equals,watch_action(p,.Rule { rule:.Equals }))
+        if watch_price(p.value).is_some() {
+            overview_button(mut v,t,"filterPrice","At or below","Price at or below",rule is .Price,watch_action(p,.Rule { rule:.Price }))
+        }
+    }
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:9.0 })
+    v.row("target",ui.Box { h:.Fixed(40.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),style }) { mut v =>
+        if rule is .Change { v.text("note","Alert me when this text changes.",hint) }
+        else {
+            let field = v.style(ui.Style { font:ui.Font.sized(14.0,1),color:.Some(t.ink()),caret_ink:.Some(blood_red(1.0)) })
+            let placeholder = if rule is .Price { "Target price, e.g. 75.00" } else { "Exact text, e.g. In stock" }
+            v.text_field("input",placeholder,p.field,ui.FieldSpec { w:.Fill,h:.Fixed(30.0),style:field }) { move change =>
+                .Watches { ticket,event:.Edit { change:move change } }
+            }
+            v.on_key(.Enter,ui.Mods {},accept.clone())
+            v.on_key(.Escape,ui.Mods {},watch_action(p,.Close))
+        }
+    }
+    v.row("times",ui.Box { h:.Fixed(30.0),gap:6.0,align:.Center }) { mut v =>
+        v.text_box("label","Check every",.Fixed(99.0),.Fixed(19.0),hint)
+        for n in [1u64,5u64,15u64,60u64] {
+            let label = if n == 60 { "1 hour" } else { "$n min" }
+            overview_button(mut v,t,"filter$n",label,"Check every $label",n == p.spec.minutes,watch_action(p,.Time { minutes:n }))
+        }
+    }
+    v.row("source",ui.Box { h:.Fixed(30.0),gap:6.0,align:.Center }) { mut v =>
+        v.text_box("label","Read from",.Fixed(99.0),.Fixed(19.0),hint)
+        overview_button(mut v,t,"filterLive","Live tab","Read the open page",!p.spec.web,watch_action(p,.Source { web:false }))
+        if p.web_allowed {
+            overview_button(mut v,t,"filterWeb","Website","Request fresh public HTML",p.spec.web,watch_action(p,.Source { web:true }))
+        }
+    }
+    let note = if p.spec.web { "Requests fresh HTML without cookies. Use only on public pages." }
+        else { "Reads updates in this tab without reloading it or contacting the site." }
+    v.text_box("hint",note,.Fill,.Fixed(19.0),hint)
+    v.spacer("gap",.Fill,.Fill)
+    v.row("footer",ui.Box { h:.Fixed(30.0),gap:8.0,align:.Center }) { mut v =>
+        let issue = if !p.valid() && !p.field.value.is_empty() { "Check your target value" } else { "Ends when you leave or reload this page" }
+        v.text_box("info",issue,.Fill,.Fixed(18.0),hint)
+        overview_button(mut v,t,"cancel","Cancel","Cancel",false,watch_action(p,.Close))
+        if p.valid() { overview_button(mut v,t,"start","Start watch","Start watch",true,accept.clone()) }
+    }
+    v.key(.Enter,ui.Mods {},accept)
+}
+
+priv fn watch_list(mut v:ui.View<Intent>,t:Look,p:WatchPanel) {
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.73)) })
+    let ink = v.style(ui.Style { font:ui.Font.sized(14.0,2),color:.Some(t.ink()) })
+    let n = p.rows.len()
+    if n == 0 {
+        v.col("empty",ui.Box { h:.Fill,justify:.Center,align:.Center,gap:8.0 }) { mut v =>
+            v.text("title","Keep an eye on a price or label",ink)
+            v.text("tip","Select text on a page, then choose Watch Selection in ⌘K.",hint)
+        }
+        return
+    }
+    let first = (p.control/3)*3
+    let end = std.num.min(n,first+3)
+    v.key(.Down,ui.Mods {},watch_action(p,.Step { next:true }))
+    v.key(.Up,ui.Mods {},watch_action(p,.Step { next:false }))
+    v.key(.Enter,ui.Mods {},watch_action(p,.Run { op:.Visit }))
+    v.key(.Space,ui.Mods {},watch_action(p,.Run { op:.Pause }))
+    v.col("rows",ui.Box { h:.Fill,gap:4.0 }) { mut v =>
+        for i in first..end {
+            let row = p.rows[i]
+            let id = row.id
+            let active = p.control == i
+            let style = v.style(ui.Style { radius:10.0,bg:if active { .Some(t.tone(0.057)) } else { .None },hover_bg:.Some(t.tone(0.05)) })
+            let state = if row.checking { "Checking…" } else if row.paused && row.failures >= 3 { "Paused after 3 misses" }
+                else if row.paused { "Paused" } else if row.failures > 0 { "Couldn’t check" }
+                else if row.alert { "Changed" } else if row.checked { "Checked" } else { "Watching" }
+            let host = row.host.clone()
+            let value = row.value.clone()
+            let prior = row.prior.clone()
+            let reading = if prior.is_empty() { value.clone() } else { "$prior  →  $value" }
+            v.row_ix(id,ui.Box { h:.Fixed(79.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),gap:4.0,style }) { mut v =>
+                v.col("visit",ui.Box { w:.Fill,h:.Fill,justify:.Center,gap:2.0 }) { mut v =>
+                    v.text_box("site","$host · $state",.Fill,.Fixed(16.0),hint)
+                    v.text_box("reading",reading,.Fill,.Fixed(20.0),ink)
+                    v.text_box("spec",row.spec.summary(),.Fill,.Fixed(16.0),hint)
+                }
+                v.on_click(watch_action(p,.Run { op:.Visit,id }))
+                v.describe_click_label("Visit $host, $state, $reading")
+                if active { v.describe_live_polite() }
+                if row.alert {
+                    panel_icon(mut v,t,"read","bell.badge","Mark alert as read",watch_action(p,.Run { op:.Read,id }))
+                }
+                if !row.checking && !row.paused {
+                    panel_icon(mut v,t,"check","arrow.clockwise","Check now",watch_action(p,.Run { op:.Check,id }))
+                }
+                panel_icon(mut v,t,"pause",if row.paused { "play" } else { "pause" },
+                    if row.paused { "Resume watch" } else { "Pause watch" },watch_action(p,.Run { op:.Pause,id }))
+                panel_icon(mut v,t,"remove","trash","Stop watching",watch_action(p,.Run { op:.Remove,id }))
+            }
+        }
+    }
+    v.row("footer",ui.Box { h:.Fixed(30.0),align:.Center,gap:4.0 }) { mut v =>
+        v.text_box("keys","↑ ↓  Select     ↵  Visit tab     Space  Pause or resume",.Fill,.Fixed(18.0),hint)
+        if n > 3 {
+            let from = first+1
+            v.text("count","$from–$end of $n",hint)
+            panel_icon(mut v,t,"prev","chevron.up","Previous watch",watch_action(p,.Step { next:false }))
+            panel_icon(mut v,t,"next","chevron.down","Next watch",watch_action(p,.Step { next:true }))
+        }
+    }
+}
+
+fn draw_watches(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let p = s.palette.watches
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),radius:19.0,shadow_blur:32.0,shadow_alpha:0.2,shadow_dy:12.0,
+        border:.Some(t.tone(0.13)),border_w:1.0 })
+    let title = v.style(ui.Style { font:ui.Font.sized(19.0,2),color:.Some(t.ink()) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.72)) })
+    let heading = if p.setup { "Watch Selection" } else { "Page Watches" }
+    let detail = if p.setup { p.host.clone() } else if s.private_mode { "Private window" } else { "This window" }
+    let height = if p.setup { if p.value.is_empty() { 170.0f32 } else { 372.0f32 } }
+        else if p.rows.is_empty() { 184.0f32 } else { 126.0+std.num.min(p.rows.len(),3u64).to_f32()*84.0 }
+    v.stack("watches",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(watch_action(p,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},watch_action(p,.Close))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(530.0),h:.Fixed(height),pad:ui.Insets.all(21.0),gap:11.0,style:card }) { mut v =>
+                v.describe_pane_title(heading)
+                v.row("header",ui.Box { h:.Fixed(30.0),align:.Center,gap:10.0 }) { mut v =>
+                    v.text("title",heading,title)
+                    v.text_box("scope",detail,.Fill,.Fixed(18.0),sub)
+                    panel_icon(mut v,t,"close","xmark","Close",watch_action(p,.Close))
+                }
+                if p.setup { watch_form(mut v,t,p) } else { watch_list(mut v,t,p) }
+            }
+        }
+    }
+}

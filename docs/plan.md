@@ -292,3 +292,5 @@ Version 0.146.0 adds [Open on Phone](blood-host.md#open-on-phone) through existi
 Version 0.147.0 adds [Capture Full Page](blood-host.md#capture-full-page) with a local crop, cover, frame and zoom editor. [Offscreen checks](blood-host.md#0147-verification) exercise WebKit capture, clipboard transfer, saved image pixels and stale-page rejection. Verify the native Save panel with permission.
 
 Version 0.148.0 adds [Volume Mixer](blood-host.md#volume-mixer) for tab-level control of standard HTML audio and video. [Windowless checks](blood-host.md#0148-verification) cover hidden players, mute, reset and isolation. Check audible output on real sites before making broader compatibility claims.
+
+Version 0.149.0 adds [Page Watches](blood-host.md#page-watches) for prices and status labels. The [5 MB app ZIP review threshold](blood-host.md#download-size) retains offline artwork. [Windowless checks](blood-host.md#0149-verification) cover private isolation and callbacks after closure. Check longer intervals and changing site layouts before extending the feature beyond open documents.

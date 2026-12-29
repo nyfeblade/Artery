@@ -100,8 +100,8 @@ with zipfile.ZipFile(path) as archive:
     expanded = sum(f.file_size for f in files)
 print(f"App ZIP {size} bytes, expanded files {expanded} bytes")
 print(f"ZIP breakdown in bytes: executable {binary}, resources {resources}, other {size-binary-resources}")
-if size > 8_000_000:
-    print("Size review suggested above 8 MB. Keep full browser functionality.")
+if size > 5_000_000:
+    print("Size review suggested above 5 MB. Keep full browser functionality.")
 REPORT
 ditto -x -k Artery-Blood-mac-arm64.zip "$stage/check"
 diff -qr "$app" "$stage/check/$app"
