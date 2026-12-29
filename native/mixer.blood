@@ -1,0 +1,126 @@
+namespace artery
+
+// Per-document only. The mailbox has no reference to a view, window,
+// tab or profile. A replacement request cannot receive the old reply.
+@derive(Copy)
+pub struct VolumeState {
+    document:u64 = 0
+    level:u64 = 100
+    previous:u64 = 100
+    requested:u64 = 100
+    failed:bool = false
+}
+
+priv fn Surface.can_mix(page:Surface) -> bool {
+    page.addon.is_none() && page.handoff_title.is_empty() && !login_handoff(page.address) &&
+        restorable_address(page.address) && can_share_link(page.address)
+}
+
+fn Surface.volume_pending(page:Surface) -> bool needs { Apple } {
+    let .Some(box) = Apple.attached(page.observer,Apple.selector(c"arteryVolumeBox")) else { return false }
+    associated_number(box,Apple.selector(c"arteryVolumeResult")) == 0
+}
+
+fn Surface.volume_row(mut page:Surface,doc:u64,mut row:PlaybackRow) needs { Apple } {
+    row.mixable = page.can_mix()
+    let key = Apple.selector(c"arteryVolumeBox")
+    if page.volume.document != doc {
+        page.volume = VolumeState { document:doc }
+        Apple.associate(page.observer,key,.None,1)
+    }
+    if Apple.attached(page.observer,key) is .Some(box) {
+        let result = associated_number(box,Apple.selector(c"arteryVolumeResult"))
+        page.volume.failed = result != 1
+        if result == 1 {
+            if page.volume.level > 0 { page.volume.previous = page.volume.level }
+            page.volume.level = page.volume.requested
+        }
+        if result != 0 { Apple.associate(page.observer,key,.None,1) }
+    }
+    row.level = page.volume.level
+    row.previous = page.volume.previous
+    row.volume_error = page.volume.failed
+}
+
+// Run only after an explicit adjustment. Keep the site's own volume
+// as the baseline, including edits made since our last write. Never
+// change muted, playback, output devices or live MediaStream sources.
+fn Surface.set_volume(mut page:Surface,doc:u64,percent:u64) needs { Apple,objc.BlockRuntime } {
+    if !page.can_mix() || percent > 100 || doc == 0 || doc != page.volume.document { return }
+    let body = apple_string(r#"
+        if (location.href !== expected || !Number.isInteger(level) || level < 0 || level > 100) return 0;
+        const players = document.querySelectorAll('audio,video');
+        const eligible = p => p instanceof HTMLMediaElement && !p.srcObject && !p.mediaKeys;
+        let mix = globalThis.__arteryVolume;
+        if (!mix && !Array.from(players).some(eligible)) return 0;
+        if (!mix) {
+            mix = { gain: 1, values: new WeakMap() };
+            mix.apply = p => {
+                if (!eligible(p)) return false;
+                const old = mix.values.get(p);
+                const base = old && p.volume === old.applied ? old.base : p.volume;
+                const next = base * mix.gain;
+                if (p.volume !== next) p.volume = next;
+                mix.values.set(p, { base, applied: p.volume });
+                return Math.abs(p.volume - next) < 0.00001;
+            };
+            mix.start = event => mix.apply(event.target);
+            mix.stop = () => {
+                document.removeEventListener('play', mix.start, true);
+                document.removeEventListener('loadedmetadata', mix.start, true);
+                removeEventListener('pagehide', mix.stop);
+                mix.gain = 1;
+                for (const p of document.querySelectorAll('audio,video')) {
+                    if (mix.values.has(p)) mix.apply(p);
+                }
+                delete globalThis.__arteryVolume;
+            };
+        }
+        if (level === 100) {
+            mix.stop();
+            return 1;
+        }
+        const previous = mix.gain;
+        mix.gain = level / 100;
+        let applied = false;
+        for (const p of players) if (mix.apply(p)) applied = true;
+        if (!applied) {
+            mix.gain = previous;
+            return 0;
+        }
+        if (!globalThis.__arteryVolume) {
+            globalThis.__arteryVolume = mix;
+            document.addEventListener('play', mix.start, true);
+            document.addEventListener('loadedmetadata', mix.start, true);
+            addEventListener('pagehide', mix.stop);
+        }
+        return 1;
+    "#)
+    let name = apple_string("dev.artery.volume")
+    let key = apple_string("expected")
+    let level = apple_string("level")
+    let url = apple_string(page.address)
+    defer Apple.release(body)
+    defer Apple.release(name)
+    defer Apple.release(key)
+    defer Apple.release(level)
+    defer Apple.release(url)
+    let args = Apple.make(Apple.argument_class())
+    defer Apple.release(args)
+    Apple.argument(args,url,key)
+    Apple.argument(args,Apple.number(Apple.number_class(),percent),level)
+    page.volume.requested = percent
+    let box = Apple.make(Apple.array())
+    Apple.attach(page.observer,Apple.selector(c"arteryVolumeBox"),box,1)
+    let done = Apple.object_error_handler({ value,error =>
+        let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
+            Apple.value(Cocoa { raw:value }) == 1
+        set_associated_number(box,Apple.selector(c"arteryVolumeResult"),if ok { 1 } else { 2 })
+        Apple.release(box)
+        wake_app()
+    })
+    let world = Apple.world(Apple.world_class(),name)
+    Apple.attach(page.observer,Apple.selector(c"arteryVolumeWorld"),world,1)
+    Apple.call_script(page.view,body,args,.None,world,done)
+    objc.block_release(move done)
+}

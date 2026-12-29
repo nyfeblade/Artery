@@ -3296,6 +3296,85 @@ priv fn player_click(b:NativeWindow,op:PlaybackOp,id:u64) -> u64 {
     }
 }
 
+priv fn check_volume(mut b:NativeWindow,app:Cocoa,loop_ref:Cocoa,other:u64,third:u64)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let view = b.pages[1].view
+    let observer = b.pages[1].observer
+    assert !b.pages[1].volume_pending() && Apple.attached(observer,Apple.selector(c"arteryVolumeWorld")).is_none()
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let ticket = d.state.palette.playback.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Playback { ticket,event:.Mixer },draw_chrome,on_intent)
+        assert d.state.palette.playback.mixer
+    }
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const a = document.querySelector('audio');
+        a.volume = 0.8;
+        const v = document.createElement('video');
+        v.muted = true;
+        v.volume = 0.4;
+        document.body.append(v);
+        return a.muted && !a.paused ? 1 : 0;
+    "#) == 1
+    let levels = [50u64,0u64,50u64,100u64]
+    for index in 0..levels.len() {
+        let percent = levels[index]
+        let once = player_click(b,.Level { percent },other)
+        assert b.apply_playback(once) == 0 && b.apply_playback(once) == 0
+        scan_players(mut b,app,loop_ref)
+        assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let list = d.state.palette.playback
+            list.mixer && list.playing == 3 && list.rows[1].id == other &&
+                !list.rows[1].volume_error && list.rows[1].level == percent &&
+                list.rows[2].id == third && list.rows[2].level == 100 && list.rows[0].level == 100 &&
+                (percent != 0 || list.rows[1].previous == 50)
+        })
+        assert probe_reader_dom(app,loop_ref,view,observer,r#"
+            const a = document.querySelector('audio');
+            return a.muted && !a.paused ? 1 + Math.round(100*a.volume) : 0;
+        "#) == 1+percent*8/10
+        if percent == 50 {
+            assert probe_reader_dom(app,loop_ref,view,observer,r#"
+                const v = document.querySelector('video');
+                if (Math.abs(v.volume - 0.2) > 0.001 || !v.muted) return 0;
+                const late = document.createElement('video');
+                late.muted = true;
+                document.body.append(late);
+                late.dispatchEvent(new Event('loadedmetadata'));
+                return late.volume === 0.5 ? 1 : 0;
+            "#) == 1
+            if index == 2 {
+                assert probe_reader_dom(app,loop_ref,view,observer,"document.querySelector('video').volume = 0.3; return 1") == 1
+            }
+        }
+    }
+    assert probe_reader_dom(app,loop_ref,view,observer,"return Math.round(100*document.querySelector('video').volume)") == 30
+    assert probe_reader_dom(app,loop_ref,b.pages[2].view,b.pages[2].observer,"return document.querySelector('audio').volume") == 1
+    // Skip MediaStream elements even when the page also has a music player.
+    assert probe_reader_dom(app,loop_ref,view,observer,r#"
+        const stream = document.createElement('video');
+        stream.srcObject = new MediaStream();
+        stream.id = 'call';
+        stream.muted = true;
+        document.body.append(stream);
+        return 1;
+    "#) == 1
+    assert b.apply_playback(player_click(b,.Level { percent:25 },other)) == 0
+    scan_players(mut b,app,loop_ref)
+    assert probe_reader_dom(app,loop_ref,view,observer,"return document.getElementById('call').volume") == 1
+    assert b.apply_playback(player_click(b,.Level { percent:100 },other)) == 0
+    scan_players(mut b,app,loop_ref)
+    let stale = player_click(b,.Level { percent:5 },third)
+    test_route_cycle(app,loop_ref,b.pages[2])
+    assert b.apply_playback(stale) == 0 && !b.pages[2].volume_pending()
+    assert Apple.attached(b.pages[2].observer,Apple.selector(c"arteryVolumeWorld")).is_none()
+    scan_players(mut b,app,loop_ref)
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        let ticket = d.state.palette.playback.ticket
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Playback { ticket,event:.Mixer },draw_chrome,on_intent)
+        assert !d.state.palette.playback.mixer
+    }
+}
+
 priv fn check_playback(app:Cocoa,loop_ref:Cocoa,base:str)
     needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     for temporary in [false,true] {
@@ -3351,6 +3430,7 @@ priv fn check_playback(app:Cocoa,loop_ref:Cocoa,base:str)
                 list.playing == 3 && list.rows[1].space == work && list.rows[1].workspace == "Podcasts"
             })
         }
+        check_volume(mut b,app,loop_ref,other,third)
         let once = player_click(b,.Suspend,third)
         assert b.apply_playback(once) == 0 && b.pages[2].media_suspended
         assert b.apply_playback(once) == 0 && b.pages[2].media_suspended
@@ -3428,6 +3508,7 @@ priv fn check_playback(app:Cocoa,loop_ref:Cocoa,base:str)
         b.dismiss_playback()
         close_model(move b)
     }
+    std.sys.Stdio.eprintln("PASS Volume Mixer scaled hidden audio and video, followed new players, preserved site edits and restored levels in regular and private tabs")
     std.sys.Stdio.eprintln("PASS Media Center switched to a live player in another workspace with no additional load and skipped late replies after timeout")
     std.sys.Stdio.eprintln("PASS Media Center found three playing tabs including hidden WebKit views in regular and private windows")
     std.sys.Stdio.eprintln("PASS Solo kept one tab playing, restored its peer after reopening and left an individual suspension alone")

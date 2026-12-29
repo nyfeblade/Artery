@@ -1,0 +1,75 @@
+namespace artery
+
+test "Volume Mixer respects protected surfaces and exposes only a bounded level for an exact media tab" {
+    for mode in 0..5 {
+        let s = Chrome { private_mode:mode == 1,little:mode == 2,sign_in:mode == 3,recovery:if mode == 4 { 12u64 } else { 0u64 } }
+        let options = build_search(s,Library {},false,0)
+        let found = false
+        for item in options.rows { if item.command == "volumeMixer" { found = true } }
+        assert found == (mode < 2)
+        if !found { continue }
+        options.filter("volume mixer")
+        assert options.result(0).command == "volumeMixer"
+        let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+        defer scene.close()
+        assert s.begin_playback()
+        assert s.palette.display_playback([PlaybackRow { id:4,label:"Song",host:"a.test",kind:.Playing },
+            PlaybackRow { id:7,label:"Conference",host:"b.test",kind:.Paused,mixable:false }],0,true)
+        let ticket = s.palette.playback.ticket
+        assert !s.palette.playback.permits(.Level { percent:20 },4)
+        ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket,event:.Mixer },draw_chrome,on_intent)
+        assert s.palette.playback.ticket != ticket && s.palette.playback.mixer && s.outbox.is_empty()
+        assert !s.palette.playback.permits(.Level { percent:101 },4) && !s.palette.playback.permits(.Level { percent:20 },7)
+        ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket,event:.Run { op:.Level { percent:0 },id:4 } },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        assert s.palette.display_playback([PlaybackRow { id:7,label:"Conference",host:"b.test",kind:.Playing }],0,true)
+        assert !s.palette.key_focus && s.palette.playback.mixer
+        let fresh = s.palette.playback.ticket
+        ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket:fresh,event:.Run { op:.Level { percent:0 } } },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+    }
+}
+
+test "Volume Mixer supports keyboard, mute restore, click, drag preview, edge clamps and stale drag cancellation" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    let panel = ui.key("window").child("playback").child("position").child("panel")
+    let row = panel.child("list").index(11)
+    let expected = [30u64,50u64,0u64,65u64,100u64,25u64,75u64,100u64,0u64,0u64]
+    for i in 0..expected.len() {
+        let s = Chrome { look:Look { dark:i%2 == 0,contrast:i%3 == 1 },private_mode:i%2 == 1 }
+        assert s.begin_playback()
+        let rows:Vec<PlaybackRow> = [PlaybackRow { id:11,label:"Podcast",host:"a.test",kind:.Playing,
+            level:if i == 3 { 0u64 } else { 40u64 },previous:65 }]
+        assert s.palette.display_playback(rows.clone(),0,true)
+        s.palette.playback.mixer = true
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        if i < 4 {
+            scene.input_with(mut s,.Key { key:if i == 0 { .Left } else if i == 1 { .Right } else { .Space } },draw_chrome,on_intent)
+        } else {
+            let target = if i == 4 { row.child("reset") } else { row.child("volume").child("hit") }
+            let .Some(box) = scene.rect_of(target) else { assert false;return }
+            let x = box.x+6.0+(box.w-12.0)/4.0
+            let y = box.y+box.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            let end = x
+            if i >= 6 {
+                end = if i == 7 { box.x+box.w+60.0 } else if i == 8 { box.x-10.0 } else { x+60.0 }
+                scene.input_with(mut s,.Move { x:end,y },draw_chrome,on_intent)
+                assert s.outbox.is_empty() && s.palette.playback.dragging == 11
+                if i == 9 { assert s.palette.display_playback(rows.clone(),0,true) }
+                else { assert s.palette.playback.preview == expected[i] }
+            }
+            scene.input_with(mut s,.Up { x:end,y },draw_chrome,on_intent)
+        }
+        if i == 9 { assert s.outbox.is_empty();continue }
+        let .Some(req) = s.palette.playback.pending else { assert false;return }
+        let .Level { percent } = req.op else { assert false;return }
+        assert req.id == 11 && percent == expected[i] && s.outbox.len() == 1
+        assert s.outbox[0].value.is_empty() && s.outbox[0].id == req.ticket && s.palette.playback.dragging == 0
+    }
+}

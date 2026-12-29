@@ -1,4 +1,4 @@
-# Artery Blood 0.147.0 for macOS
+# Artery Blood 0.148.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -51,6 +51,17 @@ Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or t
 | Close the panel | Escape |
 
 The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
+
+## Volume Mixer
+
+Open **⌘K → Volume Mixer** or click the sliders in Media Center. Turn down a music tab while you watch a tutorial in another workspace. [The mixer](results/blood-host/0.148/mixer.png) shows one row per live media tab. Click the waveform to return to playback controls.
+
+- Click a track or drag its handle. The number previews your choice as you drag. Release to apply it. The percentage scales each player’s own level. If a podcast is set to 80%, choosing 50% gives it 40% volume.
+- Click the speaker to silence that tab and click again to bring the previous level back. Click the percentage to restore site volume. A player muted by the site stays muted.
+- Use ↑ and ↓ to choose a tab, ← and → to change the level by ten points, Space to toggle mute, Return to visit the tab and Escape to dismiss the mixer. The [compact view](results/blood-host/0.148/compact.png) pages through four tabs at a time.
+- Changes last for the current document. The panel can close and reopen. Reloading starts a fresh mix. Each private window has its own players.
+
+Artery changes standard HTML audio and video elements in the main page on request. Players can override these changes. A site might remember a volume change. Calls using MediaStream, encrypted players, embedded frames and Web Audio do not have general volume controls here. Use the player itself or [Media Center](#media-center) to suspend a whole tab. Artery leaves the Mac’s output volume alone.
 
 ## Site Controls
 
@@ -2913,3 +2924,11 @@ On an M1 Pro with macOS 27.2.1, a release build of 0.147 searched a synthetic li
 The [first bookmark search](results/blood-host/0.147/library147.txt) after restoring the library took a median 3.01 ms from opening ⌘K through dispatching the selected URL. A repeated search took 0.97 ms. Each condition included 11 trials after two warmups. The harness supplies two text events and Return. The timings exclude profile setup, human typing time and the website response.
 
 Run `scripts/bench-workspace-search.sh` and `scripts/bench-checkpoint.sh`, then use `scripts/bench-checkpoint.sh --search` for the library trial. The tab selection column measures time from dispatching a due save through laying out the target tab. For bookmark lookup subtract `setup_ns` from `total_ns`. These checks use disposable profiles. Earlier [0.146 search](results/blood-host/0.147/search146.txt) and [tab selection](results/blood-host/0.147/switch146.txt) samples are included separately.
+
+## 0.148 verification
+
+Artery Blood 0.148.0 (build 133) adds [Volume Mixer](#volume-mixer) to ⌘K and [Media Center](results/blood-host/0.148/center.png). Screenshots use sample titles.
+
+- Both [Blood runners](results/blood-host/0.148/core.log) passed 457 tests each. All 17 helper tests passed. The C interface matched the fixture. Pointer and keyboard tests exercised clicks, drag previews, both limits, mute, restore and a tab replacement mid-drag.
+- [695 windowless checks](results/blood-host/0.148/detached.log) include repeated page loads. In regular and private windows, three silent players continued playing while the hidden tab changed level. A new video picked up the scale, reset respected a site edit, a MediaStream stayed unchanged and a route change canceled a stale request.
+- [Linkage](results/blood-host/0.148/linkage.txt) uses system WebKit. We measured element levels and playback state. Audible output, physical input, VoiceOver and third-party players remain unverified.

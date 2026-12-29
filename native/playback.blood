@@ -8,6 +8,7 @@ pub struct PlaybackMonitor {
     temporary:bool = false
     due:u64 = 0
     ticket:u64 = 0
+    adjusting:LiveDocument = LiveDocument {}
     probes:Vec<LiveDocument> = []
     shown:Vec<LiveDocument> = []
 }
@@ -50,6 +51,7 @@ fn NativeWindow.cancel_playback_scan(mut b:NativeWindow) needs { Apple } {
     Apple.associate(b.window,Apple.selector(c"arteryPlaybackJobs"),.None,1)
     b.playback.ticket = 0
     b.playback.probes.clear()
+    b.playback.adjusting = LiveDocument {}
     b.playback.due = 0
 }
 
@@ -131,6 +133,11 @@ fn NativeWindow.collect_playback(mut b:NativeWindow,now:u64) -> bool needs { App
     if now < b.playback.due && associated_number(jobs,Apple.selector(c"arteryPlaybackCount")) < Apple.count(jobs) {
         return false
     }
+    let adjusting = b.playback.adjusting
+    if now < b.playback.due && adjusting.id != 0 && b.index(adjusting.id) is .Some(idx) {
+        let page = b.pages[idx]
+        if page.live_document() == adjusting && page.volume_pending() { return false }
+    }
     let rows:Vec<PlaybackRow> = []
     let sources:Vec<LiveDocument> = []
     let missed = 0u64
@@ -152,6 +159,7 @@ fn NativeWindow.collect_playback(mut b:NativeWindow,now:u64) -> bool needs { App
                 continue
             }
             if b.playback_row(source,kind,page.media_group == source) is .Some(row) {
+                b.pages[i].volume_row(source.document,mut row)
                 rows.push(move row)
                 sources.push(source)
             }
@@ -203,7 +211,7 @@ priv fn NativeWindow.playback_target(b:NativeWindow,source:LiveDocument) -> Opti
     .Some(i)
 }
 
-fn NativeWindow.apply_playback(mut b:NativeWindow,token:u64) -> u64 needs { Apple } {
+fn NativeWindow.apply_playback(mut b:NativeWindow,token:u64) -> u64 needs { Apple,objc.BlockRuntime } {
     if token == 0 { return 0 }
     let .Some(request) = (std.hot.with_box_mut<Desktop,Option<PlaybackRequest>>(b.slot) { mut d =>
         let .Some(action) = d.state.palette.playback.pending else { return .None }
@@ -237,6 +245,11 @@ fn NativeWindow.apply_playback(mut b:NativeWindow,token:u64) -> u64 needs { Appl
             if source.id != request.id { continue }
             let .Some(i) = b.playback_target(source) else { return 0 }
             if op is .Jump { return source.id }
+            if op is .Level { percent } {
+                b.playback.adjusting = source
+                b.pages[i].set_volume(source.document,percent)
+                return 0
+            }
             if op is .Suspend || op is .Resume {
                 b.set_tab_media(i,op is .Suspend)
                 b.dirty = true

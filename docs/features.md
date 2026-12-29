@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.147.0 · Build 132 · Apple Silicon · macOS 15+**
+**0.148.0 · Build 133 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -114,23 +114,24 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Everyday browsing and page tools
 
-- **Navigation** — ⌘[ goes back, ⌘] goes forward and ⌘R reloads or stops. ⇧⌘R reloads without cache. Search ⌘K for a specific Back or Forward entry. Retry a failed page. User-opened popups get tabs and can return to their opener. Automatic popups are disabled.
-- **Find Across Tabs** — Press ⇧⌘F, type a phrase and press Return. See matching live tabs across this window’s workspaces. Choose one to continue in Find on Page. ⇧Return toggles Match case. Sleeping tabs stay asleep. Private windows search only their own pages.
+- **Navigation** — ⌘[ goes back, ⌘] forward, ⌘R reloads or stops and ⇧⌘R skips cache. Search ⌘K for visited pages. Retry failed loads. Popups you open get tabs and can return to the opener. Automatic popups stay off.
+- **Find Across Tabs** — Press ⇧⌘F, type a phrase and press Return. Choose a live tab to continue in Find on Page. ⇧Return toggles Match case. Search covers workspaces in this window and skips sleeping tabs.
 - **Find on Page** — ⌘F searches the focused page. Match case, wrap, go forward with ⌘G or backward with ⇧⌘G. Escape closes Find.
-- **Zoom** — Increase, decrease or reset page scale with ⌘+, ⌘− or ⌘0. Per-site zoom travels with exported preferences.
+- **Zoom** — Use ⌘+, ⌘− or ⌘0 to zoom or reset. Exported settings include per-site zoom.
 - **Share and copy** — Open the macOS share sheet, copy a full URL, copy a cleaned link with ⇧⌘C or copy a Markdown link with ⌥⌘C.
 - **Open on Phone** — Type QR in ⌘K or right-click a tab. Check the link for private details. Choose Show QR code and scan it with your phone. Copy QR puts the image on the clipboard.
 - **Screenshots** — Copy the visible web pane or save it as a PNG with ⇧⌘S.
 - **Full-page capture** — In ⌘K choose Capture Full Page. Drag to crop, cover or frame details. Zoom to inspect. Fit shows what Copy and Save include in the flattened PNG.
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
-- **File Shelf** — Choose Show File Shelf in ⌘K to keep up to 12 files handy in a regular window. It floats on New Tab and collects downloads and saved pages while open. Clearing the shelf leaves files on disk.
+- **File Shelf** — In ⌘K choose Show File Shelf for up to 12 files per regular window. It floats on New Tab and collects downloads and saves. Clearing it keeps files on disk.
 - **Downloads** — ⌥⌘L shows progress, cancellation and Show in Finder. Save As resolves collisions without downloading again. Each window tracks eight active and 32 finished transfers.
 - **Search Downloads** — Use ⌘K → Search Downloads or press Space in Downloads. Filter by file or site. Switch among All, Active, Saved and Needs attention with ⌥← and ⌥→.
-- **Download history** — Choose Remember downloads to save up to 200 completed file locations per regular profile. This starts off. Private windows and paused history skip recording. Removing a row leaves the file on disk.
+- **Download history** — Turn on Remember downloads to keep 200 file paths per regular profile. Private windows and paused history skip recording. Removing entries keeps the files.
 - **Retry downloads** — Retry an eligible interrupted or cancelled HTTPS download from the original page. Choose a destination again. This starts over. Incomplete transfers do not survive a restart.
-- **Uploads** — Review the requesting origin in the Mac file picker. Choose files or folders as requested by the page.
-- **Media Center** — Open Media Center from Browse, Settings → Tabs or ⌘K. See playing, suspended and paused players across workspaces in this window. Click a title to jump there. WebKit can report a muted video as playing.
-- **Solo** — Keep one tab playing and suspend the other playing tabs. Resume group releases only the tabs suspended together. You can close Media Center and restore the group later while the pages stay open.
+- **Uploads** — Check the requesting site in the Mac file picker before choosing files or folders.
+- **Media Center** — Open from Browse, Settings → Tabs or ⌘K to see players across this window’s workspaces. Click a title to visit the tab. Muted videos can count as playing.
+- **Volume Mixer** — In ⌘K, adjust a tab’s audio and video with ← or →. Space toggles mute. Click the percentage to reset. Supports standard players on the main page.
+- **Solo** — Suspend other playing tabs. Resume group restores just those tabs, even after reopening Media Center if the pages stay open.
 - **Media** — Suspend or resume media in a tab with ⇧⌘M. Pause media in background tabs. Inside Media Center, Space toggles suspension on the selected player and Return goes to its tab.
 - **Web Inspector** — Enable inspection for an individual tab from Browse or ⌘K.
 
@@ -165,4 +166,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.147/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.148/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

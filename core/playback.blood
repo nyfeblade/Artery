@@ -15,14 +15,20 @@ pub struct PlaybackRow {
     current:bool = false
     space:u64 = 0
     workspace:str = ""
+    level:u64 = 100
+    previous:u64 = 100
+    mixable:bool = true
+    volume_error:bool = false
 }
 
 @derive(Copy,Eq)
-pub enum PlaybackOp { Jump, Suspend, Resume, Solo, Quiet, Restore, Refresh }
+pub enum PlaybackOp { Jump, Suspend, Resume, Solo, Quiet, Restore, Refresh, Level { percent:u64 } }
 
 @derive(Copy)
 pub enum PlaybackEvent {
     Close
+    Mixer
+    Slide { id:u64,ev:ui.DragEvent }
     Step { next:bool, page:bool = false }
     Run { op:PlaybackOp, id:u64 = 0 }
 }
@@ -42,6 +48,9 @@ pub struct PlaybackList {
     grouped:u64 = 0
     checking:bool = true
     missed:u64 = 0
+    mixer:bool = false
+    dragging:u64 = 0
+    preview:u64 = 0
 }
 
 fn PlaybackList.row_index(list:PlaybackList,id:u64) -> Option<u64> {
@@ -55,6 +64,7 @@ fn PlaybackList.permits(list:PlaybackList,op:PlaybackOp,id:u64) -> bool {
     if op is .Quiet { return id == 0 && list.playing != 0 }
     if op is .Restore { return id == 0 && list.grouped != 0 }
     let .Some(i) = list.row_index(id) else { return false }
+    if op is .Level { percent } { return list.mixer && percent <= 100 && list.rows[i].mixable }
     let kind = list.rows[i].kind
     if op is .Suspend { return kind is .Playing }
     if op is .Resume { return kind is .Suspended }
@@ -76,7 +86,7 @@ fn Palette.display_playback(mut p:Palette,move rows:Vec<PlaybackRow>,missed:u64,
     let old = p.playback
     if !rebound && !old.checking && old.pending.is_none() && missed == old.missed && old.rows == rows { return false }
     let keep = if p.control < old.rows.len() { old.rows[p.control].id } else { 0u64 }
-    let next = PlaybackList { ticket:std.sync.next_unique_id(),rows:move rows,checking:false,missed }
+    let next = PlaybackList { ticket:std.sync.next_unique_id(),rows:move rows,checking:false,missed,mixer:old.mixer }
     for row in next.rows {
         if row.kind is .Playing { next.playing += 1 }
         if row.grouped && row.kind is .Suspended { next.grouped += 1 }
@@ -99,6 +109,28 @@ fn Chrome.playback_input(mut s:Chrome,ticket:u64,move event:PlaybackEvent,mut cm
     let i = s.palette.control
     match move event {
         .Close => return
+        .Mixer => {
+            s.palette.playback.mixer = !list.mixer
+            s.palette.playback.dragging = 0
+            s.palette.playback.ticket = std.sync.next_unique_id()
+        }
+        .Slide { id,ev } => {
+            if !list.mixer { return }
+            if ev.kind is .Cancel { s.palette.playback.dragging = 0;return }
+            if !(ev.kind is .Start) && list.dragging != id { return }
+            let .Some(selected) = list.row_index(id) else { return }
+            if !list.rows[selected].mixable || ev.rect.w <= 12.0 { return }
+            let ratio = (ev.x-ev.rect.x-6.0)/(ev.rect.w-12.0)
+            let percent = (std.num.min(1.0f32,std.num.max(0.0f32,ratio))*100.0+0.5).to_u64()
+            s.palette.control = selected
+            s.palette.key_focus = true
+            s.palette.playback.dragging = id
+            s.palette.playback.preview = percent
+            if ev.kind is .End {
+                s.palette.playback.dragging = 0
+                s.playback_input(ticket,.Run { op:.Level { percent },id },mut cmds)
+            }
+        }
         .Step { next,page } => {
             if n == 0 { return }
             if !s.palette.key_focus { i = if next { 0u64 } else { n-1 } }
@@ -116,7 +148,7 @@ fn Chrome.playback_input(mut s:Chrome,ticket:u64,move event:PlaybackEvent,mut cm
                 if i >= n || !s.palette.key_focus { return }
                 target = list.rows[i].id
             }
-            if !list.permits(op,target) { return }
+            if !list.permits(op,target) || list.dragging != 0 { return }
             let token = std.sync.next_unique_id()
             if list.row_index(target) is .Some(selected) {
                 s.palette.control = selected

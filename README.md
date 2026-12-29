@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.147.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.148.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -230,6 +230,8 @@ Click the sliders beside a loaded HTTPS address or choose **Browse → [Site Con
 Working on a draft? Shift-click a link, select a passage and press **⇧⌘B**. Use the books icon to collect it in [Research Notebooks](docs/blood-host.md#research-notebooks). Add your own notes, order the sources with **⌥↑** and **⌥↓**, then press **⌘Return** inside the notebook to copy a Markdown outline.
 
 Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Find Across Tabs](docs/blood-host.md#find-across-tabs). Search the live pages in this window and jump straight into Find on Page.
+
+Listening to music while you watch a tutorial? Open [Volume Mixer](docs/blood-host.md#volume-mixer) in **⌘K** and turn down the music tab. Click its percentage to restore the player’s own level.
 
 Find a playing tab across workspaces with **⌘K → [Media Center](docs/blood-host.md#media-center)**. Choose **Solo** to keep one tab playing. Choose **Resume group** to bring the others back. A tab you suspended by itself stays suspended.
 

@@ -628,8 +628,11 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if review && r.id != 0 { b.stop_devices(r.id) }
         return
     }
-    if cmd == "mediaCenter" {
+    if cmd == "mediaCenter" || cmd == "volumeMixer" {
         if Apple.sheet(b.window).is_none() && b.prepare_playback() {
+            if cmd == "volumeMixer" {
+                std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette.playback.mixer = true }
+            }
             b.files.visible = false
             b.overlay(true)
             b.poll_playback(Apple.clock(8))
