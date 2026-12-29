@@ -1,0 +1,181 @@
+namespace artery
+
+@derive(std.Json)
+pub struct KeyChange {
+    person:u64
+    bindings:Vec<KeyBinding>
+}
+
+pub struct KeyEditor {
+    keys:Vec<Shortcut> = []
+    changes:Vec<KeyBinding> = []
+    target:u64 = 0
+    feedback:str = ""
+}
+
+fn Chrome.can_edit_keys(s:Chrome) -> bool {
+    s.binding_revision != 0 && !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 && s.person != 0
+}
+
+fn Chrome.open_key_editor(mut s:Chrome) {
+    if !s.can_edit_keys() { return }
+    s.close_palette()
+    let keyboard = KeyEditor { keys:shortcuts(),changes:s.bindings.clone() }
+    s.palette = Palette { panel:.Search,search:Search { scope:37,keyboard:move keyboard,person:s.person } }
+    s.palette.search.filter("")
+}
+
+// Type a letter to compare combinations or narrow to one using the
+// printed symbols or modifier names. Never intercept the user's keystrokes.
+fn parse_binding(input:str) -> Option<KeyBinding> {
+    if input.is_empty() || input.len() > 64 { return .None }
+    let words = std.text.ascii_lower_str(input).replace("⌘"," cmd ").replace("⇧"," shift ")
+        .replace("⌥"," opt ").replace("⌃"," ctrl ").replace("+"," ").replace("-"," ")
+    let result = KeyBinding { command:"" }
+    for word in words.split(" ") {
+        if word.is_empty() { continue }
+        let bits = if word == "cmd" || word == "command" { 1048576u64 }
+            else if word == "shift" { 131072u64 }
+            else if word == "option" || word == "opt" || word == "alt" { 524288u64 }
+            else if word == "control" || word == "ctrl" { 262144u64 }
+            else { 0u64 }
+        if bits != 0 {
+            if (bits & result.mods) != 0 { return .None }
+            result.mods += bits
+        } else if result.letter.is_empty() && letter_index(word) < 26 {
+            result.letter = word.clone()
+        } else { return .None }
+    }
+    if result.letter.is_empty() { return .None }
+    if result.mods != 0 && (result.mods & 1048576) == 0 { result.mods += 1048576 }
+    .Some(move result)
+}
+
+priv fn Search.keyboard_row(mut q:Search,move item:Choice) {
+    item.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move item)
+}
+
+priv fn Search.list_keys(mut q:Search,input:str) {
+    let query = search_key(input)
+    let combo = parse_binding(input)
+    for customized in [true,false] {
+        for i in 0..q.keyboard.keys.len() {
+            let key = q.keyboard.keys[i]
+            if !key.editable() || binding_index(q.keyboard.changes,key.command).is_some() != customized { continue }
+            let current = key.binding(q.keyboard.changes)
+            let label = current.label()
+            if !query.is_empty() {
+                let exact = if combo is .Some(k) { k.mods != 0 && k.mods == current.mods && k.letter == current.letter } else { false }
+                let extra = if customized { "custom" } else if label.is_empty() { "unassigned" } else { "default" }
+                if !exact && !search_key(key.title).contains(query) && !extra.contains(query) { continue }
+            }
+            q.keyboard_row(Choice { command:"selectKey",id:i+1,title:key.title.clone(),
+                symbol:if customized { "pencil" } else { "keyboard" },
+                detail:if customized { "Custom" } else { "" },
+                hint:if label.is_empty() { "Unassigned" } else { label.clone() } })
+        }
+    }
+    if !q.keyboard.changes.is_empty() && (query.is_empty() || "reset all shortcuts restore defaults".contains(query)) {
+        q.keyboard_row(Choice { command:"confirmKeys",title:"Reset All Shortcuts…",symbol:"arrow.counterclockwise" })
+    }
+}
+
+priv fn Search.offer_key(mut q:Search,item:KeyBinding,action:str,title:str) {
+    let conflict = if item.letter.is_empty() { "" } else { binding_conflict(q.keyboard.keys,q.keyboard.changes,item) }
+    let label = item.label()
+    if !conflict.is_empty() {
+        q.keyboard_row(Choice { command:"keyHint",title:"Used by $conflict",symbol:"lock",hint:label.clone() })
+    } else {
+        q.keyboard_row(Choice { command:action.clone(),title:title.clone(),symbol:if action == "defaultKey" { "arrow.counterclockwise" } else { "keyboard" },
+            hint:label.clone(),id:item.mods,url:item.letter.clone() })
+    }
+}
+
+fn Search.key_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.keyboard.feedback = ""
+    if q.scope == 37 { q.list_keys(input); return }
+    if q.scope == 39 {
+        q.keyboard_row(Choice { command:"cancelKeys",title:"Keep My Shortcuts",symbol:"arrow.uturn.backward" })
+        q.keyboard_row(Choice { command:"resetKeys",title:"Restore All Defaults",detail:"Only shortcuts in this profile will change",symbol:"arrow.counterclockwise" })
+        return
+    }
+    let target = q.keyboard.target
+    if target == 0 || target > q.keyboard.keys.len() { return }
+    let key = q.keyboard.keys[target-1].clone()
+    let current = key.binding(q.keyboard.changes)
+    let title = key.title.clone()
+    if input.is_empty() {
+        let label = current.label()
+        q.keyboard_row(Choice { command:"keyHint",title:title.clone(),symbol:"keyboard",detail:"Type a letter to compare shortcuts",
+            hint:if label.is_empty() { "Unassigned" } else { label.clone() } })
+        if !label.is_empty() {
+            q.keyboard_row(Choice { command:"clearKey",title:"Remove Shortcut",symbol:"delete.left",hint:label.clone() })
+        }
+        if binding_index(q.keyboard.changes,key.command).is_some() {
+            q.offer_key(key.binding([]),"defaultKey",if key.key.is_empty() { "Restore Default · Unassigned" } else { "Restore Default" })
+        }
+        return
+    }
+    let .Some(parsed) = parse_binding(input) else { return }
+    for mods in [1179648u64,1572864u64,1310720u64,1048576u64,1703936u64,1441792u64] {
+        if parsed.mods != 0 && parsed.mods != mods { continue }
+        let option = KeyBinding { command:key.command.clone(),letter:parsed.letter.clone(),mods }
+        if current.letter == option.letter && current.mods == option.mods {
+            q.keyboard_row(Choice { command:"keyHint",title:"Current shortcut",hint:option.label(),symbol:"checkmark" })
+        } else { q.offer_key(option,"setKey","Assign to $title") }
+    }
+    for i in 0..q.rows.len() {
+        if q.rows[i].command == "setKey" { q.cursor = i; break }
+    }
+}
+
+fn Chrome.choose_binding(mut s:Chrome,item:Choice) {
+    if !s.can_edit_keys() || s.person != s.palette.search.person || item.command == "keyHint" ||
+        !same_bindings(s.bindings,s.palette.search.keyboard.changes) { return }
+    if item.command == "selectKey" {
+        s.palette.search.keyboard.target = item.id
+        s.palette.descend(38,"")
+        return
+    }
+    if item.command == "confirmKeys" { s.palette.descend(39,""); return }
+    if item.command == "cancelKeys" { let _ = s.palette.ascend(); return }
+    let edited = s.palette.search.keyboard.target
+    let next:Vec<KeyBinding> = []
+    let message = "Shortcuts reset"
+    if item.command != "resetKeys" {
+        let target = s.palette.search.keyboard.target
+        if target == 0 || target > s.palette.search.keyboard.keys.len() { return }
+        let key = s.palette.search.keyboard.keys[target-1]
+        if !key.editable() { return }
+        for change in s.bindings {
+            if change.command != key.command { next.push(change.clone()) }
+        }
+        let title = key.title
+        if item.command == "setKey" {
+            if item.id != key.mods || item.url != std.text.ascii_lower_str(key.key) {
+                next.push(KeyBinding { command:key.command.clone(),letter:item.url.clone(),mods:item.id })
+            }
+            message = "$title · ${item.hint}"
+        } else if item.command == "clearKey" {
+            if !key.key.is_empty() { next.push(KeyBinding { command:key.command.clone() }) }
+            message = "$title · Removed"
+        } else if item.command == "defaultKey" { message = "$title · Default" }
+        else { return }
+    }
+    if !valid_bindings(next) || same_bindings(next,s.bindings) { return }
+    let edit = KeyChange { person:s.person,bindings:next.clone() }
+    s.outbox.push(Request { name:"changeKeys",id:s.binding_revision,value:std.json.encode(edit) })
+    s.binding_revision += 1
+    s.bindings = next.clone()
+    s.palette.search.keyboard.changes = move next
+    let _ = s.palette.ascend()
+    if item.command != "resetKeys" {
+        for i in 0..s.palette.count() {
+            if s.palette.row(i).id == edited { s.palette.select(i); break }
+        }
+    }
+    s.palette.search.keyboard.feedback = move message
+}

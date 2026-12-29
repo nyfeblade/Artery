@@ -222,6 +222,8 @@ Version 0.126.0 adds [local address suggestions](blood-host.md#address-suggestio
 
 Version 0.127.0 adds [Saved Sessions](blood-host.md#saved-sessions) for local project layouts. Capture all eligible tabs or a selection, review the pages and restore a copy into a fresh workspace. Each regular profile has its own recoverable archive. Opening a session leaves other workspaces and drafts in place.
 
+Version 0.128.0 adds [personal keyboard shortcuts](blood-host.md#personal-keyboard-shortcuts) for 52 commands. Blood validates key assignments, updates menu and palette hints, and keeps each profile’s choices in its session and portable settings.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

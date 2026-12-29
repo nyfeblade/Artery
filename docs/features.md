@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.127.0 · Build 112 · Apple Silicon · macOS 15+**
+**0.128.0 · Build 113 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -112,7 +112,9 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Portable preferences** — Export and import settings, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
+- **Personal keyboard shortcuts** — Customize 52 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
+- **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
 ## Sign-in and extensions · limited preview
 
@@ -129,4 +131,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.127/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.128/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

@@ -639,6 +639,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         show_palette(b.slot,b.handle,if cmd == "profiles" { 16 } else if cmd == "newProfile" { 17 } else { 18 })
         return
     }
+    if cmd == "changeKeys" { b.change_bindings(r); return }
+    if cmd == "editKeys" {
+        if b.temporary || b.little_only || b.recovery != 0 ||
+            !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_keys() }) { return }
+        b.files.visible = false
+        b.overlay(true)
+        show_palette(b.slot,b.handle,37)
+        return
+    }
     if cmd == "settings" || cmd == "shortcuts" || cmd == "pageTools" {
         if cmd == "pageTools" && b.web().is_none() { return }
         b.files.visible = false

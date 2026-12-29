@@ -1,4 +1,4 @@
-# Artery Blood 0.127.0 for macOS
+# Artery Blood 0.128.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,20 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Personal keyboard shortcuts
+
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 52 commands, including ones that start without a key.
+
+1. Search for **Pin or Unpin Tab** and press Return.
+2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
+3. On a page, press **⇧⌘D** to pin it. Press the same shortcut again to unpin it. A command is available only where its usual menu item is available.
+
+Type **custom** to find your changes, **unassigned** to find commands without a default key, or a shortcut such as **⌥⌘B** to look up its current command. The editor accepts A–Z with Command and optional Shift, Option or Control. Options include adding Shift to Option or Control. It leaves key presses with the active editor, so type the names of modifiers or paste the symbols. Conflicts show the existing command. To reuse a combination, open that command and choose **Remove Shortcut** first. Some system and text editing shortcuts are reserved. macOS and other apps can also intercept global shortcuts.
+
+Choose **Restore Default** on a changed command to undo an assignment. If another command took its default, remove that assignment first. To start fresh, search **Reset All Shortcuts** in the editor and choose **Restore All Defaults**. This leaves other preferences alone.
+
+The current regular profile owns these settings. Export Settings includes your overrides. Import Settings replaces them, and importing an older file with no overrides restores the defaults. Private windows keep the standard keys. Focus handoffs, numbered tab jumps and sign-in shortcuts stay fixed.
 
 ## Saved Sessions
 
@@ -2448,3 +2462,11 @@ Artery Blood 0.127.0 (build 112) adds [Saved Sessions](#saved-sessions). Each na
 - [Headless tests](../core/named_sessions_tests.blood) cover repeated restores with fresh IDs, selection across filters, partial pairs, session editing, name collisions, workspace limits, skipped handoffs, privacy and stale actions.
 - The [554 offscreen checks](results/blood-host/0.127/detached.log) include repeated page loads. A [WebKit fixture](../tests/detached_webkit.blood.in) saved 100 tabs, checked profile isolation, damaged a disposable primary file and reopened its recovery copy. Opening the saved set created two live panes and kept the original editor. A separate queue action left the active page unchanged. The [local server](../tests/detached_webkit.py) counted one request each for the editor and the visible pair and none for the other 98 pages. Removing the session survived another restart with the open tabs retained.
 - The [local executable](results/blood-host/0.127/linkage.txt) uses system WebKit. No visible browser windows opened. Live keyboard shortcuts, VoiceOver and actual menu interaction remain unverified.
+
+## 0.128 verification
+
+Artery Blood 0.128.0 (build 113) adds [personal keyboard shortcuts](#personal-keyboard-shortcuts). The editable commands use the same menu catalog as the Mac host.
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.128/core.log) passed 357 tests each, including the editor at 720 × 440, typed modifier names, conflict handling, reset and import validation. The 17 helper tests and public C interface check passed. Lint reported two existing large-struct notices.
+- The [557 offscreen checks](results/blood-host/0.128/detached.log) include repeated page loads. A [detached AppKit menu](../tests/detached_keys.blood.in) received a synthetic ⇧⌘D after assignment in Blood UI. Its selected command pinned the intended tab. Changing menu owners restored the private defaults. A [separate profile fixture](../tests/detached_webkit.blood.in) saved and reopened the settings after reassigning a default shortcut.
+- The [local executable](results/blood-host/0.128/linkage.txt) uses system WebKit. No foreground windows opened. Physical keyboards, alternate layouts, macOS global overrides and VoiceOver remain unverified.

@@ -85,6 +85,9 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
             }
         } else { rows.push(Choice { title:"Downloads",symbol:"arrow.down.circle",command:"downloads",hint:"⌥⌘L" }) }
     } else if section == 4 {
+        if s.can_edit_keys() {
+            rows.push(Choice { title:"Customize shortcuts…",command:"editKeys",symbol:"keyboard" })
+        }
         rows.push(Choice { title:"Command palette",symbol:"command",command:"commands",hint:"⌘K" })
         rows.push(Choice { title:"Open location",symbol:"magnifyingglass",command:"location",hint:"⌘L" })
         rows.push(Choice { title:"New tab",symbol:"plus",command:"new",hint:"⌘T" })
@@ -106,6 +109,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         rows.push(Choice { title:"Print…",symbol:"printer",command:"print",hint:"⌘P" })
         if s.can_set_home_page() { rows.push(s.home_page_choice()) }
     }
+    apply_key_hints(mut rows,s.bindings)
     move rows
 }
 
@@ -204,7 +208,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
     let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(17.0,2) })
     let close = v.style(ui.Style { hover_bg:.Some(t.tone(0.09)),radius:13.0 })
     let width:f32 = if tools { 368.0 } else { 608.0 }
-    let height:f32 = if tools { 84.0+rows.len().to_f32()*37.0 } else { 382.0 }
+    let height:f32 = if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*37.0 } else { 382.0 }
     v.stack("preferences",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("outside",ui.Box { w:.Fill,h:.Fill })
         v.on_click(pref(.Close))

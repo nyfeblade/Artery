@@ -217,6 +217,10 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
+    if s.palette.search.scope >= 37 && s.palette.search.scope <= 39 {
+        s.choose_binding(selected)
+        return
+    }
     if s.palette.search.scope >= 30 && s.palette.search.scope <= 36 {
         s.choose_session(selected,false,mut cmds)
         return
@@ -414,7 +418,10 @@ pub fn open_palette(slot: u64, handle: u64, scope: u64) {
 pub fn show_palette(slot: u64, handle: u64, scope: u64) {
     let d = std.hot.box_take<Desktop>(slot)
     d.state.library_tab = .None
-    if scope == 26 || scope == 27 || scope == 28 {
+    if scope == 37 {
+        if !d.state.can_edit_keys() { std.hot.box_put(slot,move d); return }
+        d.state.open_key_editor()
+    } else if scope == 26 || scope == 27 || scope == 28 {
         let section:u64 = if scope == 27 { 5 } else if scope == 28 { 4 } else { 0 }
         d.state.close_palette()
         d.state.palette = Palette { panel:.Preferences,section,control:0 }

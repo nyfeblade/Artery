@@ -1,0 +1,135 @@
+namespace artery
+
+// Store only differences from the catalogue, keyed by stable command name.
+// A blank letter with a zero mask deliberately unbinds a built-in shortcut.
+@derive(std.Json)
+pub struct KeyBinding {
+    command:str
+    letter:str = ""
+    mods:u64 = 0
+}
+
+fn Shortcut.editable(key:Shortcut) -> bool {
+    // Keep focus handoffs, login/extension approval paths, destructive
+    // actions, tab jumps and system editing equivalents out of imports.
+    match key.command {
+        "reopen" => true, "rewind" => true, "moveTabUp" => true, "moveTabDown" => true,
+        "sessions" => true, "saveSession" => true, "newSpace" => true, "renameTab" => true,
+        "tabFolderPicker" => true, "chooseGroup" => true, "pinCurrent" => true, "pinHome" => true,
+        "duplicateCurrent" => true, "openHomePage" => true, "reload" => true, "customize" => true,
+        "shortcuts" => true, "copyCleanCurrent" => true, "returnTrip" => true, "keepTrip" => true,
+        "swapPanes" => true, "equalPanes" => true, "widenPane" => true, "narrowPane" => true,
+        "find" => true, "findNext" => true, "findPrevious" => true, "downloads" => true,
+        "devices" => true, "sites" => true, "memorySaver" => true, "toggleKeepLive" => true,
+        "sleepInactive" => true, "toggleMediaSuspend" => true, "pauseBackgroundMedia" => true, "toggleInspector" => true,
+        "chooseEngine" => true, "tabs" => true, "pageTools" => true, "share" => true,
+        "print" => true, "copyPNG" => true, "exportPNG" => true, "exportPDF" => true,
+        "exportWebArchive" => true, "reloadOrigin" => true, "toggleReader" => true, "copyMarkdownCurrent" => true,
+        "profiles" => true, "saved" => true, "showClosed" => true, "history" => true,
+        _ => false
+    }
+}
+
+fn letter_index(letter:str) -> u64 {
+    if letter.len() != 1 { return 26 }
+    let c = std.bytes.of_str(letter)[0].to_u64()
+    if c >= 97 && c <= 122 { c-97 } else { 26 }
+}
+
+fn KeyBinding.equivalent(k:KeyBinding) -> str {
+    let i = letter_index(k.letter)
+    if i >= 26 { return "" }
+    if (k.mods & 131072) == 0 { return k.letter.clone() }
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i..i+1].clone()
+}
+
+fn binding_label(letter:str,mods:u64) -> str {
+    let i = letter_index(letter)
+    if i >= 26 { return "" }
+    let label = ""
+    if (mods & 262144) != 0 { label.push("⌃") }
+    if (mods & 524288) != 0 { label.push("⌥") }
+    if (mods & 131072) != 0 { label.push("⇧") }
+    label.push("⌘")
+    label.push("ABCDEFGHIJKLMNOPQRSTUVWXYZ"[i..i+1])
+    move label
+}
+
+fn KeyBinding.label(k:KeyBinding) -> str { binding_label(k.letter,k.mods) }
+
+fn binding_index(changes:Vec<KeyBinding>,name:str) -> Option<u64> {
+    for i in 0..changes.len() { if changes[i].command == name { return .Some(i) } }
+    .None
+}
+
+fn Shortcut.binding(key:Shortcut,changes:Vec<KeyBinding>) -> KeyBinding {
+    if binding_index(changes,key.command) is .Some(i) { return changes[i].clone() }
+    KeyBinding { command:key.command.clone(),letter:std.text.ascii_lower_str(key.key),mods:key.mods }
+}
+
+fn binding_hint(changes:Vec<KeyBinding>,name:str,original:str) -> str {
+    if binding_index(changes,name) is .Some(i) { return changes[i].label() }
+    original.clone()
+}
+
+fn apply_key_hints(mut rows:Vec<Choice>,changes:Vec<KeyBinding>) {
+    if changes.is_empty() { return }
+    for i in 0..rows.len() {
+        if rows[i].source != 4 { continue }
+        if binding_index(changes,rows[i].command) is .Some(at) { rows[i].hint = changes[at].label() }
+    }
+}
+
+fn KeyBinding.reserved(k:KeyBinding) -> bool {
+    let c = k.letter
+    if letter_index(c) >= 26 { return true }
+    // NSEvent flags for ⌘, ⇧⌘, ⌥⌘, ⌃⌘, ⌥⇧⌘ and ⌃⇧⌘ in that order.
+    // Protect common Edit, App, Window and OS actions outside our menus.
+    match k.mods {
+        1048576 => "abcehijmnoquvxz".contains(c),
+        1179648 => "qvz".contains(c),
+        1572864 => "dhimqvwx".contains(c),
+        1310720 => "dfqs".contains(c),
+        1703936 => "v".contains(c),
+        1441792 => false,
+        _ => true
+    }
+}
+
+fn binding_conflict(keys:Vec<Shortcut>,changes:Vec<KeyBinding>,candidate:KeyBinding) -> str {
+    for key in keys {
+        if key.command == candidate.command { continue }
+        let binding = key.binding(changes)
+        if binding.mods == candidate.mods && binding.letter == candidate.letter { return key.title.clone() }
+    }
+    if candidate.reserved() { "macOS or text editing" } else { "" }
+}
+
+fn valid_bindings(changes:Vec<KeyBinding>) -> bool {
+    if changes.is_empty() { return true }
+    if changes.len() > 100 { return false }
+    let keys = shortcuts()
+    let names = Set.new<str>()
+    for item in changes {
+        if item.command.len() > 40 || !names.insert(item.command.clone()) { return false }
+        let i = for i in 0..keys.len() {
+            if keys[i].command == item.command { break i }
+        } else { keys.len() }
+        if i == keys.len() || !keys[i].editable() { return false }
+        if item.letter.is_empty() {
+            if item.mods != 0 || keys[i].key.is_empty() { return false }
+        } else {
+            if item.reserved() || (keys[i].mods == item.mods && std.text.ascii_lower_str(keys[i].key) == item.letter) ||
+                !binding_conflict(keys,changes,item).is_empty() { return false }
+        }
+    }
+    true
+}
+
+fn same_bindings(a:Vec<KeyBinding>,b:Vec<KeyBinding>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].command != b[i].command || a[i].mods != b[i].mods || a[i].letter != b[i].letter { return false }
+    }
+    true
+}

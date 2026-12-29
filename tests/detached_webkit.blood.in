@@ -1177,6 +1177,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     b1.set_saver(true)
     b1.set_search_engine(1)
     b1.suggestion_mode = 1
+    b1.set_bindings([KeyBinding { command:"saved" },KeyBinding { command:"pinCurrent",letter:"b",mods:1572864 }])
 
     let export_path = "$root/settings/exported.json"
     assert b1.export_settings_file(export_path,"")
@@ -1211,6 +1212,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     // Import portable settings: preferences and live page zoom update immediately,
     // while existing tabs stay untouched.
     assert b2.import_settings_file(export_path)
+    assert b2.bindings.len() == 2 && binding_hint(b2.bindings,"pinCurrent","") == "⌥⌘B"
     assert b2.home_page == chosen
     assert b2.look.mode == 2 && b2.look.layout == 1 && b2.look.backdrop == 3
     assert b2.memory_saver && b2.search_engine == 1 && b2.suggestion_mode == 1
@@ -1280,6 +1282,7 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
 
     // Reset Preferences to Defaults restores defaults and returns live zoom to 100%.
     assert b2.apply_settings(default_settings())
+    assert b2.bindings.is_empty()
     assert b2.look.mode == 0 && b2.look.layout == 0 && !b2.memory_saver && b2.search_engine == 0 && b2.suggestion_mode == 0
     assert (Apple.zoom(b2.pages[0].view)*100.0+0.5).to_u64() == 100
     close_model(move b2)
@@ -1287,6 +1290,8 @@ priv fn check_engines_and_settings(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     let reopened = restore([])
     let p2 = open_profile("$root/settings_profile",mut reopened)
     assert p2.suggestion_mode == 1
+    assert p2.bindings.len() == 2 && binding_hint(p2.bindings,"pinCurrent","") == "⌥⌘B" && binding_hint(p2.bindings,"saved","⌥⌘B").is_empty()
+    std.sys.Stdio.eprintln("PASS Cleared and reassigned shortcuts survived a portable settings round trip and a clean profile reopen")
     assert p2.fd >= 0 && reopened.custom_engines.len() == 2 && reopened.custom_engines[1].keyword == "docs"
     assert site_zoom_for(reopened.site_zooms,"localhost") == 150
     assert p2.home_page == chosen

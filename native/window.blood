@@ -12,6 +12,9 @@ pub struct NativeWindow {
     themes:Cocoa
     target:ObjcClass
     keys:Vec<Shortcut>
+    bindings:Vec<KeyBinding> = []
+    binding_revision:u64 = 1
+    bindings_dirty:bool = true
     menu:Cocoa
     menus:NativeMenus
     person:u64 = 1
@@ -548,6 +551,10 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         d.state.little_links = if !b.temporary && b.person == 1 { .Some(b.little_links) } else { .None }
         d.state.clean_links = b.clean_links
         d.state.pause_history = b.pause_history
+        if d.state.binding_revision != b.binding_revision {
+            d.state.bindings = b.bindings.clone()
+            d.state.binding_revision = b.binding_revision
+        }
         d.state.location_space = space
         if d.state.suggestion_mode != b.suggestion_mode {
             d.state.suggestion_mode = b.suggestion_mode

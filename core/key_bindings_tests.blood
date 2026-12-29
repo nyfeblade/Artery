@@ -1,0 +1,122 @@
+namespace artery
+
+test "editable commands and their defaults agree with the native catalogue" {
+    let keys = shortcuts()
+    let names = Set.new<str>()
+    for key in keys {
+        if !key.editable() { continue }
+        assert key.number == 0 && names.insert(key.command.clone())
+        let original = key.binding([])
+        if !key.key.is_empty() {
+            assert original.equivalent() == key.key
+            assert !original.reserved() && binding_conflict(keys,[],original).is_empty()
+        }
+        assert valid_bindings([KeyBinding { command:key.command.clone(),letter:"d",mods:1179648 }])
+    }
+    assert names.len() == 52
+}
+
+test "reject conflicting, malformed, sensitive and editing keys even in settings imports" {
+    let custom = KeyBinding { command:"pinCurrent",letter:"d",mods:1179648 }
+    assert valid_bindings([custom.clone()])
+    assert !valid_bindings([custom.clone(),custom.clone()])
+    for c in ["commands","new","numberTab","location","autofillExtension","closeCurrent","clearHistory","unknown"] {
+        assert !valid_bindings([KeyBinding { command:c.clone(),letter:"d",mods:1179648 }])
+    }
+    for c in ["z","x","v","c","a","q","k","f","D","é","3","\n","dd"] {
+        assert !valid_bindings([KeyBinding { command:"pinCurrent",letter:c.clone(),mods:1048576 }])
+    }
+    for mods in [0u64,262144u64,131072u64,524288u64,18446744073709551615u64] {
+        assert !valid_bindings([KeyBinding { command:"pinCurrent",letter:"d",mods }])
+    }
+    let bad = BrowserSettings { bindings:[custom.clone(),KeyBinding { command:"saved",letter:"d",mods:1179648 }] }
+    assert encode_settings(bad).is_empty() && decode_settings(std.bytes.of_str(std.json.encode(bad))).is_none()
+    assert !valid_bindings([KeyBinding { command:"pinCurrent" }])
+    let edits:Vec<KeyBinding> = [KeyBinding { command:"history",letter:"b",mods:1572864 },KeyBinding { command:"saved" }]
+    assert valid_bindings(edits)
+    let text = encode_settings(BrowserSettings { bindings:edits.clone() })
+    let .Some(copy) = decode_settings(std.bytes.of_str(text)) else { assert false; return }
+    assert same_bindings(copy.bindings,edits)
+    assert decode_settings(std.bytes.of_str("{\"version\":1}")).is_some()
+}
+
+test "assign and clear a shortcut through the keyboard picker while preserving its filter" {
+    let s = Chrome { binding_revision:1,page:true,url:"https://read.test/article" }
+    s.open_key_editor()
+    assert preference_rows(s,4)[0].command == "editKeys"
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Pin Tab" },draw_chrome,on_intent)
+    assert s.palette.count() == 1
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 38 && s.palette.query.value.is_empty()
+    scene.input_with(mut s,.Commit { text:"cmd+shift+d" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).hint == "⇧⌘D"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 37 && s.palette.query.value == "Pin Tab"
+    assert s.outbox.len() == 1 && s.outbox[0].name == "changeKeys" && s.outbox[0].id == 1
+    assert s.bindings.len() == 1 && s.bindings[0].command == "pinCurrent"
+    assert s.palette.row(0).detail == "Custom" && s.palette.row(0).hint == "⇧⌘D"
+    assert option_rows(s,false)[7].hint == "⇧⌘D"
+    let q = build_search(s,Library {},false,0)
+    let has_pin = for row in q.rows { if row.command == "pinCurrent" && row.hint == "⇧⌘D" { break true } } else { false }
+    assert has_pin
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 37 && s.bindings.is_empty() && s.outbox.len() == 2
+    assert s.palette.row(0).hint == "Unassigned"
+}
+
+test "look up shortcuts, explain conflicts and restore defaults without stealing a key" {
+    let s = Chrome { binding_revision:1,bindings:[KeyBinding { command:"saved" },
+        KeyBinding { command:"history",letter:"b",mods:1572864 }] }
+    s.open_key_editor()
+    s.palette.search.filter("⌥⌘B")
+    assert s.palette.count() == 1 && s.palette.row(0).title == "Show History"
+    s.palette.search.filter("Show Bookmarks")
+    s.choose_binding(s.palette.row(0))
+    assert s.palette.row(1).command == "keyHint" && s.palette.row(1).title.contains("Show History")
+    s.palette.search.filter("cmd k")
+    s.choose_binding(s.palette.row(0))
+    assert s.outbox.is_empty() && s.palette.row(0).title.contains("Command Palette")
+    s.palette.search.filter("e")
+    assert s.palette.count() == 6 && s.palette.row(s.palette.cursor()).command == "setKey"
+    s.palette.search.filter("command + shift + e")
+    assert s.palette.row(0).title.contains("Show Extension")
+    assert s.palette.ascend()
+    s.palette.search.filter("Reset All")
+    s.choose_binding(s.palette.row(0))
+    assert s.palette.search.scope == 39
+    s.choose_binding(s.palette.row(0))
+    assert s.palette.search.scope == 37 && s.outbox.is_empty()
+    s.palette.search.filter("Reset All")
+    s.choose_binding(s.palette.row(0))
+    s.choose_binding(s.palette.row(1))
+    assert s.bindings.is_empty() && s.outbox.len() == 1 && s.palette.search.scope == 37
+    assert preference_rows(s,3)[0].hint == "⌥⌘B"
+}
+
+test "shortcut changes stay in their regular profile and preserve standard editor shortcuts" {
+    let s = Chrome { binding_revision:1,bindings:[KeyBinding { command:"downloads",letter:"d",mods:1179648 }] }
+    s.open_key_editor()
+    s.palette.search.filter("downloads")
+    s.choose_binding(s.palette.row(0))
+    assert s.palette.row(2).command == "defaultKey"
+    let reset = s.palette.row(2)
+    s.person = 2
+    s.choose_binding(reset)
+    assert s.outbox.is_empty()
+    s.person = 1
+    s.choose_binding(reset)
+    assert s.bindings.is_empty() && s.outbox.len() == 1
+    for locked in [Chrome { private_mode:true,binding_revision:1 },Chrome { sign_in:true,binding_revision:1 },
+        Chrome { little:true,binding_revision:1 },Chrome { recovery:1,binding_revision:1 }] {
+        assert !locked.can_edit_keys()
+        for row in preference_rows(locked,4) { assert row.command != "editKeys" }
+    }
+}

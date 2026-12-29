@@ -23,6 +23,9 @@ pub fn scope_name(scope: u64) -> str {
         34 => "Delete Session",
         35 => "Replace Session",
         36 => "Manage Session",
+        37 => "Shortcuts",
+        38 => "Change Shortcut",
+        39 => "Reset Shortcuts",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -63,6 +66,7 @@ pub struct SavedRows {
 
 pub struct Search {
     sessions:SessionPicker = SessionPicker {}
+    keyboard:KeyEditor = KeyEditor {}
     folders:bool = false
     bookmark_ticket:u64 = 0
     can_file_tabs:bool = false
@@ -223,6 +227,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope >= 37 && search.scope <= 39 { search.key_rows(input);return }
     if search.scope >= 30 && search.scope <= 36 { search.session_rows(input);return }
     if search.scope >= 16 && search.scope <= 18 { search.filter_profiles(input); return }
     while !search.rows.is_empty() {
@@ -833,6 +838,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     search.command(Choice { title:"Settings…",command:"settings",symbol:"gearshape",hint:"⌘," },"settings preferences browser defaults")
     search.command(Choice { title:"Keyboard Shortcuts",command:"shortcuts",symbol:"keyboard" },"keys hotkeys guide help")
+    if s.can_edit_keys() {
+        search.command(Choice { title:"Customize Shortcuts…",command:"editKeys",symbol:"keyboard",
+            detail:"Assign keys for this profile" },"change remap edit keyboard hotkeys bindings")
+    }
     search.command(Choice { title:"Appearance…",command:"customize",symbol:"paintbrush" },"theme customize layout backgrounds")
     if s.search_engine.is_some() {
         if !s.private_mode {
@@ -922,7 +931,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     search.command(Choice { title:"Manage Site Data…",command:"sites",symbol:"externaldrive",hint:"" },"cookies privacy clear cache storage forget site")
     search.command(Choice { title:"Downloads",command:"downloads",symbol:"arrow.down.circle",hint:"⌥⌘L" },"transfers saved files")
-    search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"" },"switch tabs")
+    search.command(Choice { title:"Search Open Tabs",command:"tabs",symbol:"square.on.square",hint:"⇧⌘A" },"switch tabs")
     if s.has_profiles() {
         search.command(Choice { title:"Switch Profile…",command:"profiles",symbol:"person.crop.circle",detail:s.profiles[s.person-1].clone() },"profiles accounts")
         if s.profiles.len() < 8 {
@@ -1035,5 +1044,6 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     if s.session.can_move_tab(s.session.active,false) {
         search.command(Choice { title:"Move Tab Down",command:"moveTabDown",id:s.session.active,symbol:"arrow.down" },"reorder tab later right")
     }
+    apply_key_hints(mut search.rows,s.bindings)
     move search
 }

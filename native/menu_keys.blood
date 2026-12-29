@@ -1,0 +1,51 @@
+namespace artery
+
+fn NativeWindow.set_bindings(mut b:NativeWindow,changes:Vec<KeyBinding>) {
+    if b.temporary || same_bindings(b.bindings,changes) { return }
+    b.bindings = changes.clone()
+    b.binding_revision += 1
+    b.bindings_dirty = true
+    b.dirty = true
+}
+
+fn NativeWindow.change_bindings(mut b:NativeWindow,r:Request) needs { Apple } {
+    if b.temporary || b.little_only || b.person == 0 || b.recovery != 0 || r.id != b.binding_revision ||
+        r.value.is_empty() || r.value.len() > 16384 { return }
+    let next = std.json.decode_bytes<KeyChange>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return } }
+    if next.person != b.person || !valid_bindings(next.bindings) ||
+        !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_keys() }) { return }
+    b.set_bindings(next.bindings)
+}
+
+// The menu is process-wide. Switch only the entries Artery has customized
+// when the key window changes. Preserve target, tag, visibility and state.
+fn set_menu_binding(item:Cocoa,key:Shortcut,changes:Vec<KeyBinding>) needs { Apple } {
+    let flag = Apple.selector(c"arteryCustomKey")
+    let at = binding_index(changes,key.command)
+    if at.is_none() && associated_number(item,flag) == 0 { return }
+    let value = if at is .Some(i) { changes[i].equivalent() } else { key.key.clone() }
+    let mods = if at is .Some(i) { changes[i].mods } else { key.mods }
+    let text = apple_string(value)
+    defer Apple.release(text)
+    Apple.set_key(item,text)
+    Apple.modifiers(item,mods)
+    set_associated_number(item,flag,if at.is_some() { 1 } else { 0 })
+}
+
+fn NativeWindow.sync_menu_keys(mut b:NativeWindow) needs { Apple } {
+    let owner = Apple.selector(c"arteryKeyOwner")
+    if !b.bindings_dirty && associated_number(b.menu,owner) == b.window.raw { return }
+    let library = 0u64
+    for i in 0..b.keys.len() {
+        let key = b.keys[i]
+        if key.number != 0 { continue }
+        let pos = if key.library { library } else { i }
+        if key.library { library += 1 }
+        if key.editable() {
+            let item = Apple.menu_entry(if key.library { b.menus.library } else { b.menu },pos)
+            set_menu_binding(item,key,b.bindings)
+        }
+    }
+    set_associated_number(b.menu,owner,b.window.raw)
+    b.bindings_dirty = false
+}

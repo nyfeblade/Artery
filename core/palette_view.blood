@@ -3,7 +3,7 @@ namespace artery
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
 priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, t: Look) {
-    let inactive = item.command == "loginUnavailable" || item.command == "sessionHint"
+    let inactive = item.command == "loginUnavailable" || item.command == "sessionHint" || item.command == "keyHint"
     let style = v.style(ui.Style {
         bg: if current { .Some(t.tone(0.073)) } else { .None }
         hover_bg: if inactive { .None } else { .Some(t.tone(0.048)) }, radius: 10.0, clip_children:true
@@ -64,6 +64,9 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 37 { "Find a command or shortcut" }
+        else if p.search.scope == 38 { "Type a letter or a shortcut like cmd shift d" }
+        else if p.search.scope == 39 { "Choose an action below" }
         else if p.search.scope == 30 { "Find a session, page or site" }
         else if p.search.scope == 31 { "Find a page or action" }
         else if p.search.scope == 32 || p.search.scope == 33 { "Session name" }
@@ -144,6 +147,14 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                 v.on_click(pick(.GroupDestination))
                 v.describe_click_label("Choose a folder for selected tabs")
             }
+        } else if p.search.scope >= 37 && p.search.scope <= 39 {
+            let editor = p.search.keyboard
+            let tip = if p.search.scope == 39 { "This profile only" }
+                else if p.search.scope == 38 && editor.target > 0 && editor.target <= editor.keys.len() {
+                    editor.keys[editor.target-1].title.clone()
+                } else if !editor.feedback.is_empty() { editor.feedback.clone() }
+                else { "This profile · $at / $total" }
+            v.text_box("keyboard",tip,.Fill,.Fixed(18.0),muted)
         } else if p.search.scope >= 30 && p.search.scope <= 36 {
             let panel = p.search.sessions
             let path = if p.search.scope == 32 || p.search.scope == 35 { "Includes full URLs · Select pages to toggle" }
@@ -195,7 +206,13 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "includeSessionPage" { "Toggle" }
+            let verb = if selected.command == "selectKey" { "Edit" }
+                else if selected.command == "setKey" { "Assign" }
+                else if selected.command == "cancelKeys" { "Back" }
+                else if selected.command == "confirmKeys" { "Continue" }
+                else if selected.command == "defaultKey" || selected.command == "resetKeys" { "Restore" }
+                else if selected.command == "clearKey" { "Remove" }
+                else if selected.command == "includeSessionPage" { "Toggle" }
                 else if selected.command == "storeSession" { "Save" }
                 else if selected.command == "renameSession" { "Rename" }
                 else if selected.command == "deleteSession" { "Delete" }
@@ -251,7 +268,7 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
                     v.describe_click_label("Open Beside Current Tab")
                 }
             }
-            if selected.command != "loginUnavailable" && selected.command != "sessionHint" {
+            if selected.command != "loginUnavailable" && selected.command != "sessionHint" && selected.command != "keyHint" {
                 v.text("choose","$verb  ↵",strong)
                 v.on_click(pick(.Choose))
             }
@@ -302,6 +319,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope == 37 { "No matching editable shortcuts" }
+                        else if p.search.scope == 38 { "Try a letter A–Z or type cmd shift d" }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
                         else if p.search.scope == 29 {
                             if !valid_tab_name(p.query.value.trim()) { "Use one line up to 192 bytes" } else { "Enter a new name" }
