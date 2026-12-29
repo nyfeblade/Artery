@@ -295,6 +295,8 @@ pub fn NativeWindow.background_live_count(b:NativeWindow) -> u64 {
 }
 
 fn NativeWindow.set_tab_media(mut b:NativeWindow,i:u64,next:bool) needs { Apple } {
+    if b.pages[i].media_suspended == next { return }
+    b.pages[i].media_group = PlaybackSource {}
     Apple.suspend_media(b.pages[i].view,next,.None)
     b.pages[i].media_suspended = next
 }
@@ -485,6 +487,7 @@ priv fn NativeWindow.uncover(mut b:NativeWindow,resume_address:bool) needs { App
     if b.login_picker.tab != 0 { b.end_login_picker() }
     b.files.visible = false
     b.dismiss_sites()
+    b.dismiss_playback()
     let resume = resume_address && std.hot.with_box<Desktop,bool>(b.slot) { d =>
         d.state.editing && d.state.session.active == b.active
     }
@@ -557,6 +560,15 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if review && r.id != 0 { b.stop_devices(r.id) }
         return
     }
+    if cmd == "mediaCenter" {
+        if Apple.sheet(b.window).is_none() && b.prepare_playback() {
+            b.files.visible = false
+            b.overlay(true)
+            b.poll_playback(Apple.clock(8))
+        }
+        return
+    }
+    if cmd == "controlPlayback" { b.control_playback(r.id); return }
     if cmd == "siteControls" {
         if Apple.sheet(b.window).is_none() && b.prepare_site_controls(r.id) {
             b.files.visible = false

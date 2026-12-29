@@ -36,7 +36,7 @@ sed '/"@indirect"/a\
             "pasteboardWithUniqueName", "releaseGlobally", "stringForType:", "dataForType:",\
             "nextEventMatchingMask:untilDate:inMode:dequeue:", "characters", "artery_test_key_sink", "artery_test_key_flag", "artery_test_key_scale", "artery_test_key_object", "artery_test_key_forward",\
             "arteryWebLink:reply:", "NSAppleEventDescriptor", "appleEventWithEventClass:eventID:targetDescriptor:returnID:transactionID:", "descriptorWithString:", "setParamDescriptor:forKeyword:",\
-            "removeDataStoreForIdentifier:completionHandler:", "activationPolicy", "storeWithURL:", "currentRunLoop", "runUntilDate:", "dateWithTimeIntervalSinceNow:", "requestMediaPlaybackStateWithCompletionHandler:",
+            "removeDataStoreForIdentifier:completionHandler:", "activationPolicy", "storeWithURL:", "currentRunLoop", "runUntilDate:", "dateWithTimeIntervalSinceNow:",
 ' native/package.blood > "$root/app/package.blood"
 (
     cd "$root"

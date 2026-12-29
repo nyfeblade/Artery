@@ -1,4 +1,4 @@
-# Artery Blood 0.130.0 for macOS
+# Artery Blood 0.131.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -7,6 +7,27 @@ This is a working development build of Artery with a Blood entry point and a Blo
 Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab, then **⌘L** to enter its address. Type part of the first page’s title in ⌘K to switch back. Use **⇧⌘]** for the next tab and **⇧⌘[** for the previous one. **⌘W** closes a tab. **⇧⌘T** reopens the address. The Browse menu also offers pinning, zoom, back and forward. Choose **Appearance** or search for **Use Top Tabs** to change the layout.
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
+
+## Media Center
+
+Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or type **now playing** in ⌘K. To assign a shortcut, open Settings → Shortcuts. The panel lists playing tabs first, then suspended and paused tabs. The list includes live players in other workspaces in this window. It checks WebKit while open, skips sleeping tabs and shows the workspace name for a player elsewhere. A muted video can count as playing.
+
+- Click a title or press Return to switch to the playing tab. To stay on your current page, click **Suspend** or **Resume**. A player paused by the site has a **Go to tab** button so you can use its own play controls.
+- When several tabs are playing, **Solo** suspends the others. **Suspend all** targets every playing tab in the list, including the current tab. **Resume group** releases the suspensions from those actions. Tabs previously paused by a site or suspended individually stay that way.
+- Close and reopen the panel to restore a group later. The group lives in memory. A different document or a changed page address loses group membership. You can still resume a suspended tab individually. Sleep Inactive Tabs leaves suspended players alone.
+
+| Inside Media Center | Keys |
+| --- | --- |
+| Select a tab | ↑ or ↓, Tab or ⇧Tab |
+| Move by four tabs | ← or → |
+| Visit the selected tab | Return |
+| Suspend or resume the selected player | Space |
+| Solo the selected player | ⇧Return |
+| Suspend all playing tabs | ⇧Space |
+| Resume the group | ⌥Space |
+| Close the panel | Escape |
+
+The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
 
 ## Site Controls
 
@@ -33,7 +54,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 55 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 56 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -2511,3 +2532,12 @@ Artery Blood 0.130.0 (build 115) adds [Site Controls](#site-controls) and makes 
 - The [577 offscreen checks](results/blood-host/0.130/detached.log) include repeated page loads. The [detached fixture](../tests/detached_webkit.blood.in) used two regular profile models and a private model. It changed and reset WebKit zoom, rejected a replay after a profile change, suspended and resumed media, changed a page block without granting access and read the matching site group on demand.
 - The [host](../native/site_controls.blood) consumes each [panel action](../core/site_controls.blood) once. A route round trip, a document change or a tab round trip invalidated a pending removal review before confirmation. These checks exercised the review boundary. They did not present or accept a native sheet.
 - [Linkage](results/blood-host/0.130/linkage.txt) confirms system WebKit. No foreground windows opened. Live focus, hardware capture, visual clipping, VoiceOver and confirmation sheet interaction remain unverified.
+
+## 0.131 verification
+
+Artery Blood 0.131.0 (build 116) adds [Media Center](#media-center) and the 56th command in the shortcut editor.
+
+- Both [Blood 0.0.26 runners](results/blood-host/0.131/core.log) passed 372 tests each. The 17 helper tests and public C interface check passed. The [panel tests](../core/playback_tests.blood) used a simulated 720 × 440 window, clicked the controls and navigated a list of 100 synthetic rows with four visible at a time.
+- The [587 offscreen checks](results/blood-host/0.131/detached.log) include repeated page loads. In regular and private test windows, the [WebKit fixture](../tests/detached_webkit.blood.in) played three silent looping tracks. Solo kept one playing and suspended a peer. Reopening the panel and resuming the group left the individually suspended player untouched. The [server](../tests/detached_webkit.py) recorded only one request per playing page in each window.
+- The [host](../native/playback.blood) switched to the player in a parked workspace with no extra load. Tests exercised the playback query and reply collector using a stand-in for the window. They covered timeout, replay and stale document, route and profile changes. The tests did not exercise AppKit window lookup, physical shortcuts, audible output, hardware media keys or VoiceOver.
+- [Linkage](results/blood-host/0.131/linkage.txt) confirms system WebKit. No foreground browser windows opened.

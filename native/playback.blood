@@ -1,0 +1,311 @@
+namespace artery
+
+// Hidden tabs can still play. Match the live view, document and observed
+// route, without copying a page URL into a callback or waking a cold tab.
+@derive(Copy,Eq)
+pub struct PlaybackSource {
+    id:u64 = 0
+    view:u64 = 0
+    document:u64 = 0
+    route:u64 = 0
+}
+
+fn Surface.playback_source(page:Surface) -> PlaybackSource needs { Apple } {
+    if !page.committed || page.provisional || page.failed || page.leaving || page.id == 0 {
+        return PlaybackSource {}
+    }
+    let document = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    if document == 0 { return PlaybackSource {} }
+    PlaybackSource { id:page.id,view:page.view.raw,document,route:track_page_route(page.observer) }
+}
+
+pub struct PlaybackMonitor {
+    active:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    selection:u64 = 0
+    temporary:bool = false
+    due:u64 = 0
+    ticket:u64 = 0
+    probes:Vec<PlaybackSource> = []
+    shown:Vec<PlaybackSource> = []
+}
+
+fn NativeWindow.prepare_playback(mut b:NativeWindow) -> bool needs { Apple } {
+    if b.covered || b.active == 0 || b.little_only || !b.running || b.recovery != 0 || b.prompt.ticket != 0 ||
+        b.files.closing || b.playback.active != 0 { return false }
+    let space = std.hot.with_box<Window,u64>(b.handle) { w =>
+        if w.session.active == b.active { w.space_id } else { 0u64 }
+    }
+    if space == 0 { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let opened = d.state.person == b.person && d.state.private_mode == b.temporary &&
+        d.state.location_space == space && d.state.session.active == b.active && d.state.begin_playback()
+    if opened {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    if !opened { return false }
+    b.playback = PlaybackMonitor { active:b.active,person:b.person,space,temporary:b.temporary,
+        selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    true
+}
+
+fn NativeWindow.playback_open(b:NativeWindow) -> bool needs { Apple } {
+    let m = b.playback
+    if m.active == 0 || !b.running || !b.covered || b.files.closing || b.little_only || b.recovery != 0 ||
+        b.prompt.ticket != 0 || b.active != m.active || b.person != m.person || b.temporary != m.temporary ||
+        m.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    (std.hot.with_box<Window,bool>(b.handle) { w => w.space_id == m.space && w.session.active == m.active }) &&
+        (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            let s = d.state
+            s.palette.panel is .Playback && s.person == m.person && s.private_mode == m.temporary &&
+                s.location_space == m.space && s.session.active == m.active && !s.sign_in && !s.little
+        })
+}
+
+fn NativeWindow.cancel_playback_scan(mut b:NativeWindow) needs { Apple } {
+    Apple.associate(b.window,Apple.selector(c"arteryPlaybackJobs"),.None,1)
+    b.playback.ticket = 0
+    b.playback.probes.clear()
+    b.playback.due = 0
+}
+
+fn NativeWindow.dismiss_playback(mut b:NativeWindow) needs { Apple } {
+    if b.playback.active == 0 { return }
+    b.cancel_playback_scan()
+    b.playback = PlaybackMonitor {}
+}
+
+fn NativeWindow.start_playback_scan(mut b:NativeWindow,now:u64) -> u64 needs { Apple } {
+    if !b.playback_open() || b.playback.ticket != 0 { return 0 }
+    let ticket = std.sync.next_unique_id()
+    let jobs = Apple.make(Apple.array())
+    defer Apple.release(jobs)
+    for page in b.pages {
+        let source = page.playback_source()
+        if source.id == 0 { continue }
+        b.playback.probes.push(source)
+        Apple.associate(page.observer,Apple.selector(c"arteryPlaybackResult"),.None,1)
+        Apple.push(jobs,page.observer)
+    }
+    set_associated_number(jobs,Apple.selector(c"arteryPlaybackRound"),ticket)
+    Apple.attach(b.window,Apple.selector(c"arteryPlaybackJobs"),jobs,1)
+    b.playback.ticket = ticket
+    b.playback.due = now+1200000000
+    ticket
+}
+
+// The callback owns only scalar IDs. A closed window, an expired scan or
+// an already answered slot cannot publish a result for another document.
+fn accept_playback_reply(owner:Cocoa,ticket:u64,index:u64,state:i64) -> bool needs { Apple } {
+    let .Some(jobs) = Apple.attached(owner,Apple.selector(c"arteryPlaybackJobs")) else { return false }
+    if ticket == 0 || ticket != associated_number(jobs,Apple.selector(c"arteryPlaybackRound")) ||
+        index >= Apple.count(jobs) { return false }
+    let observer = Apple.at_index(jobs,index)
+    let key = Apple.selector(c"arteryPlaybackResult")
+    if associated_number(observer,key) != 0 { return false }
+    set_associated_number(observer,key,if state >= 0 && state <= 3 { (state+1).to_u64() } else { 5u64 })
+    let done = Apple.selector(c"arteryPlaybackCount")
+    let count = associated_number(jobs,done)+1
+    set_associated_number(jobs,done,count)
+    count == Apple.count(jobs)
+}
+
+priv fn playback_reply(number:u64,ticket:u64,index:u64,state:i64) needs { Apple } {
+    let .Some(owner) = Apple.numbered(Apple.app(Apple.application_class()),number) else { return }
+    if accept_playback_reply(owner,ticket,index,state) { wake_app() }
+}
+
+priv fn Tab.player_label(tab:Tab,kind:PlaybackKind,grouped:bool,current:bool,space:u64,workspace:str) -> PlaybackRow {
+    let opaque = login_handoff(tab.url)
+    let host = if opaque { "" } else { visit_host(tab.url) }
+    let label = if opaque { "Sign-in tab" }
+        else if !tab.nickname.is_empty() || (!tab.title.is_empty() && tab.title != tab.url) { tab.row_title() }
+        else if !host.is_empty() { host.clone() } else { "Media tab" }
+    PlaybackRow { id:tab.id,label,host,kind,grouped,current,space,workspace:workspace.clone() }
+}
+
+priv fn NativeWindow.playback_row(b:NativeWindow,source:PlaybackSource,kind:PlaybackKind,grouped:bool) -> Option<PlaybackRow> {
+    std.hot.with_box<Window,Option<PlaybackRow>>(b.handle) { w =>
+        if w.session.index(source.id) is .Some(i) {
+            return .Some(w.session.tabs[i].player_label(kind,grouped,w.session.active == source.id,0,""))
+        }
+        if !b.temporary {
+            for space in w.parked_spaces {
+                if space.session.index(source.id) is .Some(i) {
+                    return .Some(space.session.tabs[i].player_label(kind,grouped,false,space.id,space.name))
+                }
+            }
+        }
+        .None
+    }
+}
+
+fn NativeWindow.collect_playback(mut b:NativeWindow,now:u64) -> bool needs { Apple } {
+    let .Some(jobs) = Apple.attached(b.window,Apple.selector(c"arteryPlaybackJobs")) else { return false }
+    if !b.playback_open() || b.playback.ticket == 0 ||
+        b.playback.ticket != associated_number(jobs,Apple.selector(c"arteryPlaybackRound")) { return false }
+    if now < b.playback.due && associated_number(jobs,Apple.selector(c"arteryPlaybackCount")) < Apple.count(jobs) {
+        return false
+    }
+    let rows:Vec<PlaybackRow> = []
+    let sources:Vec<PlaybackSource> = []
+    let missed = 0u64
+    let positions = Map.new<u64,u64>()
+    for i in 0..b.pages.len() { positions.insert(b.pages[i].id,i) }
+    // Present playing tabs first. Paused players can be visited, but only
+    // a suspension we own can be paired with a resume.
+    for kind in [PlaybackKind.Playing,PlaybackKind.Suspended,PlaybackKind.Paused] {
+        for j in 0..b.playback.probes.len() {
+            let source = b.playback.probes[j]
+            let observer = Apple.at_index(jobs,j)
+            let result = associated_number(observer,Apple.selector(c"arteryPlaybackResult"))
+            if (kind is .Playing && result != 2) || (kind is .Paused && result != 3 && result != 4) { continue }
+            let .Some(i) = positions.get_cloned(source.id) else { continue }
+            let page = b.pages[i]
+            if source != page.playback_source() { continue }
+            if page.media_suspended != (kind is .Suspended) {
+                if kind is .Suspended && (result == 0 || result == 5) { missed += 1 }
+                continue
+            }
+            if b.playback_row(source,kind,page.media_group == source) is .Some(row) {
+                rows.push(move row)
+                sources.push(source)
+            }
+        }
+    }
+    let rebound = sources != b.playback.shown
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.palette.display_playback(move rows,missed,rebound) { d.scene.invalidate() }
+    }
+    b.playback.shown = move sources
+    b.cancel_playback_scan()
+    b.playback.due = now+2000000000
+    true
+}
+
+pub fn NativeWindow.poll_playback(mut b:NativeWindow,now:u64) needs { Apple,objc.BlockRuntime } {
+    if !b.playback_open() {
+        let mine = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+            if !(d.state.palette.panel is .Playback) { return false }
+            d.state.close_palette()
+            d.scene.invalidate()
+            true
+        }
+        b.dismiss_playback()
+        if mine && b.covered { b.overlay(false) }
+        return
+    }
+    if b.playback.ticket == 0 && now >= b.playback.due {
+        let ticket = b.start_playback_scan(now)
+        let number = Apple.window_number(b.window)
+        for i in 0..b.playback.probes.len() {
+            let view = Cocoa { raw:b.playback.probes[i].view }
+            let reply = Apple.sheet_handler({ state => playback_reply(number,ticket,i,state) })
+            Apple.media_state(view,reply)
+            objc.block_release(move reply)
+        }
+    }
+    if b.playback.ticket != 0 { let _ = b.collect_playback(now) }
+}
+
+// Direct and batch operations use the same paired suspend/resume API as
+// Site Controls. A batch may only release its own surviving suspensions.
+priv fn NativeWindow.playback_target(b:NativeWindow,source:PlaybackSource) -> Option<u64> needs { Apple } {
+    let .Some(i) = b.index(source.id) else { return .None }
+    let page = b.pages[i]
+    if source != page.playback_source() || !page.committed || Apple.loading(page.view) { return .None }
+    let .Some(url) = Apple.url(page.view) else { return .None }
+    if read_string(Apple.address(url),65536) != page.address { return .None }
+    .Some(i)
+}
+
+fn NativeWindow.apply_playback(mut b:NativeWindow,token:u64) -> u64 needs { Apple } {
+    if token == 0 { return 0 }
+    let .Some(request) = (std.hot.with_box_mut<Desktop,Option<PlaybackRequest>>(b.slot) { mut d =>
+        let .Some(action) = d.state.palette.playback.pending else { return .None }
+        if action.ticket != token { return .None }
+        d.state.palette.playback.pending = .None
+        if !(d.state.palette.panel is .Playback) || !d.state.palette.playback.permits(action.op,action.id) { return .None }
+        d.state.palette.playback.checking = true
+        d.scene.invalidate()
+        .Some(action)
+    }) else { return 0 }
+    if !b.playback_open() { return 0 }
+    b.cancel_playback_scan()
+    let op = request.op
+    if op is .Refresh { return 0 }
+    let targets = std.hot.with_box<Desktop,Vec<PlaybackSource>>(b.slot) { d =>
+        let list = d.state.palette.playback
+        let result:Vec<PlaybackSource> = []
+        if list.rows.len() != b.playback.shown.len() { return result }
+        for i in 0..list.rows.len() {
+            let row = list.rows[i]
+            if row.id != b.playback.shown[i].id { result.clear();return result }
+            if row.id == request.id { continue }
+            if (op is .Restore && row.grouped && row.kind is .Suspended) ||
+                ((op is .Solo || op is .Quiet) && row.kind is .Playing) { result.push(b.playback.shown[i]) }
+        }
+        move result
+    }
+    if request.id != 0 {
+        let selected = false
+        for source in b.playback.shown {
+            if source.id != request.id { continue }
+            let .Some(i) = b.playback_target(source) else { return 0 }
+            if op is .Jump { return source.id }
+            if op is .Suspend || op is .Resume {
+                b.set_tab_media(i,op is .Suspend)
+                b.dirty = true
+                return 0
+            }
+            selected = op is .Solo && !b.pages[i].media_suspended
+            break
+        }
+        if !selected { return 0 }
+    }
+    for source in targets {
+        let .Some(i) = b.playback_target(source) else { continue }
+        if op is .Restore {
+            if b.pages[i].media_group != source || !b.pages[i].media_suspended { continue }
+            b.set_tab_media(i,false)
+        } else {
+            if b.pages[i].media_suspended { continue }
+            b.set_tab_media(i,true)
+            b.pages[i].media_group = source
+        }
+        b.dirty = true
+    }
+    0
+}
+
+// A parked player stays live. Resolve the workspace from the exact
+// displayed row, then use the normal model-first workspace transition.
+fn NativeWindow.playback_destination(b:NativeWindow,id:u64) -> Option<u64> {
+    let .Some(space) = (std.hot.with_box<Desktop,Option<u64>>(b.slot) { d =>
+        let list = d.state.palette.playback
+        let .Some(i) = list.row_index(id) else { return .None }
+        .Some(list.rows[i].space)
+    }) else { return .None }
+    std.hot.with_box<Window,Option<u64>>(b.handle) { w =>
+        if space == 0 && w.session.index(id).is_some() { return .Some(0) }
+        if !b.temporary {
+            for group in w.parked_spaces {
+                if space == group.id && group.session.index(id).is_some() { return .Some(space) }
+            }
+        }
+        .None
+    }
+}
+
+fn NativeWindow.control_playback(mut b:NativeWindow,token:u64) needs { Apple,objc.BlockRuntime } {
+    let target = b.apply_playback(token)
+    if target != 0 && b.playback_destination(target) is .Some(space) {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        if space == 0 { tab_change(mut b,"select",target) }
+        else if b.select_workspace_tab(space,target,b.frame()) { b.present() }
+        b.overlay(false)
+    } else if b.playback.active != 0 { b.poll_playback(Apple.clock(8)) }
+}

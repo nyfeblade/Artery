@@ -228,6 +228,8 @@ Version 0.129.0 adds a [Reading List](blood-host.md#reading-list) to each regula
 
 Version 0.130.0 adds [Site Controls](blood-host.md#site-controls) beside the address in all three layouts. Change zoom, manage ad exceptions, block capture, suspend tab media or review the site’s stored data and visits. In Split View the controls target the focused document. Data removal still requires confirmation.
 
+Version 0.131.0 adds [Media Center](blood-host.md#media-center) with live status, jumping across workspaces, per-tab suspension, Solo and group resume. The browser checks existing WebKit views on demand while the panel is open. Sleeping tabs stay asleep and the panel keeps private windows separate.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

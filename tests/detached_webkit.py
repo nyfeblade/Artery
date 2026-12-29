@@ -138,7 +138,8 @@ ITEMS = ("script.js", "frame", "pixel.png", "sheet.css", "fetch", "xhr") + REDIR
 
 
 SHADOW = ("shadow-clean", "shadow-dirty", "shadow-closed")
-TRIP = SHADOW + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
+PLAYERS = ("media-one", "media-two", "media-three")
+TRIP = SHADOW + PLAYERS + ("canvas-notes", "draft", "detour", "deeper", "pin-draft", "pin-home", "pin-next", "rewind-draft", "rewind-two", "sleep-active", "sleep-clean", "sleep-dirty", "sleep-media", "media-ctrl", "media-bg", "shelf-home", "shelf-1", "shelf-2", "shelf-3", "space-home", "space-work", "route-main", "org-main",
         "org-clean", "org-edit", "org-media", "org-rich", "org-frame", "org-password")
 ZOOMS = ("controls", "reading-draft", "reading-idle", "session-left", "session-right", "session-idle", "session-editor", "account-history", "redirect-auth", "flow-finish", "editor", "login-callback", "popup-start", "popup-approve", "sleep-first", "sleep-article", "sleep-last", "zoom-a", "zoom-b", "zoom-c", "settings-zoom", "history-1", "history-2", "export-page", "route-work", "nav-1", "nav-2", "nav-3", "reader-article", "reader-short")
 # 0.5-second 8 kHz 8-bit silent PCM WAV so detached WebKit plays muted audio cleanly.
@@ -559,7 +560,7 @@ class Fixture(BaseHTTPRequestHandler):
                 data = SLEEP_CLEAN
             elif stage == "sleep-dirty":
                 data = SLEEP_DIRTY
-            elif stage in ("sleep-media", "media-ctrl", "media-bg", "org-media", "shelf-3"):
+            elif stage in PLAYERS + ("sleep-media", "media-ctrl", "media-bg", "org-media", "shelf-3"):
                 data = media_fixture(stage)
             else:
                 data = f"<!doctype html><title>ready-{stage}</title>".encode()
@@ -722,6 +723,7 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    expected.update((stage, "site", "") for stage in PLAYERS)
     expected.update((stage, "site", "") for stage in STORAGE + ("storage-asset", "webauthn"))
     expected[("storage-asset", "site", "")] = 4
     expected[("storage-asset", "site", "data")] = 2

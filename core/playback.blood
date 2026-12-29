@@ -1,0 +1,129 @@
+namespace artery
+
+// Playback is a live window projection. No media details go into session
+// saves, history or the regular profile's palette index.
+@derive(Copy,Eq)
+pub enum PlaybackKind { Playing, Suspended, Paused }
+
+@derive(Eq)
+pub struct PlaybackRow {
+    id:u64
+    label:str
+    host:str
+    kind:PlaybackKind
+    grouped:bool = false
+    current:bool = false
+    space:u64 = 0
+    workspace:str = ""
+}
+
+@derive(Copy,Eq)
+pub enum PlaybackOp { Jump, Suspend, Resume, Solo, Quiet, Restore, Refresh }
+
+@derive(Copy)
+pub enum PlaybackEvent {
+    Close
+    Step { next:bool, page:bool = false }
+    Run { op:PlaybackOp, id:u64 = 0 }
+}
+
+@derive(Copy)
+pub struct PlaybackRequest {
+    op:PlaybackOp
+    id:u64
+    ticket:u64
+}
+
+pub struct PlaybackList {
+    ticket:u64 = 0
+    pending:Option<PlaybackRequest> = .None
+    rows:Vec<PlaybackRow> = []
+    playing:u64 = 0
+    grouped:u64 = 0
+    checking:bool = true
+    missed:u64 = 0
+}
+
+fn PlaybackList.row_index(list:PlaybackList,id:u64) -> Option<u64> {
+    for i in 0..list.rows.len() { if list.rows[i].id == id { return .Some(i) } }
+    .None
+}
+
+fn PlaybackList.permits(list:PlaybackList,op:PlaybackOp,id:u64) -> bool {
+    if list.checking || list.pending.is_some() { return false }
+    if op is .Refresh { return id == 0 }
+    if op is .Quiet { return id == 0 && list.playing != 0 }
+    if op is .Restore { return id == 0 && list.grouped != 0 }
+    let .Some(i) = list.row_index(id) else { return false }
+    let kind = list.rows[i].kind
+    if op is .Suspend { return kind is .Playing }
+    if op is .Resume { return kind is .Suspended }
+    if op is .Solo { return kind is .Playing && list.playing > 1 }
+    op is .Jump
+}
+
+fn Chrome.begin_playback(mut s:Chrome) -> bool {
+    if s.little || s.sign_in || s.recovery != 0 || s.palette.visible() { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Playback,control:0,playback:PlaybackList { ticket:std.sync.next_unique_id() } }
+    true
+}
+
+// Preserve selection by tab even when a source pauses and moves down.
+// A disappearing selection must never transfer a keyboard action.
+fn Palette.display_playback(mut p:Palette,move rows:Vec<PlaybackRow>,missed:u64,rebound:bool) -> bool {
+    if !(p.panel is .Playback) { return false }
+    let old = p.playback
+    if !rebound && !old.checking && old.pending.is_none() && missed == old.missed && old.rows == rows { return false }
+    let keep = if p.control < old.rows.len() { old.rows[p.control].id } else { 0u64 }
+    let next = PlaybackList { ticket:std.sync.next_unique_id(),rows:move rows,checking:false,missed }
+    for row in next.rows {
+        if row.kind is .Playing { next.playing += 1 }
+        if row.grouped && row.kind is .Suspended { next.grouped += 1 }
+    }
+    if next.row_index(keep) is .Some(i) { p.control = i }
+    else {
+        p.control = 0
+        p.key_focus = keep == 0
+    }
+    p.playback = move next
+    true
+}
+
+fn Chrome.playback_input(mut s:Chrome,ticket:u64,move event:PlaybackEvent,mut cmds:ui.Cmds<Intent>) {
+    if !(s.palette.panel is .Playback) { return }
+    if event is .Close { palette_dismiss(mut s,mut cmds);return }
+    let list = s.palette.playback
+    if ticket == 0 || list.ticket != ticket || list.pending.is_some() || list.checking { return }
+    let n = list.rows.len()
+    let i = s.palette.control
+    match move event {
+        .Close => return
+        .Step { next,page } => {
+            if n == 0 { return }
+            if !s.palette.key_focus { i = if next { 0u64 } else { n-1 } }
+            else if page {
+                let pages = (n+3)/4
+                let offset = if next { 1u64 } else { pages-1 }
+                i = ((i/4+offset)%pages)*4
+            } else { i = if next { (i+1)%n } else { (i+n-1)%n } }
+            s.palette.control = i
+            s.palette.key_focus = true
+        }
+        .Run { op,id } => {
+            let target = id
+            if target == 0 && !(op is .Quiet || op is .Restore || op is .Refresh) {
+                if i >= n || !s.palette.key_focus { return }
+                target = list.rows[i].id
+            }
+            if !list.permits(op,target) { return }
+            let token = std.sync.next_unique_id()
+            if list.row_index(target) is .Some(selected) {
+                s.palette.control = selected
+                s.palette.key_focus = true
+            }
+            s.palette.playback.pending = .Some(PlaybackRequest { op,id:target,ticket:token })
+            s.outbox.push(Request { name:"controlPlayback",id:token })
+        }
+    }
+}

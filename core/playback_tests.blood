@@ -1,0 +1,131 @@
+namespace artery
+
+priv fn playback_fixture(id:u64,kind:PlaybackKind) -> PlaybackRow {
+    PlaybackRow { id,kind,label:"Tab $id",host:"media.example.test" }
+}
+
+test "Media Center follows tab identity, filters unavailable actions and invalidates stale controls" {
+    let s = Chrome {}
+    assert s.begin_playback() && !s.begin_playback()
+    let rows:Vec<PlaybackRow> = [playback_fixture(4,.Playing),playback_fixture(9,.Playing),playback_fixture(3,.Paused)]
+    assert s.palette.display_playback(rows.clone(),0,true)
+    s.palette.control = 1
+    let ticket = s.palette.playback.ticket
+    assert !s.palette.display_playback(rows.clone(),0,false) && s.palette.playback.ticket == ticket
+    assert s.palette.playback.permits(.Solo,4) && s.palette.playback.permits(.Quiet,0)
+    assert !s.palette.playback.permits(.Resume,4) && !s.palette.playback.permits(.Jump,7)
+    assert !s.palette.playback.permits(.Suspend,3) && !s.palette.playback.permits(.Solo,3)
+    let suspended = playback_fixture(4,.Suspended)
+    suspended.grouped = true
+    assert s.palette.display_playback([playback_fixture(9,.Playing),move suspended],0,false)
+    assert s.palette.key_focus && s.palette.control == 0 && s.palette.playback.ticket != ticket
+    assert !s.palette.playback.permits(.Solo,9) && s.palette.playback.permits(.Restore,0)
+    assert s.palette.playback.permits(.Resume,4) && !s.palette.playback.permits(.Restore,4)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket,event:.Run { op:.Suspend,id:9 } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    assert s.palette.display_playback([playback_fixture(8,.Playing)],1,true)
+    assert !s.palette.key_focus && s.palette.playback.missed == 1
+    let now = s.palette.playback.ticket
+    ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket:now,event:.Run { op:.Jump } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket:now,event:.Run { op:.Jump,id:8 } },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Playback { ticket:now,event:.Run { op:.Quiet } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "controlPlayback" && s.outbox[0].value.is_empty()
+    let .Some(request) = s.palette.playback.pending else { assert false;return }
+    assert request.op is .Jump && request.id == 8 && request.ticket == s.outbox[0].id
+    s.close_palette()
+    assert s.palette.playback.rows.is_empty() && s.palette.playback.pending.is_none()
+}
+
+test "Media Center fits small windows and routes individual, solo, group and jump clicks" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    let card = ui.key("window").child("playback").child("position").child("panel")
+    let group = playback_fixture(3,.Suspended)
+    group.grouped = true
+    let rows:Vec<PlaybackRow> = [playback_fixture(1,.Playing),playback_fixture(2,.Playing),move group,playback_fixture(4,.Paused)]
+    let targets = [card.child("list").index(1).child("solo"),card.child("list").index(2).child("suspend"),
+        card.child("list").index(3).child("resume"),card.child("list").index(4).child("jump"),
+        card.child("footer").child("restore"),card.child("footer").child("quiet"),card.child("header").child("refresh")]
+    let ops = [PlaybackOp.Solo,PlaybackOp.Suspend,PlaybackOp.Resume,PlaybackOp.Jump,PlaybackOp.Restore,
+        PlaybackOp.Quiet,PlaybackOp.Refresh]
+    for i in 0..targets.len() {
+        let s = Chrome { look:Look { layout:i%3,dark:i%2 == 1,contrast:i%3 == 2 },private_mode:i%2 == 0 }
+        assert s.begin_playback() && s.palette.display_playback(rows.clone(),0,true)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(rect) = scene.rect_of(card) else { assert false;return }
+        assert rect.x >= 0.0 && rect.y >= 0.0 && rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        let .Some(box) = scene.rect_of(targets[i]) else { assert false;return }
+        assert box.w >= 24.0 && box.x >= rect.x && box.x+box.w <= rect.x+rect.w && box.y+box.h <= rect.y+rect.h
+        let x = box.x+box.w/2.0
+        let y = box.y+box.h/2.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        let .Some(action) = s.palette.playback.pending else { assert false;return }
+        assert action.op == ops[i] && action.id == (if i < 4 { i+1 } else { 0u64 })
+        assert s.outbox.len() == 1 && s.outbox[0].id == action.ticket
+    }
+}
+
+test "Media Center pages through a hundred tabs and keeps keyboard focus off a disappeared row" {
+    let s = Chrome {}
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    assert s.begin_playback()
+    let rows:Vec<PlaybackRow> = []
+    for i in 1..101 { rows.push(playback_fixture(i,.Playing)) }
+    assert s.palette.display_playback(move rows,0,true)
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let list = ui.key("window").child("playback").child("position").child("panel").child("list")
+    assert scene.rect_of(list.index(1)).is_some() && scene.rect_of(list.index(5)).is_none()
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert s.palette.control == 96
+    for _ in 0..3 { scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent) }
+    assert s.palette.control == 99
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(list.index(1)).is_none() && scene.rect_of(list.index(100)).is_some()
+    scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+    let .Some(action) = s.palette.playback.pending else { assert false;return }
+    assert action.op is .Solo && action.id == 100
+    s.outbox.clear()
+    assert s.palette.display_playback([playback_fixture(1,.Suspended)],0,true)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Space },draw_chrome,on_intent)
+    let .Some(resume) = s.palette.playback.pending else { assert false;return }
+    assert resume.op is .Resume && resume.id == 1
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].name == "restoreFocus"
+}
+
+test "Media Center is searchable on blank and private tabs and stays out of protected surfaces" {
+    for mode in 0..5 {
+        let s = Chrome { private_mode:mode == 1,little:mode == 2,sign_in:mode == 3,recovery:if mode == 4 { 1u64 } else { 0u64 } }
+        let options = build_search(s,Library {},false,0)
+        let found = false
+        for item in options.rows { if item.command == "mediaCenter" { found = true } }
+        assert found == (mode < 2)
+        if found {
+            options.filter("now playing")
+            assert options.result(0).command == "mediaCenter"
+            let prefs = preference_rows(s,2)
+            let offered = false
+            for item in prefs { if item.command == "mediaCenter" { offered = true } }
+            assert offered
+        }
+        assert s.begin_playback() == found
+    }
+}

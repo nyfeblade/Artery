@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.130.0 · Build 115 · Apple Silicon · macOS 15+**
+**0.131.0 · Build 116 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -85,7 +85,9 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Print and save** — ⌘P prints, ⇧⌘P exports PDF and ⌘S saves a WebKit archive. Interactive content in an archive can still require a network connection.
 - **Downloads** — ⌥⌘L shows progress, cancellation, completed files and Reveal in Finder. Resolve filename collisions without downloading again. Each window tracks eight active and 32 finished downloads. Pending transfers do not resume after quitting.
 - **Uploads** — Review the requesting origin in the Mac file picker. Choose files or folders as requested by the page.
-- **Media** — Suspend or resume media in a tab with ⇧⌘M. Pause media in background tabs.
+- **Media Center** — Open Media Center from Browse, Settings → Tabs or ⌘K. See playing, suspended and paused players across workspaces in this window. Click a title to jump there. WebKit can report a muted video as playing.
+- **Solo** — Keep one tab playing and suspend the other playing tabs. Resume group releases only the tabs suspended together. You can close Media Center and restore the group later while the pages stay open.
+- **Media** — Suspend or resume media in a tab with ⇧⌘M. Pause media in background tabs. Inside Media Center, Space toggles suspension on the selected player and Return goes to its tab.
 - **Web Inspector** — Enable inspection for an individual tab from Browse or ⌘K.
 
 ## Privacy and site controls
@@ -107,7 +109,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 ## Performance and recovery
 
 - **Memory Saver** — Limit how many recent pages stay ready to display. This setting is separate from explicitly sleeping inactive tabs.
-- **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits and playing media. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
+- **Sleep Inactive Tabs** — Release eligible background web views while protecting pins, active splits, detected edits, playing media and tabs suspended by Artery. On return, Artery tries to restore scroll position and Back/Forward history within the same window.
 - **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
 - **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
 - **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
@@ -119,7 +121,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 55 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Personal keyboard shortcuts** — Customize 56 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
@@ -138,4 +140,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.130/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.131/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

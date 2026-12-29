@@ -97,6 +97,7 @@ pub struct NativeWindow {
     find_owner:u64 = 0
     find_document:u64 = 0
     sites:SitePicker = SitePicker {}
+    playback:PlaybackMonitor = PlaybackMonitor {}
     site_serial:u64 = 0
     prompt:CapturePrompt = CapturePrompt {}
     devices_dirty:bool = false
@@ -179,6 +180,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     b.end_settings("")
     b.end_export("")
     b.finish_sites()
+    b.dismiss_playback()
     reply_capture(b.window,false)
     b.stop_files()
     if (move b.little) is .Some(preview) { preview.discard() }
@@ -337,6 +339,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     wait = wait_until(wait,now,b.titles.deadline())
     wait = wait_until(wait,now,b.ads.deadline())
     wait = wait_until(wait,now,b.quote.deadline())
+    wait = wait_until(wait,now,b.playback.due)
     wait = wait_until(wait,now,b.sleep.deadline)
     wait = wait_until(wait,now,b.reader.deadline())
     if !b.temporary {

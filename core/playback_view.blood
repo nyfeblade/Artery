@@ -1,0 +1,152 @@
+namespace artery
+
+priv fn playback_event(list:PlaybackList,move event:PlaybackEvent) -> Intent {
+    .Playback { ticket:list.ticket,event:move event }
+}
+
+priv fn playback_icon(mut v:ui.View<Intent>,t:Look,name:str,symbol:str,label:str,move action:Intent) {
+    let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(t.tone(0.08)),pressed_bg:.Some(t.tone(0.13)) })
+    v.row(name,ui.Box { w:.Fixed(28.0),h:.Fixed(28.0),align:.Center,justify:.Center,style }) { mut v =>
+        v.system_symbol("symbol",symbol,16.0,13.0,1,.Color(t.tone(0.8)))
+    }
+    v.on_click(move action)
+    v.describe_click_label(label)
+}
+
+priv fn playback_button(mut v:ui.View<Intent>,t:Look,list:PlaybackList,name:str,label:str,description:str,op:PlaybackOp,id:u64) {
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.06)),radius:9.0,hover_bg:.Some(t.tone(0.12)),pressed_bg:.Some(t.tone(0.16)) })
+    let text = v.style(ui.Style { font:ui.Font.sized(12.5,1),color:.Some(t.ink()) })
+    v.row(name,ui.Box { w:.Hug,h:.Fixed(30.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),style }) { mut v =>
+        v.text("label",label,text)
+    }
+    v.on_click(playback_event(list,.Run { op,id }))
+    v.describe_click_label(description)
+}
+
+priv fn playback_row(mut v:ui.View<Intent>,t:Look,list:PlaybackList,i:u64,focused:bool) {
+    let row = list.rows[i]
+    let style = v.style(ui.Style { radius:11.0,bg:if focused { .Some(t.tone(0.065)) } else { .None },
+        hover_bg:.Some(t.tone(0.05)),clip_children:true })
+    let title = v.style(ui.Style { font:ui.Font.sized(14.0,2),color:.Some(t.ink()) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.72)) })
+    let glyph = match row.kind { .Playing => "waveform", .Suspended => "speaker.slash", .Paused => "pause" }
+    let status = match row.kind {
+        .Playing => "Playing", .Paused => "Paused",
+        .Suspended => if row.grouped { "Group suspended" } else { "Suspended" }
+    }
+    let workspace = row.workspace.clone()
+    let state = if row.current { "$status · Current tab" }
+        else if row.space != 0 { "$status · $workspace" } else { status.clone() }
+    let name = row.label.clone()
+    let host = row.host.clone()
+    let detail = if host.is_empty() { state.clone() } else { "$state · $host" }
+    let ink = if row.kind is .Playing { blood_red(1.0) } else { t.tone(0.67) }
+    v.row_ix(row.id,ui.Box { h:.Fixed(60.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),gap:8.0,style }) { mut v =>
+        v.row("jump",ui.Box { w:.Fill,h:.Fill,gap:12.0,align:.Center }) { mut v =>
+            v.system_symbol("status",glyph,23.0,17.0,1,.Color(ink))
+            v.col("text",ui.Box { w:.Fill,h:.Fill,gap:2.0,justify:.Center }) { mut v =>
+                v.text_box("name",name,.Fill,.Fixed(19.0),title)
+                v.text_box("detail",detail,.Fill,.Fixed(17.0),sub)
+            }
+        }
+        v.on_click(playback_event(list,.Run { op:.Jump,id:row.id }))
+        v.describe_click_label("Go to $name, $detail")
+        if focused { v.describe_live_polite() }
+        if row.kind is .Playing {
+            if list.playing > 1 {
+                playback_button(mut v,t,list,"solo","Solo","Keep $name playing and suspend the other playing tabs",.Solo,row.id)
+            }
+            playback_button(mut v,t,list,"suspend","Suspend","Suspend media in $name",.Suspend,row.id)
+        } else if row.kind is .Suspended {
+            playback_button(mut v,t,list,"resume","Resume","Allow media to resume in $name",.Resume,row.id)
+        } else {
+            playback_button(mut v,t,list,"open","Go to tab","Go to $name to use its player",.Jump,row.id)
+        }
+    }
+}
+
+fn draw_playback(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let p = s.palette
+    let list = p.playback
+    let n = list.rows.len()
+    let first = (p.control/4)*4
+    let end = std.num.min(n,first+4)
+    let height = if n == 0 { 104.0f32 } else { std.num.min(4u64,n).to_f32()*60.0 }
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let card = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(0.15)),border_w:1.0,
+        radius:19.0,shadow_blur:34.0,shadow_alpha:0.22,shadow_dy:12.0 })
+    let main = v.style(ui.Style { font:ui.Font.sized(19.0,2),color:.Some(t.ink()) })
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.72)) })
+    let count = list.playing
+    let scope = if s.private_mode { "Private window" } else { "This window" }
+    let missed = list.missed
+    let status = if list.checking { "Checking tabs…" }
+        else if missed != 0 { "$missed unavailable" }
+        else if count > 0 { "$count playing · $scope" } else { scope.clone() }
+    v.stack("playback",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(playback_event(list,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},playback_event(list,.Close))
+        v.key(.Up,ui.Mods {},playback_event(list,.Step { next:false }))
+        v.key(.Down,ui.Mods {},playback_event(list,.Step { next:true }))
+        v.key(.Tab,ui.Mods {},playback_event(list,.Step { next:true }))
+        v.key(.Tab,ui.Mods { shift:true },playback_event(list,.Step { next:false }))
+        v.key(.Left,ui.Mods {},playback_event(list,.Step { next:false,page:true }))
+        v.key(.Right,ui.Mods {},playback_event(list,.Step { next:true,page:true }))
+        v.key(.Enter,ui.Mods {},playback_event(list,.Run { op:.Jump }))
+        v.key(.Enter,ui.Mods { shift:true },playback_event(list,.Run { op:.Solo }))
+        v.key(.Space,ui.Mods { shift:true },playback_event(list,.Run { op:.Quiet }))
+        v.key(.Space,ui.Mods { opt:true },playback_event(list,.Run { op:.Restore }))
+        if p.control < n {
+            let next:PlaybackOp = if list.rows[p.control].kind is .Suspended { .Resume } else { .Suspend }
+            v.key(.Space,ui.Mods {},playback_event(list,.Run { op:next }))
+        }
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(560.0),h:.Fixed(height+128.0),pad:ui.Insets.all(18.0),gap:12.0,style:card }) { mut v =>
+                v.describe_pane_title("Media Center")
+                v.row("header",ui.Box { h:.Fixed(34.0),gap:6.0,align:.Center,pad:ui.Insets { left:8.0 } }) { mut v =>
+                    v.text("title","Media Center",main)
+                    v.spacer("gap",.Fixed(3.0),.Fill)
+                    v.text_box("status",status,.Fill,.Fixed(17.0),hint)
+                    if n > 4 {
+                        let start = first+1
+                        v.text("range","$start–$end of $n",hint)
+                        playback_icon(mut v,t,"prev","chevron.left","Previous media tabs",playback_event(list,.Step { next:false,page:true }))
+                        playback_icon(mut v,t,"next","chevron.right","Next media tabs",playback_event(list,.Step { next:true,page:true }))
+                    }
+                    playback_icon(mut v,t,"refresh","arrow.clockwise","Refresh playback",playback_event(list,.Run { op:.Refresh }))
+                    playback_icon(mut v,t,"close","xmark","Close Media Center",playback_event(list,.Close))
+                }
+                v.col("list",ui.Box { h:.Fixed(height) }) { mut v =>
+                    if n == 0 {
+                        v.col("empty",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:10.0 }) { mut v =>
+                            v.system_symbol("icon","waveform",26.0,21.0,1,.Color(t.tone(0.55)))
+                            let message = if list.checking { "Looking for media…" }
+                                else if missed != 0 { "Some tabs did not respond. Try refreshing." } else { "No media in this window" }
+                            v.text("message",message,hint)
+                            v.describe_live_polite()
+                        }
+                    }
+                    for i in first..end { playback_row(mut v,t,list,i,p.key_focus && p.control == i) }
+                }
+                v.row("footer",ui.Box { h:.Fixed(34.0),align:.Center,gap:8.0,pad:ui.Insets { left:8.0 } }) { mut v =>
+                    let help = if n == 0 { "Only live tabs are checked" }
+                        else if !p.key_focus { "↑ ↓  Select a tab" }
+                        else if list.rows[p.control].kind is .Paused { "↵  Open the player" }
+                        else if list.rows[p.control].kind is .Suspended { "↵  Go to tab     Space  Resume" }
+                        else if count > 1 { "↵  Tab    Space  Suspend    ⇧↵  Solo" } else { "↵  Go to tab     Space  Suspend" }
+                    v.text_box("hint",help,.Fill,.Fixed(17.0),hint)
+                    if list.grouped > 0 {
+                        let g = list.grouped
+                        playback_button(mut v,t,list,"restore","Resume group ($g)","Resume $g tabs suspended together, Option Space",.Restore,0)
+                    }
+                    if count > 0 {
+                        playback_button(mut v,t,list,"quiet","Suspend all","Suspend all playing tabs, Shift Space",.Quiet,0)
+                    }
+                }
+            }
+        }
+    }
+}
