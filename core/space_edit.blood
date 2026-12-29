@@ -1,0 +1,84 @@
+namespace artery
+
+// A name can change while the chooser is open. Never resolve a destination
+// by its position, or let a stale move fall back to the currently active tab.
+@derive(std.Json)
+pub struct SpaceEdit {
+    origin:u64
+    active:u64
+    person:u64
+    target:u64 = 0
+    previous:str = ""
+    name:str = ""
+    tab:u64 = 0
+}
+
+fn available_space_label(rows:Vec<SpaceSummary>,name:str,except:u64) -> bool {
+    if !valid_space_name(name) || !valid_tab_name(name) { return false }
+    let key = search_key(name)
+    for row in rows {
+        if row.id != except && search_key(row.name) == key { return false }
+    }
+    true
+}
+
+fn Window.can_send_to_space(w:Window,tab:u64) -> bool {
+    let .Some(i) = w.session.index(tab) else { return false }
+    if login_handoff(w.session.tabs[i].url) { return false }
+    if w.session.tabs.len() == 1 && (w.total_tabs() >= 20000 || w.session.next >= std.u64.MAX/2) { return false }
+    true
+}
+
+// Make a parked destination from the existing tab, with no blank tab
+// inserted in front of it and no WebKit view created on the way.
+priv fn Window.send_to_new_space(mut w:Window,tab:u64,label:str) -> bool {
+    if w.parked_spaces.len() >= 7 || w.next_space >= std.u64.MAX/2 { return false }
+    let id = w.next_space
+    w.parked_spaces.push(Workspace { id,name:label.clone(),session:Session { next:w.session.next } })
+    if !w.move_tab_to_space(tab,id) {
+        let _ = w.parked_spaces.try_remove(w.parked_spaces.len()-1)
+        return false
+    }
+    w.next_space += 1
+    true
+}
+
+// Returns the display label on success, including moves into a new workspace.
+pub fn Window.edit_space(mut w:Window,r:Request,person:u64) -> str {
+    if r.value.len() > 1536 || r.id == 0 || r.id != w.space_id { return "" }
+    let e = std.json.decode_bytes<SpaceEdit>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return "" } }
+    if e.person != person || e.origin != r.id || e.active == 0 || e.active != w.session.active { return "" }
+    let rows = w.space_summaries()
+    if e.target != 0 {
+        let found = for row in rows {
+            if row.id == e.target && row.name == e.previous { break true }
+        } else { false }
+        if !found { return "" }
+    } else if !e.previous.is_empty() { return "" }
+    if r.name == "chooseSpace" {
+        if e.tab != 0 || e.target == 0 || !e.name.is_empty() || !w.switch_space(e.target) { return "" }
+        return w.space_name.clone()
+    }
+    if r.name == "sendToSpace" {
+        if !w.can_send_to_space(e.tab) { return "" }
+        if e.target != 0 {
+            if !e.name.is_empty() || !w.move_tab_to_space(e.tab,e.target) { return "" }
+            return move e.previous
+        }
+        if !available_space_label(rows,e.name,0) || !w.send_to_new_space(e.tab,e.name) { return "" }
+        return move e.name
+    }
+    if e.tab != 0 || !available_space_label(rows,e.name,e.target) { return "" }
+    if r.name == "addSpace" {
+        if e.target != 0 || w.create_space(e.name) == 0 { return "" }
+    } else if r.name == "nameSpace" && e.target != 0 && e.name != e.previous {
+        if e.target == w.space_id { w.space_name = e.name.clone() }
+        else {
+            for i in 0..w.parked_spaces.len() {
+                if w.parked_spaces[i].id == e.target { w.parked_spaces[i].name = e.name.clone(); break }
+            }
+        }
+        w.tabs_revision += 1
+    } else { return "" }
+    move e.name
+}

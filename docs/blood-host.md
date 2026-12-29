@@ -1,4 +1,4 @@
-# Artery Blood 0.135.0 for macOS
+# Artery Blood 0.136.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -354,6 +354,18 @@ Press **⌘K** and enter a title, or part of one. Try `école` for **École**, `
 Accents still matter. Typing `cafe` and then adding an acute accent to the last letter finds **Café** just like typing the single letter `é`. The same applies to Japanese voiced kana and Korean syllables entered in parts. If the last character changes as you type, Artery checks previously missed results again.
 
 Only local matching uses [canonical Unicode composition and simple case folding](#0118-verification). Artery keeps the text in the field, the saved names and the exact destination. Two links with equivalent-looking addresses still open their own URLs. Exact login actions still require their original commands.
+
+## Workspace chooser
+
+Click **Main** above the pins, choose **Browse → Workspaces…** or press **Control–Command–Backslash** in a regular window. Top tabs and Compact Mode show a stack icon once you have more than one workspace. You can also open the chooser from **Settings → Tabs** or **⌘K**. The profile control at the foot of the sidebar still switches accounts.
+
+- **Switch** — Type part of a name. Use the arrows or Tab and Shift–Tab to highlight a row, then Return. The current workspace is marked and each row includes a tab count.
+- **Create** — Type an unused name and choose Create, or choose New Workspace and enter a name. Each regular window holds up to eight workspaces. They share the profile’s website data.
+- **Rename** — Click a pencil or press ⌘Return on a row, edit the name and press Return. You can rename another workspace without switching to it. Escape goes back.
+- **Move** — Drag a tab or pin onto the workspace name or right-click the tab and choose **Move Tab to Workspace…**. Choose a destination or create one with just this tab. With the chooser open, ⇧Return on another workspace sends your active tab there. You stay in the source workspace. The moved tab is selected when you visit its destination.
+- **Undo** — Use **⌥⌘Z** in the original workspace to rewind the move. A workspace created for the move stays available. A moved pin keeps its home address. Moving a single tab takes it out of its folder, split or Side Trip.
+
+To close a workspace, use **⌘K → Close Workspace**. Private windows have no chooser. A sign-in callback cannot be moved with it.
 
 ## Find a tab across workspaces
 
@@ -2638,3 +2650,11 @@ The [measurement](results/blood-host/0.135/overview.blood.in) uses a release bui
 [All samples](results/blood-host/0.135/overview.csv) include six warmups per size, followed by 50 recorded trials. The table excludes warmups and uses nearest-rank p95. This measures local frame preparation only. It excludes system key delivery, icon decoding, WebKit, presentation and display latency. Other builds ran concurrently. No comparison with other browsers is implied.
 
 To repeat, use the temporary build in `scripts/check-webkit.sh`. Copy the measurement into its app directory as `bench.blood`. In the temporary main, replace the loopback work beginning at `let path = apple_string(root)` with calls to `native_class()`, `bench_overview(100)`, `bench_overview(1000)` and `check_background(app)` under the existing capabilities. Build with `--release` and invoke the detached test binary in the isolated harness, skipping its HTTP request expectations. Lines beginning with `OV` give the five CSV columns in order.
+
+## 0.136 verification
+
+Artery Blood 0.136.0 (build 121) adds the [workspace chooser](#workspace-chooser). See the [light chooser](results/blood-host/0.136/workspace-light.png) and [dark destination list](results/blood-host/0.136/workspace-dark.png) drawn by Blood UI with sample data.
+
+Both [core runners](results/blood-host/0.136/core.log) passed 397 tests each. Coverage includes name collisions, moving a background pin, stale workspace and profile requests, address drafts and the eight-workspace limit. The active workspace ID is now saved with the archive. When loading an older archive, Artery picks an unused ID. The public C interface stayed the same. See [executable linkage](results/blood-host/0.136/linkage.txt).
+
+The [windowless checks](results/blood-host/0.136/detached.log) include a loopback editor, 99 parked pages, a workspace move, a rename and Rewind. The editor kept its draft, selection and scroll position. The server received one request for the editor and none for the parked pages. A separate restart fixture checked workspace order with a gap in the IDs. Physical dragging, native keyboard delivery and VoiceOver still need a foreground run.

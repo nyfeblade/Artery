@@ -136,7 +136,7 @@ pub fn Window.update_tab_anywhere(mut w: Window, id: u64, url: str, title: str) 
 }
 
 pub fn Window.create_space(mut w: Window, requested: str) -> u64 {
-    if w.parked_spaces.len()+1 >= 8 || w.total_tabs() >= 20000 { return 0 }
+    if w.parked_spaces.len()+1 >= 8 || w.total_tabs() >= 20000 || w.next_space >= std.u64.MAX/2 || w.session.next >= std.u64.MAX/2 { return 0 }
     let label = if requested.trim().is_empty() { default_space_name(w.space_names()) } else { requested.trim().clone() }
     if !valid_space_name(label) { return 0 }
     w.sync_next_id()
@@ -414,7 +414,7 @@ pub fn valid_saved_spaces(active: Session, space_name: str, active_domains: Vec<
     for d in active_domains { let _ = all_domains.insert(d.clone()) }
     let space_ids = Set.new<u64>()
     for sp in spaces {
-        if sp.id == 0 || !valid_space_name(sp.name) || !space_ids.insert(sp.id) ||
+        if sp.id == 0 || sp.id >= std.u64.MAX/2 || !valid_space_name(sp.name) || !space_ids.insert(sp.id) ||
             !sp.session.valid() || !valid_space_domains(sp.domains) { return false }
         for d in sp.domains {
             if !all_domains.insert(d.clone()) { return false }
@@ -428,15 +428,20 @@ pub fn valid_saved_spaces(active: Session, space_name: str, active_domains: Vec<
     true
 }
 
-pub fn Window.restore_spaces(mut w: Window, space_name: str, active_domains: Vec<str>, spaces: Vec<SavedSpace>, clear_pairs: bool) {
+pub fn Window.restore_space_order(mut w:Window,space_name:str,active_domains:Vec<str>,spaces:Vec<SavedSpace>,clear_pairs:bool,preferred:u64) {
     w.parked_spaces.clear()
     w.closed.clear()
-    w.space_id = 1
+    // Earlier archives did not store the active ID. Fill a gap without
+    // changing a parked ID or creating an alias for a different workspace.
+    let used = Set.new<u64>()
+    for sp in spaces { let _ = used.insert(sp.id) }
+    w.space_id = if preferred != 0 && preferred < std.u64.MAX/2 && !used.contains(preferred) { preferred } else { 1 }
+    while used.contains(w.space_id) { w.space_id += 1 }
     w.space_name = if valid_space_name(space_name) { space_name.trim().clone() } else { "Main" }
     w.space_domains = if valid_space_domains(active_domains) { active_domains.clone() } else { [] }
-    let max_space = 1u64
+    let max_space = w.space_id
     for sp in spaces {
-        let id = if sp.id == 1 { max_space+1 } else { sp.id }
+        let id = sp.id
         if id > max_space { max_space = id }
         let pairs = if clear_pairs { [] } else { sp.session.restorable_pairs(sp.pairs) }
         w.parked_spaces.push(Workspace { id,name:sp.name.clone(),session:sp.session.clone(),pairs:move pairs,domains:sp.domains.clone() })

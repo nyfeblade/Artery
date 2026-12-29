@@ -1,0 +1,135 @@
+namespace artery
+
+// Preserve the 45 pt pin origin and the area reserved for window controls.
+fn workspace_button(mut v:ui.View<Intent>,s:Chrome) {
+    let t = s.look
+    let drag = s.drag_tab != 0 && s.can_send_tab(s.drag_tab)
+    let open = s.palette.search.space_picker()
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.5,1) })
+    let tint:Option<ui.Color> = if s.over_space { .Some(blood_red(0.15)) } else if open || drag { .Some(t.tone(0.052)) } else { .None }
+    let style = v.style(ui.Style { bg:tint,radius:8.0,hover_bg:.Some(t.tone(0.07)),clip_children:true })
+    let name = s.space_name
+    v.row("lights",ui.Box { h:.Fixed(29.0),align:.Center }) { mut v =>
+        v.spacer("controls",.Fixed(74.0),.Fill)
+        v.row("workspace",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets.xy(7.0,0.0),gap:6.0,align:.Center,style }) { mut v =>
+            v.system_symbol("stack",if drag { "arrow.right.square" } else { "square.stack" },16.0,12.0,1,
+                .Color(if open || s.over_space { blood_red(1.0) } else { t.tone(0.78) }))
+            v.text_box("label",if drag { "Move to…" } else { name.clone() },.Fill,.Fixed(17.0),text)
+            v.system_symbol("more",if open { "chevron.up" } else { "chevron.down" },11.0,8.0,1,.Color(t.tone(0.65)))
+        }
+        v.on_click(.Action { name:"workspaces" })
+        v.describe_click_label("Workspace $name, switch or manage workspaces")
+    }
+}
+
+priv fn space_event(move event:PickerEvent) -> Intent { .Pick { event:move event } }
+
+priv fn space_input(mut v:ui.View<Intent>,p:Palette,t:Look) {
+    let scope = p.search.scope
+    let field = v.style(ui.Style { bg:.Some(t.paper()),color:.Some(t.ink()),font:ui.Font.sized(14.0,1),caret_ink:.Some(blood_red(1.0)) })
+    let placeholder = if scope == 53 { "Find a workspace" } else if scope == 54 { "Move tab to…" }
+        else if scope == 56 { "Rename workspace" } else { "New workspace name" }
+    v.row("input",ui.Box { h:.Fixed(40.0),align:.Center,pad:ui.Insets.xy(9.0,0.0),gap:9.0 }) { mut v =>
+        if !p.parents.is_empty() {
+            v.system_symbol("back","chevron.left",18.0,12.0,1,.Color(t.ink()))
+            v.on_click(space_event(.Escape))
+            v.describe_click_label("Back")
+        } else {
+            v.system_symbol("glass",if scope >= 55 { "pencil" } else { "magnifyingglass" },18.0,13.0,1,.Color(t.tone(0.76)))
+        }
+        v.text_field("query",placeholder,p.query,ui.FieldSpec { w:.Fill,h:.Fixed(30.0),style:field }) { move edit =>
+            space_event(.Type { edit:move edit })
+        }
+        v.on_key(.Enter,ui.Mods {},space_event(.Choose))
+        v.on_key(.Enter,ui.Mods { shift:true },space_event(.ToggleMatches))
+        v.on_key(.Enter,ui.Mods { cmd:true },space_event(.Quick { destination:.NewTab }))
+        v.on_key(.Down,ui.Mods {},space_event(.Step { next:true }))
+        v.on_key(.Up,ui.Mods {},space_event(.Step { next:false }))
+        v.on_key(.Tab,ui.Mods {},space_event(.Source {}))
+        v.on_key(.Tab,ui.Mods { shift:true },space_event(.Source { reverse:true }))
+        v.on_key(.Escape,ui.Mods {},space_event(.Escape))
+        v.system_symbol("close","xmark",18.0,10.5,1,.Color(t.tone(0.69)))
+        v.on_click(space_event(.Dismiss))
+        v.describe_click_label("Close workspace chooser")
+    }
+}
+
+priv fn space_result(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64,h:f32) {
+    let row = p.row(i)
+    let focus = p.cursor() == i
+    let current = row.id != 0 && row.id == p.search.spaces.origin && p.search.scope == 53
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.5,if focus { 2 } else { 1 }) })
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(11.5,0) })
+    let style = v.style(ui.Style { radius:8.0,bg:if focus { .Some(t.tone(if t.dark { 0.065 } else { 0.07 })) } else { .None },
+        hover_bg:.Some(t.tone(0.07)),clip_children:true })
+    let ticket = p.search.spaces.ticket
+    let label = row.title
+    let hint = row.hint
+    v.row_ix(i+1,ui.Box { h:.Fixed(h),align:.Center,style,pad:ui.Insets.xy(5.0,0.0) }) { mut v =>
+        v.row("item",ui.Box { w:.Fill,h:.Fill,pad:ui.Insets.xy(5.0,0.0),align:.Center,gap:9.0 }) { mut v =>
+            v.system_symbol("icon",row.symbol,17.0,13.0,1,.Color(if current { blood_red(1.0) } else { t.tone(0.80) }))
+            v.text_box("title",label,.Fill,.Fixed(18.0),text)
+            if !hint.is_empty() { v.text("hint",hint,muted) }
+        }
+        v.on_click(space_event(.Click { position:i,ticket }))
+        let verb = if current { "Current workspace" } else if row.command == "chooseSpace" { "Switch to" }
+            else if row.command == "sendToSpace" && row.id != 0 { "Move tab to" } else { "" }
+        v.describe_click_label("$verb $label, $hint")
+        if focus { v.describe_live_polite() }
+        if row.id != 0 && p.search.scope == 53 {
+            let icon = v.style(ui.Style { radius:6.0,hover_bg:.Some(t.tone(0.11)) })
+            v.row("edit",ui.Box { w:.Fixed(26.0),h:.Fixed(25.0),align:.Center,justify:.Center,style:icon }) { mut v =>
+                v.system_symbol("pencil","pencil",16.0,12.0,0,.Color(t.tone(0.65)))
+            }
+            v.on_click(space_event(.RenameSpace { position:i,ticket }))
+            v.describe_click_label("Rename $label")
+        }
+    }
+}
+
+fn draw_spaces(mut v:ui.View<Intent>,p:Palette,t:Look) {
+    let overlay = v.style(ui.Style { overlay:true,blocks_input:true })
+    let panel = v.style(ui.Style { bg:.Some(t.paper()),border:.Some(t.tone(if t.dark { 0.115 } else { 0.10 })),
+        border_w:1.0,radius:15.0,shadow_blur:24.0,shadow_alpha:if t.dark { 0.32 } else { 0.15 },shadow_dy:7.0 })
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.75)),font:ui.Font.sized(11.5,1) })
+    let line = v.style(ui.Style { bg:.Some(t.tone(0.10)) })
+    let n = p.count()
+    let h = std.num.min(36.0,(v.height()-145.0)/std.num.max(1u64,n).to_f32())
+    let scope = p.search.scope
+    let info = p.search.spaces
+    let pad = ui.Insets { top:if t.layout == 0 { 40.0 } else { 51.0 },left:12.0,right:12.0 }
+    v.stack("palette",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(space_event(.Dismiss))
+        v.decorative()
+        v.col("position",ui.Box { w:.Fill,h:.Fill,pad,align:if t.layout == 0 { .Start } else { .End } }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(314.0),h:.Hug,pad:ui.Insets.all(7.0),style:panel }) { mut v =>
+                v.describe_pane_title(scope_name(scope))
+                space_input(mut v,p,t)
+                v.rect("line",ui.Box { h:.Fixed(1.0),style:line })
+                v.spacer("top",.Fill,.Fixed(5.0))
+                if n == 0 {
+                    let msg = if scope < 55 { "No matching workspaces" }
+                        else if p.query.value.trim().is_empty() { "Enter a workspace name" }
+                        else if !valid_space_name(p.query.value) || !valid_tab_name(p.query.value.trim()) { "Use a single line up to 48 bytes" }
+                        else if scope == 56 && p.query.value.trim() == info.previous { "Enter a new name" }
+                        else { "That name is already in use" }
+                    v.row("empty",ui.Box { h:.Fixed(36.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
+                        v.text("hint",msg,muted)
+                        v.describe_live_polite()
+                    }
+                }
+                for i in 0..n { space_result(mut v,p,t,i,h) }
+                let subject = info.subject
+                let before = info.previous
+                let hint = if scope == 54 || scope == 57 { "Moving  ·  $subject" }
+                    else if scope == 56 { "Rename  ·  $before" }
+                    else if scope == 55 { "Shares logins with this profile" }
+                    else if info.tab == 0 { "↵  Switch     ⌘↵  Rename" } else { "↵  Switch     ⇧↵  Move tab     ⌘↵  Rename" }
+                v.row("footer",ui.Box { h:.Fixed(28.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
+                    v.text_box("context",hint,.Fill,.Fixed(16.0),muted)
+                }
+            }
+        }
+    }
+}

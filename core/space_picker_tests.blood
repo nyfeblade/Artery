@@ -1,0 +1,172 @@
+namespace artery
+
+priv fn space_test_chrome(w:Window) -> Chrome {
+    Chrome { session:w.session.clone(),profiles:["Personal"],tab_folders:true,location_space:w.space_id,
+        spaces:w.space_summaries(),space_name:w.space_name.clone(),page:true }
+}
+
+test "workspace names survive a restart with displaced Main, distinct IDs, routes and inactive pairs" {
+    let w = restore([])
+    assert w.session.update(1,"https://main.test","Main")
+    assert w.route_host_here("main.test")
+    let side = w.session.open(false)
+    assert w.session.update(side,"https://main.test/doc","Draft")
+    assert w.pair_with(1)
+    let two = w.create_space("Writing")
+    let three = w.create_space("Studio")
+    assert w.space_id == three
+    let edit = SpaceEdit { origin:three,person:1,active:w.session.active,target:1,previous:"Main",name:"Café" }
+    let r = Request { name:"nameSpace",id:three,value:std.json.encode(edit) }
+    let revision = w.tabs_revision
+    assert w.edit_space(r,1) == "Café" && w.tabs_revision > revision && w.space_id == three
+    assert w.edit_space(r,1).is_empty() && w.routed_space_name("main.test") == "Café"
+    assert !available_space_label(w.space_summaries(),"CAFÉ",0)
+    assert !available_space_label(w.space_summaries(),"  ",0)
+    assert !available_space_label(w.space_summaries(),"abc\nxyz",0)
+    assert !available_space_label(w.space_summaries(),"1234567890123456789012345678901234567890123456789",0)
+    let saved = w.export_spaces()
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,saved)
+    let fresh = restore(std.bytes.of_str(std.json.encode(w.session)))
+    fresh.restore_space_order(w.space_name,w.space_domains,saved,false,0)
+    let restored = fresh.routed_space_for_url("https://main.test/") ?? 0
+    assert restored == 1 && fresh.space_id == three && fresh.space_name == "Studio"
+    assert fresh.switch_space(two) && fresh.space_name == "Writing"
+    assert fresh.switch_space(restored) && fresh.space_name == "Café" && fresh.visible_split().other(side) == 1
+    assert fresh.create_space("") > restored
+    assert valid_saved_spaces(fresh.session,fresh.space_name,fresh.space_domains,fresh.export_spaces())
+}
+
+test "send a background pin to a new workspace without selecting it and rewind with home intact" {
+    let w = restore([])
+    assert w.session.update(1,"https://pin.test/","Inbox")
+    w.session.pin(1)
+    let editor = w.session.open(false)
+    assert w.session.update(editor,"https://notes.test/","Draft")
+    let s = space_test_chrome(w)
+    assert s.begin_spaces("moveWorkspace",1)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.count() == 1 && scene.eph.focus == palette_id()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.palette.search.scope == 57
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Reading" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "sendToSpace"
+    assert w.edit_space(s.outbox[1],2).is_empty()
+    assert w.edit_space(s.outbox[1],1) == "Reading"
+    assert w.session.active == editor && w.total_tabs() == 2 && w.parked_spaces[0].session.active == 1
+    assert w.parked_spaces[0].session.tabs[0].home_url == "https://pin.test/"
+    assert w.edit_space(s.outbox[1],1).is_empty()
+    assert w.rewind(Set.new<u64>()).is_some() && w.session.active == editor
+    assert w.session.tabs[0].id == 1 && w.session.tabs[0].pinned
+    assert valid_saved_spaces(w.session,w.space_name,w.space_domains,w.export_spaces())
+}
+
+test "workspace chooser filters and renames in place with stale click rejection and Escape restoring drafts" {
+    let w = restore([])
+    let research = w.create_space("Research")
+    assert w.switch_space(1)
+    let s = space_test_chrome(w)
+    s.editing = true
+    s.field.set("unfinished address")
+    s.field.select(0,10)
+    assert s.begin_spaces("workspaces",0)
+    let ticket = s.palette.search.spaces.ticket
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"sea" },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,.Pick { event:.Click { position:0,ticket } },draw_chrome,on_intent)
+    assert s.palette.visible() && s.palette.row(0).id == research && s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { cmd:true } },draw_chrome,on_intent)
+    assert s.palette.query.value == "Research" && s.palette.search.scope == 56
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"main" },draw_chrome,on_intent)
+    assert s.palette.query.value == "main" && s.palette.count() == 0
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "sea" && s.palette.row(s.palette.cursor()).id == research
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.editing && s.field.value == "unfinished address"
+    assert s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+}
+
+test "drag and right click target the exact workspace tab and private windows have no picker" {
+    let w = restore([])
+    let active = w.session.open(false)
+    let s = space_test_chrome(w)
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let chip = ui.key("window").child("root").child("sidebar").child("lights").child("workspace")
+    let .Some(dest) = scene.rect_of(chip) else { assert false;return }
+    let .Some(rect) = scene.rect_of(tab_scroll_id().index(1)) else { assert false;return }
+    let x = dest.x+dest.w/2.0
+    let y = dest.y+dest.h/2.0
+    scene.input_with(mut s,.Down { x:rect.x+35.0,y:rect.y+15.0 },draw_chrome,on_intent)
+    scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.over_space && !s.over_pins
+    scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].id == 1 && s.outbox[0].name == "moveWorkspace" && active == s.session.active
+    assert s.begin_tab_menu(1,rect)
+    assert (for row in s.palette.actions { if row.command == "moveWorkspace" { break true } } else { false })
+    s.close_palette()
+    s.private_mode = true
+    scene.invalidate()
+    assert !s.begin_spaces("workspaces",0) && !s.begin_spaces("moveWorkspace",1)
+    assert s.begin_tab_menu(1,rect)
+    for row in s.palette.actions { assert row.command != "moveWorkspace" }
+    s.close_palette()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(chip).is_none()
+}
+
+test "all eight workspaces, rename button, stale destination and invalid move across layouts" {
+    let w = restore([])
+    for _ in 0..7 { assert w.create_space("") != 0 }
+    assert w.switch_space(1)
+    for layout in 0..3 {
+        let s = space_test_chrome(w)
+        s.look.layout = layout
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        assert !s.begin_spaces("newSpace",0)
+        assert s.begin_spaces("workspaces",0)
+        ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("palette").child("position").child("panel")
+        let .Some(card) = scene.rect_of(panel) else { assert false;return }
+        assert card.y+card.h <= 440.0 && card.x >= 0.0 && card.x+card.w <= 720.0
+        let .Some(pencil) = scene.rect_of(panel.index(8).child("edit")) else { assert false;return }
+        let x = pencil.x+10.0
+        let y = pencil.y+10.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        assert s.palette.search.scope == 56 && s.palette.search.spaces.rename == 8 && s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+        assert s.palette.count() == 9 && s.palette.cursor() == 7
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { shift:true } },draw_chrome,on_intent)
+        assert s.outbox.len() == 2 && s.outbox[1].name == "sendToSpace"
+        let prior = w.parked_spaces[6].name.clone()
+        w.parked_spaces[6].name = "Changed"
+        assert w.edit_space(s.outbox[1],1).is_empty() && w.session.active == 1
+        w.parked_spaces[6].name = prior
+    }
+    assert w.session.update(1,"https://login.test/callback?code=one&state=two","Auth")
+    let auth = space_test_chrome(w)
+    assert !auth.begin_spaces("moveWorkspace",1)
+    auth.recovery = 1
+    assert !auth.begin_spaces("workspaces",0)
+}

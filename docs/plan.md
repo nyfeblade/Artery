@@ -266,3 +266,5 @@ Start measurement and regression tests with the first window. Continue them thro
 Version 0.123.0 [keeps delayed sign-in popups from interrupting a draft](blood-host.md#0123-verification). A closed or moved source can return the user to the original split partner. Check physical input, focus after a real provider returns and VoiceOver announcements on an approved foreground run.
 
 Version 0.135.0 adds [Tab Overview](blood-host.md#tab-overview). Find tabs across workspaces, mark matches, group them or review a saved session. [Windowless evidence](blood-host.md#0135-verification) covers a 1,000-tab grid and a 100-tab editor workflow. Check trackpad scrolling, resizing, focus and VoiceOver in a permitted foreground run.
+
+Version 0.136.0 adds the [workspace chooser](blood-host.md#workspace-chooser). Create and rename workspaces or move a background tab without leaving the current page. [Windowless checks](blood-host.md#0136-verification) cover a live editor and 99 parked pages. Check dragging onto the sidebar, keyboard focus and VoiceOver in an approved foreground run.

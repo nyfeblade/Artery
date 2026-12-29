@@ -54,7 +54,7 @@ test "workspaces enforce 8-space limit, reject duplicate tab IDs and validate ar
     assert !valid_saved_spaces(w.session,w.space_name,w.space_domains,bad)
     // Round-trip restore preserves spaces and clears pairs on recovery.
     let fresh = restore(std.bytes.of_str(std.json.encode(w.session)))
-    fresh.restore_spaces(w.space_name,w.space_domains,exported,true)
+    fresh.restore_space_order(w.space_name,w.space_domains,exported,true,0)
     assert fresh.space_summaries().len() == 8 && fresh.space_name == w.space_name
 }
 
@@ -69,7 +69,7 @@ test "workspace commands and sidebar switcher follow regular vs private boundari
     search.filter("switch to work")
     assert search.result(0).command == "switchSpace" && search.result(0).id == 2
     search.filter("move tab to work")
-    assert search.result(0).command == "moveTabSpace" && search.result(0).id == 2
+    assert search.result(0).command == "sendToSpace" && search.result(0).id == 1
     search.filter("new workspace")
     assert search.result(0).command == "newSpace"
     search.filter("close workspace")
@@ -80,18 +80,18 @@ test "workspace commands and sidebar switcher follow regular vs private boundari
     for row in psearch.rows {
         assert row.command != "newSpace" && row.command != "switchSpace" && row.command != "closeSpace"
     }
-    // Sidebar footer pill renders only when 2+ workspaces exist in a regular window.
+    // Sidebar shows a named chooser next to the traffic lights.
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     scene.prefer(.Instant)
     let shell = ui.FakeShell {}
     let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-    let pill = ui.key("window").child("root").child("sidebar").child("footer").child("workspace")
+    let pill = ui.key("window").child("root").child("sidebar").child("lights").child("workspace")
     let .Some(rect) = scene.rect_of(pill) else { assert false; return }
     let x = rect.x+rect.w/2.0
     let y = rect.y+rect.h/2.0
     scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
     scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
-    assert s.outbox.len() == 1 && s.outbox[0].name == "nextSpace"
+    assert s.outbox.len() == 1 && s.outbox[0].name == "workspaces"
     scene.close()
 }
 

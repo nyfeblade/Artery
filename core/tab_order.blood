@@ -78,6 +78,7 @@ priv fn Chrome.find_edge(s:Chrome,i:u64,ev:ui.DragEvent,width:f32) -> DropEdge {
 fn Chrome.clear_tab_drag(mut s:Chrome) {
     s.drag_tab = 0
     s.drag_pin = false
+    s.over_space = false
     s.over_pins = false
     s.over_folder = 0
     s.drop_edge = DropEdge {}
@@ -87,6 +88,7 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
     let moved = s.drag_tab == id
     let previous = s.over_folder
     let edge = s.drop_edge
+    let space = s.over_space
     let pin = s.over_pins
     s.clear_tab_drag()
     if ev.kind is .Cancel || ev.kind is .Start || s.look.layout == 2 || s.palette.visible() {
@@ -99,13 +101,16 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
         return
     }
     let pinned = s.session.tabs[i].pinned
-    let inside = !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
+    let destination = s.look.layout == 0 && ev.x >= 86.0 && ev.x < page_left(0).to_f32()-12.0 &&
+        ev.y >= 7.0 && ev.y < 36.0 && s.can_send_tab(id)
+    let inside = !destination && !pinned && s.look.layout == 0 && ev.x >= 0.0 && ev.x < page_left(0).to_f32() &&
         ev.y >= 32.0 && ev.y < 77.0+pin_grid_height(s.session.tile_count())
     let folder:Option<u64> = if s.look.layout == 0 && !inside { s.folder_drop(id,ev) } else { .None }
     let next = if inside || folder.is_some() { DropEdge {} } else { s.find_edge(i,ev,width) }
     if ev.kind is .Move {
         s.drag_tab = id
         s.drag_pin = pinned
+        s.over_space = destination
         s.over_pins = inside
         if folder is .Some(pos) { s.over_folder = s.session.tabs[pos].id }
         s.drop_edge = next
@@ -114,6 +119,10 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
     }
     if !moved { return }
     s.revision += 1
+    if destination {
+        if space { s.outbox.push(Request { name:"moveWorkspace",id }) }
+        return
+    }
     if inside && pin { s.outbox.push(Request { name:"pin",id }); return }
     if folder is .Some(pos) && previous == s.session.tabs[pos].id {
         let dest = s.session.tabs[pos]

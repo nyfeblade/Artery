@@ -845,7 +845,16 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     Apple.set_frame(b.pages[one_i].view,frame)
     await_title(app,loop_ref,b.pages[one_i].view,"back")
 
-    // Persist both workspaces via real Profile.checkpoint and verify clean reopen.
+    // Leave a gap before the selected workspace. Keeping its identity on
+    // disk preserves the order even when an earlier workspace was closed.
+    let gap = b.create_workspace("Temporary",frame)
+    let studio = b.create_workspace("Studio",frame)
+    assert b.switch_workspace(gap,frame)
+    let removed = std.hot.with_box_mut<Window,Vec<u64>>(b.handle) { mut model => model.close_active_space() }
+    assert removed.len() == 1 && b.switch_workspace(studio,frame)
+    let change = space_test_request(b,"renameWorkspace",0,"Writing",false)
+    assert b.commit_space(change,frame) == "Writing"
+    // Persist the active and parked workspaces through the real profile.
     let input = std.sync.Channel.new<SaveJob>(1)
     let output = std.sync.Channel.new<SaveJob>(1)
     std.sync.Channel.close(input)
@@ -859,10 +868,11 @@ priv fn check_workspaces(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     let reopened = restore([])
     let p2 = open_profile("$root/spaces",mut reopened)
     assert p2.fd >= 0 && p2.recovery == 0
-    assert reopened.space_name == "Main" && reopened.parked_spaces.len() == 1
-    assert reopened.parked_spaces[0].name == "Work"
-    assert reopened.session.tabs[0].url == "$base/space-home"
-    assert reopened.parked_spaces[0].session.tabs[0].url == "$base/space-work"
+    assert reopened.space_name == "Writing" && reopened.space_id == studio && reopened.next_space == studio+1
+    assert reopened.parked_spaces.len() == 2
+    assert reopened.switch_space(1) && reopened.space_name == "Main" && reopened.session.tabs[0].url == "$base/space-home"
+    assert reopened.switch_space(work_id) && reopened.space_name == "Work" && reopened.session.tabs[0].url == "$base/space-work"
+    std.sys.Stdio.eprintln("PASS workspace picker retained the selected workspace, renamed label and original order after closing an earlier space and restarting")
     assert commit_file("$root/spaces/window.open",[]) && Archive.release(p2.fd) == 0
     std.sys.Stdio.eprintln("PASS Workspaces kept live editor intact across switches and round-tripped through window-v1.json")
 }
@@ -2557,6 +2567,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_site_controls(app,loop_ref,local,profiles)
             check_tab_overview(app,loop_ref,local)
+            check_workspace_picker(app,loop_ref,local)
             check_across(app,loop_ref,local)
             check_playback(app,loop_ref,local)
             check_media_and_inspector(app,loop_ref,local)
@@ -3602,4 +3613,74 @@ priv fn check_overview_icon(move pixels:str) needs { Apple,ImeCheck,ui.WindowHos
     assert icon_count(b) == 0 && b.pages.is_empty()
     std.sys.Stdio.eprintln("PASS compact Tab Overview showed a parked pin from cache, released it on filter and woke no pages")
     close_keyboard(move b)
+}
+
+priv fn project_spaces_test(b:NativeWindow) {
+    project_session_test(b)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.spaces = std.hot.with_box<Window,Vec<SpaceSummary>>(b.handle) { w => w.space_summaries() }
+    d.state.space_name = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
+    d.scene.prefer(.Instant)
+    std.hot.box_put(b.slot,move d)
+}
+
+priv fn space_test_request(b:NativeWindow,cmd:str,tab:u64,text:str,send:bool) -> Request needs { ui.WindowHost } {
+    project_spaces_test(b)
+    assert b.prepare_spaces(cmd,tab)
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    assert d.scene.eph.focus == palette_id()
+    d.scene.input_with(mut d.state,.Commit { text:text.clone() },draw_chrome,on_intent)
+    let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
+    d.scene.input_with(mut d.state,.Key { key:.Enter,mods:ui.Mods { shift:send } },draw_chrome,on_intent)
+    let requests = std.mem.replace(mut d.state.outbox,[])
+    assert requests.len() == 2 && requests[0].name == "restoreFocus"
+    std.hot.box_put(b.slot,move d)
+    requests[1].clone()
+}
+
+priv fn check_workspace_picker(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let w = restore([])
+    assert w.session.update(1,"$base/queued/space-editor","Editor")
+    let area = w.create_space("Research")
+    for i in 2..101 {
+        let id = if i == 2 { w.session.active } else { w.session.open(true) }
+        assert w.session.update(id,"$base/queued/space-hidden-$i","Reference $i")
+    }
+    assert w.switch_space(1)
+    let b = detached_model(std.hot.box_new(move w),false)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    b.wake_tab(1,frame)
+    let view = b.pages[0].view
+    await_title(app,loop_ref,view,"draft")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    let send = space_test_request(b,"workspaces",0,"research",true)
+    assert send.name == "sendToSpace" && b.commit_space(send,frame) == "Research"
+    assert b.active > 100 && b.pages.len() == 1 && b.commit_space(send,frame).is_empty()
+    let pick = space_test_request(b,"workspaces",0,"res",false)
+    assert b.commit_space(pick,frame) == "Research" && b.active == 1 && b.pages.len() == 1
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.space_id == area && model.session.tabs.len() == 100 }
+    Apple.set_frame(view,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
+    await_title(app,loop_ref,view,"narrow")
+    let rename = space_test_request(b,"renameWorkspace",0,"Studio",false)
+    assert b.commit_space(rename,frame) == "Studio" && b.commit_space(rename,frame).is_empty()
+    let back = space_test_request(b,"workspaces",0,"main",false)
+    assert b.commit_space(back,frame) == "Main" && b.active > 100
+    assert b.rewind_window(frame).is_some() && b.active == 1
+    Apple.set_frame(view,frame)
+    await_title(app,loop_ref,view,"back")
+    assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1
+    assert std.hot.with_box<Window,bool>(b.handle) { model =>
+        model.space_id == 1 && model.total_tabs() == 100 && model.parked_spaces[0].name == "Studio" &&
+            model.parked_spaces[0].session.active == 2 && model.session.active == 1
+    }
+    std.sys.Stdio.eprintln("PASS workspaces moved and rewound a live editor across a rename with selection and scroll intact, leaving 99 parked pages asleep")
+    let create = space_test_request(b,"newSpace",0,"Writing",false)
+    assert b.commit_space(create,frame) == "Writing" && b.active > 100 && b.pages.len() == 1
+    let last = space_test_request(b,"workspaces",0,"main",false)
+    assert b.commit_space(last,frame) == "Main" && b.active == 1 && b.pages[0].view.raw == view.raw
+    std.sys.Stdio.eprintln("PASS explicit workspace creation opened an empty tab and returning to Main reused the WebKit view")
+    close_model(move b)
 }

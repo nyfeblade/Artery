@@ -9,6 +9,7 @@ pub enum PickerEvent {
     Source { reverse: bool = false }
     Choose
     Click { position: u64, ticket:u64 = 0 }
+    RenameSpace { position:u64,ticket:u64 }
     RepeatAcross
     NotebookKey { op:str }
     More
@@ -158,6 +159,7 @@ fn Palette.build_actions(mut p: Palette, item: Choice) {
             }
         }
         if p.search.can_file_tabs && !item.pinned { p.actions.push(folder_picker_choice(item.id)) }
+        if p.search.can_send { p.actions.push(space_move_choice(item.id)) }
         if item.pin_trips is .Some(enabled) {
             p.actions.push(pin_trip_choice(item.id,item.home_url,enabled))
         }
@@ -234,6 +236,7 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 }
 
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
+    if s.palette.search.space_picker() { s.choose_space("",mut cmds);return }
     if s.palette.search.is_notebook() { s.choose_notebook("");return }
     if s.palette.search.scope == 44 { s.choose_across(false);return }
     if s.palette.count() == 0 { return }
@@ -385,9 +388,15 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .NotebookKey { op } => s.choose_notebook(op)
+        .RenameSpace { position,ticket } => {
+            if s.palette.search.scope != 53 || ticket != s.palette.search.spaces.ticket || position >= s.palette.count() { return }
+            s.palette.select(position)
+            s.choose_space("rename",mut cmds)
+        }
         .RepeatAcross => s.choose_across(true)
         .ToggleMatches => {
-            if s.palette.search.scope == 44 {
+            if s.palette.search.scope == 53 { s.choose_space("move",mut cmds) }
+            else if s.palette.search.scope == 44 {
                 s.palette.search.across.exact = !s.palette.search.across.exact
                 s.palette.search.filter(s.palette.query.value)
             } else { s.palette.search.toggle_group(true) }
@@ -437,6 +446,10 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
+            if s.palette.search.space_picker() {
+                if destination is .NewTab { s.choose_space("rename",mut cmds) }
+                return
+            }
             if s.palette.search.is_notebook() {
                 if destination is .NewTab { s.choose_notebook("copyOutline") }
                 return

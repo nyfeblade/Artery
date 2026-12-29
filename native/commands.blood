@@ -242,15 +242,7 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
         }
     }
     let frame = b.frame()
-    if cmd == "newSpace" {
-        if b.create_workspace(value,frame) == 0 {
-            b.notify("Workspace limit reached")
-            return
-        }
-        b.present()
-        let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
-        b.notify("Workspace · $label")
-    } else if cmd == "switchSpace" || cmd == "selectSpaceTab" {
+    if cmd == "switchSpace" || cmd == "selectSpaceTab" {
         if cmd == "selectSpaceTab" {
             let space = std.num.parse_u64(value) ?? 0
             if !b.select_workspace_tab(space,id,frame) {
@@ -268,12 +260,6 @@ priv fn NativeWindow.workspace_command(mut b:NativeWindow,cmd:str,id:u64,value:s
         b.present()
         let label = std.hot.with_box<Window,str>(b.handle) { w => w.space_name.clone() }
         b.notify("Workspace · $label")
-    } else if cmd == "moveTabSpace" {
-        let moved = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.move_tab_to_space(b.active,id) }
-        if !moved { return }
-        b.activate_workspace(frame)
-        b.present()
-        b.notify("Moved tab to workspace")
     } else if cmd == "closeSpace" {
         let retired = std.hot.with_box_mut<Window,Vec<u64>>(b.handle) { mut w => w.close_active_space() }
         if retired.is_empty() { return }
@@ -502,6 +488,27 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.split.left == 0 { "chooseSplit" } else { "exitSplit" }
     } else { r.name.clone() }
     let id = if r.id == 0 { b.active } else { r.id }
+    if space_tool(cmd) {
+        if Apple.sheet(b.window).is_none() && b.prepare_spaces(cmd,r.id) {
+            b.end_find(false)
+            b.files.visible = false
+            b.overlay(true)
+        }
+        return
+    }
+    if space_commit(cmd) {
+        if (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.visible() }) { return }
+        let old = b.active
+        let split = b.split
+        let label = b.commit_space(r,b.frame())
+        if old != b.active || split.left != b.split.left || split.right != b.split.right { b.present() }
+        if b.covered { b.uncover(old == b.active) }
+        if label.is_empty() { b.notify("Workspaces changed · Choose again") }
+        else if cmd == "sendToSpace" { b.notify("Moved to $label · ⌥⌘Z to undo") }
+        else if cmd == "nameSpace" { b.notify("Renamed to $label") }
+        else if b.look.layout != 0 { b.notify("Workspace · $label") }
+        return
+    }
     if cmd == "tabOverview" {
         if Apple.sheet(b.window).is_none() && b.prepare_overview() {
             b.end_find(false)
@@ -972,7 +979,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let _ = b.sort_tabs_domain()
     } else if cmd == "moveTabUp" || cmd == "moveTabDown" {
         b.reorder_tab(id,cmd == "moveTabUp")
-    } else if cmd == "newSpace" || cmd == "switchSpace" || cmd == "selectSpaceTab" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "moveTabSpace" || cmd == "closeSpace" {
+    } else if cmd == "switchSpace" || cmd == "selectSpaceTab" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "closeSpace" {
         b.workspace_command(cmd,r.id,r.value)
     } else if cmd == "routeHostSpace" || cmd == "unrouteHostSpace" {
         if !b.temporary {
@@ -1168,7 +1175,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     for i in 0..items.len() {
         // A palette choice emits dismissal and the chosen command together.
         if b.covered && items[i].name == "restoreFocus" && i+1 < items.len() &&
-            (switches_tab(items[i+1].name) || files_tabs(items[i+1].name) || items[i+1].name == "switchExtension" ||
+            (switches_tab(items[i+1].name) || space_commit(items[i+1].name) || files_tabs(items[i+1].name) || items[i+1].name == "switchExtension" ||
                 items[i+1].name == "resumeAddressDraft" || items[i+1].name == "anotherAccount" ||
                 items[i+1].name == "openProfileSite" || items[i+1].name == "clearBrowserCache" ||
                 items[i+1].name == "restoreClosed" || items[i+1].name == "queueClosed") { continue }

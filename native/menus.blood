@@ -20,7 +20,7 @@ priv fn make_menu(title:str,position:u64) -> Cocoa needs { Apple } {
 // Use the installed items for early key handling. Keep the live modifier
 // mask, key equivalent, visibility and enabled state authoritative.
 fn early_shortcut(cmd:str) -> bool {
-    cmd == "commands" || cmd == "findAcross" || cmd == "tabOverview" || cmd == "location" || cmd == "new" || cmd == "bringBack" || step_shortcut(cmd)
+    cmd == "commands" || cmd == "findAcross" || cmd == "tabOverview" || cmd == "workspaces" || cmd == "location" || cmd == "new" || cmd == "bringBack" || step_shortcut(cmd)
 }
 
 fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
@@ -33,7 +33,7 @@ fn navigation_key(item:Cocoa,key:Shortcut,tag:u64) needs { Apple } {
     if key.command == "bringBack" {
         set_associated_number(item,Apple.selector(c"arteryQuoteShortcut"),1)
     }
-    if key.command == "commands" || key.command == "findAcross" || key.command == "tabOverview" || key.command == "lastTab" || key.command == "bringBack" {
+    if key.command == "commands" || key.command == "findAcross" || key.command == "tabOverview" || key.command == "workspaces" || key.command == "lastTab" || key.command == "bringBack" {
         set_associated_number(item,Apple.selector(c"arterySinglePress"),1)
     }
 }
@@ -236,9 +236,17 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     }
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) == allowed { Apple.hide(item,!allowed) }
-                } else if cmd == "newSpace" || cmd == "nextSpace" || cmd == "prevSpace" || cmd == "closeSpace" {
+                } else if space_tool(cmd) {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.temporary || b.covered || b.little_only || b.recovery != 0 || b.prompt.ticket != 0 ||
+                        !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+                            d.state.can_choose_space() && (cmd != "newSpace" || d.state.spaces.len() < 8) &&
+                                (cmd != "moveWorkspace" || d.state.can_send_tab(b.active))
+                        })
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "nextSpace" || cmd == "prevSpace" || cmd == "closeSpace" {
                     let count = std.hot.with_box<Window,u64>(b.handle) { w => w.parked_spaces.len()+1 }
-                    let hide = b.temporary || (cmd == "newSpace" && count >= 8) || (cmd != "newSpace" && count <= 1)
+                    let hide = b.temporary || b.recovery != 0 || b.little_only || count <= 1
                     let item = Apple.menu_entry(b.menu,i)
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "exportSettings" || cmd == "importSettings" {

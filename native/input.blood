@@ -74,7 +74,7 @@ priv fn repeated_shortcut(item:Cocoa,event:Cocoa) -> bool needs { Apple } {
 
 priv fn navigation_item(window:Cocoa,event:Cocoa,navigation:Cocoa) -> Option<Cocoa> needs { Apple } {
     let mods = Apple.event_flags(event) & 0xfffe0000 // ignore device bits and Caps Lock
-    if mods != 1048576 && mods != 1179648 && mods != 262144 { return .None }
+    if mods != 1048576 && mods != 1179648 && mods != 1310720 && mods != 262144 { return .None }
     if !Apple.key(window) || Apple.sheet(window).is_some() { return .None }
     if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() { return .None }
     let .Some(key) = Apple.key_base(event,0) else { return .None }
@@ -286,7 +286,7 @@ priv fn NativeWindow.next_shortcut(b:NativeWindow,events:Cocoa,discarded:bool) -
             let tag = Apple.tag(item)
             if b.prompt.ticket != 0 || tag == 0 || tag > b.keys.len() || Apple.repeating(event) { return false }
             let command = b.keys[tag-1].command
-            if command != "commands" && command != "findAcross" && command != "tabOverview" && command != "location" && command != "new" { return false }
+            if command != "commands" && command != "findAcross" && command != "tabOverview" && command != "workspaces" && command != "location" && command != "new" { return false }
         }
         if repeated_shortcut(item,event) { return false }
         // Rebinding replaces the window's association. Keep the old
@@ -364,6 +364,7 @@ fn NativeWindow.deliver_input(b:NativeWindow,app:Cocoa,held:Cocoa) needs { Apple
     if code == 0 || !b.accepts_key(b.editor) { return }
     let accepting = std.hot.with_box<Desktop,bool>(b.slot) { d =>
         if command == "commands" { d.state.palette.panel is .Search }
+        else if command == "workspaces" { d.state.palette.panel is .Search && d.state.palette.search.scope == 53 && d.state.can_choose_space() }
         else if command == "tabOverview" { d.state.palette.panel is .Overview && d.state.overview_valid() }
         else if command == "findAcross" { d.state.palette.panel is .Search && d.state.palette.search.scope == 44 }
         else if command == "location" { d.state.editing }
@@ -394,7 +395,8 @@ pub fn toolbar_click(event:Cocoa) -> Option<Cocoa> needs { Apple } {
     let left = if side { page_left(0).to_f64()+8.0 } else { 86.0 }
     let top = if side { 3.0 } else { 8.0 }
     let bottom = if side { page_top(0).to_f64()-3.0 } else { 48.0 }
-    if y < top || y >= bottom || point.x < left || point.x >= area.w-8.0 { return .Some(event) }
+    let space = !login && side && point.x >= 86.0 && point.x < page_left(0).to_f64()-12.0 && y >= 7.0 && y < 36.0
+    if !space && (y < top || y >= bottom || point.x < left || point.x >= area.w-8.0) { return .Some(event) }
     let .Some(parent) = Apple.parent(root) else { return .Some(event) }
     let .Some(hit) = Apple.hit(root,Apple.relative(parent,Apple.position(event),.None)) else { return .Some(event) }
     if hit.raw != editor.raw { return .Some(event) }

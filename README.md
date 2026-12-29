@@ -10,13 +10,15 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.135.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.136.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
 Looking for a headless automation tool? [Context.dev’s Blood Browser](https://github.com/context-dot-dev/blood-browser) is a separate project with its own engine.
 
 ## Using the Blood browser
+
+Click **Main** above your pins or press **Control–Command–Backslash** to [switch, create or rename workspaces](docs/blood-host.md#workspace-chooser). Drag a tab onto the workspace name to send it somewhere else without leaving your current workspace.
 
 Press **Shift–Command–Backslash** for [Tab Overview](docs/blood-host.md#tab-overview). Find a tab across workspaces, filter for sleeping pages or collect unpinned tabs in the current workspace. **⌘Return** groups the selection in a folder. **⇧⌘Return** reviews it as a saved session.
 
@@ -32,7 +34,7 @@ Open the **share icon** beside the address to find [Page Tools](docs/blood-host.
 
 Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
 
-The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, [named workspaces](docs/blood-host.md#062-verification) (with optional [per-workspace domain routing](docs/blood-host.md#068-verification) for external links), appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
+The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, [named workspaces](docs/blood-host.md#workspace-chooser) (with optional [per-workspace domain routing](docs/blood-host.md#068-verification) for external links), appearance, saved pages, recent visits and WebKit data. Use ⇧⌘N for a private window.
 
 To use a site with a different saved session, press **⌘K**, type **Open Site in Profile**, and choose another profile. The [picker](docs/blood-host.md#open-site-in-profile) shows the HTTPS address that will open in a new tab. The original page stays in place.
 
@@ -177,6 +179,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Reopen a closed page | ⇧⌘T |
 | Rewind window layout and tabs | ⌥⌘Z |
 | Next or previous reading shelf item | ⌥⌘] or ⌥⌘[ |
+| Workspaces | Control–Command–Backslash |
 | Next or previous workspace | ⌃⌘] or ⌃⌘[ |
 | Back or forward | ⌘[ or ⌘] |
 | Reload or stop | ⌘R |

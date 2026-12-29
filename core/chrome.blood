@@ -83,6 +83,7 @@ pub struct Chrome {
     drag_tab: u64 = 0
     drag_pin:bool = false
     drop_edge:DropEdge = DropEdge {}
+    over_space: bool = false
     over_pins: bool = false
     palette: Palette = Palette {}
     saved_cache: SavedRows = SavedRows {}
@@ -301,7 +302,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "bringBack" => "Bring back selected text and source", "dismissQuote" => "Dismiss quote",
             "dismissNotice" => "Dismiss notification",
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
-            "profiles" => "Switch profile", "nextSpace" => "Next workspace", "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
+            "profiles" => "Switch profile", "workspaces" => "Workspaces", "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
             "autofillExtension" => "Autofill login with extension",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
         }
@@ -478,8 +479,9 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
     let text = v.style(ui.Style { color: .Some(t.ink()), font: ui.Font.sized(13.0,1) })
     let panel = v.style(ui.Style { bg:.Some(if t.dark { ui.Color.srgb(5,4,5,1.0) } else { t.paper() }) })
-    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets.xy(12.0,20.0),style:panel }) { mut v =>
-        v.spacer("lights",.Fill,.Fixed(16.0))
+    v.col("sidebar",ui.Box { w: .Fixed(page_left(0).to_f32()), h: .Fill, gap: 9.0, pad: ui.Insets { left:12.0,right:12.0,top:7.0,bottom:20.0 },style:panel }) { mut v =>
+        if s.can_choose_space() { workspace_button(mut v,s) }
+        else { v.spacer("lights",.Fill,.Fixed(29.0)) }
         pins(mut v,s)
         let add = v.style(ui.Style { radius: 9.0, hover_bg: .Some(t.tone(0.06)),pressed_bg:.Some(t.tone(0.08)) })
         let secondary = v.style(ui.Style { color:.Some(t.tone(0.62)),font:ui.Font.sized(11.5,1) })
@@ -523,19 +525,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         v.row("footer",ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
             if s.private_mode { v.text_box("private","Private",.Fill,.Hug,text) }
             else if s.has_profiles() { profile_button(mut v,s) }
-            else if s.spaces.len() > 1 {
-                v.row("workspace",ui.Box { w:.Fill,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
-                    v.system_symbol("glyph","square.stack",14.0,11.0,1,.Color(blood_red(1.0)))
-                    v.text_box("name",s.space_name,.Fill,.Fixed(16.0),text)
-                }
-                v.on_click(.Action { name:"nextSpace" })
-                let label = s.space_name.clone()
-                v.describe_click_label("Workspace $label, switch to next")
-            }
             else { v.spacer("space",.Fill,.Fixed(1.0)) }
-            if s.has_profiles() && s.spaces.len() > 1 {
-                icon_button(mut v,t,"nextSpace","square.stack",true,0)
-            }
             v.row("commands",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,gap:5.0,pad:ui.Insets.xy(7.0,0.0),style:add }) { mut v =>
                 v.system_symbol("cmd","command",14.0,11.0,1,.Color(t.ink()))
                 v.text("letter","K",text)

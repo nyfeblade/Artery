@@ -1,0 +1,43 @@
+namespace artery
+
+fn space_tool(name:str) -> bool {
+    name == "workspaces" || name == "moveWorkspace" || name == "newSpace" || name == "renameWorkspace"
+}
+
+fn space_commit(name:str) -> bool {
+    name == "chooseSpace" || name == "nameSpace" || name == "addSpace" || name == "sendToSpace"
+}
+
+priv fn NativeWindow.regular_spaces(b:NativeWindow) -> bool {
+    !b.temporary && b.running && b.active != 0 && !b.little_only && !b.files.closing && b.prompt.ticket == 0 && b.recovery == 0
+}
+
+fn NativeWindow.prepare_spaces(b:NativeWindow,name:str,id:u64) -> bool {
+    if b.covered || !b.regular_spaces() { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let show = d.state.person == b.person && d.state.session.active == b.active && d.state.begin_spaces(name,id)
+    if show {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    show
+}
+
+fn NativeWindow.commit_space(mut b:NativeWindow,r:Request,frame:Rect) -> str needs { Apple } {
+    if !b.regular_spaces() || !space_commit(r.name) { return "" }
+    let ready = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        d.state.can_choose_space() && d.state.person == b.person && d.state.session.active == b.active &&
+            d.state.location_space == r.id && !d.state.palette.visible()
+    }
+    if !ready { return "" }
+    let label = std.hot.with_box_mut<Window,str>(b.handle) { mut w =>
+        if w.session.active == b.active { w.edit_space(r,b.person) } else { "" }
+    }
+    if !label.is_empty() {
+        b.dirty = true
+        // A background move or a rename must leave the editor and page alone.
+        if r.name != "nameSpace" { b.activate_workspace(frame) }
+    }
+    move label
+}

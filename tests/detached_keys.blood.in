@@ -140,7 +140,8 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
     assert code > 0 && code <= b.keys.len() && next_event(b.window) == 0
     let across = b.keys[code-1].command == "findAcross"
     let overview = b.keys[code-1].command == "tabOverview"
-    assert across || overview || code == 1
+    let spaces = b.keys[code-1].command == "workspaces"
+    assert across || overview || spaces || code == 1
     let originals:Vec<Cocoa> = []
     for _ in 0..Apple.count(events) {
         let .Some(facade) = Apple.first(events) else { assert false; return }
@@ -150,7 +151,10 @@ priv fn replay_palette(mut b:NativeWindow,app:Cocoa,expected:str)
         Apple.pop(events,0)
     }
     assert originals.len() == expected.len()*2+1 && Apple.event_type(originals[0]) == 11
-    if overview {
+    if spaces {
+        project_spaces_test(b)
+        assert b.prepare_spaces("workspaces",0)
+    } else if overview {
         project_session_test(b)
         assert b.prepare_overview()
     } else if across {
@@ -655,6 +659,7 @@ priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Inp
     }
     std.sys.Stdio.eprintln("PASS login picker ignored held Return and keypad Enter, kept new presses, letters and arrow repeats")
     check_overview_keys(app,cls,menu)
+    check_workspace_keys(app,cls,menu)
     let search = keyboard_model(cls,100)
     hold_key(cls,search.window,menu,"F",3,1179648)
     hold_key(cls,search.window,menu,"a",0,0)
@@ -1697,4 +1702,23 @@ priv fn check_overview_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa)
     })
     close_keyboard(move b)
     std.sys.Stdio.eprintln("PASS Tab Overview caught both early digits after Shift Command Backslash in a 100-tab private window")
+}
+
+priv fn check_workspace_keys(app:Cocoa,cls:ObjcClass,menu:Cocoa)
+    needs { Apple,InputCheck,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = keyboard_model(cls,4)
+    project_spaces_test(b)
+    assert !b.prepare_spaces("workspaces",0)
+    b.temporary = false
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.private_mode = false }
+    hold_key(cls,b.window,menu,"\\",42,1310720)
+    hold_key(cls,b.window,menu,"m",46,0)
+    hold_key(cls,b.window,menu,"a",0,0)
+    replay_palette(mut b,app,"ma")
+    assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let p = d.state.palette
+        p.search.scope == 53 && p.query.value == "ma" && p.row(0).title == "Main" && d.state.outbox.is_empty()
+    })
+    close_keyboard(move b)
+    std.sys.Stdio.eprintln("PASS Control Command Backslash held both first letters in the workspace chooser and rejected a private window")
 }

@@ -1,0 +1,141 @@
+namespace artery
+
+// 53 switch, 54 send, 55 create, 56 rename, 57 create and send.
+// Keep the picker local. Filtering eight summaries never visits a web view.
+pub struct SpacePicker {
+    rows:Vec<SpaceSummary> = []
+    origin:u64 = 0
+    active:u64 = 0
+    person:u64 = 0
+    tab:u64 = 0
+    subject:str = ""
+    rename:u64 = 0
+    previous:str = ""
+    ticket:u64 = 0
+}
+
+fn Chrome.can_choose_space(s:Chrome) -> bool {
+    !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 && !s.spaces.is_empty()
+}
+
+fn Chrome.can_send_tab(s:Chrome,id:u64) -> bool {
+    if !s.can_choose_space() { return false }
+    let .Some(i) = s.session.index(id) else { return false }
+    !login_handoff(s.session.tabs[i].url)
+}
+
+fn Search.space_picker(q:Search) -> bool { q.scope >= 53 && q.scope <= 57 }
+
+fn space_move_choice(id:u64) -> Choice {
+    Choice { title:"Move Tab to Workspace…",command:"moveWorkspace",symbol:"arrow.right.square",id }
+}
+
+priv fn Search.space_row(mut q:Search,move item:Choice) {
+    item.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move item)
+}
+
+fn Search.space_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.spaces.ticket = std.sync.next_unique_id()
+    if q.scope >= 55 {
+        let rename = q.scope == 56
+        if rename && (input == q.spaces.previous || q.spaces.rename == 0) { return }
+        if !available_space_label(q.spaces.rows,input,if rename { q.spaces.rename } else { 0 }) { return }
+        q.space_row(Choice { title:if rename { "Save name" } else if q.scope == 57 { "Create and move tab" } else { "Create workspace" },
+            command:if rename { "nameSpace" } else if q.scope == 57 { "sendToSpace" } else { "addSpace" },
+            id:if rename { q.spaces.rename } else { 0 },url:input.clone(),symbol:"checkmark",hint:"↵" })
+        return
+    }
+    let key = search_key(input)
+    let moving = q.scope == 54
+    for row in q.spaces.rows {
+        if row.active && moving { continue }
+        let label = search_key(row.name)
+        if !label.contains(key) { continue }
+        let count = row.tabs
+        let exact = !key.is_empty() && label == key
+        let item = Choice { id:row.id,title:row.name.clone(),command:if moving { "sendToSpace" } else { "chooseSpace" },
+            symbol:if row.active { "checkmark.circle.fill" } else { "square.stack" },
+            hint:if count == 1 { "1 tab" } else { "$count tabs" } }
+        if exact || (row.active && key.is_empty()) { q.cursor = q.order.len() }
+        q.space_row(move item)
+    }
+    if q.spaces.rows.len() < 8 {
+        if key.is_empty() {
+            q.space_row(Choice { title:"New Workspace…",symbol:"plus",command:"startNewSpace" })
+        } else if available_space_label(q.spaces.rows,input,0) {
+            q.space_row(Choice { title:"Create “$input”",symbol:"plus",url:input.clone(),
+                command:if moving { "sendToSpace" } else { "addSpace" },hint:if moving { "and move" } else { "" } })
+        }
+    }
+    if !moving && key.is_empty() && q.spaces.tab != 0 {
+        q.space_row(Choice { title:"Move This Tab…",symbol:"arrow.right.square",command:"startMoveSpace" })
+    }
+}
+
+fn Chrome.begin_spaces(mut s:Chrome,cmd:str,id:u64) -> bool {
+    if !s.can_choose_space() || s.palette.visible() || s.session.active == 0 { return false }
+    let scope = match cmd {
+        "workspaces" => 53u64, "moveWorkspace" => 54u64, "newSpace" => 55u64, "renameWorkspace" => 56u64, _ => return false
+    }
+    if scope == 55 && s.spaces.len() >= 8 { return false }
+    let move_id = if scope == 54 && id != 0 { id } else { s.session.active }
+    let info = SpacePicker { origin:s.location_space,active:s.session.active,person:s.person,rows:s.spaces.clone() }
+    if s.can_send_tab(move_id) && s.session.index(move_id) is .Some(i) {
+        info.tab = move_id
+        let tab = s.session.tabs[i]
+        info.subject = if tab.title.contains("://") || (!tab.url.is_empty() && tab.title.is_empty()) { visit_host(tab.url) }
+            else { tab.row_title() }
+    }
+    if scope == 54 && info.tab == 0 { return false }
+    let initial = ""
+    if scope == 56 { info.rename = info.origin; info.previous = s.space_name.clone(); initial = s.space_name.clone() }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope,spaces:move info } }
+    s.palette.query.set(initial)
+    s.palette.query.select_all()
+    s.palette.search.filter(initial)
+    true
+}
+
+fn Chrome.choose_space(mut s:Chrome,op:str,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.search.spaces
+    if !s.can_choose_space() || s.session.active != p.active || s.location_space != p.origin || s.person != p.person {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if s.palette.count() == 0 { return }
+    let row = s.palette.row(s.palette.cursor())
+    let scope = s.palette.search.scope
+    let target = row.id
+    let label = for sp in p.rows {
+        if sp.id == target { break sp.name.clone() }
+    } else { "" }
+    if op == "rename" {
+        if scope != 53 || target == 0 { return }
+        s.palette.search.spaces.rename = target
+        s.palette.search.spaces.previous = label.clone()
+        s.palette.descend(56,label)
+        s.palette.query.select_all()
+        return
+    }
+    if row.command == "startMoveSpace" { s.palette.descend(54,""); return }
+    let send = scope == 54 || scope == 57 || (scope == 53 && op == "move")
+    if send && !s.can_send_tab(p.tab) { return }
+    if row.command == "startNewSpace" {
+        s.palette.descend(if send { 57 } else { 55 },"")
+        return
+    }
+    if scope == 53 && target == p.origin {
+        if send { s.palette.descend(54,"") } else { palette_dismiss(mut s,mut cmds) }
+        return
+    }
+    let name = if send { "sendToSpace" } else { row.command.clone() }
+    let edit = SpaceEdit { origin:p.origin,active:p.active,person:p.person,target,previous:move label,
+        tab:if send { p.tab } else { 0 },name:row.url.clone() }
+    let request = Request { name:move name,id:p.origin,value:std.json.encode(edit) }
+    palette_dismiss(mut s,mut cmds)
+    s.outbox.push(move request)
+}
