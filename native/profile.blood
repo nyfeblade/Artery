@@ -86,6 +86,12 @@ priv fn sessions_from(bytes:[u8]) -> Option<SessionBook> {
     if book.valid() { .Some(move book) } else { .None }
 }
 
+priv fn reading_from(bytes:[u8]) -> Option<ReadingList> {
+    if bytes.is_empty() || bytes.len() > 16777216 { return .None }
+    let list = std.json.decode_bytes<ReadingList>(bytes) catch { std.json.Bad { .. } => { return .None } }
+    if list.valid() { .Some(move list) } else { .None }
+}
+
 priv fn library_from(bytes:[u8]) -> Option<Library> {
     if bytes.is_empty() { return .None }
     let lib = std.json.decode_bytes<Library>(bytes) ?? Library { version:0 }
@@ -208,7 +214,9 @@ pub struct Profile {
     tabs:Copies = Copies {}
     links:Copies = Copies {}
     sessions:Copies = Copies {}
+    reading:Copies = Copies {}
     sessions_revision:u64 = 0
+    reading_revision:u64 = 1
     marker:Snapshot = Snapshot {}
     recovery:u64 = 0
     look:Look = Look {}
@@ -235,12 +243,14 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     let p = Profile { folder:folder.clone(),fd:lock_directory(folder) }
     if p.fd < 0 {
         w.sessions_blocked = true
+        w.reading.blocked = true
         p.warning = "Session unavailable · Changes won’t be saved"
         return move p
     }
     p.tabs = read_copies("$folder/window-v1.json")
     p.links = read_copies("$folder/library-v1.json")
     p.sessions = read_copies("$folder/sessions-v1.json")
+    p.reading = read_copies("$folder/reading-v1.json")
     let marker = "$folder/window.open"
     if snapshot(marker,1) is .Some(previous) {
         if !previous.data.is_empty() { p.recovery = 1 }
@@ -300,6 +310,20 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
         w.sessions_blocked = true
         p.warning = "Saved sessions unavailable · Files kept"
     }
+    let reading = reading_from(p.reading.primary.data)
+    let same_list = p.reading.primary.data == p.reading.mirror.data
+    let extra:Option<ReadingList> = if same_list { .None } else { reading_from(p.reading.mirror.data) }
+    p.reading.checked(same_list,reading.is_some(),extra.is_some())
+    if reading is .Some(list) { w.reading.list = move list }
+    else if extra is .Some(list) { w.reading.list = move list }
+    else if p.reading.bad_primary || p.reading.bad_mirror { p.reading.blocked = true }
+    if p.tabs.blocked || p.reading.blocked {
+        p.reading.blocked = true
+        p.reading.repair = false
+        w.reading.blocked = true
+        p.warning = "Reading List unavailable · Files kept"
+    }
+    w.reading.recount()
     if p.needs_save() { p.timer.due = 1 }
     if library is .Some(lib) { w.library = move lib }
     else if other is .Some(lib) { w.library = move lib }
@@ -323,7 +347,9 @@ pub struct SaveJob {
     tabs:Copies
     links:Copies
     sessions:Copies = Copies {}
+    reading:Copies = Copies {}
     book:Option<SessionBook> = .None
+    list:Option<ReadingList> = .None
     parents:Map<u64,u64>
     window:Option<SavedWindow> = .None
     library:Option<Library> = .None
@@ -354,6 +380,10 @@ priv fn SaveJob.flush(mut job:SaveJob) needs { Archive } {
         if book.valid() { let _ = job.sessions.replace(std.json.encode(book)) }
     } else { job.sessions.reconcile() }
     job.book = .None
+    if job.list is .Some(list) {
+        if list.valid() { let _ = job.reading.replace(std.json.encode(list)) }
+    } else { job.reading.reconcile() }
+    job.list = .None
     if job.library is .Some(lib) {
         if job.reviewed && !bookmarks_fit(lib.saved) {
             job.too_large = true
@@ -396,7 +426,9 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
         }
     }
     let failed = job.tabs.dirty || job.links.dirty || job.tabs.repair || job.links.repair ||
-        job.sessions.dirty || job.sessions.repair
+        job.sessions.dirty || job.sessions.repair || job.reading.dirty || job.reading.repair
+    job.reading.dirty = job.reading.dirty || p.reading.dirty
+    p.reading = move job.reading
     job.sessions.dirty = job.sessions.dirty || p.sessions.dirty
     p.sessions = move job.sessions
     job.tabs.dirty = job.tabs.dirty || p.tabs.dirty
@@ -409,12 +441,16 @@ priv fn Profile.accept(mut p:Profile,mut b:NativeWindow,move job:SaveJob,now:u64
         if !p.tabs.blocked && !p.links.blocked && (p.timer.due == 0 || p.timer.due > now+5000000000) {
             p.timer.due = now+5000000000
         }
-    } else if !p.tabs.blocked && !p.links.blocked && !p.sessions.blocked { p.warning = "" }
+    } else if !p.tabs.blocked && !p.links.blocked && !p.sessions.blocked && !p.reading.blocked { p.warning = "" }
 }
 
 priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) -> SaveJob {
-    let job = SaveJob { tabs:move p.tabs,links:move p.links,sessions:move p.sessions,parents:Map.new<u64,u64>() }
+    let job = SaveJob { tabs:move p.tabs,links:move p.links,sessions:move p.sessions,reading:move p.reading,parents:Map.new<u64,u64>() }
     p.sessions = Copies {}
+    p.reading = Copies {}
+    if job.reading.dirty && !job.reading.blocked {
+        job.list = .Some(std.hot.with_box<Window,ReadingList>(handle) { w => w.reading.list.clone() })
+    }
     if job.sessions.dirty && !job.sessions.blocked {
         job.book = .Some(std.hot.with_box<Window,SessionBook>(handle) { w => w.sessions.clone() })
     }
@@ -554,6 +590,12 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
         p.sessions.dirty = true
         p.timer.edited(now)
     }
+    let reading_revision = std.hot.with_box<Window,u64>(handle) { w => w.reading.revision }
+    if reading_revision != p.reading_revision {
+        p.reading_revision = reading_revision
+        p.reading.dirty = true
+        p.timer.edited(now)
+    }
     if library_changed {
         p.links.dirty = true
         p.timer.edited(now)
@@ -562,7 +604,8 @@ fn Profile.observe_edits(mut p:Profile,mut b:NativeWindow,now:u64) needs { Apple
 }
 
 fn Profile.needs_save(p:Profile) -> bool {
-    p.tabs.dirty || p.links.dirty || p.tabs.repair || p.links.repair || p.sessions.dirty || p.sessions.repair
+    p.tabs.dirty || p.links.dirty || p.tabs.repair || p.links.repair || p.sessions.dirty || p.sessions.repair ||
+        p.reading.dirty || p.reading.repair
 }
 
 fn Profile.save_due(p:Profile,now:u64) -> bool {

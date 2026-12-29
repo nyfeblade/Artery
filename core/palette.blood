@@ -13,6 +13,7 @@ pub enum PickerEvent {
     FileBookmark
     RestoreBookmark { ticket:u64 }
     ToggleMatches
+    ReadingFilter { mode:u64 }
     GroupDestination
     Quick { destination: TabDestination }
     Escape
@@ -100,6 +101,11 @@ pub fn Palette.more(mut p: Palette) {
         return
     }
     if p.count() == 0 || p.search.scope == 23 { return }
+    if p.search.scope == 40 {
+        let item = p.row(p.cursor())
+        if item.command == "readingDetail" { p.search.reading.slot = item.id; p.descend(41,"") }
+        return
+    }
     let item = p.row(p.cursor())
     if item.source == 4 || item.source == 10 || p.search.scope == 12 || p.search.scope == 14 { return }
     if item.source == 9 {
@@ -172,6 +178,12 @@ fn Palette.build_actions(mut p: Palette, item: Choice) {
         }
         p.actions.push(Choice { title:"Copy URL", symbol:"link", command:"copy", url:item.url.clone() })
     }
+    if p.search.offer_reading && (item.source == 1 || item.source == 2 || item.source == 3) &&
+        !item.handoff && reading_url(item.url) {
+        let command = if item.source == 1 { "readTab" } else if item.source == 2 { "readBookmark" } else { "readHistory" }
+        p.actions.push(Choice { title:"Read Later",symbol:"book.closed",command,
+            id:if item.source == 2 { p.search.saved.revision } else { item.id },url:item.url.clone() })
+    }
     if item.source == 1 {
         if p.search.can_file_tabs { p.actions.push(rename_tab_choice(item.id)) }
         p.actions.push(Choice { title:"Close Tab", symbol:"xmark", command:"close", id:item.id })
@@ -192,6 +204,7 @@ pub fn palette_id() -> ui.Id {
 }
 
 pub fn Chrome.close_palette(mut s: Chrome) {
+    s.reading_action = .None
     s.location_list = LocationList {}
     s.library_tab = .None
     s.extension_tabs.clear()
@@ -217,6 +230,10 @@ pub fn palette_dismiss(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
 priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     if s.palette.count() == 0 { return }
     let selected = s.palette.row(s.palette.cursor())
+    if s.palette.search.scope >= 40 && s.palette.search.scope <= 43 {
+        s.choose_reading(selected,"",mut cmds)
+        return
+    }
     if s.palette.search.scope >= 37 && s.palette.search.scope <= 39 {
         s.choose_binding(selected)
         return
@@ -346,6 +363,11 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
                 s.outbox.push(Request { name:"restoreBookmark",id:ticket })
             }
         }
+        .ReadingFilter { mode } => {
+            if s.palette.search.scope != 40 || mode > 3 { return }
+            s.palette.search.reading.mode = mode
+            s.palette.search.filter(s.palette.query.value)
+        }
         .ToggleMatches => s.palette.search.toggle_group(true)
         .GroupDestination => s.group_destination()
         .Type { edit } => {
@@ -367,6 +389,12 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             }
         }
         .Source { reverse } => {
+            if s.palette.search.scope == 40 {
+                let delta = if reverse { 3u64 } else { 1u64 }
+                s.palette.search.reading.mode = (s.palette.search.reading.mode+delta)%4
+                s.palette.search.filter(s.palette.query.value)
+                return
+            }
             let scope = s.palette.search.scope
             if !s.palette.actions.is_empty() || !s.palette.search.folder.is_empty() || scope == 6 || scope == 12 || scope == 14 || scope >= 16 || s.palette.search.web || s.palette.search.logins || s.palette.search.queued || s.palette.search.showing_closed {
                 let n = s.palette.count()
@@ -386,7 +414,12 @@ pub fn picker(mut s: Chrome, move msg: PickerEvent, mut cmds: ui.Cmds<Intent>) {
             s.palette.search.filter(s.palette.query.value)
         }
         .Quick { destination } => {
-            if s.palette.search.scope == 23 && (destination is .Background) {
+            if s.palette.search.scope >= 40 && s.palette.search.scope <= 43 {
+                if s.palette.count() == 0 || (destination is .Beside) { return }
+                let op = if destination is .SideTrip { "tripReading" } else if destination is .Background { "queueReading" } else { "openReading" }
+                let row = s.palette.row(s.palette.cursor())
+                s.choose_reading(row,op,mut cmds)
+            } else if s.palette.search.scope == 23 && (destination is .Background) {
                 s.save_marked_session(mut cmds)
             } else if s.palette.search.scope == 31 && (destination is .Background) && s.palette.count() > 0 {
                 let selected = s.palette.row(s.palette.cursor())

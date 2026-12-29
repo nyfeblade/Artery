@@ -26,6 +26,10 @@ pub fn scope_name(scope: u64) -> str {
         37 => "Shortcuts",
         38 => "Change Shortcut",
         39 => "Reset Shortcuts",
+        40 => "Reading List",
+        41 => "Reading List",
+        42 => "Note",
+        43 => "Saved Text",
         3 => "History",
         4 => "Commands",
         6 => "Site Data",
@@ -67,6 +71,8 @@ pub struct SavedRows {
 pub struct Search {
     sessions:SessionPicker = SessionPicker {}
     keyboard:KeyEditor = KeyEditor {}
+    reading:ReadingPicker = ReadingPicker {}
+    offer_reading:bool = false
     folders:bool = false
     bookmark_ticket:u64 = 0
     can_file_tabs:bool = false
@@ -227,6 +233,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope >= 40 && search.scope <= 43 { search.reading_rows(input);return }
     if search.scope >= 37 && search.scope <= 39 { search.key_rows(input);return }
     if search.scope >= 30 && search.scope <= 36 { search.session_rows(input);return }
     if search.scope >= 16 && search.scope <= 18 { search.filter_profiles(input); return }
@@ -589,6 +596,19 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.group.end = search.rows.len()
     if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
+    search.offer_reading = s.can_read_later()
+    if search.offer_reading {
+        search.command(Choice { title:"Reading List",command:"readingList",symbol:"book",
+            detail:"Find saved pages, notes and quotes" },"reading list read later unread finished sources")
+        if s.can_save_reading() {
+            search.command(Choice { title:"Read Later",command:"readLater",id:s.session.active,url:s.url.clone(),
+                symbol:"book.closed",detail:"Save this page to Reading List" },"add reading list save page")
+        }
+        if s.has_quote() {
+            search.command(Choice { title:"Save Quote to Reading List",command:"saveReadingQuote",id:s.quote.ticket,
+                symbol:"text.quote" },"keep passage bring back offline")
+        }
+    }
     if s.recovery != 0 {
         search.command(Choice { title:"Open Recovered Tab",command:"resume",symbol:"arrow.clockwise",hint:"" },"resume restore continue")
     }

@@ -1,0 +1,44 @@
+namespace artery
+
+// The command list scrolls in 48-point increments. A saved passage uses
+// both lines at equal weight. Break at words, or at a grapheme boundary
+// for long unbroken text, so arrows and Page Down still work offline.
+fn passage_lines(text:str) -> Vec<str> {
+    let lines:Vec<str> = []
+    let start = 0u64
+    while start < text.len() {
+        let pos = start
+        let space = start
+        let cells = 0u64
+        while pos < text.len() {
+            let end = std.text.next_grapheme(text,pos)
+            let c = text.byte(pos)
+            let wide = end-pos > 1 || c == 87 || c == 77 || c == 119 || c == 64 || c == 37
+            cells += if wide { 2 } else { 1 }
+            if cells > 54 { break }
+            if c == 32 { space = end }
+            pos = end
+        }
+        if pos < text.len() && space > start { pos = space }
+        lines.push(text[start..pos].clone())
+        start = pos
+    }
+    move lines
+}
+
+fn Search.passage_rows(mut q:Search,item:ReadingEntry,input:str) {
+    let term = search_key(input)
+    for n in 0..item.quotes.len()+1 {
+        let text = if n == 0 { item.note } else { item.quotes[n-1] }
+        if text.is_empty() || (!term.is_empty() && !search_key(text).contains(term)) { continue }
+        let lines = passage_lines(text)
+        let i = 0u64
+        while i < lines.len() {
+            q.order.push(q.rows.len())
+            q.rows.push(Choice { source:10,command:"copyReadingText",title:lines[i].clone(),
+                detail:if i+1 < lines.len() { lines[i+1].clone() } else { "" },
+                symbol:if i > 0 { "" } else if n == 0 { "note.text" } else { "quote.opening" } })
+            i += 2
+        }
+    }
+}

@@ -1,0 +1,151 @@
+namespace artery
+
+// Entries are unique by the exact saved URL. Only an explicit Save on a
+// returned quote stores a passage, with the query-free Bring Back source.
+@derive(std.Json)
+pub struct ReadingEntry {
+    url:str
+    title:str
+    finished:bool = false
+    note:str = ""
+    quotes:Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct ReadingList {
+    version:u64 = 1
+    items:Vec<ReadingEntry> = []
+}
+
+fn reading_text(text:str,limit:u64) -> bool {
+    if text.len() > limit { return false }
+    for c in text.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 0x2028 && c <= 0x202e) ||
+            (c >= 0x2066 && c <= 0x2069) { return false }
+    }
+    true
+}
+
+fn reading_url(url:str) -> bool {
+    url.len() <= 4096 && reading_text(url,4096) && web_link(url,true) &&
+        restorable_address(url) && can_share_link(url)
+}
+
+fn ReadingEntry.valid(entry:ReadingEntry) -> bool {
+    if !reading_url(entry.url) || entry.title.trim().is_empty() || !reading_text(entry.title,512) ||
+        !reading_text(entry.note,512) || entry.quotes.len() > 8 { return false }
+    let bytes = 0u64
+    let seen = Set.new<str>()
+    for text in entry.quotes {
+        let .Some(quote) = trip_quote(1,1,text,entry.url) else { return false }
+        if quote.source != entry.url || !seen.insert(text.clone()) { return false }
+        bytes += text.len()
+    }
+    bytes <= 8192
+}
+
+// Even if all printable bytes require escaping, the whole archive and
+// its JSON structure fit within a single 16 MiB profile snapshot.
+fn ReadingList.valid(list:ReadingList) -> bool {
+    if list.version != 1 || list.items.len() > 500 { return false }
+    let seen = Set.new<str>()
+    for item in list.items {
+        if !item.valid() || !seen.insert(item.url.clone()) { return false }
+    }
+    true
+}
+
+fn ReadingList.index(list:ReadingList,url:str) -> Option<u64> {
+    for i in 0..list.items.len() { if list.items[i].url == url { return .Some(i) } }
+    .None
+}
+
+fn ReadingEntry.annotated(item:ReadingEntry) -> bool { !item.note.is_empty() || !item.quotes.is_empty() }
+
+fn ReadingEntry.citation(item:ReadingEntry) -> str {
+    let result = item.title.clone()
+    if !item.note.is_empty() { result.push("\n"); result.push(item.note) }
+    for text in item.quotes { result.push("\n\n“$text”") }
+    result.push("\n\n")
+    result.push(item.url)
+    move result
+}
+
+// The revision, undo slot and count never go to disk. A stale edit cannot
+// target a different row after a delete, a new save or a workspace change.
+pub struct ReadingState {
+    list:ReadingList = ReadingList {}
+    removed:Option<ReadingEntry> = .None
+    revision:u64 = 1
+    unread:u64 = 0
+    blocked:bool = false
+}
+
+fn ReadingState.recount(mut state:ReadingState) {
+    state.unread = 0
+    for item in state.list.items { if !item.finished { state.unread += 1 } }
+}
+
+fn ReadingState.add(mut state:ReadingState,url:str,title:str,passage:str) -> str {
+    if state.blocked || !reading_url(url) { return "Page unavailable" }
+    let pos = state.list.index(url)
+    if pos.is_none() && state.list.items.len() >= 500 { return "Reading List full · Remove a page first" }
+    let name = if title.trim().is_empty() || !reading_text(title,512) || title == url { visit_host(url) } else { title.trim().clone() }
+    let candidate = if pos is .Some(i) { state.list.items[i].clone() }
+        else { ReadingEntry { url:url.clone(),title:move name } }
+    if !passage.is_empty() {
+        for text in candidate.quotes { if text == passage { return "Quote already saved" } }
+        candidate.quotes.push(passage.clone())
+    } else if pos.is_some() && !candidate.finished { return "Already in Reading List" }
+    candidate.finished = false
+    if !candidate.valid() { return "Quote limit reached · Keep fewer passages" }
+    if pos is .Some(i) { let _ = state.list.items.try_remove(i) }
+    if state.removed is .Some(old) && old.url == url { state.removed = .None }
+    state.list.items.push(move candidate)
+    state.revision += 1
+    state.recount()
+    if !passage.is_empty() { "Quote saved to Reading List" }
+    else if pos.is_some() { "Moved to unread" } else { "Saved to Reading List" }
+}
+
+pub struct ReadingAction {
+    ticket:u64 = 0
+    person:u64
+    space:u64
+    origin:u64
+    revision:u64
+    slot:u64
+    operation:str
+    note:str = ""
+    epoch:u64 = 0
+}
+
+fn Window.current_reading(w:Window,r:ReadingAction) -> bool {
+    if w.reading.blocked || r.space != w.space_id || r.origin == 0 || r.origin != w.session.active ||
+        r.revision != w.reading.revision { return false }
+    if r.operation == "undoReading" { return r.slot == 0 && w.reading.removed.is_some() }
+    r.slot != 0 && r.slot <= w.reading.list.items.len()
+}
+
+fn Window.edit_reading(mut w:Window,r:ReadingAction) -> bool {
+    if !w.current_reading(r) { return false }
+    let items = w.reading.list.items.len()
+    if r.operation == "undoReading" {
+        if items >= 500 { return false }
+        let .Some(old) = std.mem.replace(mut w.reading.removed,.None) else { return false }
+        w.reading.list.items.push(move old)
+    } else {
+        let i = r.slot-1
+        if r.operation == "toggleReading" {
+            w.reading.list.items[i].finished = !w.reading.list.items[i].finished
+        } else if r.operation == "saveReadingNote" {
+            if !reading_text(r.note,512) { return false }
+            w.reading.list.items[i].note = r.note.trim().clone()
+        } else if r.operation == "removeReading" {
+            w.reading.removed = w.reading.list.items.try_remove(i)
+        } else { return false }
+    }
+    w.reading.revision += 1
+    w.reading.recount()
+    true
+}

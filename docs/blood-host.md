@@ -1,4 +1,4 @@
-# Artery Blood 0.128.0 for macOS
+# Artery Blood 0.129.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -8,9 +8,21 @@ Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click **Bookmarks** in the sidebar or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
 
+## Reading List
+
+1. On a page, open **⌘K** and choose **Read Later**. It’s also in Library, Page Tools and the tab menu. In ⌘K, select a tab in this workspace, a bookmark or a history result and press **⌘K** again for **Read Later**. Saving a waiting tab leaves it asleep.
+2. Open **Reading List** in Library, in ⌘K or in the sidebar after your first save. Search by title, site, note or passage. Click a filter or press **Tab** to cycle between All, Unread, Finished and Notes. The Notes filter includes pages with a saved quote.
+3. Press **Return** on a result to add or edit a one-line note, mark the page finished, move it back to unread or remove it. Clear a note and confirm to delete it. **Restore Last Removed Page** brings back one removed entry during this window’s lifetime. If you remove the last item, reopen the list from Library to undo.
+4. Use **⌘Return** to open a page in a new tab or **⇧⌘Return** to queue it. On an eligible page with no split, **⇧⌥Return** opens a [Side Trip](#side-trips). Opening a page leaves its reading status alone.
+5. To keep a selection, use [Bring Back](#bring-back) and choose **Save** on the returned card. **Read Saved Text** shows notes and excerpts offline. Search within them or choose **Copy Notes, Quotes and Source**. **Copy Markdown Link** copies just the title and link.
+
+The [list](../core/reading.blood) holds 500 distinct full addresses per regular profile. Saving a finished page again makes it unread. Each entry fits a 512-byte note and up to eight quotes, with a combined quote limit of 8,192 UTF-8 bytes. A saved link keeps its full URL, including query and fragment. Bring Back removes both, so a saved quote can have a different entry. Check the address before sharing.
+
+Artery stores this data as local text in `reading-v1.json` and a recovery copy. Only **Save** commits a returned quote. Notes and passages are searchable inside [Reading List](../core/reading_picker.blood) and stay out of general ⌘K results. Private windows have no Reading List. Clearing history or site data leaves your saved reading intact. To keep a whole page, use **⌘S** for a WebKit archive or **⇧⌘P** for PDF.
+
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 52 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 54 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -255,7 +267,7 @@ The same link restrictions as manual Side Trips apply. Private windows, forms, r
 
 Start a [Side Trip](#side-trips) with **Shift-click** or from **⌘K**. Select a short passage in the source pane, then press **⇧⌘B**. You can also click the quote bubble when there’s room, choose **Browse → Bring Back Selection**, or search for `bring back` in **⌘K**.
 
-You return to your original tab. A small card previews the passage and source. Choose **Copy** for the full passage in quotation marks and a plain link on the next line. Click **×** to discard it. Both commands are also in ⌘K. The browser never pastes into your draft. The source stays open as a normal tab.
+You return to your original tab. A small card previews the passage and source. Choose **Copy** for the full passage in quotation marks and a plain link on the next line. In a regular window choose **Save** to keep the quote in [Reading List](#reading-list). Click **×** to discard it. You can also find these commands in ⌘K. The browser never pastes into your draft. The source stays open as a normal tab.
 
 Artery briefly holds any typing that follows **⇧⌘B** until the original page regains focus. If the selection fails, focus moves elsewhere or the draft page changes, those keystrokes are discarded. Wait for the card before typing anything important. A new tab or address shortcut during the read cancels it.
 
@@ -263,7 +275,7 @@ The [selection reader](../native/bring_back.blood) runs only on request in an is
 
 You can follow several links in the new pane before selecting text. The link on the card comes from the page you selected it on. If either page changes its URL or the window loses focus while Artery reads the selection, the split stays open. Select the passage again and press **⇧⌘B** to retry.
 
-The [card](../core/bring_back.blood) belongs to the original document in this window. Leaving that tab, navigating, copying or dismissing clears it. The passage stays out of the saved session, library and command index. As usual, a regular window can save the visited page’s title and address. Copying in a private window still puts the text on your Mac clipboard.
+The [card](../core/bring_back.blood) belongs to the original document in this window. Leaving that tab, navigating, saving, copying or dismissing clears it. Only **Save** keeps the passage in the separate reading archive. As usual, a regular window can save the visited page’s title and address. Copying in a private window still puts the text on your Mac clipboard.
 
 ### New Tab drafts
 
@@ -2470,3 +2482,12 @@ Artery Blood 0.128.0 (build 113) adds [personal keyboard shortcuts](#personal-ke
 - Both [Blood 0.0.26 runners](results/blood-host/0.128/core.log) passed 357 tests each, including the editor at 720 × 440, typed modifier names, conflict handling, reset and import validation. The 17 helper tests and public C interface check passed. Lint reported two existing large-struct notices.
 - The [557 offscreen checks](results/blood-host/0.128/detached.log) include repeated page loads. A [detached AppKit menu](../tests/detached_keys.blood.in) received a synthetic ⇧⌘D after assignment in Blood UI. Its selected command pinned the intended tab. Changing menu owners restored the private defaults. A [separate profile fixture](../tests/detached_webkit.blood.in) saved and reopened the settings after reassigning a default shortcut.
 - The [local executable](results/blood-host/0.128/linkage.txt) uses system WebKit. No foreground windows opened. Physical keyboards, alternate layouts, macOS global overrides and VoiceOver remain unverified.
+
+## 0.129 verification
+
+Artery Blood 0.129.0 (build 114) adds [Reading List](#reading-list) to regular profiles. It also adds two commands to the shortcut editor, bringing the editable total to 54.
+
+- Each [Blood 0.0.26 runner](results/blood-host/0.129/core.log) passed 364 tests. The 17 helper tests and public C interface check passed. [Model tests](../core/reading_tests.blood) covered a full 500-entry list, note editing, offline text, small-window menus, removal and undo, and a Side Trip request tied to the original page.
+- The [571 offscreen checks](results/blood-host/0.129/detached.log) include repeated loads. With a [local test server](../tests/detached_webkit.py), saving and queuing the sleeping page made zero requests for it. A stale address was rejected. After an interrupted write, [reopening the profile](../tests/detached_webkit.blood.in) recovered the note and completion state.
+- [Bring Back](../tests/detached_quotes.blood.in) saved the selected passage and final source on explicit request, left the isolated clipboard unchanged and reloaded both from the same profile. A stale ticket and a private window saved nothing.
+- The [executable](results/blood-host/0.129/linkage.txt) uses system WebKit. No foreground windows opened. Physical shortcuts, window focus, text clipping and VoiceOver still need a live check.

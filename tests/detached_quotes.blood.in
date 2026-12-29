@@ -173,16 +173,18 @@ priv fn check_three_sources(app:Cocoa,loop_ref:Cocoa,base:str,board:Cocoa,tempor
     close_model(move b)
 }
 
-priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str)
-    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
+    needs { Apple,Archive,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let board = LoadCheck.private_board(Apple.clipboard_class())
     defer LoadCheck.release_board(board)
     let center = Apple.make(Apple.class_named(c"NSNotificationCenter"))
     defer Apple.release(center)
-    for scenario in ["copy","dismiss","switch","navigate","route"] {
+    for scenario in ["copy","save","dismiss","switch","navigate","route"] {
         let temporary = scenario == "dismiss" || scenario == "navigate"
         assert copy_text(board,"untouched")
         let w = restore([])
+        let profile = if scenario == "save" { open_profile("$root/reading-quotes",mut w) } else { Profile {} }
+        assert w.reading.list.items.is_empty()
         assert w.session.update(1,"$base/passage/draft","Editor")
         let b = detached_model(std.hot.box_new(move w),temporary)
         observe_profile(center,b)
@@ -261,13 +263,26 @@ priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str)
         Apple.set_frame(home,frame)
         await_title(app,loop_ref,home,"back")
         let expected = "“The café is open. 第二章”\n$base/passage/article"
-        if scenario == "dismiss" { quote_command(b,"dismiss quote","dismissQuote",id) }
+        b.project_reading()
+        if scenario == "save" { quote_command(b,"save quote","saveReadingQuote",id) }
+        else if scenario == "dismiss" { quote_command(b,"dismiss quote","dismissQuote",id) }
         else { quote_command(b,"copy quote","copyQuote",id) }
         assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.quotation(id) == .Some(expected.clone()) }
         assert read_test_board(board) == "untouched"
         b.quote_action(id+1,.Some(board))
         assert read_test_board(board) == "untouched" && b.quote.ticket == id
-        if scenario == "switch" || scenario == "navigate" || scenario == "route" {
+        b.save_reading_quote(id+1)
+        if scenario == "save" || temporary { b.save_reading_quote(id) }
+        assert (std.hot.with_box<Window,bool>(b.handle) { model =>
+            let items = model.reading.list.items
+            if scenario == "save" {
+                items.len() == 1 && items[0].url == "$base/passage/article" &&
+                    items[0].quotes.len() == 1 && items[0].quotes[0] == "The café is open. 第二章"
+            } else { items.is_empty() }
+        })
+        if scenario == "save" {
+            assert read_test_board(board) == "untouched" && b.quote.ticket == 0
+        } else if scenario == "switch" || scenario == "navigate" || scenario == "route" {
             if scenario == "switch" {
                 b.active = 2
                 b.record_selection()
@@ -291,10 +306,18 @@ priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str)
         assert b.quote.ticket == 0
         assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.quote.text.is_empty() }
         stop_window_focus(center,b.window)
+        if scenario == "save" { finish_sessions(mut profile,mut b) }
         close_model(move b)
     }
+    let reopened = restore([])
+    let profile = open_profile("$root/reading-quotes",mut reopened)
+    assert profile.fd >= 0 && reopened.reading.list.items.len() == 1 && reopened.reading.unread == 1
+    let item = reopened.reading.list.items[0]
+    assert item.citation().ends_with("$base/passage/article") && item.quotes[0] == "The café is open. 第二章"
+    assert commit_file("$root/reading-quotes/window.open",[]) && Archive.release(profile.fd) == 0
     check_three_sources(app,loop_ref,base,board,false)
     check_three_sources(app,loop_ref,base,board,true)
+    std.sys.Stdio.eprintln("PASS explicit Save kept the returned quote and source without copying, private and stale tickets saved nothing")
     std.sys.Stdio.eprintln("PASS a second window with the same tab ID could neither receive nor copy the quote, its focus change and a title update kept the read valid")
     std.sys.Stdio.eprintln("PASS three successive Side Trips in regular and private models preserved one draft and copied three distinct final sources on request")
     std.sys.Stdio.eprintln("PASS Bring Back canceled on route round trips, focus loss and closing, rejected late text during retry and stale Copy after return")

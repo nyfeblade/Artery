@@ -224,6 +224,8 @@ Version 0.127.0 adds [Saved Sessions](blood-host.md#saved-sessions) for local pr
 
 Version 0.128.0 adds [personal keyboard shortcuts](blood-host.md#personal-keyboard-shortcuts) for 52 commands. Blood validates key assignments, updates menu and palette hints, and keeps each profile’s choices in its session and portable settings.
 
+Version 0.129.0 adds a [Reading List](blood-host.md#reading-list) to each regular profile. Save pages, notes and returned quotes, search and read saved text offline, or reopen a source in a Side Trip. Links wait to load until requested.
+
 ## Local alpha checkpoint
 
 The first two stages have working evidence. The local alpha uses WebKit and ad-hoc signing. Run `scripts/alpha.sh` to check, build and package it.

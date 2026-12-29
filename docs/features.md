@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.128.0 · Build 113 · Apple Silicon · macOS 15+**
+**0.129.0 · Build 114 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -11,7 +11,11 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Side Trips** — Shift-click a link to explore it alongside the current page. Press Escape to return to the original and keep the source as a tab, or keep both in Split View.
 - **Start from search** — In ⌘K, press ⇧⌥Return on an address, web search, bookmark or visit to open a Side Trip.
 - **Read in Place** — Shift-click more links on the original page to queue up to 32 sources on a reading shelf. Unread pages wait to load. Step through with ⌥⌘[ and ⌥⌘], or discard a source without visiting it.
-- **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
+- **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy, save or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
+- **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. The sidebar shows the unread count after the first save. Keep up to 500 pages in each regular profile.
+- **Reading notes** — Add a note or save a returned quote with its source. Search titles, sites, notes and quotes inside Reading List. Read Saved Text works offline for your notes and excerpts. Full pages still need to load.
+- **Reading progress** — Tab cycles through All, Unread, Finished and Notes. Mark a page finished or unread, remove it or restore the last removal in this window.
+- **Reading shortcuts** — Press Return on a saved page for actions. Use ⌘Return for a new tab, ⇧⌘Return for a background tab or ⇧⌥Return for a Side Trip. Copy a Markdown link or the notes, quotes and source together.
 - **Auto Side Trips** — Enable this for an individual pin. Links to another host open beside the pin, so a pinned inbox or reading list stays in place.
 - **Split View** — ⌘\ pairs two live pages. Choose an open tab, address, bookmark or history result. Switch away and return to either member to reopen the pair.
 - **Pane controls** — Focus the other pane with ⌥⌘\. Swap, replace, widen, narrow or equalize panes. Drag the divider or double-click to reset it. The focused pane gets navigation, Find, zoom and close.
@@ -104,7 +108,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
 - **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
 - **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
-- **Crash recovery** — Separate recovery copies protect the session and library. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
+- **Crash recovery** — Separate recovery copies protect the window, library, Saved Sessions and Reading List. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
 
 ## Appearance and settings
 
@@ -112,7 +116,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 52 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Personal keyboard shortcuts** — Customize 54 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
@@ -131,4 +135,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.128/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.129/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

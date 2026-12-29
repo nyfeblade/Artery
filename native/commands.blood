@@ -593,6 +593,20 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
+    if cmd == "readingList" {
+        if b.prepare_reading() { b.files.visible = false; b.overlay(true) }
+        else if !b.temporary { b.notify("Reading List unavailable") }
+        return
+    }
+    if cmd == "readTab" || cmd == "readLater" || cmd == "readBookmark" || cmd == "readHistory" {
+        b.save_for_later(r)
+        return
+    }
+    if cmd == "saveReadingQuote" {
+        if foreground_window(b.window) { b.save_reading_quote(r.id) }
+        return
+    }
+    if cmd == "readingAction" { b.reading_action(r); return }
     if cmd == "sessions" || cmd == "saveSession" || cmd == "saveSelectedSession" {
         if b.prepare_sessions(r) { b.overlay(true) }
         else if !b.temporary { b.notify("Saved sessions unavailable") }

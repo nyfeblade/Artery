@@ -47,7 +47,7 @@ pub fn option_action(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<
     if valid { s.outbox.push(move request) }
 }
 
-priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64) {
+priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, row_h:f32) {
     let item = p.actions[i]
     let enabled = !item.command.is_empty()
     let focus = p.key_focus && p.control == i
@@ -58,7 +58,7 @@ priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64) {
     })
     let text = v.style(ui.Style { color:.Some(t.tone(if enabled { 1.0 } else { 0.37 })),font:ui.Font.sized(13.0,1) })
     let hint = v.style(ui.Style { color:.Some(t.tone(if enabled { 0.60 } else { 0.34 })),font:ui.Font.sized(12.0,1) })
-    v.row_ix(i+1,ui.Box { h:.Fixed(30.0),align:.Center,gap:9.0,pad:ui.Insets.xy(10.0,0.0),style:row }) { mut v =>
+    v.row_ix(i+1,ui.Box { h:.Fixed(row_h),align:.Center,gap:9.0,pad:ui.Insets.xy(10.0,0.0),style:row }) { mut v =>
         let ink = if focus { blood_red(1.0) } else { t.tone(if enabled { 0.8 } else { 0.34 }) }
         v.system_symbol("glyph",item.symbol,18.0,13.0,0,.Color(ink))
         v.text_box("label",item.title,.Fill,.Fixed(18.0),text)
@@ -81,7 +81,8 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
     })
     let c = s.palette.context
     let tab = c.id != 0
-    let height = 22.0+s.palette.actions.len().to_f32()*30.0
+    let row_h = if tab { std.num.min(30.0,(v.height()-38.0)/s.palette.actions.len().to_f32()) } else { 30.0 }
+    let height = 22.0+s.palette.actions.len().to_f32()*row_h
     let pad = if tab {
         ui.Insets { left:std.num.max(8.0,std.num.min(c.x,v.width()-264.0)),
             top:std.num.max(8.0,std.num.min(c.y,v.height()-height-8.0)) }
@@ -106,7 +107,7 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
                     if !tab && i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
                     if !tab && i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
                     if tab && i == last && i != 0 { v.spacer("close",.Fill,.Fixed(8.0)) }
-                    option_row(mut v,t,s.palette,i)
+                    option_row(mut v,t,s.palette,i,row_h)
                 }
             }
         }

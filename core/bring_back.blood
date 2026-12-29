@@ -1,7 +1,7 @@
 namespace artery
 
-// Lives in one window's chrome. Never belongs to Session, Library, the
-// search index, a tab title, or the OS pasteboard until an explicit Copy.
+// This preview lives only in this window. Save explicitly copies a passage
+// into this profile's Reading List. Only Copy writes the system pasteboard.
 pub struct TripQuote {
     ticket:u64 = 0
     home:u64 = 0
@@ -65,6 +65,13 @@ pub fn draw_quote(mut v:ui.View<Intent>,s:Chrome) {
                 v.text_box("text",s.quote.text,.Fill,.Fixed(18.0),text)
                 v.describe_live_polite()
                 v.text_box("source",s.quote.source,.Fill,.Fixed(16.0),source)
+            }
+            if s.can_read_later() {
+                v.row("saveReadingQuote",ui.Box { w:.Fixed(56.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:action }) { mut v =>
+                    v.text("label","Save",text)
+                }
+                v.on_click(.Action { name:"saveReadingQuote",id:ticket })
+                v.describe_click_label("Save quote and source to Reading List")
             }
             v.row("copyQuote",ui.Box { w:.Fixed(55.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:action }) { mut v =>
                 v.text("label","Copy",text)

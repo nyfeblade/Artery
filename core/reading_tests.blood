@@ -1,0 +1,193 @@
+namespace artery
+
+priv fn reading_example() -> Window {
+    let w = restore([])
+    assert w.session.update(1,"https://draft.test/","Draft")
+    assert w.reading.add("https://lab.test/notes?edition=1","First","") == "Saved to Reading List"
+    assert w.reading.add("https://paper.test/form","Papers","The café is open. 第二章") == "Quote saved to Reading List"
+    move w
+}
+
+priv fn reading_chrome(w:Window) -> Chrome {
+    Chrome { page:true,session:w.session.clone(),url:w.session.tabs[0].url.clone(),address_epoch:104,
+        location_space:w.space_id,reading_revision:w.reading.revision,reading_total:w.reading.list.items.len(),
+        reading_unread:w.reading.unread,tab_folders:true }
+}
+
+priv fn read_change(w:Window,operation:str,slot:u64) -> ReadingAction {
+    ReadingAction { origin:w.session.active,person:1,space:w.space_id,revision:w.reading.revision,operation:operation.clone(),slot }
+}
+
+test "Reading List deduplicates by full URL, keeps annotations and reverses a removal" {
+    let w = reading_example()
+    let url = "https://paper.test/form"
+    let revision = w.reading.revision
+    assert w.reading.add(url,"New title","") == "Already in Reading List"
+    assert w.reading.add(url,"New title","The café is open. 第二章") == "Quote already saved"
+    assert w.reading.revision == revision && w.reading.unread == 2
+    let edit = read_change(w,"saveReadingNote",2)
+    edit.note = "  Read this for the draft  "
+    assert w.edit_reading(edit) && !w.edit_reading(edit)
+    assert w.edit_reading(read_change(w,"toggleReading",2)) && w.reading.unread == 1
+    assert w.reading.add(url,"Papers","") == "Moved to unread"
+    assert w.reading.list.items.len() == 2 && w.reading.list.items[1].note == "Read this for the draft"
+    assert w.reading.add(url,"Another","Keep the second point") == "Quote saved to Reading List"
+    let citation = w.reading.list.items[1].citation()
+    assert citation.contains("Read this for the draft") && citation.contains("第二章") && citation.contains("Keep the second") && citation.ends_with(url)
+    assert w.edit_reading(read_change(w,"removeReading",2))
+    assert !std.json.encode(w.reading.list).contains("second point")
+    assert w.edit_reading(read_change(w,"undoReading",0))
+    assert w.reading.list.items[1].citation() == citation && w.reading.unread == 2 && w.reading.list.valid()
+    assert w.reading.add("https://lab.test/notes?edition=2","Second","") == "Saved to Reading List"
+    assert w.reading.list.items.len() == 3 && w.library.saved.is_empty() && w.library.history.is_empty()
+}
+
+test "reading archive refuses authentication callbacks, credential URLs, pasted controls and malformed duplicates" {
+    let state = ReadingState {}
+    for url in ["file:///tmp/page","javascript:alert(1)","https://user:pass@unsafe.test/","https://x.test/callback?code=one&state=two","https://x.test/\ntext"] {
+        let _ = state.add(url,"Unsafe","")
+        assert !reading_url(url)
+    }
+    assert state.list.items.is_empty() && state.revision == 1
+    let url = "https://example.test/research"
+    assert !(ReadingEntry { url:url.clone(),title:"Paper",note:"a\nb" }.valid())
+    assert !(ReadingEntry { url:"https://example.test/research?key=1",title:"Article",quotes:["Selection"] }.valid())
+    for i in 0..8 { let _ = state.add(url,"Research","Quote $i") }
+    let original = state.revision
+    let _ = state.add(url,"Research","one more")
+    assert state.revision == original && state.list.items[0].quotes.len() == 8 && state.list.valid()
+    state.list.items.push(state.list.items[0].clone())
+    assert !state.list.valid()
+}
+
+test "500 reading pages survive serialization and one extra page never evicts work" {
+    let list = ReadingList {}
+    for i in 0..500 {
+        list.items.push(ReadingEntry { url:"https://research.test/paper/$i",title:"Paper $i",finished:i%2==0,note:"Section $i" })
+    }
+    assert list.valid()
+    let text = std.json.encode(list)
+    let reopened = std.json.decode_bytes<ReadingList>(std.bytes.of_str(text)) ?? ReadingList {}
+    let w = restore([])
+    w.reading.list = move reopened
+    w.reading.recount()
+    assert w.reading.unread == 250
+    let _ = w.reading.add("https://research.test/paper/501","New","")
+    assert w.reading.list.items.len() == 500 && w.reading.list.items[0].note == "Section 0"
+    let panel = w.reading_picker(1)
+    let q = Search { scope:40,reading:move panel }
+    q.filter("section 499")
+    assert q.order.len() == 1 && q.result(0).title == "Paper 499"
+    q.reading.mode = 2
+    q.filter("")
+    assert q.order.len() == 250 && q.result(0).hint == "Finished"
+}
+
+test "saved quote lines preserve combining marks and oversized unbroken words" {
+    let text = "Simple words, é é é é. Some emoji 👩🏾‍💻 and spaces. "
+    for _ in 0..100 { text.push("文") }
+    let lines = passage_lines(text)
+    assert lines.len() > 3
+    let rebuilt = ""
+    for line in lines { assert !line.is_empty(); rebuilt.push(line) }
+    assert rebuilt == text
+}
+
+test "read from the keyboard offline, search a quote and annotate without opening a page" {
+    let w = reading_example()
+    let s = reading_chrome(w)
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    assert s.begin_reading(w.reading_picker(1))
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.search.reading.mode == 1 && s.palette.count() == 2
+    scene.input_with(mut s,.Commit { text:"第二章" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).title == "Papers"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Commit { text:"read saved" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.search.scope == 43 && s.palette.row(0).title.contains("café") && s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.search.scope == 41 && s.palette.query.value == "read saved"
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.query.value == "第二章"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Commit { text:"add note" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    scene.input_with(mut s,.Commit { text:"Citation for chapter four" },draw_chrome,on_intent)
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "readingAction"
+    let .Some(edit) = s.reading_action else { assert false;return }
+    assert s.outbox[0].value.is_empty() && s.outbox[0].id == edit.ticket
+    assert edit.note == "Citation for chapter four" && w.edit_reading(edit)
+    s.refresh_reading(w.reading_picker(1),edit)
+    assert s.palette.search.scope == 40 && s.palette.query.value == "第二章" && s.palette.search.reading.mode == 1
+    s.palette.search.filter("chapter four")
+    assert s.palette.count() == 1 && s.palette.row(0).title == "Papers"
+    assert w.session.tabs.len() == 1 && w.session.active == 1
+}
+
+test "reading sources stay profile-local and expire on profile or workspace change" {
+    let w = reading_example()
+    let s = reading_chrome(w)
+    let quick = build_search(s,w.library,false,0)
+    let match_note = for row in quick.rows { if row.title.contains("第二章") || row.detail.contains("第二章") { break true } } else { false }
+    assert !match_note && !std.json.encode(w.library).contains("café")
+    for mode in 0..4 {
+        let locked = reading_chrome(w)
+        if mode == 0 { locked.private_mode = true }
+        if mode == 1 { locked.sign_in = true }
+        if mode == 2 { locked.little = true }
+        if mode == 3 { locked.recovery = 1 }
+        assert !locked.begin_reading(w.reading_picker(1))
+        for row in build_search(locked,w.library,false,0).rows {
+            assert row.command != "readLater" && row.command != "readingList"
+        }
+    }
+    assert !s.begin_reading(w.reading_picker(2))
+    let edit = read_change(w,"removeReading",1)
+    w.space_id += 1
+    assert !w.edit_reading(edit)
+    w.space_id -= 1
+    w.reading.blocked = true
+    assert !w.edit_reading(edit) && w.reading.list.items.len() == 2
+}
+
+test "reading menu targets a background tab and Side Trip preserves the draft epoch" {
+    let w = reading_example()
+    let id = w.session.open(true)
+    assert w.session.update(id,"https://source.test/paper","Study")
+    let s = reading_chrome(w)
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    assert s.begin_tab_menu(id,ui.Rect { x:12.0,y:320.0,w:210.0,h:35.0 })
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPanel,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("options").child("anchor").child("panel")
+    let .Some(bounds) = scene.rect_of(panel) else { assert false;return }
+    assert bounds.y >= 0.0 && bounds.y+bounds.h <= 440.0
+    for i in 0..s.palette.actions.len() {
+        if s.palette.actions[i].command == "readTab" {
+            ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:i } },draw_chrome,on_intent)
+            break
+        }
+    }
+    assert s.outbox.len() == 2 && s.outbox[1].name == "readTab" && s.outbox[1].id == id
+    assert s.outbox[1].value == "https://source.test/paper" && s.session.active == 1
+    s.outbox.clear()
+    assert s.begin_reading(w.reading_picker(1))
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Papers" },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Quick { destination:.SideTrip } },draw_chrome,on_intent)
+    let .Some(r) = s.reading_action else { assert false;return }
+    assert s.outbox.len() == 2 && s.outbox[1].id == r.ticket && s.outbox[1].value.is_empty()
+    assert r.operation == "tripReading" && r.epoch == 104 && r.slot == 2 && w.current_reading(r)
+}

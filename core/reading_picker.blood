@@ -1,0 +1,193 @@
+namespace artery
+
+// Build this index only on an explicit opening. Notes and excerpts never
+// enter the general command, address or bookmark search indexes.
+pub struct ReadingPicker {
+    list:ReadingList = ReadingList {}
+    terms:Vec<str> = []
+    person:u64 = 0
+    space:u64 = 0
+    origin:u64 = 0
+    revision:u64 = 0
+    slot:u64 = 0
+    epoch:u64 = 0
+    mode:u64 = 0
+    undo:bool = false
+    feedback:str = ""
+}
+
+fn Chrome.can_read_later(s:Chrome) -> bool {
+    !s.private_mode && !s.sign_in && !s.little && s.recovery == 0 && s.person != 0 &&
+        s.reading_revision != 0 && s.session.active != 0
+}
+
+fn Chrome.can_save_reading(s:Chrome) -> bool {
+    s.can_read_later() && s.page && !s.loading && reading_url(s.url)
+}
+
+fn Window.reading_picker(w:Window,person:u64) -> ReadingPicker {
+    let picker = ReadingPicker { person,space:w.space_id,origin:w.session.active,revision:w.reading.revision,
+        list:w.reading.list.clone(),undo:w.reading.removed.is_some() && w.reading.list.items.len() < 500 }
+    for item in picker.list.items {
+        let terms = item.title.clone()
+        terms.push(" ")
+        terms.push(search_detail(item.url))
+        terms.push(" ")
+        terms.push(item.note)
+        for text in item.quotes { terms.push(" "); terms.push(text) }
+        picker.terms.push(search_key(terms))
+    }
+    move picker
+}
+
+fn Chrome.begin_reading(mut s:Chrome,move panel:ReadingPicker) -> bool {
+    if !s.can_read_later() || panel.person != s.person || panel.space != s.location_space ||
+        panel.origin != s.session.active || panel.revision == 0 { return false }
+    if s.page && !s.loading && s.split.left == 0 && !login_handoff(s.url) { panel.epoch = s.address_epoch }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:40,reading:move panel } }
+    s.palette.search.filter("")
+    true
+}
+
+fn reading_filter(mode:u64) -> str {
+    match mode { 1 => "Unread", 2 => "Finished", 3 => "Notes", _ => "All" }
+}
+
+priv fn Search.reading_row(mut q:Search,move row:Choice) {
+    row.source = 10
+    q.order.push(q.rows.len())
+    q.rows.push(move row)
+}
+
+priv fn Search.reading_list(mut q:Search,input:str) {
+    let needle = search_key(input)
+    let mode = q.reading.mode
+    let n = q.reading.list.items.len()
+    for finished in [false,true] {
+        if (mode == 1 && finished) || (mode == 2 && !finished) { continue }
+        for i in 0..n {
+            let index = n-i-1
+            let entry = q.reading.list.items[index]
+            if entry.finished != finished || (mode == 3 && !entry.annotated()) { continue }
+            if !needle.is_empty() && !q.reading.terms[index].contains(needle) { continue }
+            let detail = search_detail(entry.url)
+            if !entry.note.is_empty() { detail.push(" · "); detail.push(entry.note) }
+            else if !entry.quotes.is_empty() { detail.push(" · “"); detail.push(entry.quotes[0]); detail.push("”") }
+            let hint = if entry.finished { "Finished" } else { "Unread" }
+            q.reading_row(Choice { command:"readingDetail",id:index+1,title:entry.title.clone(),
+                symbol:if entry.annotated() { "text.quote" } else if finished { "checkmark.circle" } else { "book" },detail,hint })
+        }
+    }
+    if q.reading.undo && (needle.is_empty() || "undo remove restore last page".contains(needle)) {
+        q.reading_row(Choice { command:"undoReading",title:"Restore Last Removed Page",symbol:"arrow.uturn.backward" })
+    }
+}
+
+priv fn Search.reading_option(mut q:Search,query:str,move row:Choice) {
+    if query.is_empty() || search_key(row.title).contains(query) { q.reading_row(move row) }
+}
+
+fn Search.reading_rows(mut q:Search,input:str) {
+    q.rows.clear()
+    q.reading.feedback = ""
+    if q.scope == 40 { q.reading_list(input); return }
+    let slot = q.reading.slot
+    if slot == 0 || slot > q.reading.list.items.len() { return }
+    let item = q.reading.list.items[slot-1].clone()
+    if q.scope == 42 {
+        if reading_text(input,512) && input != item.note {
+            q.reading_row(Choice { command:"saveReadingNote",title:if input.is_empty() { "Remove Note" } else { "Save Note" },
+                symbol:"note.text",detail:item.title.clone() })
+        }
+        return
+    }
+    if q.scope == 43 {
+        q.passage_rows(item,input)
+        return
+    }
+    let query = search_key(input)
+    q.reading_option(query,Choice { command:"openReading",title:"Open in New Tab",symbol:"plus.square",
+        detail:search_detail(item.url),hint:"⌘↵" })
+    if q.reading.epoch != 0 {
+        q.reading_option(query,Choice { command:"tripReading",title:"Open in Side Trip",symbol:"arrow.uturn.backward.square",
+            detail:"Escape to return",hint:"⇧⌥↵" })
+    }
+    q.reading_option(query,Choice { command:"toggleReading",title:if item.finished { "Mark Unread" } else { "Mark Finished" },
+        symbol:if item.finished { "circle" } else { "checkmark.circle" } })
+    if item.annotated() {
+        let n = item.quotes.len()
+        let count = if n == 0 { "Note" } else if n == 1 { "1 quote" } else { "$n quotes" }
+        q.reading_option(query,Choice { command:"showPassages",title:"Read Saved Text",symbol:"text.quote",
+            detail:"$count · Available offline" })
+        q.reading_option(query,Choice { command:"copyReadingText",title:"Copy Notes, Quotes and Source",symbol:"doc.on.doc" })
+    }
+    q.reading_option(query,Choice { command:"editReadingNote",title:if item.note.is_empty() { "Add Note…" } else { "Edit Note…" },
+        symbol:"square.and.pencil",detail:item.note.clone() })
+    q.reading_option(query,Choice { command:"queueReading",title:"Open in Background Tab",symbol:"clock",hint:"⇧⌘↵" })
+    q.reading_option(query,Choice { command:"copyReadingLink",title:"Copy Markdown Link",symbol:"link" })
+    q.reading_option(query,Choice { command:"removeReading",title:"Remove from Reading List",symbol:"trash" })
+}
+
+fn Search.reading_empty(q:Search,input:str) -> str {
+    if q.scope == 42 {
+        if !reading_text(input.trim(),512) { return "Use one line up to 512 UTF-8 bytes" }
+        return if input.trim().is_empty() { "Type a note to keep with this page" } else { "Edit the note or clear it to remove it" }
+    }
+    if q.scope == 43 { return "No matching passages" }
+    if q.scope == 41 { return "No matching actions" }
+    if q.reading.list.items.is_empty() { return "Use Read Later on a page to start your list" }
+    if !input.trim().is_empty() { return "No matching pages" }
+    match q.reading.mode { 1 => "You’re caught up", 2 => "No finished pages", 3 => "No saved notes or quotes", _ => "No matches" }
+}
+
+fn Chrome.choose_reading(mut s:Chrome,selected:Choice,shortcut:str,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.search.reading
+    if !s.can_read_later() || s.person != p.person || s.location_space != p.space ||
+        s.session.active != p.origin || selected.source != 10 { return }
+    let scope = s.palette.search.scope
+    let slot = if scope == 40 { selected.id } else { p.slot }
+    let name = if shortcut.is_empty() { selected.command.clone() } else { shortcut.clone() }
+    if !shortcut.is_empty() && (scope > 41 || slot == 0) { return }
+    if name != "undoReading" && (slot == 0 || slot > p.list.items.len()) { return }
+    if name == "readingDetail" {
+        s.palette.search.reading.slot = slot
+        s.palette.descend(41,"")
+        return
+    }
+    if name == "showPassages" { s.palette.descend(43,"");return }
+    if name == "editReadingNote" {
+        let note = p.list.items[slot-1].note.clone()
+        s.palette.descend(42,note)
+        s.palette.query.select_all()
+        return
+    }
+    if name == "tripReading" && p.epoch == 0 { return }
+    let edit = name == "saveReadingNote" || name == "toggleReading" || name == "removeReading" || name == "undoReading"
+    if !edit && name != "openReading" && name != "queueReading" && name != "tripReading" &&
+        name != "copyReadingLink" && name != "copyReadingText" { return }
+    let ticket = std.sync.next_unique_id()
+    let change = ReadingAction { ticket,person:p.person,space:p.space,origin:p.origin,revision:p.revision,operation:name.clone(),slot,epoch:p.epoch,
+        note:if name == "saveReadingNote" { s.palette.query.value.trim().clone() } else { "" } }
+    if !edit { palette_dismiss(mut s,mut cmds) }
+    s.reading_action = .Some(move change)
+    s.outbox.push(Request { name:"readingAction",id:ticket })
+}
+
+fn Chrome.refresh_reading(mut s:Chrome,move next:ReadingPicker,r:ReadingAction) {
+    if s.palette.search.scope < 40 || s.palette.search.scope > 42 || s.palette.search.reading.revision != r.revision { return }
+    next.mode = s.palette.search.reading.mode
+    next.epoch = s.palette.search.reading.epoch
+    s.palette.search.reading = move next
+    while s.palette.search.scope != 40 { if !s.palette.ascend() { return } }
+    s.palette.search.filter(s.palette.query.value)
+    if r.operation != "removeReading" {
+        let slot = if r.operation == "undoReading" { s.palette.search.reading.list.items.len() } else { r.slot }
+        for i in 0..s.palette.count() { if s.palette.row(i).id == slot { s.palette.select(i);break } }
+    }
+    s.palette.search.reading.feedback = if r.operation == "removeReading" { "Removed" }
+        else if r.operation == "undoReading" { "Restored" }
+        else if r.operation == "saveReadingNote" { if r.note.is_empty() { "Note removed" } else { "Note saved" } }
+        else if s.palette.search.reading.list.items[r.slot-1].finished { "Finished" } else { "Unread" }
+    s.palette.reveal = true
+}

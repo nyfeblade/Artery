@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.128.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.129.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -47,6 +47,8 @@ Press **⌘K** and type `closed` to [find a recently closed tab](docs/blood-host
 When [links arrive from another Mac app](docs/blood-host.md#web-links-and-app-sign-in) together, Artery selects the last one and queues the others. The regular session keeps their addresses even if ad-blocker setup fails. Look for them with **⌘K** and `queued`.
 
 Research while you write. In **⌘K**, enter a URL or `? search terms`, or select a bookmark or history result. Press **⇧⌥Return** to open a [Side Trip](docs/blood-host.md#side-trips) beside your draft. Select a passage and press **⇧⌘B** to [bring it back](docs/blood-host.md#bring-back). Choose **Copy** for the quote and final link without the query or fragment. You decide where to paste.
+
+Choose **Save** on the returned quote to keep it in your [Reading List](docs/blood-host.md#reading-list). To save a link by itself, use **Read Later** in **⌘K**. Find it in the sidebar, add a note and come back to your excerpts offline. Press **⇧⌥Return** on a saved page to reopen it beside your draft.
 
 Try [Side Trips](docs/blood-host.md#side-trips) and [Read in Place](docs/blood-host.md#061-verification) in the Blood preview. **Shift-click** a link to open it beside the page, then **Shift-click** more links from the original page to queue them lazily on the attached reading shelf without opening background clutter. Step through them with **⌥⌘]** and **⌥⌘[** (or the right-pane chevrons), discard finished items without waking unvisited links, or press **Escape** to return to the original and keep the other pages as tabs, [holding immediate typing](docs/blood-host.md#056-verification) for your home draft or a following **⌘K**. New Tab drafts now follow their tabs when you switch. Accidentally exit a split, unpin a tab, move tabs or close a group? Press **⌥⌘Z** or search `rewind` in **⌘K** to [Rewind the Window](docs/blood-host.md#rewind-window) in one step. Open documents stay live. The notice shows how many tabs need to load now and how many will wait until you select them.
 
@@ -192,7 +194,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 
 ## Make the window yours
 
-[Customize 52 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
+[Customize 54 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
 
 In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 

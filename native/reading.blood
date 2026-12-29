@@ -1,0 +1,158 @@
+namespace artery
+
+@derive(Copy)
+priv struct ReadingCounts {
+    revision:u64 = 0
+    count:u64 = 0
+    unread:u64 = 0
+}
+
+// The sidebar gets counters only. The search index is built on demand.
+fn NativeWindow.project_reading(b:NativeWindow) {
+    let counts = std.hot.with_box<Window,ReadingCounts>(b.handle) { w =>
+        if w.reading.blocked || b.temporary || b.little_only || b.recovery != 0 { ReadingCounts {} }
+        else { ReadingCounts { revision:w.reading.revision,count:w.reading.list.items.len(),unread:w.reading.unread } }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.reading_revision != counts.revision {
+            d.state.reading_revision = counts.revision
+            d.state.reading_total = counts.count
+            d.state.reading_unread = counts.unread
+            d.scene.invalidate()
+        }
+    }
+}
+
+fn NativeWindow.offers_reading(b:NativeWindow) -> bool {
+    b.running && !b.temporary && !b.little_only && !b.files.closing && b.recovery == 0 &&
+        b.prompt.ticket == 0 && b.person != 0 && b.active != 0 &&
+        (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.can_read_later() && d.state.person == b.person && d.state.session.active == b.active
+        }) && (std.hot.with_box<Window,bool>(b.handle) { w =>
+            !w.reading.blocked && w.session.active == b.active
+        })
+}
+
+fn NativeWindow.prepare_reading(b:NativeWindow) -> bool {
+    if b.covered || !b.offers_reading() { return false }
+    let panel = std.hot.with_box<Window,ReadingPicker>(b.handle) { w => w.reading_picker(b.person) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = d.state.begin_reading(move panel)
+    if ok {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+priv fn Window.reading_source(w:Window,r:Request) -> Option<Link> {
+    if r.name == "readTab" || r.name == "readLater" {
+        let id = if r.id == 0 { w.session.active } else { r.id }
+        if r.name == "readLater" && id != w.session.active { return .None }
+        let .Some(i) = w.session.index(id) else { return .None }
+        let tab = w.session.tabs[i]
+        if r.id != 0 && r.value != tab.url { return .None }
+        if !reading_url(tab.url) { return .None }
+        return .Some(Link { url:tab.url.clone(),title:tab.row_title() })
+    }
+    if !reading_url(r.value) { return .None }
+    if r.name == "readBookmark" && r.id != 0 && r.id == w.saved_revision {
+        if link_index(w.library.saved,r.value) is .Some(i) { return .Some(w.library.saved[i].clone()) }
+    } else if r.name == "readHistory" {
+        if link_index(w.library.history,r.value) is .Some(i) { return .Some(w.library.history[i].clone()) }
+    }
+    .None
+}
+
+fn NativeWindow.save_for_later(mut b:NativeWindow,r:Request) needs { Apple } {
+    if b.covered || !b.offers_reading() { return }
+    let .Some(item) = std.hot.with_box<Window,Option<Link>>(b.handle) { w => w.reading_source(r) } else {
+        b.notify("Page changed · Choose again")
+        return
+    }
+    if r.name == "readTab" || r.name == "readLater" {
+        let id = if r.id == 0 { b.active } else { r.id }
+        if b.index(id) is .Some(i) {
+            let page = b.pages[i]
+            if page.opener != 0 || page.addon.is_some() || page.provisional || page.failed ||
+                page.leaving || !page.committed || page.address != item.url || Apple.loading(page.view) {
+                b.notify("Wait for the page to finish")
+                return
+            }
+            let .Some(url) = Apple.url(page.view) else { return }
+            if read_string(Apple.address(url),65536) != item.url { b.notify("Page changed · Choose again"); return }
+        } else if id == b.active { return }
+    }
+    let message = std.hot.with_box_mut<Window,str>(b.handle) { mut w => w.reading.add(item.url,item.title,"") }
+    b.notify(message)
+}
+
+fn NativeWindow.save_reading_quote(mut b:NativeWindow,ticket:u64) needs { Apple } {
+    if b.covered || !b.offers_reading() || ticket == 0 || b.quote.ticket != ticket ||
+        b.quote.away.id != 0 || !b.quote_current(true) { return }
+    let .Some(q) = std.hot.with_box<Desktop,Option<TripQuote>>(b.slot) { d =>
+        if d.state.has_quote() && d.state.quote.ticket == ticket { .Some(d.state.quote.clone()) } else { .None }
+    } else { return }
+    let host = search_detail(q.source)
+    let message = std.hot.with_box_mut<Window,str>(b.handle) { mut w => w.reading.add(q.source,host,q.text) }
+    if message == "Quote saved to Reading List" || message == "Quote already saved" { b.clear_quote() }
+    b.notify(message)
+}
+
+fn NativeWindow.edit_reading(mut b:NativeWindow,r:ReadingAction) needs { Apple } {
+    if !b.covered || !(std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        let q = d.state.palette.search
+        q.scope >= 40 && q.scope <= 42 && q.reading.revision == r.revision && q.reading.person == r.person &&
+            q.reading.origin == r.origin && q.reading.space == r.space &&
+            (if r.operation == "undoReading" { q.scope == 40 && q.reading.undo }
+             else { q.reading.slot == r.slot && q.scope == (if r.operation == "saveReadingNote" { 42u64 } else { 41u64 }) })
+    }) { return }
+    let .Some(next) = std.hot.with_box_mut<Window,Option<ReadingPicker>>(b.handle) { mut w =>
+        if !w.edit_reading(r) { return .None }
+        .Some(w.reading_picker(b.person))
+    } else { b.notify("Reading List changed · Open it again");return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.refresh_reading(move next,r)
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+}
+
+fn NativeWindow.reading_action(mut b:NativeWindow,request:Request) needs { Apple } {
+    let action = std.hot.with_box_mut<Desktop,Option<ReadingAction>>(b.slot) { mut d =>
+        std.mem.replace(mut d.state.reading_action,.None)
+    }
+    let .Some(r) = action else { return }
+    if !b.offers_reading() || request.id == 0 || request.id != r.ticket ||
+        r.person != b.person || r.origin != b.active { return }
+    let op = r.operation
+    if op == "saveReadingNote" || op == "toggleReading" || op == "removeReading" || op == "undoReading" {
+        b.edit_reading(r)
+        return
+    }
+    if b.covered { return }
+    let .Some(item) = std.hot.with_box<Window,Option<ReadingEntry>>(b.handle) { w =>
+        if !w.current_reading(r) || r.slot == 0 { return .None }
+        .Some(w.reading.list.items[r.slot-1].clone())
+    } else { b.notify("Reading List changed · Choose again");return }
+    if op == "copyReadingLink" || op == "copyReadingText" {
+        let value = if op == "copyReadingText" { item.citation() } else { markdown_link(item.title,item.url) }
+        if !value.is_empty() && copy_text(Apple.clipboard(Apple.clipboard_class()),value) {
+            b.notify(if op == "copyReadingText" { "Copied notes and source" } else { "Copied Markdown link" })
+        } else { b.notify("Couldn’t copy source") }
+    } else if op == "queueReading" {
+        let queued = b.queue_link(r.origin,item.url)
+        b.notify(if queued { "Opened in background" } else { "Couldn’t queue page" })
+    } else if op == "tripReading" {
+        if !b.palette_trip(r.epoch,item.url) { b.notify("Cannot open Side Trip here") }
+    } else if op == "openReading" {
+        // A saved link must never fall through to a web search.
+        let .Some(link) = b.resolved_link(item.url) else { b.notify("Address unavailable");return }
+        let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.submission_tab(r.origin,item.url,true) }
+        if id == 0 { b.notify("Couldn’t open page");return }
+        b.active = id
+        b.navigate(link)
+    }
+}

@@ -3,6 +3,20 @@ namespace artery
 priv fn pick(move event: PickerEvent) -> Intent { .Pick { event: move event } }
 
 priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current: bool, scope:u64, t: Look) {
+    if scope == 43 {
+        let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,0) })
+        let bg = v.style(ui.Style { bg:if current { .Some(t.tone(0.045)) } else { .None },radius:8.0 })
+        v.row_ix(position+1,ui.Box { h:.Fixed(48.0),align:.Center,pad:ui.Insets.xy(12.0,0.0),gap:10.0,style:bg }) { mut v =>
+            if item.symbol.is_empty() { v.spacer("indent",.Fixed(20.0),.Fixed(1.0)) }
+            else { v.system_symbol("glyph",item.symbol,20.0,14.0,1,.Color(blood_red(1.0))) }
+            v.col("text",ui.Box { w:.Fill,h:.Fill,justify:.Center }) { mut v =>
+                v.text_box("first",item.title,.Fill,.Fixed(23.0),ink)
+                if !item.detail.is_empty() { v.text_box("next",item.detail,.Fill,.Fixed(23.0),ink) }
+            }
+        }
+        if current { v.describe_live_polite() }
+        return
+    }
     let inactive = item.command == "loginUnavailable" || item.command == "sessionHint" || item.command == "keyHint"
     let style = v.style(ui.Style {
         bg: if current { .Some(t.tone(0.073)) } else { .None }
@@ -44,7 +58,7 @@ priv fn palette_row(mut v: ui.View<Intent>, item: Choice, position: u64, current
         else if item.command == "includeSessionPage" {
             if item.symbol == "circle" { "Include $name, $site" } else { "Included, exclude $name, $site" }
         }
-        else if scope >= 30 && scope <= 36 { "$name, $site, $hint" }
+        else if (scope >= 30 && scope <= 36) || scope >= 40 { "$name, $site, $hint" }
         else if item.source == 8 { "Reopen $name, $site" }
         else if item.command == "openProfileSite" { "Open $site in $name in a new tab" }
         else if item.command == "chooseProfileSite" { "$name, $site" }
@@ -64,6 +78,10 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 40 { "Find a page, note or quote" }
+        else if p.search.scope == 41 { "Filter actions" }
+        else if p.search.scope == 42 { "Write a note" }
+        else if p.search.scope == 43 { "Find a saved passage" }
         else if p.search.scope == 37 { "Find a command or shortcut" }
         else if p.search.scope == 38 { "Type a letter or a shortcut like cmd shift d" }
         else if p.search.scope == 39 { "Choose an action below" }
@@ -125,7 +143,26 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.scope == 23 {
+        if p.search.scope == 40 {
+            for i in 0..4 {
+                let title = reading_filter(i)
+                let active = p.search.reading.mode == i
+                let style = v.style(ui.Style { radius:6.0,bg:if active { .Some(t.tone(0.09)) } else { .None },hover_bg:.Some(t.tone(0.06)) })
+                v.row_ix(i+1,ui.Box { w:.Hug,h:.Fixed(25.0),pad:ui.Insets.xy(7.0,0.0),align:.Center,style }) { mut v =>
+                    v.text("filter",title,if active { strong } else { muted })
+                }
+                v.on_click(pick(.ReadingFilter { mode:i }))
+                v.describe_click_label(if active { "$title, selected" } else { title.clone() })
+            }
+            let feedback = p.search.reading.feedback
+            v.text_box("status",if feedback.is_empty() { "$at / $total" } else { feedback.clone() },.Fill,.Fixed(18.0),muted)
+        } else if p.search.scope >= 41 && p.search.scope <= 43 {
+            let panel = p.search.reading
+            if panel.slot > 0 && panel.slot <= panel.list.items.len() {
+                let item = panel.list.items[panel.slot-1]
+                v.text_box("source",if p.search.scope == 43 { search_detail(item.url) } else { item.title.clone() },.Fill,.Fixed(18.0),muted)
+            }
+        } else if p.search.scope == 23 {
             let n = p.search.group.count
             v.text_box("count","$n selected",.Fill,.Fixed(18.0),muted)
             v.describe_live_polite()
@@ -206,7 +243,16 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if selected.command == "selectKey" { "Edit" }
+            let verb = if selected.command == "readingDetail" { "Actions" }
+                else if selected.command == "openReading" || selected.command == "tripReading" { "Open" }
+                else if selected.command == "queueReading" { "Queue" }
+                else if selected.command == "undoReading" { "Restore" }
+                else if selected.command == "removeReading" { "Remove" }
+                else if selected.command == "saveReadingNote" { "Save" }
+                else if selected.command == "copyReadingLink" { "Copy" }
+                else if selected.command == "copyReadingText" { "Copy all" }
+                else if selected.command == "showPassages" || selected.command == "editReadingNote" { "View" }
+                else if selected.command == "selectKey" { "Edit" }
                 else if selected.command == "setKey" { "Assign" }
                 else if selected.command == "cancelKeys" { "Back" }
                 else if selected.command == "confirmKeys" { "Continue" }
@@ -319,6 +365,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope >= 40 && p.search.scope <= 43 { p.search.reading_empty(p.query.value) }
                         else if p.search.scope == 37 { "No matching editable shortcuts" }
                         else if p.search.scope == 38 { "Try a letter A–Z or type cmd shift d" }
                         else if p.search.scope == 23 { "No matching tabs in this workspace" }
@@ -340,7 +387,7 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if p.search.scope == 6 { "No site data in this window" } else { "Nothing here yet" }
                     v.row("empty",ui.Box { justify:.Center,align:.Center,h:.Fixed(rows_h) }) { mut v =>
                         v.text("none",message,muted)
-                        if p.search.scope == 25 { v.describe_live_polite() }
+                        if p.search.scope == 25 || p.search.scope >= 40 { v.describe_live_polite() }
                     }
                 } else {
                     // Fixed-height spacers preserve the full scroll range. Only

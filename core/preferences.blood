@@ -78,6 +78,7 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
             rows.push(Choice { title:"Import bookmarks…",symbol:"square.and.arrow.down",command:"importBookmarks",hint:"HTML" })
             rows.push(Choice { title:"Export bookmarks…",symbol:"square.and.arrow.up",command:"exportBookmarks",hint:"HTML" })
             rows.push(Choice { title:"History",symbol:"clock",command:"history",hint:"⌘Y" })
+            if s.can_read_later() { rows.push(Choice { title:"Reading List",symbol:"book",command:"readingList" }) }
             rows.push(Choice { title:"Clear history…",symbol:"trash",command:"clearHistory" })
             if s.search_engine.is_some() {
                 rows.push(Choice { title:"Import settings…",symbol:"arrow.down.doc",command:"importSettings",hint:"JSON" })
@@ -107,6 +108,9 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         rows.push(Choice { title:"Save page as PDF…",symbol:"doc.richtext",command:"exportPDF",hint:"⇧⌘P" })
         rows.push(Choice { title:"Save web archive…",symbol:"doc.zipper",command:"exportWebArchive",hint:"⌘S" })
         rows.push(Choice { title:"Print…",symbol:"printer",command:"print",hint:"⌘P" })
+        if s.can_save_reading() {
+            rows.push(Choice { title:"Read later",symbol:"book.closed",command:"readLater",id:s.session.active,url:s.url.clone() })
+        }
         if s.can_set_home_page() { rows.push(s.home_page_choice()) }
     }
     apply_key_hints(mut rows,s.bindings)
@@ -167,7 +171,7 @@ priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64) {
     }
 }
 
-priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool) {
+priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool,compact:bool) {
     let style = v.style(ui.Style {
         bg:if focus { .Some(t.tone(0.095)) } else { .None }
         hover_bg:.Some(t.tone(0.065)),pressed_bg:.Some(t.tone(0.12)),radius:8.0
@@ -177,7 +181,7 @@ priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool
     let toggle = inline_preference(item.command)
     let name = item.title
     let hint = item.hint
-    v.row_ix(i+1,ui.Box { h:.Fixed(37.0),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:9.0,style }) { mut v =>
+    v.row_ix(i+1,ui.Box { h:.Fixed(if compact { 33.0 } else { 37.0 }),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:9.0,style }) { mut v =>
         v.system_symbol("symbol",item.symbol,17.0,13.0,0,.Color(t.tone(0.76)))
         v.text_box("label",name,.Fill,.Fixed(19.0),label)
         if toggle {
@@ -208,7 +212,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
     let heading = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(17.0,2) })
     let close = v.style(ui.Style { hover_bg:.Some(t.tone(0.09)),radius:13.0 })
     let width:f32 = if tools { 368.0 } else { 608.0 }
-    let height:f32 = if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*37.0 } else { 382.0 }
+    let height:f32 = if tools || rows.len() > 8 { 84.0+rows.len().to_f32()*(if rows.len() > 9 { 33.0 } else { 37.0 }) } else { 382.0 }
     v.stack("preferences",ui.Box { w:.Fill,h:.Fill,style:overlay }) { mut v =>
         v.rect("outside",ui.Box { w:.Fill,h:.Fill })
         v.on_click(pref(.Close))
@@ -241,7 +245,7 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                         v.describe_click_label("Close")
                     }
                     for i in 0..rows.len() {
-                        preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i)
+                        preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,rows.len() > 9)
                     }
                 }
             }
