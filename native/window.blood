@@ -33,6 +33,7 @@ pub struct NativeWindow {
     icon_overview:u64 = 0
     pin_art_dirty:bool = false
     active:u64
+    show:TabShow = TabShow {}
     quick_tab:u64 = 0
     swipe_slot:u64 = 0
     look:Look = Look {}
@@ -224,11 +225,12 @@ pub fn NativeWindow.web(b:NativeWindow) -> Option<Cocoa> {
 
 pub fn NativeWindow.focus_page(b:NativeWindow) needs { Apple } {
     b.record_selection()
-    let _ = Apple.focus(b.window,b.web() ?? b.editor)
+    let _ = Apple.focus(b.window,if b.shows_view(b.active) { b.web() ?? b.editor } else { b.editor })
 }
 
 pub fn NativeWindow.frame(b:NativeWindow) -> Rect needs { Apple } {
     let bounds = Apple.bounds(b.root)
+    if b.presenting() { return page_area(bounds.w,bounds.h,0.0,presentation_height().to_f64(),Apple.flipped(b.root)) }
     let x = if b.look.layout == 0 { b.side.settings.span(bounds.w.to_f32()).to_f64() } else { 0.0f64 }
     let top = page_top(b.look.layout).to_f64()
     page_with_shelf(bounds.w,bounds.h,x,top,Apple.flipped(b.root),b.file_tray.visible && b.allows_shelf())
@@ -247,7 +249,7 @@ pub fn NativeWindow.present(mut b:NativeWindow) needs { Apple } {
     if !b.covered { b.focus_page() }
 }
 
-priv fn NativeWindow.saved_link(b:NativeWindow,id:u64) -> str {
+fn NativeWindow.saved_link(b:NativeWindow,id:u64) -> str {
     std.hot.with_box<Window,str>(b.handle) { w =>
         if w.session.index(id) is .Some(i) { w.session.tabs[i].url.clone() } else { "" }
     }
@@ -414,6 +416,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.return_due(Apple.clock(8))
     b.expire_views()
     b.receive_pages()
+    if b.presenting() && !(b.show.display.phase is .Changed) && !b.valid_show() { b.blank_show(true) }
     b.receive_files()
     b.poll_file_tray()
     b.poll_capture()
@@ -455,7 +458,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     let tint = 0u64
     let peer_busy = false
     let peer_tint = 0u64
-    let adaptive = !contrast && (b.look.layout == 0 || peer != 0)
+    let adaptive = !contrast && (b.presenting() || b.look.layout == 0 || peer != 0)
     let now = Apple.clock(8)
     for i in 0..b.pages.len() {
         let active = b.pages[i].id == b.active
@@ -530,7 +533,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         }
     }
     set_associated_number(b.window,Apple.selector(c"arterySidebarWidth"),rect.x.to_u64())
-    Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),b.look.layout),1)
+    Apple.attach(b.window,Apple.selector(c"arteryLayout"),Apple.number(Apple.number_class(),if b.presenting() { 2 } else { b.look.layout }),1)
     let unavailable = b.ads.unavailable && (status.is_empty() || waiting)
     if unavailable { status = "Ad blocker unavailable" }
     let checking = status.is_empty() && (b.books.busy || (b.pending.checking && !b.pending.stale))
@@ -613,12 +616,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         let _ = Apple.focus(b.window,b.editor)
         begin_location(b.slot)
     }
-    let caption = apple_string("$title — Artery")
+    let caption = apple_string(if b.presenting() { "Presentation — Artery" } else { "$title — Artery" })
     Apple.set_title(b.window,caption)
     Apple.release(caption)
 }
 
 pub fn NativeWindow.notify(mut b:NativeWindow,text:str) needs { Apple } {
+    if b.presenting() { return }
     b.notice = text.clone()
     b.notice_kind = 0
     b.until = Apple.clock(8)+3000000000

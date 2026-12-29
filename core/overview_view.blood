@@ -55,7 +55,8 @@ priv fn overview_action(o:TabOverview,move event:OverviewEvent) -> Intent {
 
 fn overview_button(mut v:ui.View<Intent>,t:Look,name:str,label:str,description:str,selected:bool,move action:Intent) {
     let ink = if selected { t.paper() } else { t.ink() }
-    let style = v.style(ui.Style { radius:8.0,bg:.Some(if selected { t.ink() } else { t.tone(0.05) }),
+    let filter = name.starts_with("filter")
+    let style = v.style(ui.Style { radius:8.0,bg:.Some(if selected { t.ink() } else if filter { t.tone(0.05) } else { t.tone(0.0) }),
         hover_bg:.Some(if selected { t.tone(0.86) } else { t.tone(0.11) }) })
     let text = v.style(ui.Style { font:ui.Font.sized(12.0,1),color:.Some(ink) })
     v.row(name,ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style }) { mut v =>
@@ -224,17 +225,21 @@ priv fn overview_footer(mut v:ui.View<Intent>,s:Chrome) {
         } else if n > 0 {
             let hidden = n-o.visible_marks
             let label = if hidden > 0 { "$n selected · $hidden hidden" } else { "$n selected" }
-            v.text_box("selected",label,.Fill,.Fixed(18.0),hint)
+            v.text("selected",label,hint)
             v.describe_live_polite()
             overview_button(mut v,t,"clear","Clear","Clear all selections",false,overview_action(o,.Clear))
+            v.spacer("room",.Fill,.Fixed(1.0))
             if closable > 0 {
                 overview_button(mut v,t,"reviewClose","Close…","Review closing selected background tabs",false,overview_action(o,.ReviewClose))
+            }
+            if o.mode == 5 && hidden == 0 && s.split.left == 0 {
+                overview_button(mut v,t,"present","Present…","Present just these tabs",false,overview_action(o,.Present))
             }
             if s.can_use_sessions() {
                 if hidden == 0 {
                     overview_button(mut v,t,"share","Share…","Review selected links for sharing",false,overview_action(o,.Share))
                 }
-                overview_button(mut v,t,"save","Save session…","Review selected tabs as a session, Shift Command Return",false,overview_action(o,.Save))
+                overview_button(mut v,t,"save","Save…","Review selected tabs as a session, Shift Command Return",false,overview_action(o,.Save))
             }
             overview_button(mut v,t,"group","Group…","Move selected tabs into a folder, Command Return",true,overview_action(o,.Group))
         } else {

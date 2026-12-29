@@ -489,6 +489,19 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if b.split.left == 0 { "chooseSplit" } else { "exitSplit" }
     } else { r.name.clone() }
     let id = if r.id == 0 { b.active } else { r.id }
+    if b.presenting() {
+        if !b.show.display.showing() || !show_navigation(cmd) {
+            b.presentation_action(r)
+            return
+        }
+    } else if cmd == "presentation" || cmd == "presentSelected" {
+        if b.covered || Apple.sheet(b.window).is_some() { return }
+        b.end_find(false)
+        if b.prepare_show(r) { b.present() }
+        else { b.notify("Choose loaded web pages or sleeping tabs outside Split View") }
+        return
+    } else if cmd == "endPresentation" || cmd == "presentNext" || cmd == "presentPrevious" ||
+        cmd == "presentShow" || cmd == "presentBlank" || cmd == "presentStopDevices" { return }
     if cmd == "snoozeTab" || cmd == "snoozedTabs" {
         if Apple.sheet(b.window).is_none() && b.prepare_snooze(r) {
             b.end_find(false)
@@ -1237,7 +1250,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     if Apple.attached(b.window,back) is .Some(target) {
         let away = Apple.value(target)
         Apple.associate(b.window,back,.None,1)
-        let returned = !b.covered && b.find_owner == 0 && b.prompt.ticket == 0 && foreground_window(b.window) &&
+        let returned = !b.presenting() && !b.covered && b.find_owner == 0 && b.prompt.ticket == 0 && foreground_window(b.window) &&
             b.commit_trip(away,false)
         if returned { b.present() }
         b.bind_trip_input(away,returned)
@@ -1265,6 +1278,11 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
         }
         if code <= b.keys.len() {
             let command = b.keys[code-1].command.clone()
+            if b.presenting() {
+                Apple.associate(b.window,Apple.selector(c"arteryPendingKeys"),.None,1)
+                if b.show.display.menu(command) { b.dispatch(Request { name:command }) }
+                continue
+            }
             if command == "lastTab" {
                 // Resolve against the last presented window. Never hand
                 // pending keystrokes to a fallback after a close.

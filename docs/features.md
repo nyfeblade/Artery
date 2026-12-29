@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.144.0 · Build 129 · Apple Silicon · macOS 15+**
+**0.145.0 · Build 130 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -10,6 +10,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 - **Tab Overview** — Press ⇧⌘\ for a searchable grid across workspaces. Filter by state, then use Tab and Return to switch. ⌥Return selects unpinned tabs here. ⌘Return groups them and ⇧⌘Return reviews a session.
 - **Sidebar selection** — ⌘-click tabs or ⇧-click a range. Drag to a folder or click the count to review, save or close background tabs. Esc clears the selection. ⌥⌘Z undoes a move or close.
+- **Presentation Mode** — Press ⌃⌘P on a webpage, or choose Present in the Selected view. Start, blank or resume with ⌃⌘P. Stop sharing before pressing End. Website content and macOS alerts can appear.
 - **Tab basics** — ⌘T creates a tab, ⌘W closes it and ⇧⌘T reopens the last closed tab. Duplicate tabs and move them up or down.
 - **Tab menu** — Right-click a sidebar tab, pin or top tab for actions on that tab. Copy its URL, duplicate it, pair it, file it, pin it or close it where available. Right-click a folder for its options.
 - **Custom names** — Choose Rename Tab from the tab menu, Browse or ⌘K. The label stays with the tab through page changes. Search open tabs by your name or the website title. Clear the field and press Return to follow the website title again.
@@ -17,7 +18,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Fast switching** — Control-Tab switches to the last used tab. ⇧⌘[ and ⇧⌘] move in order. ⌘1 through ⌘8 count from the first pin. ⌘9 jumps to the last tab. ⇧⌘A searches open tabs.
 - **Snooze Tab** — Right-click a tab and pick a time or type 30m, 2h or 17:30. It returns quietly to its workspace. Use ⌘K → Snoozed Tabs to open it early or change the time.
 - **Background links** — ⌘-click queues a regular link. The clock marks a page waiting for its first load.
-- **Sidebar pins** — Drag a tab to the pin area or use its pin button. Six tiles fit at the top and more pins stay above regular tabs. Artery looks for favicons and Apple touch icons and remembers pin artwork.
+- **Sidebar pins** — Drag a tab to the pin area or right-click it and choose Pin Tab. Six tiles fit at the top and more pins stay above regular tabs. Artery looks for favicons and Apple touch icons and remembers pin artwork.
 - **Pin homes** — A pin remembers its starting address. Typing another destination opens a regular tab. A dot marks a pin that followed a link away from home. Return home or set a new home.
 - **Tab folders** — Create, collapse, expand, rename, search and ungroup single-level folders. Drag a tab to a folder heading, move it out, or start a new tab inside. A collapsed folder indicates when it contains the active tab.
 - **Group Tabs** — Filter by title, site or folder, select individual tabs or all matches, then move the selection to a new or existing folder. A single Rewind undoes the batch.
@@ -55,7 +56,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Quick Links** — Choose Add to New Tab in ⌘K to save up to eight shortcuts per profile. Rename, reorder, hide or remove them in Settings → General → Quick Links. Tiles use saved icons or initials and never preload the sites.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
 - **Settings** — ⌘, opens General, Privacy, Tabs, Sidebar, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
-- **Personal keyboard shortcuts** — Customize 62 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
+- **Personal keyboard shortcuts** — Customize 63 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
 
@@ -162,4 +163,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.143/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.145/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

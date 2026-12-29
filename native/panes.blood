@@ -62,7 +62,8 @@ priv fn NativeWindow.column(mut b:NativeWindow,id:u64,rect:Rect) needs { Apple }
     set_associated_number(view,Apple.selector(c"arteryPaneSide"),side)
     Apple.set_frame(view,editor_area(rect,if id == b.find_owner { find_height() } else { 0 },Apple.flipped(b.root)))
     if Apple.parent(view).is_none() { Apple.add(b.root,view) }
-    if Apple.hidden(view) { Apple.hide(view,false) }
+    let visible = b.shows_view(id)
+    if Apple.hidden(view) == visible { Apple.hide(view,!visible) }
 }
 
 // The same width calculation positions both the native views and the
@@ -82,7 +83,7 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
         b.titles.switched(now)
     }
     let ordinary = if destination is .Some(i) { b.pages[i].opener == 0 && b.pages[i].addon.is_none() } else { true }
-    let limit = if ordinary && right == 0 && b.mounted_right == 0 && rect.w == b.bounds.w && rect.h == b.bounds.h {
+    let limit = if !b.presenting() && ordinary && right == 0 && b.mounted_right == 0 && rect.w == b.bounds.w && rect.h == b.bounds.h {
         recent_limit(b.view_limit(rect),b.memory_saver,b.quick_tab,if destination.is_some() { left } else { 0 })
     } else { 0u64 }
     b.trim_views(now,limit)

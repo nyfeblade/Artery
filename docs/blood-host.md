@@ -1,4 +1,4 @@
-# Artery Blood 0.144.0 for macOS
+# Artery Blood 0.145.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -77,7 +77,7 @@ Artery stores this data as local text in `reading-v1.json` and a recovery copy. 
 
 ## Personal keyboard shortcuts
 
-The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 62 commands, including ones that start without a key.
+The shortcuts shown throughout this guide are the defaults. Open **Settings → Shortcuts → Customize shortcuts…** or search for **Customize Shortcuts** in ⌘K. The editor lists 63 commands, including ones that start without a key.
 
 1. Search for **Pin or Unpin Tab** and press Return.
 2. Type the letter **D** to compare six combinations, or type the text `cmd shift d` to see just **⇧⌘D**. Press Return on **Assign**. The editor returns to your filtered list. Press Escape to leave.
@@ -207,9 +207,9 @@ Open **Browse → Group Tabs…** or type **Group Tabs** in **⌘K**. The comman
 
 ### Organize one tab
 
-1. Hover over an unpinned tab and click the folder icon, or choose **Move Tab to Folder…** from **Browse** or **⌘K**. Type a name and select **Create**. Pick an existing folder to move the tab there instead.
+1. Right-click an unpinned tab and choose **Move Tab to Folder…**, or choose **Move Tab to Folder…** from **Browse** or **⌘K**. Type a name and select **Create**. Pick an existing folder to move the tab there instead.
 2. Drag another tab onto the heading. The folder opens to show the new member. The active tab stays selected. Click a heading to collapse or expand it. The number shows how many tabs it contains. A red folder marks a collapsed group containing the active tab.
-3. Hover over the heading and click **…** to start a new tab inside it, rename the folder or ungroup its tabs. To take one tab out, use the folder icon on that tab. **Rewind Window** can undo a move, rename or ungroup.
+3. Hover over the heading and click **…** to start a new tab inside it, rename the folder or ungroup its tabs. To take one tab out, right-click it and choose **Move Tab to Folder… → Remove Tab from Folder**. **Rewind Window** can undo a move, rename or ungroup.
 4. Search for the folder name in **⌘K** to find its tabs. To file a background tab without switching to it, select the tab result and press **⌘K** again for actions. Press Escape to go back.
 
 [Sidebar preview](results/blood-host/0.91/sidebar.png) · [Folder picker](results/blood-host/0.91/actions.png)
@@ -425,6 +425,8 @@ The start page keeps one search field in view. Press **⌘L** to edit the addres
 
 Right-click **New tab** or a shortcut beside it, press **⌘K** and search for **Customize Sidebar**, or open **Settings → Sidebar**. The starting pair is Bookmarks and Tab Overview. You can also choose History, Downloads, Reading List and Media Center. Turn them on in the order you want. To replace one of three shortcuts, turn one off first. Switch them all off to leave New tab and its keyboard hint. The profile keeps the choices across workspaces. Private windows hide the shortcut strip and this settings section.
 
+At the default width, [hovering an ordinary tab](results/blood-host/0.145/sidebar-over.png) reveals only the close button. Its title stays in place. Right-click to pin or file it, or drag directly onto the pins or a folder. Widen the sidebar to 292 points or more to see the extra buttons on hover.
+
 Standard rows are spaced 43 points apart. **Compact tab rows** reduces that to 30 points. The scroll area stays the same size with or without shortcuts. A small accent marks the active tab, using your workspace color when you choose one. A pause over a pin or tab shows its name and site. Hover over a Reading List shortcut for the unread count. The hover card never loads a page.
 
 Drag the sidebar’s right edge to make room for long titles. Each regular profile remembers its expanded width from 220 to 380 points. Shrinking a window temporarily limits that width to keep at least 482 points for the page. Double-click the edge to return to the original 238 points.
@@ -448,6 +450,17 @@ The count and actions temporarily replace **New tab**. Your tabs stay in place. 
 - **Undo.** Press **⌥⌘Z** once to reverse the entire move or close. A reopened page may need to load again. Rewind does not restore unsaved site data.
 
 [Selection](results/blood-host/0.143/sidebar-selected.png) · [Narrow window](results/blood-host/0.143/sidebar-narrow.png) · [Icons only](results/blood-host/0.143/sidebar-rail.png) · [Review](results/blood-host/0.143/sidebar-review.png) · [Confirmation](results/blood-host/0.143/sidebar-confirm.png)
+
+## Presentation Mode
+
+1. Open a website and press **⌃⌘P** or choose **Present This Tab…** in **⌘K**. For several tabs, **⌘-click** unpinned tabs in this workspace, click the count and choose **Present…** under [Selected](results/blood-host/0.145/sidebar-review.png). Clear any filter that hides part of the selection.
+2. Wait for the [ready screen](results/blood-host/0.145/sidebar-ready.png), then share this window in your meeting app. Artery never starts screen sharing. Click **Start presenting** or press **⌃⌘P** again.
+3. The site stays interactive. The bar shows its host. Use the arrows or **⇧⌘]** and **⇧⌘[** to step through the chosen tabs in sidebar order. The ends stop there. Click **Blank** or press **⌃⌘P** to [hide the page](results/blood-host/0.145/sidebar-blank.png). Use **Resume** or the same shortcut to reveal it.
+4. **Stop sharing before you click End**. End restores the browser layout and returns to your starting tab if it is still there. The Browse menu also offers **End Presentation**.
+
+The sidebar, pins, suggestions, file shelf and ordinary browser notices stay hidden in this window. Site content, browser permission prompts, system dialogs, macOS alerts and other windows can still appear. Blanking hides the page visually. Audio, video and calls can continue. Use **Stop capture** to stop active camera and microphone capture in this window.
+
+Choose up to 100 HTTP or HTTPS pages outside Split View. A single pin can be presented on its own. Let loading pages finish first. Sleeping pages load when reached. Artery checks the tab identity and address again before revealing a page. If one has changed in the background, end the presentation and review the tabs again. Changes within a page at the same address can still appear.
 
 ## Shared tab sets
 
@@ -596,7 +609,7 @@ Wait for a loading page to finish. If the destination is loading, changes docume
 
 ## Site icons
 
-Hover over a tab to reveal its pin and close controls, or drag a tab up to **Pin here**. Submitting a different URL or a search from a pin opens a regular tab. This includes a new path on the same site. Resubmitting the current address stays on the pin. A blank pin accepts its first address. Clicking links inside the page, navigating back and following redirects still use the original tab. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. Each pin remembers the address it was pinned at as its home URL (and existing pins from older sessions adopt their restored URL on first load). Ordinary clicks always return to the live tab without resetting your work. When a pin navigates elsewhere, a subtle dot marks the tile; hover to click the Home icon or run **Return Pin to Home** in **⌘K**, **⌘K Tab Actions** or **Browse** to open the saved home URL while keeping your live drifted page and unsaved edits in a regular tab without reloading. Choose **Set Pin Home Here** to update a pin’s saved home URL. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
+Right-click a tab and choose **Pin Tab**, or drag it up to **Pin here**. Submitting a different URL or a search from a pin opens a regular tab. This includes a new path on the same site. Resubmitting the current address stays on the pin. A blank pin accepts its first address. Clicking links inside the page, navigating back and following redirects still use the original tab. Hover over a tile and click the crossed-out pin to put it back in the list. You can also use **Browse → Pin or Unpin Tab** or search for **Pin Tab** in ⌘K. Each pin remembers the address it was pinned at as its home URL (and existing pins from older sessions adopt their restored URL on first load). Ordinary clicks always return to the live tab without resetting your work. When a pin navigates elsewhere, a subtle dot marks the tile; hover to click the Home icon or run **Return Pin to Home** in **⌘K**, **⌘K Tab Actions** or **Browse** to open the saved home URL while keeping your live drifted page and unsaved edits in a regular tab without reloading. Choose **Set Pin Home Here** to update a pin’s saved home URL. The first six pins sit in two rows above **New tab**. More pins stay at the start of the scrolling list. Click a tile to return to the same live page. The address field stays borderless in Sidebar, Top Tabs and Compact.
 
 ![Six pinned test sites in the light sidebar](results/blood-host/0.27/sidebar-light.png)
 ![Dark sidebar and the seventh pin in the scrolling list](results/blood-host/0.27/sidebar-dark.png)
@@ -2838,3 +2851,11 @@ Artery Blood 0.144.0 (build 129) adds [shared tab sets](#shared-tab-sets) and fl
 - All [685 windowless checks](results/blood-host/0.144/detached.log) passed, including repeated page loads. The shared set fixture saved only checked links, refused to overwrite a file and opened the reviewed snapshot in a separate workspace model even when the file changed on disk. No external sites were loaded. Private windows, stale profiles and invalid files were rejected.
 - In a detached native view the file drag target stayed aligned after widening the sidebar, switching to icons and docking the shelf below a website. Blood UI tests covered the smallest window, empty and full shelves and all three layouts.
 - The two existing login copy advisories and private pasteboard sandbox warnings remain. Native Save and Open dialogs, cross-app dragging, live website navigation from a shared file and VoiceOver still need a foreground trial.
+
+## 0.145 verification
+
+Artery Blood 0.145.0 (build 130) simplifies [sidebar hover](#sidebar) and adds [Presentation Mode](#presentation-mode). The [light](results/blood-host/0.145/sidebar-start.png), [dark](results/blood-host/0.145/sidebar-night.png) and [File Shelf](results/blood-host/0.145/sidebar-shelf.png) images are offscreen Blood UI renders with sample tabs.
+
+- Both [Blood runners](results/blood-host/0.145/core.log) passed 446 tests each. All 17 helper tests passed. The C interface matched the fixture. The [arm64 executable](results/blood-host/0.145/linkage.txt) links system WebKit.
+- [690 windowless checks](results/blood-host/0.145/detached.log) include repeated loads. Three isolated WebKit pages exercised presentation order, the hidden native view, delayed controls, a background navigation and original tab and shelf restoration.
+- These checks use no visible browser windows. Foreground menu handling, accessibility, a real meeting share and its transition frames need hands-on testing. The build remains ad hoc signed and unnotarized. Use synthetic data.

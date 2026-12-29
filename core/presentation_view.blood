@@ -1,0 +1,107 @@
+namespace artery
+
+struct ShowButton {
+    name:str
+    label:str = ""
+    symbol:str = ""
+    description:str
+    primary:bool = false
+}
+
+priv fn show_button(mut v:ui.View<Intent>,p:Presentation,t:Look,item:ShowButton) {
+    let primary = item.primary
+    let fg = if primary { t.paper() } else { t.ink() }
+    let style = v.style(ui.Style { radius:9.0,bg:.Some(if primary { t.ink() } else { t.tone(0.0) }),
+        hover_bg:.Some(if primary { t.tone(0.87) } else { t.tone(0.09) }) })
+    let text = v.style(ui.Style { color:.Some(fg),font:ui.Font.sized(13.0,1) })
+    v.row(item.name,ui.Box { w:.Hug,h:.Fixed(if primary { 36.0 } else { 30.0 }),gap:6.0,
+        pad:ui.Insets.xy(if primary { 16.0 } else { 9.0 },0.0),align:.Center,style }) { mut v =>
+        if !item.symbol.is_empty() { v.system_symbol("icon",item.symbol,16.0,13.0,1,.Color(fg)) }
+        if !item.label.is_empty() { v.text("label",item.label,text) }
+    }
+    v.on_click(.Action { name:item.name.clone(),id:p.ticket })
+    v.describe_click_label(item.description)
+}
+
+priv fn show_bar(mut v:ui.View<Intent>,s:Chrome,t:Look) {
+    let p = s.presentation
+    let n = p.total
+    let index = p.index+1
+    let text = v.style(ui.Style { font:ui.Font.sized(13.0,1),color:.Some(t.ink()) })
+    let style = v.style(ui.Style { bg:.Some(if p.showing() { s.bar_color() } else { t.frame() }) })
+    v.row("bar",ui.Box { h:.Fixed(presentation_height().to_f32()),align:.Center,gap:5.0,
+        pad:ui.Insets { left:90.0,right:12.0 },style }) { mut v =>
+        if p.showing() {
+            let secure = s.url.starts_with("https://")
+            v.system_symbol("website",if secure { "globe" } else { "exclamationmark.triangle" },18.0,13.0,1,.Color(t.ink()))
+            v.describe_image(if secure { "HTTPS" } else { "Unsecured or unavailable page" })
+            let site = if s.site.is_empty() { if s.loading { "Loading…" } else { "Page unavailable" } }
+                else { s.site.clone() }
+            v.text_box("host",site,.Fill,.Fixed(18.0),text)
+            if n > 1 {
+                if p.index != 0 { show_button(mut v,p,t,ShowButton { name:"presentPrevious",symbol:"chevron.left",description:"Previous presented tab" }) }
+                else { v.spacer("back",.Fixed(34.0),.Fixed(1.0)) }
+                v.text("position","$index / $n",text)
+                v.describe_live_polite()
+                if index < n { show_button(mut v,p,t,ShowButton { name:"presentNext",symbol:"chevron.right",description:"Next presented tab" }) }
+                else { v.spacer("next",.Fixed(34.0),.Fixed(1.0)) }
+            }
+            show_button(mut v,p,t,ShowButton { name:"presentBlank",label:"Blank",symbol:"pause.fill",description:"Blank the page" })
+        } else {
+            v.spacer("empty",.Fill,.Fixed(1.0))
+        }
+        if s.private_mode {
+            v.system_symbol("private","eyeglasses",22.0,15.0,1,.Color(t.ink()))
+            v.describe_image("Private window")
+        }
+        if !s.media.rows.is_empty() {
+            let warning = v.style(ui.Style { radius:9.0,bg:.Some(blood_red(1.0)) })
+            let ink = v.style(ui.Style { color:.Some(ui.Color.srgb(255,255,255,1.0)),font:ui.Font.sized(12.0,2) })
+            v.row("capture",ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style:warning }) { mut v =>
+                v.text("label","Stop capture",ink)
+            }
+            v.on_click(.Action { name:"presentStopDevices",id:p.ticket })
+            v.describe_click_label("Stop all camera and microphone capture in this window")
+        }
+        show_button(mut v,p,t,ShowButton { name:"endPresentation",label:"End",description:"End presentation and show the browser" })
+    }
+}
+
+priv fn blank_view(mut v:ui.View<Intent>,p:Presentation,t:Look) {
+    let ready = p.phase is .Ready
+    let lost = p.phase is .Changed
+    let title = v.style(ui.Style { font:ui.Font.sized(25.0,2),color:.Some(t.ink()) })
+    let sub = v.style(ui.Style { font:ui.Font.sized(13.0,0),color:.Some(t.tone(0.74)) })
+    let n = p.total
+    let heading = if lost { "A tab changed" } else if !ready { "Screen blanked" }
+        else if n == 1 { "Ready to present" } else { "Ready to present $n tabs" }
+    let hint = if lost { "End the presentation and check the tabs before presenting again." }
+        else if ready { "Share only this window. Websites and macOS alerts can still appear." }
+        else { "Audio, video and calls can continue while the page is hidden." }
+    v.col("curtain",ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center,gap:12.0,pad:ui.Insets { bottom:48.0 } }) { mut v =>
+        v.system_symbol("symbol",if ready { "rectangle.on.rectangle" } else { "eye.slash" },38.0,27.0,1,.Color(t.tone(0.72)))
+        v.decorative()
+        v.text("heading",heading,title)
+        v.describe_live_polite()
+        v.text("hint",hint,sub)
+        v.spacer("gap",.Fixed(2.0),.Fixed(3.0))
+        if !lost {
+            let label = if ready { "Start presenting" } else { "Resume" }
+            show_button(mut v,p,t,ShowButton { name:"presentShow",label:label.clone(),symbol:"play.fill",description:label,primary:true })
+        }
+    }
+}
+
+fn draw_presentation(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.presentation
+    let t = if p.showing() { s.bar_look() } else { Look { dark:true,contrast:s.look.contrast } }
+    let style = v.style(ui.Style { bg:.Some(t.frame()) })
+    v.stack("window",ui.Box { w:.Fill,h:.Fill,style }) { mut v =>
+        v.col("presentation",ui.Box { w:.Fill,h:.Fill }) { mut v =>
+            show_bar(mut v,s,t)
+            if p.showing() && s.page { v.surface("web",s.web_slot,.Fill,.Fill) }
+            else { blank_view(mut v,p,t) }
+        }
+        if s.palette.panel is .Permission { draw_permission(mut v,s) }
+    }
+}

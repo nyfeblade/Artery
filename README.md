@@ -4,13 +4,13 @@ Artery is a web browser for Apple Silicon Macs written in [Blood](https://github
 
 **[Website](https://nyfeblade.github.io/Artery/) · [Build Artery](#build-and-run) · [Feature list](docs/features.md) · [Browser guide](docs/blood-host.md) · [Development handoff](AGENTS.md) · [MIT license](LICENSE)**
 
-![Artery with a travel folder, three pins and a floating File Shelf](docs/results/blood-host/0.144/sidebar-shelf.png)
+![Artery with the Lisbon folder open and a single close button on hover](docs/results/blood-host/0.145/sidebar-over.png)
 
 Explore a link beside your work with **Side Trips**, keep favorite sites in the sidebar and open a URL, switch tabs or run a command with **⌘K**. The preview runs on macOS 15 or later. The screenshot shows a Blood UI test scene with sample tabs.
 
 ## What runs in Blood?
 
-The **Artery Blood 0.144.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.145.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -27,6 +27,8 @@ Drag the sidebar’s right edge to fit longer titles. Pull farther left for [ico
 Want to check a train time while you plan a trip? Right-click an open pin and choose **Turn On Pin Preview**. Switch to another tab and pause over that pin to see a [snapshot](docs/blood-host.md#pin-previews). Choose sites carefully. A preview can show personal information.
 
 Sharing a trip plan? **⌘-click** your tabs, click the count and choose [Share…](docs/blood-host.md#shared-tab-sets). Review the links and save a text file. Someone else can use **⌘K → Open Tab Set** to open their choices in a new workspace.
+
+Want to show someone a few pages? **⌘-click** the tabs, click the count and choose [Present…](docs/blood-host.md#presentation-mode). For just the current site, press **⌃⌘P**. Artery hides the rest of that window. Share the window when you see the ready screen. End your screen share before bringing the sidebar back.
 
 Sorting out a busy sidebar? **⌘-click** a few tabs or **⇧-click** a range. Drag the selection to a folder or click the count to [review the tabs](docs/blood-host.md#select-tabs-in-the-sidebar), save them together or close background tabs. **⌥⌘Z** undoes the whole move or close.
 
@@ -132,7 +134,7 @@ Group open tabs in [sidebar folders](docs/blood-host.md#tab-folders). To move se
 
 The Blood build can [open web links from Mac apps](docs/blood-host.md#web-links-and-app-sign-in). In the original profile, press **⌘K**, search for **Little Artery** and turn it on to [preview a link in a compact window](docs/blood-host.md#little-artery). **⌘Return** keeps the live page in a tab. **Escape** closes the preview. It also has a separate sign-in window for requests from macOS. Tests used simulated calling apps with local accounts. Real system sign-in delivery still needs verification.
 
-Drag a sidebar tab up to **Pin here** or use the pin beside its title. Hover over a tile to unpin it. When a pinned tab navigates away from its saved home URL, clicking the tile always returns to your live page, while hovering reveals a [Home button](docs/blood-host.md#058-verification) (also **Return Pin to Home** in **⌘K** and **Browse**) that loads the home URL and keeps the drifted document live in a regular tab without reloading it. The first six [pinned sites](docs/blood-host.md#site-icons) appear above New Tab. On New Tab, the wallpaper extends behind the toolbar and the center field keeps your draft through background changes.
+Drag a sidebar tab up to **Pin here** or right-click and choose **Pin Tab**. Hover over a tile to unpin it. When a pinned tab navigates away from its saved home URL, clicking the tile always returns to your live page, while hovering reveals a [Home button](docs/blood-host.md#058-verification) (also **Return Pin to Home** in **⌘K** and **Browse**) that loads the home URL and keeps the drifted document live in a regular tab without reloading it. The first six [pinned sites](docs/blood-host.md#site-icons) appear above New Tab. On New Tab, the wallpaper extends behind the toolbar and the center field keeps your draft through background changes.
 
 Use **⌘K** → **Camera and Microphone** to [review active and muted devices](docs/blood-host.md#camera-and-microphone) in each Blood window. Stop one tab or all tabs in that window. Only simulated requests have been tested.
 
@@ -227,7 +229,7 @@ Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Fi
 
 Find a playing tab across workspaces with **⌘K → [Media Center](docs/blood-host.md#media-center)**. Choose **Solo** to keep one tab playing. Choose **Resume group** to bring the others back. A tab you suspended by itself stays suspended.
 
-[Customize 62 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
+[Customize 63 keyboard shortcuts](docs/blood-host.md#personal-keyboard-shortcuts) in **Settings → Shortcuts**. Try **Pin or Unpin Tab**, type **D** and choose **⇧⌘D**. The editor shows which combinations are free. Each regular profile remembers its own choices.
 
 In Artery Blood, open **⌘, → General → Appearance & backgrounds**. Choose **System**, **Light** or **Dark**. Switch between a **Sidebar**, **Top tabs** and **Compact**. Changes apply immediately across windows, including private ones. Website colors follow the Mac’s appearance independently. **Reset to Defaults** restores System and Sidebar and leaves your other preferences alone.
 

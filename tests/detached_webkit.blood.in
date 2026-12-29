@@ -219,6 +219,70 @@ priv fn check_trip(app:Cocoa,loop_ref:Cocoa,home:Cocoa,base:str)
 
 // Return Pin to Home must load the saved home URL once while moving the live
 // drifted WebKit document (draft, selection and scroll) to a regular tab with zero reloads.
+priv fn check_presentation(app:Cocoa,loop_ref:Cocoa,base:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let w = Window {}
+    for i in 1..4 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"$base/present-$i","Page $i")
+    }
+    w.session.active = 2
+    let choice = SessionSelection { space:w.space_id,origin:2,ids:[3,1] }
+    let b = detached_model(std.hot.box_new(move w),false)
+    b.active = 2
+    let root = Apple.make(Apple.view_class())
+    defer Apple.release(root)
+    b.root = root
+    Apple.set_frame(root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    for id in 1..4 {
+        let view = Apple.web(Apple.alloc(Apple.web_class()),b.frame(),b.config)
+        let observer = listener(b.target)
+        configure_page(view,observer)
+        let page = Surface { id,view,observer,committed:true }
+        page.watch(true)
+        read_fixture(app,loop_ref,view,base,"present-$id")
+        let _ = page.refresh(b.handle)
+        b.pages.push(move page)
+    }
+    project_external_tab(b,"$base/present-2")
+    b.file_tray.visible = true
+    b.arrange()
+    let bounds = b.frame()
+    let rev = std.hot.with_box<Window,u64>(b.handle) { w => w.tabs_revision }
+    assert b.prepare_show(Request { name:"presentSelected",value:std.json.encode(choice),id:rev })
+    let ticket = b.show.display.ticket
+    assert b.presenting() && b.active == 2 && Apple.hidden(b.pages[1].view)
+    assert !b.side_enabled() && !b.ready_for_links() && b.frame().x == 0.0 && b.frame().h == 592.0
+    b.arrange()
+    assert Apple.hidden(b.pages[1].view) && b.file_tray.visible
+    assert b.select_show(0,b.frame()) && b.active == 1
+    b.arrange()
+    assert !Apple.hidden(b.pages[0].view) && Apple.parent(b.pages[1].view).is_none()
+    b.act(Request { name:"select",id:2 })
+    b.act(Request { name:"endPresentation",id:ticket })
+    b.act(Request { name:"new" })
+    assert b.active == 1 && b.presenting()
+    b.blank_show(false)
+    b.arrange()
+    assert Apple.hidden(b.pages[0].view) && !b.select_show(1,b.frame())
+    assert b.select_show(0,b.frame()) && b.active == 1
+    b.arrange()
+    assert !Apple.hidden(b.pages[0].view)
+    assert b.select_show(1,b.frame()) && b.active == 3
+    b.arrange()
+    assert Apple.parent(b.pages[0].view).is_none() && Apple.event_window(b.pages[2].view).is_none()
+    read_fixture(app,loop_ref,b.pages[0].view,base,"present-away")
+    assert !b.select_show(0,b.frame()) && b.active == 3
+    b.blank_show(true)
+    assert Apple.hidden(b.pages[2].view) && !b.select_show(1,b.frame())
+    b.restore_show()
+    b.arrange()
+    assert !b.presenting() && b.active == 2 && !Apple.hidden(b.pages[1].view)
+    assert b.frame().x == bounds.x && b.frame().h == bounds.h && b.file_tray.visible
+    close_model(move b)
+    std.sys.Stdio.eprintln("PASS detached presentation, restricted stepping, blank, changed background URL and original tab restoration")
+}
+
 priv fn check_pin_home(app:Cocoa,loop_ref:Cocoa,base:str)
     needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
@@ -2690,6 +2754,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_storage(app,loop_ref,local)
             other_view(app,loop_ref,config,local,"webauthn")
             check_trip(app,loop_ref,web,local)
+            check_presentation(app,loop_ref,local)
             check_pin_home(app,loop_ref,local)
             check_rewind(app,loop_ref,local)
             check_handoff_restart(app,loop_ref,local,profiles)

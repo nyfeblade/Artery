@@ -58,6 +58,7 @@ pub struct TabHistoryEntry {
 pub struct Chrome {
     art: Art = Art {}
     session: Session = Session {}
+    presentation:Presentation = Presentation {}
     web_slot: u32 = 1
     recent: Vec<u64> = []
     quick_switch: bool = false
@@ -435,6 +436,9 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
     let inserting = s.drop_edge.id == tab.id
     let side = t.layout == 0
     let mark = side && selected && !inserting
+    // Keep a single, stable end slot in a narrow sidebar. Drag and the
+    // context menu still cover filing and pinning at every width.
+    let simple = side && s.tab_folders && !tab.pinned && !s.sign_in && s.recovery == 0 && s.content_left(v.width()) < 292.0
     let companion = s.split.other(s.session.active)
     let icon = s.tab_image(tab.id)
     let text = v.style(ui.Style {
@@ -442,11 +446,14 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
         font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
     })
     let id = tab.id
-    let indent = if side && s.tab_folders && !tab.tab_folder.is_empty() { 27.0f32 } else if side { 11.0 } else { 8.0 }
-    v.row_ix(id,ui.Box { w:width,h:.Fixed(s.tab_step()-2.0),gap:if side { 10.0 } else { 8.0 },align:.Center,pad:ui.Insets { left:if mark { 2.0 } else if side { indent+4.0 } else { indent },right:8.0 },style:row }) { mut v =>
+    let nested = side && s.tab_folders && !tab.tab_folder.is_empty()
+    let indent = if nested { if simple { 21.0f32 } else { 27.0 } } else if side { 11.0 } else { 8.0 }
+    let gap = if simple && nested { 7.0f32 } else if side { 10.0 } else { 8.0 }
+    let pad = ui.Insets { left:if mark { 2.0 } else if side { indent+4.0 } else { indent },right:if simple { 4.0 } else { 8.0 } }
+    v.row_ix(id,ui.Box { w:width,h:.Fixed(s.tab_step()-2.0),gap,align:.Center,pad,style:row }) { mut v =>
         if mark {
             let accent = v.style(ui.Style { bg:.Some(s.sidebar_accent()),radius:1.5 })
-            v.row("selection",ui.Box { w:.Fixed(indent-8.0),h:.Fill,align:.Center }) { mut v =>
+            v.row("selection",ui.Box { w:.Fixed(indent+2.0-gap),h:.Fill,align:.Center }) { mut v =>
                 v.rect("accent",ui.Box { w:.Fixed(3.0),h:.Fixed(14.0),style:accent })
                 v.decorative()
             }
@@ -465,19 +472,29 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
         }
         let label = if side && tab.url.is_empty() && tab.title.is_empty() && tab.nickname.is_empty() { "Start page" } else { tab.row_title() }
         v.text_box("title",label,.Fill,.Fixed(19.0),text)
-        if s.picks.has(id) {
+        let key = v.scope_id()
+        let tools = side && !s.picking() && s.drag_tab == 0 && v.hover_within(key)
+        if simple && !tools && !s.picking() {
+            v.row("status",ui.Box { w:.Fixed(22.0),h:.Fill,align:.Center,justify:.Center }) { mut v =>
+                if kept {
+                    v.system_symbol("kept","bolt.fill",12.0,10.0,0,.Color(t.tone(0.75)))
+                    v.decorative()
+                }
+            }
+        } else if s.picks.has(id) {
             v.system_symbol("picked","checkmark",16.0,12.0,2,.Color(t.ink()))
             v.decorative()
-        } else if kept {
+        } else if kept && !simple {
             v.system_symbol("kept","bolt.fill",12.0,10.0,0,.Color(t.tone(0.75)))
             v.decorative()
         }
-        let key = v.scope_id()
-        if t.layout == 0 && !s.picking() && s.drag_tab == 0 && v.hover_within(key) {
+        if tools {
             v.row("tools",ui.Box { w:.Hug,h:.Fill,align:.Center }) { mut v =>
-                if s.tab_folders && !tab.pinned && !s.sign_in && s.recovery == 0 { icon_button(mut v,t,"tabFolderPicker","folder",true,id) }
-                if tab.drifted() { icon_button(mut v,t,"pinHome","house",true,id) }
-                icon_button(mut v,t,"pin",if tab.pinned { "pin.slash" } else { "pin" },true,id)
+                if !simple {
+                    if s.tab_folders && !tab.pinned && !s.sign_in && s.recovery == 0 { icon_button(mut v,t,"tabFolderPicker","folder",true,id) }
+                    if tab.drifted() { icon_button(mut v,t,"pinHome","house",true,id) }
+                    icon_button(mut v,t,"pin",if tab.pinned { "pin.slash" } else { "pin" },true,id)
+                }
                 icon_button(mut v,t,"close","xmark",true,id)
             }
         } else if selected && t.layout != 0 { icon_button(mut v,t,"close","xmark",true,id) }

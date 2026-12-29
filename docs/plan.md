@@ -284,3 +284,5 @@ Version 0.142.0 adds [opt-in pin previews](blood-host.md#pin-previews) to both s
 Version 0.143.0 adds [direct sidebar selection](blood-host.md#select-tabs-in-the-sidebar). Users can file multiple tabs, review a saved session or close selected background tabs with one Rewind step. [Offscreen checks](blood-host.md#0143-verification) cover modifier clicks, folder drops and protected editors. Verify real mouse and trackpad timing, keyboard focus and VoiceOver before release.
 
 Version 0.144.0 adds [shared tab sets](blood-host.md#shared-tab-sets) to selection review and ⌘K. The File Shelf floats on New Tab. [Windowless checks](blood-host.md#0144-verification) cover file exchange, workspace separation and file drag targets during sidebar resizing. Native file dialogs and cross-app dragging still need a foreground trial.
+
+Version 0.145.0 gives ordinary sidebar tabs one close target at the default width and adds [Presentation Mode](blood-host.md#presentation-mode) for a page or selected tabs. [Offscreen checks](blood-host.md#0145-verification) cover both layouts and detached WebKit views. A real screen share remains unverified.

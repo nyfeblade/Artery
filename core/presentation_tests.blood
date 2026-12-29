@@ -1,0 +1,147 @@
+namespace artery
+
+priv fn show_sample(n:u64) -> Window {
+    let w = Window {}
+    for i in 1..n+1 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://sample.test/$i","Page $i")
+    }
+    w
+}
+
+priv fn show_request(w:Window,move ids:Vec<u64>) -> Request {
+    let a = SessionSelection { space:w.space_id,origin:w.session.active,ids:move ids }
+    Request { name:"presentSelected",id:w.tabs_revision,value:std.json.encode(a) }
+}
+
+test "presentation freezes just the marked pages in sidebar order, scoped to window, space and profile" {
+    let w = show_sample(6)
+    let r = show_request(w,[6,2,4])
+    let .Some(a) = w.plan_show(r,1,false) else { assert false;return }
+    assert a.matches(w,1,false) && !a.matches(w,1,true) && !a.matches(w,2,false)
+    assert a.display.total == 3 && a.display.phase is .Ready && a.current() == w.session.active
+    assert a.pages[0].id == 2 && a.pages[1].id == 4 && a.pages[2].id == 6
+    assert a.destination(w,1) && !a.destination(w,3)
+    w.session.tabs[3].url = "https://another.test/"
+    assert !a.destination(w,1) && a.destination(w,0)
+    w.tabs_revision += 1
+    assert w.plan_show(r,1,false).is_none()
+    w.space_id += 1
+    assert !a.matches(w,1,false)
+}
+
+test "presentation can show one pin but refuses mixed selections, stale identities, splits and unsupported pages" {
+    let w = show_sample(6)
+    w.session.active = 1
+    w.session.pin(1)
+    let r = Request { name:"presentation" }
+    let .Some(a) = w.plan_show(r,1,true) else { assert false;return }
+    assert a.pages.len() == 1 && a.pages[0].id == 1 && a.temporary
+    assert w.plan_show(show_request(w,[1,3]),1,false).is_none()
+    assert w.plan_show(show_request(w,[2,2]),1,false).is_none()
+    assert w.plan_show(show_request(w,[2,88]),1,false).is_none()
+    assert w.plan_show(show_request(w,[]),1,false).is_none()
+    for url in ["","file:///sample","https://sample.test/login?access_token=example"] {
+        w.session.tabs[0].url = url.clone()
+        assert w.plan_show(r,1,false).is_none()
+    }
+    w.session.tabs[0].url = "https://sample.test/1"
+    assert w.pair_with(2)
+    assert w.plan_show(r,1,false).is_none()
+}
+
+test "presentation navigation never wraps, exposes background commands or reuses blank tickets" {
+    let p = Presentation { total:3 }
+    p.transition(.Ready)
+    let ready = p.ticket
+    assert !p.menu("next") && !p.menu("back") && p.menu("presentation")
+    p.transition(.Playing)
+    assert ready != p.ticket && p.step(false).is_none() && p.step(true) == .Some(1)
+    p.index = 2
+    assert p.step(true).is_none() && p.step(false) == .Some(1) && p.menu("reload")
+    for k in ["commands","history","location","select","new","lastTab","tabOverview","openHomePage","closeCurrent"] {
+        assert !p.menu(k)
+    }
+    p.transition(.Blank)
+    assert !p.menu("next") && !p.menu("back") && p.menu("endPresentation")
+    p.transition(.Changed)
+    assert !p.menu("presentation") && p.menu("endPresentation")
+}
+
+test "present from reviewed sidebar picks in regular and private windows, never from filtered results" {
+    for temporary in [false,true] {
+        let w = show_sample(7)
+        let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:1,private_mode:temporary }
+        s.row_mods = 1
+        s.click_tab(5)
+        s.click_tab(3)
+        s.row_mods = 0
+        assert s.begin_overview(w)
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        defer scene.close()
+        let ticket = s.palette.overview.ticket
+        s.palette.overview.field.set("Page 3")
+        s.palette.overview.filter(0)
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Present },draw_chrome,on_intent)
+        assert s.outbox.is_empty()
+        s.palette.overview.field.set("")
+        s.palette.overview.filter(0)
+        ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.Present },draw_chrome,on_intent)
+        assert s.outbox.len() == 2 && s.outbox[1].name == "presentSelected"
+        let .Some(a) = w.plan_show(s.outbox[1],1,temporary) else { assert false;return }
+        assert a.pages.len() == 2 && a.pages[0].id == 3 && a.pages[1].id == 5
+    }
+}
+
+test "a preexisting shortcut wins over the presentation default on upgrade" {
+    let edits:Vec<KeyBinding> = [KeyBinding { command:"saved",letter:"p",mods:1310720 }]
+    preserve_search_bindings(mut edits)
+    preserve_search_bindings(mut edits)
+    assert edits.len() == 2 && valid_bindings(edits) && binding_hint(edits,"presentation","⌃⌘P").is_empty()
+}
+
+test "presentation replaces the entire browser scene and restores the shelf at every layout" {
+    let shell = ui.FakeShell {}
+    for layout in [0u64,1u64,2u64] {
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let s = Chrome { look:Look { layout },url:"https://example.test/private?token=123",site:"example.test",
+            page:true,file_shelf:FileShelfView { visible:true,ticket:1 },status:"Saved a page" }
+        let _ = s.session.open(false)
+        assert s.can_present() && s.has_file_shelf()
+        s.presentation = Presentation { total:4 }
+        for phase in [ShowPhase.Ready,ShowPhase.Playing,ShowPhase.Blank,ShowPhase.Changed,ShowPhase.Off] {
+            s.presentation.transition(phase)
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let key = ui.key("window").child("presentation")
+            let active = s.presentation.active()
+            let live = s.presentation.showing()
+            assert scene.rect_of(key).is_some() == active && s.has_file_shelf() != active
+            assert scene.rect_of(key.child("bar").child("host")).is_some() == live
+            assert scene.rect_of(key.child("bar").child("endPresentation")).is_some() == active
+            assert scene.rect_of(shelf_origin(layout,true)).is_some() != active
+            if active {
+                assert s.content_left(720.0) == 0.0 && scene.rect_of(ui.key("window").child("root")).is_none()
+                assert scene.surface(s.web_slot).is_some() == live
+            }
+        }
+    }
+}
+
+test "the palette offers presentation for an eligible current page and dispatches after dismissal" {
+    let w = show_sample(1)
+    let s = Chrome { session:w.session.clone(),page:true,url:"https://sample.test/1" }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    let q = build_search(s,Library {},false,0)
+    q.filter("Present This Tab")
+    assert !q.order.is_empty() && q.result(0).command == "presentation"
+    s.palette = Palette { panel:.Search,search:move q }
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+    assert s.outbox[1].name == "presentation"
+    s.url = ""
+    assert !s.can_present()
+}

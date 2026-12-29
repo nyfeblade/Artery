@@ -1,0 +1,107 @@
+namespace artery
+
+// A presentation belongs to one window, never to a persisted profile.
+// Only the count and current position reach the presentation controls.
+@derive(Copy, Eq)
+pub enum ShowPhase { Off, Ready, Playing, Blank, Changed }
+
+@derive(Copy, Eq)
+pub struct Presentation {
+    phase:ShowPhase = .Off
+    ticket:u64 = 0
+    index:u64 = 0
+    total:u64 = 0
+}
+
+fn Presentation.active(p:Presentation) -> bool { !(p.phase is .Off) }
+fn Presentation.showing(p:Presentation) -> bool { p.phase is .Playing }
+
+fn Presentation.step(p:Presentation,next:bool) -> Option<u64> {
+    if !p.showing() || p.index >= p.total { return .None }
+    if next && p.index+1 < p.total { return .Some(p.index+1) }
+    if !next && p.index != 0 { return .Some(p.index-1) }
+    .None
+}
+
+fn Presentation.transition(mut p:Presentation,phase:ShowPhase) {
+    p.phase = phase
+    p.ticket = std.sync.next_unique_id()
+}
+
+pub struct ShowPage {
+    id:u64
+    url:str
+}
+
+pub struct TabShow {
+    display:Presentation = Presentation {}
+    person:u64 = 0
+    temporary:bool = false
+    space:u64 = 0
+    origin:u64 = 0
+    pages:Vec<ShowPage> = []
+}
+
+fn TabShow.current(a:TabShow) -> u64 {
+    if a.display.phase is .Ready { return a.origin }
+    if a.display.index >= a.pages.len() { return 0 }
+    a.pages[a.display.index].id
+}
+
+fn show_address(url:str) -> bool {
+    url.len() <= 16384 && can_share_link(url)
+}
+
+fn Chrome.can_present(s:Chrome) -> bool {
+    !s.presentation.active() && !s.editing && !s.little && !s.sign_in && s.recovery == 0 && s.session.active != 0 &&
+        s.split.left == 0 && s.page && show_address(s.url)
+}
+
+// Use the live session order even when the overview was sorted by a search.
+// Never fall back to the whole window for an empty or outdated selection.
+fn Window.plan_show(w:Window,r:Request,person:u64,temporary:bool) -> Option<TabShow> {
+    if person == 0 || w.session.active == 0 || w.visible_split().left != 0 ||
+        (r.name != "presentSelected" && r.name != "presentation") { return .None }
+    let .Some(selection) = w.chosen_tabs(r,"presentSelected") else { return .None }
+    let a = TabShow { person,temporary,space:w.space_id,origin:w.session.active }
+    for tab in w.session.tabs {
+        if r.name == "presentation" {
+            if tab.id != w.session.active { continue }
+        } else {
+            if !selection.contains(tab.id) { continue }
+            if tab.pinned { return .None }
+        }
+        if !show_address(tab.url) || w.pair_index(tab.id).is_some() || a.pages.len() >= 100 { return .None }
+        a.pages.push(ShowPage { id:tab.id,url:tab.url.clone() })
+    }
+    if a.pages.is_empty() { return .None }
+    a.display.total = a.pages.len()
+    a.display.transition(.Ready)
+    .Some(move a)
+}
+
+fn TabShow.matches(a:TabShow,w:Window,person:u64,temporary:bool) -> bool {
+    a.display.active() && a.person == person && a.temporary == temporary && w.space_id == a.space &&
+        w.session.active == a.current() && w.visible_split().left == 0
+}
+
+fn TabShow.destination(a:TabShow,w:Window,index:u64) -> bool {
+    if index >= a.pages.len() { return false }
+    let target = a.pages[index]
+    let .Some(pos) = w.session.index(target.id) else { return false }
+    w.session.tabs[pos].url == target.url && w.pair_index(target.id).is_none()
+}
+
+fn show_navigation(name:str) -> bool {
+    name == "reload" || name == "reloadOrigin" || name == "back" || name == "forward" ||
+        name == "zoomIn" || name == "zoomOut" || name == "zoomReset"
+}
+
+fn Presentation.menu(p:Presentation,name:str) -> bool {
+    if name == "endPresentation" { return true }
+    if name == "presentation" { return !(p.phase is .Changed) }
+    if name == "next" || name == "previous" { return p.step(name == "next").is_some() }
+    p.showing() && show_navigation(name)
+}
+
+fn presentation_height() -> u64 { 48 }

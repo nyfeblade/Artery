@@ -53,6 +53,7 @@ pub enum OverviewEvent {
     Group
     Save
     Share
+    Present
     Escape
     Dismiss
 }
@@ -221,6 +222,7 @@ fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cm
         palette_dismiss(mut s,mut cmds)
         return
     }
+    let presenting = event is .Present
     match move event {
         .Edit { change } => {
             if s.palette.overview.field.apply_change(change) is .Changed { s.palette.overview.filter(0) }
@@ -272,14 +274,18 @@ fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cm
         }
         .Group => { s.overview_batch(false,mut cmds);return }
         .Save => { s.overview_batch(true,mut cmds);return }
-        .Share => {
+        .Share | .Present => {
             let o = s.palette.overview
-            if !s.can_use_sessions() || o.marked == 0 || o.visible_marks != o.marked { return }
+            if o.marked == 0 || o.visible_marks != o.marked { return }
+            if presenting {
+                if o.mode != 5 || s.split.left != 0 || o.order.len() != o.marked { return }
+            } else if !s.can_use_sessions() { return }
             let ids:Vec<u64> = []
             for card in o.cards { if card.marked && card.selectable(o.space) { ids.push(card.id) } }
             if ids.len() != o.marked { return }
             let selected = SessionSelection { space:o.space,origin:o.origin,ids:move ids }
-            let r = Request { name:"shareSelectedTabs",id:o.revision,value:std.json.encode(selected) }
+            let r = Request { name:if presenting { "presentSelected" } else { "shareSelectedTabs" },
+                id:o.revision,value:std.json.encode(selected) }
             palette_dismiss(mut s,mut cmds)
             s.outbox.push(move r)
             return

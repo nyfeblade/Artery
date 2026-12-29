@@ -1,0 +1,129 @@
+namespace artery
+
+fn NativeWindow.presenting(b:NativeWindow) -> bool { b.show.display.active() }
+
+fn NativeWindow.shows_view(b:NativeWindow,id:u64) -> bool {
+    !b.presenting() || (b.show.display.showing() && b.show.current() == id && b.active == id &&
+        b.person == b.show.person && b.temporary == b.show.temporary && b.split.left == 0)
+}
+
+// A background page might have navigated between the review and the
+// click. Check both the last committed model and the live WebKit URL.
+priv fn NativeWindow.ready_page(b:NativeWindow,target:ShowPage) -> bool needs { Apple } {
+    let .Some(i) = b.index(target.id) else { return page_request(target.url).is_some() }
+    let page = b.pages[i]
+    if page.opener != 0 || page.addon.is_some() || !page.committed || page.provisional ||
+        page.failed || page.leaving || page.address != target.url { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    read_string(Apple.address(url),65536) == target.url
+}
+
+priv fn NativeWindow.project_show(mut b:NativeWindow) needs { Apple } {
+    // Blank synchronously, before the next display pass or resize.
+    if !b.shows_view(b.active) && b.web() is .Some(view) { Apple.hide(view,true) }
+    let p = b.show.display
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.presentation = p
+        d.state.location_list = LocationList {}
+        d.state.clear_picks()
+        d.state.clear_tab_drag()
+        d.state.sidebar_hint = SidebarHint {}
+        d.scene.invalidate()
+    }
+    b.dirty = true
+}
+
+fn NativeWindow.prepare_show(mut b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if b.presenting() || !b.running || b.covered || b.files.closing || b.little_only || b.little.is_some() ||
+        b.recovery != 0 || b.prompt.ticket != 0 || b.sleep.ticket != 0 || b.pending.ticket != 0 ||
+        b.accounts.ticket != 0 || b.settings.phase != 0 || b.open_editor || b.find_owner != 0 ||
+        b.split.left != 0 || b.quote.ticket != 0 || b.side.drag.grab != 0 ||
+        (r.name == "presentation" && b.web().is_none()) { return false }
+    let ready = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        !d.state.palette.visible() && !d.state.editing && d.state.session.active == b.active
+    }
+    if !ready { return false }
+    let plan = std.hot.with_box<Window,Option<TabShow>>(b.handle) { w => w.plan_show(r,b.person,b.temporary) }
+    let .Some(a) = move plan else { return false }
+    if a.origin != b.active { return false }
+    for target in a.pages { if !b.ready_page(target) { return false } }
+    b.show = move a
+    b.file_tray.unmount()
+    b.project_show()
+    b.arm_swipe()
+    b.project_trip()
+    true
+}
+
+fn NativeWindow.valid_show(b:NativeWindow) -> bool {
+    b.active == b.show.current() && b.split.left == 0 &&
+        std.hot.with_box<Window,bool>(b.handle) { w => b.show.matches(w,b.person,b.temporary) }
+}
+
+// Only a page actually shown can change its own return address. Never
+// refresh the rest of the set from background tabs.
+priv fn NativeWindow.remember_shown(mut b:NativeWindow) {
+    if !b.show.display.showing() || !b.valid_show() { return }
+    let address = b.saved_link(b.active)
+    if show_address(address) { b.show.pages[b.show.display.index].url = move address }
+}
+
+fn NativeWindow.select_show(mut b:NativeWindow,index:u64,frame:Rect) -> bool needs { Apple } {
+    if !b.valid_show() || b.show.display.phase is .Changed { return false }
+    let p = b.show.display
+    if index != p.index && p.step(true) != .Some(index) && p.step(false) != .Some(index) { return false }
+    b.remember_shown()
+    let valid = std.hot.with_box<Window,bool>(b.handle) { w => b.show.destination(w,index) }
+    if !valid || !b.ready_page(b.show.pages[index]) { return false }
+    let id = b.show.pages[index].id
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(id) }
+    if b.active != id { return false }
+    b.show.display.index = index
+    b.show.display.transition(.Playing)
+    b.wake_tab(id,frame)
+    if b.web().is_none() { return false }
+    b.project_show()
+    true
+}
+
+fn NativeWindow.blank_show(mut b:NativeWindow,changed:bool) needs { Apple } {
+    if !b.presenting() { return }
+    if !changed { b.remember_shown() }
+    b.show.display.transition(if changed { .Changed } else { .Blank })
+    b.project_show()
+}
+
+fn NativeWindow.restore_show(mut b:NativeWindow) needs { Apple } {
+    let origin = b.show.origin
+    let restore = b.presenting() && b.person == b.show.person && b.temporary == b.show.temporary &&
+        std.hot.with_box<Window,bool>(b.handle) { w => w.space_id == b.show.space && w.session.index(origin).is_some() }
+    b.show = TabShow {}
+    if restore { b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut w => w.session.select(origin) } }
+    b.project_show()
+}
+
+fn NativeWindow.presentation_action(mut b:NativeWindow,r:Request) needs { Apple } {
+    let p = b.show.display
+    let cmd = r.name
+    if !p.active() || b.covered || (r.id != 0 && r.id != p.ticket) || (r.id == 0 && !p.menu(cmd)) { return }
+    if cmd == "endPresentation" {
+        b.restore_show()
+        b.resume_page()
+        return
+    }
+    if cmd == "presentStopDevices" { b.stop_devices(0);return }
+    if p.phase is .Changed { return }
+    if p.showing() && (cmd == "presentation" || cmd == "presentBlank") {
+        b.blank_show(false)
+        b.focus_page()
+        return
+    }
+    let forward = cmd == "next" || cmd == "presentNext"
+    let index = if forward || cmd == "previous" || cmd == "presentPrevious" {
+        let .Some(i) = p.step(forward) else { return }
+        i
+    } else if !p.showing() && (cmd == "presentShow" || cmd == "presentation") { p.index }
+        else { return }
+    if b.select_show(index,b.frame()) { b.present() }
+    else { b.blank_show(true);b.focus_page() }
+}

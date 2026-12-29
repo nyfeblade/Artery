@@ -24,7 +24,7 @@ priv fn project_source(window:Cocoa,key:Cocoa,source:Option<Cocoa>) needs { Appl
 }
 
 pub fn NativeWindow.project_trip(b:NativeWindow) needs { Apple } {
-    let enabled = !b.covered && b.prompt.ticket == 0 && b.find_owner == 0
+    let enabled = !b.presenting() && !b.covered && b.prompt.ticket == 0 && b.find_owner == 0
     let paired = b.split.left != 0
     let left = if paired { b.split.left } else { b.active }
     let home:Option<Cocoa> = if enabled { b.link_source(left) } else { .None }
@@ -166,7 +166,7 @@ fn NativeWindow.take_trip_request(mut b:NativeWindow,id:u64,owner:Cocoa,foregrou
     let .Some(url) = Apple.attached(owner,key) else { return .None }
     defer Apple.associate(owner,key,.None,1)
     let pin = associated_number(owner,Apple.selector(c"arteryTripOriginPin"))
-    if !b.running || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 || !foreground { return .None }
+    if b.presenting() || !b.running || b.covered || b.find_owner != 0 || b.prompt.ticket != 0 || !foreground { return .None }
     let .Some(i) = b.index(id) else { return .None }
     let page = b.pages[i]
     if page.observer.raw != owner.raw || page.addon.is_some() || page.leaving || !page.committed || page.provisional ||

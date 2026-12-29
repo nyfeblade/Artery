@@ -89,6 +89,25 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
     if command_window() is .Some(window) {
         if window.raw == b.window.raw {
             b.sync_menu_keys()
+            // Browse is shared by every window. Remove the temporary
+            // filter before projecting the normal per-window restrictions.
+            let key = Apple.selector(c"arteryPresentation")
+            let p = b.show.display
+            let old = associated_number(b.menu,key)
+            if old != p.ticket {
+                set_associated_number(b.menu,key,p.ticket)
+                for i in 0..b.keys.len() {
+                    if b.keys[i].library || b.keys[i].number != 0 { continue }
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = p.active() && !p.menu(b.keys[i].command)
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                }
+                if p.active() {
+                    Apple.hide(b.menus.tabs_item,true)
+                    Apple.hide(b.menus.library_item,true)
+                }
+            }
+            if p.active() { return }
             let ticket = std.hot.with_box<Window,u64>(b.handle) { w => w.bookmark_ticket }
             b.menu_bookmark_ticket = if ticket != 0 && !b.temporary && !b.books.busy &&
                 (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_edit_bookmark() }) { ticket } else { 0 }
@@ -126,7 +145,12 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     continue
                 }
                 let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "copyMarkdownCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "pageTools" || cmd == "print" || cmd == "exportPNG" || cmd == "copyPNG" || cmd == "share" || cmd == "reloadOrigin" || is_find(cmd)
-                if cmd == "openHomePage" {
+                if cmd == "presentation" || cmd == "endPresentation" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = cmd == "endPresentation" || b.covered ||
+                        !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_present() }
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "openHomePage" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.temporary || b.recovery != 0 || b.home_page.is_empty()
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }

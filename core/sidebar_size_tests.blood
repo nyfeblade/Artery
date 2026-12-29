@@ -105,3 +105,36 @@ test "collapse and expand are discoverable and use the user's shortcut only in e
         if layout != 0 { assert s.content_left(1024.0) == 0.0 }
     }
 }
+
+test "normal sidebar hover keeps the title fixed and exposes one close target, with extra tools on wide rows" {
+    for width in [220u64,238u64,292u64,356u64] {
+        let s = Chrome { tab_folders:true,sidebar:SidebarOptions { width },page:true }
+        let id = s.session.open(false)
+        assert s.session.update(id,"https://sample.test/","A long page title that would jump as the pointer passed over it")
+        s.rebuild_tab_rows()
+        let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let key = tab_scroll_id().index(id)
+        let .Some(before) = scene.rect_of(key.child("title")) else { assert false;return }
+        let .Some(row) = scene.rect_of(key) else { assert false;return }
+        scene.input_with(mut s,.Move { x:row.x+35.0,y:row.y+14.0 },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(after) = scene.rect_of(key.child("title")) else { assert false;return }
+        let tools = key.child("tools")
+        assert scene.rect_of(tools.child("close")).is_some()
+        assert scene.rect_of(tools.child("pin")).is_some() == (width >= 292)
+        assert scene.rect_of(tools.child("tabFolderPicker")).is_some() == (width >= 292)
+        if width < 292 { assert after.x == before.x && after.w == before.w }
+        assert s.begin_tab_menu(id,row)
+        let pin = false
+        let folder = false
+        for item in s.palette.actions {
+            if item.command == "pin" && item.id == id { pin = true }
+            if item.command == "tabFolderPicker" && item.id == id { folder = true }
+        }
+        assert pin && folder
+    }
+}
