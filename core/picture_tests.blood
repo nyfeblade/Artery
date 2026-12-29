@@ -1,0 +1,94 @@
+namespace artery
+
+test "automatic video stores only canonical HTTPS origins and forgets matching hosts and child hosts" {
+    let w = restore([])
+    assert valid_video_sites([])
+    assert !w.video_rule("http://video.test",true,w.video_revision)
+    assert !w.video_rule("https://video.test/watch?key=one",true,w.video_revision)
+    assert !w.video_rule("https://secret@video.test",true,w.video_revision)
+    let site = profile_origin("https://Video.test:443/watch?private=1#x")
+    assert site == "https://video.test"
+    assert w.video_rule(site,true,1) && w.float_enabled(site) && !w.float_enabled("https://video.test:8080")
+    assert !w.video_rule(site,false,1) && !w.video_rule(site,true,2)
+    assert w.video_rule("https://news.video.test:8443",true,2)
+    assert w.video_rule("https://othervideo.test",true,3)
+    assert valid_video_sites(w.video_sites) && !valid_video_sites([site.clone(),site.clone()])
+    assert w.forget_video_sites(["video.test"]) && w.video_sites.len() == 1 && w.float_enabled("https://othervideo.test")
+    assert !w.forget_video_sites(["video.test"]) && w.video_revision == 5
+    assert w.video_rule("https://othervideo.test",false,5) && w.video_sites.is_empty()
+}
+
+test "automatic video preferences are bounded and old choices cannot remove a newer entry" {
+    let w = restore([])
+    for i in 0..64 { assert w.video_rule("https://watch$i.test",true,w.video_revision) }
+    assert !w.video_rule("https://extra.test",true,w.video_revision)
+    let m = VideoMenu { person:1,origin:1 }
+    m.populate(w,"https://extra.test/lesson","")
+    assert m.rows.len() == 65 && m.rows[0].command == "start" && m.rows[1].command == "disable"
+    assert m.current(w,1,false,1,0)
+    assert !m.current(w,2,false,1,0) && !m.current(w,1,true,1,0) && !m.current(w,1,false,1,2)
+    assert w.video_rule(m.rows[2].url,false,m.revision)
+    assert !m.current(w,1,false,1,0) && !w.video_rule(m.rows[1].url,false,m.revision)
+    assert w.float_enabled(m.rows[1].url)
+}
+
+test "private video shows only manual actions and never reveals a regular profile preference" {
+    let w = restore([])
+    assert w.video_rule("https://video.test",true,w.video_revision)
+    let m = VideoMenu { person:1,origin:1,temporary:true }
+    m.populate(w,"https://other.test/watch","")
+    assert m.rows.len() == 1 && m.rows[0].command == "start"
+    let s = Chrome { session:w.session.clone(),private_mode:true,page:true }
+    let q = build_search(s,Library {},false,0)
+    q.filter("picture in picture")
+    assert q.result(0).command == "picture"
+    m.player = 9
+    m.populate(w,"","other.test")
+    assert s.begin_video(m) && s.palette.count() == 2 && s.palette.row(0).command == "return"
+    assert s.palette.row(1).command == "stop" && s.palette.row(0).detail == "other.test"
+    s.close_palette()
+    s.private_mode = false
+    assert !s.begin_video(m)
+}
+
+test "search and choose a video preference by keyboard with a single opaque ID and no address payload" {
+    let w = restore([])
+    let menu = VideoMenu { person:1,origin:1 }
+    menu.populate(w,"https://video.test/lesson?account=one","")
+    assert menu.rows.len() == 2 && menu.rows[1].url == "https://video.test" && menu.rows[0].url.is_empty()
+    let s = Chrome { session:w.session.clone(),page:true }
+    assert s.begin_video(menu)
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let stale = s.palette.search.click_ticket()
+    scene.input_with(mut s,.Commit { text:"switch video.test" },draw_chrome,on_intent)
+    assert s.palette.count() == 1 && s.palette.row(0).command == "enable"
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Click { position:0,ticket:stale } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].name == "pictureAction"
+    assert s.outbox[1].id == menu.rows[1].id && s.outbox[1].value.is_empty()
+    scene.close()
+}
+
+test "automatic video controls ignore insecure contexts and resolve a moved player in its workspace" {
+    let w = restore([])
+    let m = VideoMenu { person:1,origin:1 }
+    m.populate(w,"http://video.test/","")
+    assert m.rows.len() == 1 && m.rows[0].command == "start"
+    let old = w.space_id
+    let next = w.create_space("Music")
+    assert next != old && !m.current(w,1,false,1,0)
+    assert w.video_destination(1) == old && w.video_destination(w.session.active) == next && w.video_destination(99) == 0
+    let s = Chrome { session:w.session.clone(),location_space:next,sign_in:true }
+    m.origin = s.session.active
+    m.populate(w,"","")
+    assert m.rows.is_empty() && !s.begin_video(m)
+    s.sign_in = false
+    assert s.begin_video(m) && s.palette.count() == 0
+    assert w.select_space_tab(w.video_destination(1),1)
+    assert w.space_id == old && w.session.active == 1 && !w.select_space_tab(w.video_destination(99),99)
+}

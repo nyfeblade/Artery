@@ -1,0 +1,164 @@
+namespace artery
+
+// One isolated world per page. Only a numeric result crosses back to Blood.
+// No URLs, titles, frames, text or media bytes come back from the document.
+fn Surface.video_world(page:Surface) -> Cocoa needs { Apple } {
+    let key = Apple.selector(c"arteryVideoWorld")
+    if Apple.attached(page.observer,key) is .Some(saved) { return saved }
+    let name = apple_string("dev.artery.picture")
+    defer Apple.release(name)
+    let world = Apple.world(Apple.world_class(),name)
+    Apple.attach(page.observer,key,world,1)
+    world
+}
+
+// Dispatch before the pane goes into the background. Never press a site's
+// play button or unmute a video. Leave existing website players alone.
+fn Surface.enter_picture(page:Surface,ticket:u64,auto:bool) needs { Apple } {
+    let body = apple_string(r#"
+        const root = globalThis;
+        if (location.href !== address || root.__arteryPicture) return;
+        const session = {token, pending: true, cancelled: false};
+        root.__arteryPicture = session;
+        let abort;
+        const cancelled = new Promise(resolve => { abort = () => resolve(3) });
+        const request = (async () => {
+            if (document.pictureInPictureElement || document.fullscreenElement ||
+                document.webkitFullscreenElement) return 4;
+            const eligible = [];
+            for (const v of document.querySelectorAll('video')) {
+                if (v.webkitPresentationMode === 'picture-in-picture') return 4;
+                if (!(v instanceof HTMLVideoElement) || !v.isConnected || v.paused || v.ended ||
+                    v.readyState < 2 || !v.videoWidth || !v.videoHeight || v.srcObject || v.mediaKeys ||
+                    v.disablePictureInPicture || v.hasAttribute('disablepictureinpicture')) continue;
+                const rect = v.getBoundingClientRect(), style = getComputedStyle(v);
+                if (style.visibility !== 'visible' || Number(style.opacity) === 0) continue;
+                const width = Math.min(rect.right,innerWidth)-Math.max(rect.left,0);
+                const height = Math.min(rect.bottom,innerHeight)-Math.max(rect.top,0);
+                if (width < 80 || height < 45) continue;
+                if (automatic && (v.muted || v.volume <= 0 || v.loop || width*height < 18000 ||
+                    ('webkitAudioDecodedByteCount' in v && v.webkitAudioDecodedByteCount === 0))) continue;
+                eligible.push(v);
+                if (eligible.length > 1) return 5;
+            }
+            if (!eligible.length) return 2;
+            const video = eligible[0];
+            const standard = typeof video.requestPictureInPicture === 'function';
+            if (standard ? !document.pictureInPictureEnabled :
+                !video.webkitSupportsPresentationMode?.('picture-in-picture')) return 3;
+            const mine = () => standard ? document.pictureInPictureElement === video :
+                video.webkitPresentationMode === 'picture-in-picture';
+            let resolveClosed, enter;
+            session.closed = new Promise(resolve => { resolveClosed = resolve });
+            const finished = () => {
+                clearTimeout(session.cleanup);
+                if (root.__arteryPicture === session) delete root.__arteryPicture;
+                video.removeEventListener('leavepictureinpicture', finished);
+                video.removeEventListener('webkitpresentationmodechanged', changed);
+                video.removeEventListener('ended', cancel);
+                video.removeEventListener('emptied', cancel);
+                removeEventListener('pagehide', cancel);
+                resolveClosed(1);
+            };
+            const changed = () => {
+                if (mine()) enter?.();
+                else if (!session.pending) finished();
+            };
+            const cancel = () => {
+                session.cancelled = true;
+                if (session.pending) {
+                    // The OS may reply after a tab is reselected. Free the
+                    // bridge now, but keep ownership through a late open.
+                    abort();
+                    session.cleanup ??= setTimeout(finished,5000);
+                    return;
+                }
+                if (mine() && (!root.__arteryPicture || root.__arteryPicture === session)) {
+                    try {
+                        if (standard) document.exitPictureInPicture().catch(() => {});
+                        else video.webkitSetPresentationMode('inline');
+                    } catch {}
+                }
+                finished();
+            };
+            session.cancel = cancel;
+            video.addEventListener('leavepictureinpicture', finished);
+            video.addEventListener('webkitpresentationmodechanged', changed);
+            video.addEventListener('ended', cancel);
+            video.addEventListener('emptied', cancel);
+            addEventListener('pagehide', cancel);
+            try {
+                if (standard) await video.requestPictureInPicture();
+                else {
+                    const opened = new Promise(resolve => { enter = resolve });
+                    video.webkitSetPresentationMode('picture-in-picture');
+                    if (!mine()) await Promise.race([opened,new Promise(r => setTimeout(r,3000))]);
+                }
+                session.pending = false;
+                if (session.cancelled || !mine() || location.href !== address) { cancel(); return 3 }
+                return 1;
+            } catch { session.pending = false; cancel(); return 3 }
+        })().catch(() => 3);
+        session.started = Promise.race([request,cancelled]);
+    "#)
+    let args = Apple.make(Apple.argument_class())
+    let id = apple_string("$ticket")
+    let key = apple_string("token")
+    let address = apple_string(page.address)
+    let address_key = apple_string("address")
+    let mode = apple_string("automatic")
+    defer Apple.release(body)
+    defer Apple.release(args)
+    defer Apple.release(id)
+    defer Apple.release(key)
+    defer Apple.release(address)
+    defer Apple.release(address_key)
+    defer Apple.release(mode)
+    Apple.argument(args,id,key)
+    Apple.argument(args,address,address_key)
+    Apple.argument(args,Apple.number(Apple.number_class(),if auto { 1 } else { 0 }),mode)
+    Apple.run_script(page.view,body,args,.None,page.video_world(),.None)
+}
+
+priv fn video_token(ticket:u64) -> Cocoa needs { Apple } {
+    let id = apple_string("$ticket")
+    let key = apple_string("token")
+    defer Apple.release(id)
+    defer Apple.release(key)
+    Apple.script_argument(Apple.dict_class(),id,key)
+}
+
+fn Surface.exit_picture(page:Surface,ticket:u64) needs { Apple } {
+    let body = apple_string(r#"
+        const s = globalThis.__arteryPicture;
+        if (s?.token !== token) return;
+        if (s.cancel) s.cancel();
+        else delete globalThis.__arteryPicture;
+    "#)
+    defer Apple.release(body)
+    Apple.run_script(page.view,body,video_token(ticket),.None,page.video_world(),.None)
+}
+
+// A pending call is retained only by its own mailbox. The second call
+// sleeps until the system player closes. There is no recurring JS timer.
+fn Surface.picture_reply(page:Surface,ticket:u64,closing:bool) -> Cocoa needs { Apple,objc.BlockRuntime } {
+    let body = apple_string(if closing {
+        "const s=globalThis.__arteryPicture; return s?.token===token ? s.closed : 2"
+    } else {
+        "const s=globalThis.__arteryPicture; return s?.token===token ? s.started : 3"
+    })
+    defer Apple.release(body)
+    let box = Apple.make(Apple.array())
+    let _ = Apple.retain(box)
+    let done = Apple.object_error_handler({ value,error =>
+        let result = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+            Apple.value(Cocoa { raw:value })
+        } else { 3u64 }
+        set_associated_number(box,Apple.selector(c"arteryPictureResult"),if result == 0 { 3 } else { result })
+        Apple.release(box)
+        wake_app()
+    })
+    Apple.call_script(page.view,body,video_token(ticket),.None,page.video_world(),done)
+    objc.block_release(move done)
+    box
+}

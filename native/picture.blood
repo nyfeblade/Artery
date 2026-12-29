@@ -1,0 +1,194 @@
+namespace artery
+
+pub struct PicturePlayer {
+    ticket:u64 = 0
+    person:u64 = 0
+    temporary:bool = false
+    source:LiveDocument = LiveDocument {}
+    address:str = ""
+    automatic:bool = false
+    opened:bool = false
+    deadline:u64 = 0
+    reply:Option<Cocoa> = .None
+}
+
+pub struct PictureReview {
+    menu:VideoMenu = VideoMenu {}
+    page:Option<PageIdentity> = .None
+}
+
+fn NativeWindow.picture_available(b:NativeWindow) -> bool {
+    b.running && b.active != 0 && !b.little_only && !b.files.closing && !b.presenting() &&
+        b.recovery == 0 && b.prompt.ticket == 0 && b.accounts.ticket == 0
+}
+
+priv fn Surface.video_page(page:Surface) -> bool needs { Apple } {
+    page.opener == 0 && page.addon.is_none() && !page.reader_active && !page.media_suspended &&
+        page.handoff_title.is_empty() && page.capture.devices == 0 && page.capture.granted == 0 &&
+        !page.capture.stopping && !login_handoff(page.address) && restorable_address(page.address) &&
+        page.address.len() <= 4096 && Apple.fullscreen_state(page.view) == 0
+}
+
+fn NativeWindow.prepare_picture(mut b:NativeWindow) -> bool needs { Apple } {
+    if !b.picture_available() || b.covered { return false }
+    let page:Option<PageIdentity> = if b.index(b.active) is .Some(i) && b.pages[i].video_page() { b.bind_page(b.active) } else { .None }
+    let address = if page is .Some(p) { p.address.clone() } else { "" }
+    let player = b.picture.ticket
+    let playing = visit_host(b.picture.address)
+    let menu = VideoMenu { origin:b.active,person:b.person,temporary:b.temporary,player }
+    std.hot.with_box<Window,()>(b.handle) { w => menu.populate(w,address,playing) }
+    let ok = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        if !d.state.begin_video(menu) { return false }
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+        true
+    }
+    if ok { b.picture_review = PictureReview { menu:move menu,page:move page } }
+    ok
+}
+
+fn NativeWindow.start_picture(mut b:NativeWindow,id:u64,automatic:bool,now:u64) -> bool needs { Apple } {
+    if b.picture.ticket != 0 || !b.picture_available() || b.pin_open(id) || (automatic && (id == b.active || b.temporary)) { return false }
+    let .Some(i) = b.index(id) else { return false }
+    let page = b.pages[i]
+    if !page.video_page() || Apple.hidden(page.view) { return false }
+    let live = page.live_document()
+    if !live.matches_source(b,page.address,b.person,b.temporary) { return false }
+    if automatic {
+        let site = profile_origin(page.address)
+        if site.is_empty() || !(std.hot.with_box<Window,bool>(b.handle) { w =>
+            if !w.float_enabled(site) { return false }
+            w.video_destination(id) != 0
+        }) { return false }
+    } else if id != b.active { return false }
+    let ticket = std.sync.next_unique_id()
+    b.picture = PicturePlayer { ticket,person:b.person,temporary:b.temporary,source:live,
+        address:page.address.clone(),automatic,deadline:now+5000000000 }
+    page.enter_picture(ticket,automatic)
+    b.dirty = true
+    true
+}
+
+// A split focus change, a resize or a pin moving into a compact shell
+// is not a tab departure. Skip the entire probe for the default policy.
+fn NativeWindow.video_transition(mut b:NativeWindow,left:u64,right:u64,now:u64) needs { Apple } {
+    if b.picture.ticket != 0 {
+        let source = b.picture.source.id
+        if b.picture.automatic && (left == source || right == source) { b.end_picture() }
+        return
+    }
+    let old = b.mounted_left
+    if old == 0 || left == old || left == 0 || right != 0 || b.mounted_right != 0 || b.temporary ||
+        b.suppress_auto_video || b.handle == 0 || !b.picture_available() ||
+        (std.hot.with_box<Window,bool>(b.handle) { w => w.video_sites.is_empty() }) { return }
+    let .Some(view) = b.view_for(old) else { return }
+    let .Some(owner) = Apple.event_window(view) else { return }
+    if owner.raw != b.window.raw || !foreground_window(owner) { return }
+    let _ = b.start_picture(old,true,now)
+}
+
+fn NativeWindow.end_picture(mut b:NativeWindow) needs { Apple } {
+    let old = std.mem.replace(mut b.picture,PicturePlayer {})
+    if old.reply is .Some(box) { Apple.release(box) }
+    if old.ticket == 0 { return }
+    if b.index(old.source.id) is .Some(i) && b.pages[i].view.raw == old.source.view {
+        let page = b.pages[i]
+        page.exit_picture(old.ticket)
+        if page.id != b.mounted_left && page.id != b.mounted_right && Apple.hidden(page.view) &&
+            !b.pin_open(page.id) { Apple.remove(page.view) }
+    }
+    b.dirty = true
+}
+
+fn NativeWindow.current_picture(b:NativeWindow) -> bool needs { Apple } {
+    let p = b.picture
+    if p.ticket == 0 || !p.source.matches_source(b,p.address,p.person,p.temporary) { return false }
+    if p.automatic {
+        if b.active == p.source.id || b.temporary { return false }
+        let site = profile_origin(p.address)
+        return std.hot.with_box<Window,bool>(b.handle) { w => w.float_enabled(site) }
+    }
+    true
+}
+
+fn NativeWindow.poll_picture(mut b:NativeWindow,now:u64) needs { Apple,objc.BlockRuntime } {
+    if b.picture.ticket == 0 { return }
+    if !b.current_picture() { b.end_picture();return }
+    let .Some(i) = b.index(b.picture.source.id) else { b.end_picture();return }
+    if !b.picture.opened && now >= b.picture.deadline {
+        if !b.picture.automatic { b.notify("Video player didn’t open") }
+        b.end_picture()
+        return
+    }
+    if b.picture.reply is .Some(box) {
+        let result = associated_number(box,Apple.selector(c"arteryPictureResult"))
+        if result == 0 { return }
+        if b.picture.opened || result != 1 {
+            if !b.picture.opened && !b.picture.automatic {
+                let message = match result {
+                    2 => "Play a visible video on this page first",
+                    4 => "Close the existing video player first",
+                    5 => "Pause the other videos first",
+                    _ => "Picture in Picture unavailable for this video"
+                }
+                b.notify(message)
+            }
+            b.end_picture()
+            return
+        }
+        Apple.release(box)
+        b.picture.reply = .None
+        b.picture.opened = true
+        b.picture.deadline = 0
+        b.dirty = true
+    }
+    b.picture.reply = .Some(b.pages[i].picture_reply(b.picture.ticket,b.picture.opened))
+}
+
+fn NativeWindow.picture_action(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    let review = b.picture_review
+    let menu = review.menu
+    if ticket == 0 || b.covered || !b.picture_available() { return }
+    let choice = for item in menu.rows { if item.id == ticket { break item.clone() } } else { return }
+    let valid = std.hot.with_box<Window,bool>(b.handle) { w =>
+        menu.current(w,b.person,b.temporary,b.active,b.picture.ticket)
+    }
+    let page = review.page.clone()
+    let revision = menu.revision
+    b.picture_review = PictureReview {}
+    if !valid { b.notify("Page changed · Choose again");return }
+    let op = choice.command
+    if op == "stop" || op == "return" {
+        if !b.current_picture() { b.end_picture();return }
+        let id = b.picture.source.id
+        let destination = std.hot.with_box<Window,u64>(b.handle) { w =>
+            let space = w.video_destination(id)
+            if space == w.space_id { 0u64 } else { space }
+        }
+        b.end_picture()
+        if op == "return" {
+            if b.find_owner != 0 { b.end_find(false) }
+            b.suppress_auto_video = true
+            if destination == 0 { tab_change(mut b,"select",id) }
+            else if b.select_workspace_tab(destination,id,b.frame()) { b.present() }
+            b.suppress_auto_video = false
+        }
+        return
+    }
+    if op == "start" || op == "enable" {
+        let .Some(source) = page else { return }
+        if !source.matches(b,true) || source.id != b.active { b.notify("Page changed · Choose again");return }
+        if op == "start" {
+            if !b.start_picture(source.id,false,Apple.clock(8)) { b.notify("Video unavailable") }
+            return
+        }
+        if profile_origin(source.address) != choice.url { return }
+    }
+    if b.temporary || (op != "enable" && op != "disable") { return }
+    let enable = op == "enable"
+    let changed = std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.video_rule(choice.url,enable,revision) }
+    if !changed { return }
+    if !enable && b.picture.automatic && profile_origin(b.picture.address) == choice.url { b.end_picture() }
+    b.notify(if enable { "Automatic Picture in Picture on" } else { "Automatic Picture in Picture off" })
+    b.dirty = true
+}

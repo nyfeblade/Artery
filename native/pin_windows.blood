@@ -51,6 +51,7 @@ fn NativeWindow.request_pin(mut b:NativeWindow,r:Request) {
 fn NativeWindow.pin_ready(b:NativeWindow,a:PinLaunch) -> bool needs { Apple } {
     if !b.library_ready() || b.presenting() || a.origin != b.active || b.pin_open(a.id) != a.shown ||
         !(std.hot.with_box<Window,bool>(b.handle) { w => w.valid_pin_launch(a,b.person,b.temporary) }) { return false }
+    if b.picture.source.id == a.id { return false }
     if a.shown { return b.pin_surface(a.id).is_some() }
     if !b.ready_page(ShowPage { id:a.id,url:a.url.clone() }) { return false }
     let .Some(i) = b.index(a.id) else { return true }
@@ -78,8 +79,10 @@ fn NativeWindow.mount_pin(mut b:NativeWindow,a:PinLaunch,slot:u64,window:Cocoa,r
     if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.leave_pin(a,previous) }) { return false }
     if b.active == a.id {
         if b.find_owner != 0 { b.end_find(false) }
+        b.suppress_auto_video = true
         b.activate_workspace(b.frame())
         b.present()
+        b.suppress_auto_video = false
     }
     if b.index(a.id).is_none() { b.wake_location(a.id,Rect { x:0.0,y:0.0,w:704.0,h:508.0 },a.url) }
     let .Some(i) = b.index(a.id) else { return false }
@@ -135,8 +138,10 @@ fn NativeWindow.return_pin_window(mut b:NativeWindow,id:u64) -> bool needs { App
     if !(std.hot.with_box_mut<Window,bool>(b.handle) { mut w => w.return_to_pin(id) }) { return false }
     if b.find_owner != 0 { b.end_find(false) }
     b.park_pin(id)
+    b.suppress_auto_video = true
     b.activate_workspace(b.frame())
     b.present()
+    b.suppress_auto_video = false
     Apple.front(b.window,.None)
     true
 }

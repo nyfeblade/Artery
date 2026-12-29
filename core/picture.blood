@@ -1,0 +1,134 @@
+namespace artery
+
+// Automatic video is an explicit preference for one HTTPS origin in one
+// profile. Do not inherit it in a private window or through a settings file.
+fn valid_video_sites(sites:Vec<str>) -> bool {
+    if sites.len() > 64 { return false }
+    let seen = Set.new<str>()
+    for site in sites {
+        if site.is_empty() || rule_site(site) != site || !seen.insert(site.clone()) { return false }
+    }
+    true
+}
+
+fn Window.float_enabled(w:Window,site:str) -> bool {
+    for item in w.video_sites { if item == site { return true } }
+    false
+}
+
+fn Window.video_rule(mut w:Window,site:str,enable:bool,revision:u64) -> bool {
+    if site.is_empty() || rule_site(site) != site || revision != w.video_revision { return false }
+    if enable {
+        if w.video_sites.len() >= 64 || w.float_enabled(site) { return false }
+        w.video_sites.push(site.clone())
+    } else {
+        let index = for i in 0..w.video_sites.len() { if w.video_sites[i] == site { break i } } else { return false }
+        let _ = w.video_sites.try_remove(index)
+    }
+    w.video_revision += 1
+    w.tabs_revision += 1
+    true
+}
+
+fn Window.forget_video_sites(mut w:Window,hosts:Vec<str>) -> bool {
+    let count = w.video_sites.len()
+    let i = count
+    while i > 0 {
+        i -= 1
+        let name = visit_host(w.video_sites[i])
+        for host in hosts {
+            if host.is_empty() { continue }
+            if name == host || name.ends_with(".$host") { let _ = w.video_sites.try_remove(i);break }
+        }
+    }
+    if count == w.video_sites.len() { return false }
+    w.video_revision += 1
+    true
+}
+
+// Keep a snapshot for this menu only. A click can send just the opaque
+// row ID. Verify the originating tab, document and preferences on delivery.
+pub struct VideoMenu {
+    person:u64 = 0
+    temporary:bool = false
+    origin:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    player:u64 = 0
+    rows:Vec<Choice> = []
+}
+
+priv fn VideoMenu.add_video(mut m:VideoMenu,move row:Choice) {
+    row.source = 10
+    row.id = std.sync.next_unique_id()
+    m.rows.push(move row)
+}
+
+fn VideoMenu.populate(mut m:VideoMenu,w:Window,address:str,playing:str) {
+    m.rows.clear()
+    m.revision = w.video_revision
+    m.space = w.space_id
+    if m.player != 0 {
+        m.add_video(Choice { title:"Return to Video",command:"return",symbol:"arrow.uturn.backward",detail:playing.clone() })
+        m.add_video(Choice { title:"Close Picture in Picture",command:"stop",symbol:"pip.exit",detail:"Keep browsing here" })
+    } else if !address.is_empty() {
+        m.add_video(Choice { title:"Float Playing Video",command:"start",symbol:"pip.enter",detail:visit_host(address) })
+    }
+    if m.temporary { return }
+    let site = profile_origin(address)
+    if !site.is_empty() {
+        if w.float_enabled(site) {
+            m.add_video(Choice { title:"Turn Off Automatic Video",command:"disable",symbol:"pip.exit",detail:site.clone(),url:site.clone() })
+        } else if w.video_sites.len() < 64 {
+            m.add_video(Choice { title:"Float When Switching Tabs",command:"enable",symbol:"pip.enter",detail:site.clone(),url:site.clone() })
+        }
+    }
+    for other in w.video_sites {
+        if other != site {
+            m.add_video(Choice { title:other.clone(),command:"disable",symbol:"pip",
+                detail:"Automatic on tab switch · Turn off",url:other.clone() })
+        }
+    }
+}
+
+fn VideoMenu.current(m:VideoMenu,w:Window,person:u64,temporary:bool,active:u64,player:u64) -> bool {
+    m.origin != 0 && m.origin == active && w.session.active == active && m.space == w.space_id &&
+        m.person == person && m.temporary == temporary && m.player == player && m.revision == w.video_revision
+}
+
+fn Chrome.can_video(s:Chrome) -> bool {
+    !s.sign_in && !s.little && !s.presentation.active() && s.session.active != 0 && s.recovery == 0
+}
+
+fn Chrome.begin_video(mut s:Chrome,m:VideoMenu) -> bool {
+    if !s.can_video() || s.palette.visible() || m.origin != s.session.active || m.person != s.person ||
+        m.space != s.location_space || m.temporary != s.private_mode { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:73,rows:m.rows.clone() } }
+    s.palette.search.filter("")
+    true
+}
+
+fn Search.filter_video(mut q:Search,input:str) {
+    q.video_click = std.sync.next_unique_id()
+    let words = search_key(input).split(" ")
+    for i in 0..q.rows.len() {
+        let row = q.rows[i]
+        let terms = search_key("${row.title} ${row.detail}")
+        let ok = for word in words { if !terms.contains(word) { break false } } else { true }
+        if ok { q.order.push(i) }
+    }
+}
+
+fn Chrome.choose_video(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
+    if s.palette.count() == 0 || s.palette.search.scope != 73 { return }
+    let id = s.palette.row(s.palette.cursor()).id
+    palette_dismiss(mut s,mut cmds)
+    if s.can_video() && id != 0 { s.outbox.push(Request { name:"pictureAction",id }) }
+}
+
+fn Window.video_destination(w:Window,id:u64) -> u64 {
+    if w.session.index(id).is_some() { return w.space_id }
+    for sp in w.parked_spaces { if sp.session.index(id).is_some() { return sp.id } }
+    0
+}

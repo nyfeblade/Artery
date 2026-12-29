@@ -36,6 +36,7 @@ pub fn scope_name(scope: u64) -> str {
         53 => "Workspaces", 54 => "Move Tab", 55 => "New Workspace",
         56 => "Edit Workspace", 57 => "New Workspace", 58 => "Library",
         72 => "Pinned Windows",
+        73 => "Picture in Picture",
         67 => "Idle Tabs", 68 => "Review", 69 => "Archive", 70 => "Restore", 71 => "Remove",
         64 => "Snooze", 65 => "Snoozed Tabs", 66 => "Snoozed Tab",
         59 => "Quick Links", 60 => "Quick Link", 61 => "Rename", 62 => "New Tab",
@@ -85,6 +86,7 @@ pub struct Search {
     spaces:SpacePicker = SpacePicker {}
     can_send:bool = false
     pins:PinList = PinList {}
+    video_click:u64 = 0
     archive:ArchivePicker = ArchivePicker {}
     snooze:Option<SnoozePicker> = .None
     snooze_slot:u64 = 0
@@ -255,6 +257,7 @@ pub fn Search.filter(mut search: Search, value: str) {
     let input = value.trim()
     search.order.clear()
     search.cursor = 0
+    if search.scope == 73 { search.filter_video(input);return }
     if search.scope == 72 { search.pin_rows(input);return }
     if search.is_archive() { search.archive_rows(input);return }
     if search.is_snooze() { search.snooze_rows(input);return }
@@ -1064,6 +1067,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if s.tab_folders {
             search.command(Choice { title:"Tab Overview",command:"tabOverview",symbol:"square.grid.2x2",
                 hint:"⇧⌘\\",detail:"See tabs across this window’s workspaces" },"grid organize open tabs overview sleeping pinned")
+        }
+        if s.can_video() {
+            search.command(Choice { title:"Picture in Picture",command:"picture",symbol:"pip",
+                detail:"Float a video or manage automatic playback" },"pip video float pop out player return automatic switching tabs")
         }
         search.command(Choice { title:"Media Center",command:"mediaCenter",symbol:"waveform",
             detail:"Find playing tabs and control playback" },"now playing audio sound video playing tabs music solo")

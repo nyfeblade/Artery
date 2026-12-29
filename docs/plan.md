@@ -306,3 +306,5 @@ Version 0.153.0 adds [Download Folders](blood-host.md#download-folders). Each pr
 Version 0.154.0 adds [Tab Archive](blood-host.md#tab-archive). Review idle tabs in one workspace and restore a group from any workspace in the same regular profile. [Windowless checks](blood-host.md#0154-verification) cover 100 links across restart, private isolation and live editing and media protection.
 
 Version 0.155.0 adds [Pinned Windows](blood-host.md#pinned-windows). Move a live pin into a compact window, search across workspaces in the current profile and return the same document. Check multi-window focus, closing, shortcuts and resizing on an approved desktop run.
+
+Version 0.156.0 adds [Picture in Picture](blood-host.md#picture-in-picture) with manual use, per-site automatic requests and a way back to the original tab. [Windowless checks](blood-host.md#0156-verification) cover cancellation, site rules and simulated player behavior. Verify the real system player separately.

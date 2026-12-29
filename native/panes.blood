@@ -45,6 +45,7 @@ priv fn NativeWindow.leave_view(mut b:NativeWindow,id:u64,now:u64,keep:bool) nee
     let .Some(i) = b.index(id) else { return }
     let page = b.pages[i]
     let view = page.view
+    if b.picture.source.id == id { Apple.hide(view,true);return }
     if keep && page.committed && !page.failed && !page.provisional && page.opener == 0 &&
             page.addon.is_none() && page.capture.devices == 0 && page.capture.granted == 0 &&
             !page.capture.stopping && !Apple.loading(view) {
@@ -76,6 +77,7 @@ pub fn NativeWindow.arrange(mut b:NativeWindow) needs { Apple } {
     let left = if other == 0 { b.active } else { pair.left }
     let right = if other == 0 { 0u64 } else { pair.right }
     let now = Apple.clock(8)
+    b.video_transition(left,right,now)
     b.warm.forget(left)
     b.warm.forget(right)
     let destination = b.index(left)

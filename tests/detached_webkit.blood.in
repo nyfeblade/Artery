@@ -2029,10 +2029,15 @@ priv fn eval_reader_step(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,mode:Reader
 
 priv fn probe_reader_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str) -> u64
     needs { Apple,LoadCheck,objc.BlockRuntime } {
+    probe_isolated_dom(app,loop_ref,view,observer,script,"dev.artery.reader")
+}
+
+priv fn probe_isolated_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str,world:str) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
     let key = Apple.selector(c"arteryTestReaderProbe")
     Apple.associate(observer,key,.None,1)
     let body = apple_string(script)
-    let name = apple_string("dev.artery.reader")
+    let name = apple_string(world)
     let arg_k = apple_string("unused")
     let arg_v = apple_string("1")
     defer Apple.release(arg_v)
@@ -2897,6 +2902,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_pin_previews(app,loop_ref,target)
             check_site_zoom(app,loop_ref,local,target,profiles)
             check_site_controls(app,loop_ref,local,profiles)
+            check_picture(app,loop_ref,profiles)
             check_tab_overview(app,loop_ref,local)
             check_workspace_picker(app,loop_ref,local)
             check_library_search(app,loop_ref,local)
@@ -5001,4 +5007,189 @@ priv fn check_tab_archive(root:str) needs { Apple,Archive,objc.BlockRuntime,ui.W
     finish_sessions(mut saved,mut host)
     close_model(move host)
     std.sys.Stdio.eprintln("PASS Tab Archive searched a reopened profile by title and workspace and returned 100 tabs in order without loading any or moving focus")
+}
+
+// Run the test in the browser's isolated media world, with no system windows.
+priv fn inspect_video(app:Cocoa,loop_ref:Cocoa,page:Surface,script:str) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let _ = page.video_world()
+    probe_isolated_dom(app,loop_ref,page.view,page.observer,script,"dev.artery.picture")
+}
+
+priv fn await_picture(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,open:bool)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let deadline = Apple.clock(8)+6000000000
+    while b.picture.ticket != 0 && !(open && b.picture.opened) && Apple.clock(8) < deadline {
+        tick(loop_ref,app)
+        b.poll_picture(Apple.clock(8))
+    }
+    assert b.picture.opened == open && (b.picture.ticket != 0) == open
+}
+
+priv fn picture_choice(mut b:NativeWindow,n:u64) -> u64 needs { Apple } {
+    assert b.prepare_picture()
+    std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        assert d.state.palette.search.scope == 73 && n < d.state.palette.count()
+        d.state.palette.select(n)
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+        assert d.state.outbox.len() == 2 && d.state.outbox[1].name == "pictureAction"
+        let id = d.state.outbox[1].id
+        d.state.outbox.clear()
+        id
+    }
+}
+
+priv fn check_picture(app:Cocoa,loop_ref:Cocoa,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let dir = "$root/picture"
+    let w = restore([])
+    let p = open_profile(dir,mut w)
+    assert p.fd >= 0
+    let url = "https://video.example.test/episode?season=2"
+    let site = "https://video.example.test"
+    assert w.session.update(1,url,"Episode")
+    let other = w.session.open(true)
+    let b = detached_model(std.hot.box_new(move w),false)
+    let _ = b.make_view(1,Rect { x:0.0,y:0.0,w:640.0,h:480.0 })
+    let view = b.pages[0].view
+    let raw = apple_string(url)
+    defer Apple.release(raw)
+    let .Some(base) = Apple.parse(Apple.url_class(),raw) else { assert false;return }
+    let html = apple_string(r#"<!doctype html><title>ready-picture</title><video playsinline width="400" height="225"></video>"#)
+    defer Apple.release(html)
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"picture")
+    b.pages[0].read_events()
+    let _ = b.pages[0].refresh(b.handle)
+    b.record_selection()
+    b.project_address()
+    project_session_test(b)
+    // Detached WebKit can defer loading media. Model playback state and the
+    // system player in the isolated world. Keep the real DOM, geometry,
+    // document identity and asynchronous WebKit bridge.
+    assert inspect_video(app,loop_ref,b.pages[0],r#"
+        const v = document.querySelector('video');
+        const probe = {player:null, opens:0, closes:0, reject:false};
+        globalThis.probe = probe;
+        Object.defineProperties(document,{
+            pictureInPictureEnabled:{value:true},
+            pictureInPictureElement:{get:()=>probe.player},
+            exitPictureInPicture:{value:async () => {
+                const old = probe.player;
+                probe.player = null;
+                ++probe.closes;
+                old.dispatchEvent(new Event('leavepictureinpicture'));
+            }}
+        });
+        const enter = async function() {
+            if (probe.reject) throw new Error('Test denial');
+            if (probe.wait) await new Promise(r => { probe.resume = r });
+            probe.player = this;
+            ++probe.opens;
+            return {};
+        };
+        Object.defineProperty(HTMLVideoElement.prototype,'requestPictureInPicture',{value:enter});
+        probe.playing = v => Object.defineProperties(v,{
+            paused:{value:false},readyState:{value:4},videoWidth:{value:160},videoHeight:{value:90},webkitAudioDecodedByteCount:{value:1}
+        });
+        probe.playing(v);
+        return v.requestPictureInPicture === enter && document.pictureInPictureEnabled ? 1 : 0
+    "#) == 1
+    assert probe_reader_dom(app,loop_ref,view,b.pages[0].observer,"return typeof globalThis.probe === 'undefined' ? 1 : 0") == 1
+    let permit = picture_choice(mut b,1)
+    b.picture_action(permit+1)
+    assert b.picture_review.menu.origin == 1
+    b.picture_action(permit)
+    b.picture_action(permit)
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.float_enabled(site) && model.video_revision == 2 }
+    let manual = picture_choice(mut b,0)
+    b.picture_action(manual)
+    await_picture(app,loop_ref,mut b,true)
+    assert b.guarded_tabs().contains(1) && b.workspace_kept() && !b.start_picture(1,false,Apple.clock(8))
+    assert inspect_video(app,loop_ref,b.pages[0],"return probe.opens") == 1
+    let stop = picture_choice(mut b,1)
+    b.picture_action(stop)
+    assert b.picture.ticket == 0 && !b.guarded_tabs().contains(1)
+    assert inspect_video(app,loop_ref,b.pages[0],"return probe.closes") == 1
+    std.sys.Stdio.eprintln("PASS Picture in Picture used simulated playback and system player in WebKit, consumed one-shot actions and protected the source from sleep")
+    assert inspect_video(app,loop_ref,b.pages[0],"document.querySelector('video').muted=true;return 1") == 1
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(other) }
+    assert b.start_picture(1,true,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,false)
+    assert inspect_video(app,loop_ref,b.pages[0],"return probe.opens") == 1
+    // Model an audible player without producing any system audio.
+    assert inspect_video(app,loop_ref,b.pages[0],r#"
+        const v = document.querySelector('video');
+        v.muted=false;
+        return 1
+    "#) == 1
+    assert b.start_picture(1,true,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,true)
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(1) }
+    b.video_transition(1,0,Apple.clock(8))
+    assert b.picture.ticket == 0 && inspect_video(app,loop_ref,b.pages[0],"return probe.closes") == 2
+    assert inspect_video(app,loop_ref,b.pages[0],"probe.wait=true; return 1") == 1
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(other) }
+    assert b.start_picture(1,true,Apple.clock(8))
+    b.poll_picture(Apple.clock(8))
+    b.active = std.hot.with_box_mut<Window,u64>(b.handle) { mut model => model.session.select(1) }
+    b.video_transition(1,0,Apple.clock(8))
+    assert inspect_video(app,loop_ref,b.pages[0],"probe.wait=false;probe.resume();return 1") == 1
+    assert inspect_video(app,loop_ref,b.pages[0],"return probe.closes") == 3
+    assert b.picture.ticket == 0
+    std.sys.Stdio.eprintln("PASS Automatic video skipped muted playback and returned on reselection, including a delayed simulated opening after cancellation")
+    assert !b.start_picture(1,true,Apple.clock(8))
+    assert inspect_video(app,loop_ref,b.pages[0],r#"
+        const second = document.querySelector('video').cloneNode();
+        probe.playing(second);
+        document.body.appendChild(second);
+        return 1
+    "#) == 1
+    assert b.start_picture(1,false,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,false)
+    assert b.notice.contains("other videos")
+    assert inspect_video(app,loop_ref,b.pages[0],"document.querySelectorAll('video')[1].remove();probe.player=document.querySelector('video');return 1") == 1
+    assert b.start_picture(1,false,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,false)
+    assert b.notice.contains("existing") && inspect_video(app,loop_ref,b.pages[0],"probe.player=null;return probe.closes") == 3
+    assert inspect_video(app,loop_ref,b.pages[0],"probe.reject=true;return 1") == 1
+    assert b.start_picture(1,false,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,false)
+    assert b.notice.contains("unavailable")
+    assert inspect_video(app,loop_ref,b.pages[0],"probe.reject=false;document.querySelector('video').setAttribute('disablepictureinpicture','');return 1") == 1
+    assert b.start_picture(1,false,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,false)
+    assert inspect_video(app,loop_ref,b.pages[0],"document.querySelector('video').removeAttribute('disablepictureinpicture');return probe.opens") == 3
+    assert b.start_picture(1,false,Apple.clock(8))
+    await_picture(app,loop_ref,mut b,true)
+    assert inspect_video(app,loop_ref,b.pages[0],"await document.exitPictureInPicture();return 1") == 1
+    await_picture(app,loop_ref,mut b,false)
+    b.temporary = true
+    assert !b.start_picture(1,true,Apple.clock(8))
+    b.temporary = false
+    b.pages[0].capture.devices = 1
+    assert !b.start_picture(1,false,Apple.clock(8))
+    b.pages[0].capture.devices = 0
+    let stale = picture_choice(mut b,0)
+    assert inspect_video(app,loop_ref,b.pages[0],"history.pushState({},'', '/next');return 1") == 1
+    b.picture_action(stale)
+    assert b.picture.ticket == 0 && b.pages[0].commits == 1 && Apple.event_window(view).is_none()
+    std.sys.Stdio.eprintln("PASS Video handled denied and disabled requests, simulated player dismissal, private restrictions, capture and a stale route")
+    finish_sessions(mut p,mut b)
+    close_model(move b)
+    let restored = restore([])
+    let saved = open_profile(dir,mut restored)
+    assert saved.fd >= 0 && restored.video_sites.len() == 1 && restored.float_enabled(site)
+    assert !restored.float_enabled("https://example.test") && restored.forget_video_sites(["example.test"])
+    restored.tabs_revision += 1
+    let after = detached_model(std.hot.box_new(move restored),false)
+    finish_sessions(mut saved,mut after)
+    close_model(move after)
+    let clean = restore([])
+    let checked = open_profile(dir,mut clean)
+    assert clean.video_sites.is_empty()
+    let last = detached_model(std.hot.box_new(move clean),false)
+    finish_sessions(mut checked,mut last)
+    close_model(move last)
+    std.sys.Stdio.eprintln("PASS The exact HTTPS video preference survived a profile restart and forgetting the parent domain removed it on disk")
 }

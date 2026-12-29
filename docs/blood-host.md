@@ -1,4 +1,4 @@
-# Artery Blood 0.155.0 for macOS
+# Artery Blood 0.156.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -93,6 +93,16 @@ Select a short price or label on a loaded page. Open **⌘K → Watch Selection*
 - Choose **Start watch**. An in-app notice points to **⌘K → Page Watches** without showing the watched text. [Review changes](results/blood-host/0.149/alerts.png), check now, clear an alert or stop a watch. Use ↑ and ↓ to choose a row, Space to pause or resume and Return to visit its tab.
 
 Each window can hold eight watches in memory. Running watches keep their tabs awake. Three missed checks pause a watch. Reloading, leaving or closing the page ends it. A watch cannot follow a tab into a new document, even at the same address.
+
+## Picture in Picture
+
+Play a video, then open **⌘K → [Picture in Picture](results/blood-host/0.156/manual.png)** or use the Browse menu. Choose **Float Playing Video** to request the system player. The page keeps control of playback. Artery never starts a video or changes its volume for you.
+
+- **Float When Switching Tabs** enables automatic requests for the current HTTPS site in this profile. Switch away from the playing tab to float the video. Reselect that tab to put it back. Split pane changes and background windows skip automatic requests.
+- **[Return to Video](results/blood-host/0.156/return.png)** takes you back to the source tab, even in another workspace. **Close Picture in Picture** leaves you where you are. A manually opened player stays up when switching tabs.
+- **[Turn Off Automatic Video](results/blood-host/0.156/automatic.png)** disables it for the current site. You can also select any saved site in the panel to turn it off. There are up to 64 entries per profile. Each applies only to the saved HTTPS origin. Forgetting the site clears its entry. Private windows offer manual controls only.
+
+Use one visible video in the main page. Artery skips media streams, protected video and players that disable Picture in Picture. Automatic requests also skip muted, looping and small videos. A site or WebKit may decline a request. The [offscreen checks](#0156-verification) simulate the system player.
 
 ## Volume Mixer
 
@@ -3087,3 +3097,11 @@ Artery Blood 0.155.0 (build 140) adds [Pinned Windows](#pinned-windows). The exa
 - Both [Blood runners](results/blood-host/0.155/core.log) passed 491 tests each. All 17 helper tests passed and the public C interface matched the baseline. The [pin tests](../core/pin_windows_tests.blood) cover workspace switching, selection, pin homes, stale clicks, private mode and keyboard handling.
 - The [729 offscreen checks and page loads](results/blood-host/0.155/detached.log) include a [live WebKit editor](../tests/detached_links.blood.in). The same document and observer survived the move with one navigation commit, the original draft, both selection endpoints and the scroll position intact. The test rejected stale tickets, replacement views, other profiles and active capture.
 - A cold pin loaded once in its own WebKit store after the blocking rules were ready. The original workspace stayed selected. Native window focus, shortcut delivery, resizing and VoiceOver still need a foreground check.
+
+## 0.156 verification
+
+Artery Blood 0.156.0 (build 141) adds [Picture in Picture](#picture-in-picture).
+
+- Each [Blood runner](results/blood-host/0.156/core.log) passed 496 tests. All 17 helper tests passed and the public C interface matched the baseline. The [video tests](../core/picture_tests.blood) include site limits, stale clicks, profile separation and returning across workspaces.
+- The [734 offscreen checks and page loads](results/blood-host/0.156/detached.log) include [a detached WebKit page](../tests/detached_webkit.blood.in) with simulated playback and player responses. They cover a delayed opening after cancellation, multiple videos, an existing player, site opt-out, a history change and forgetting a site across restarts.
+- A separate [hidden test](results/blood-host/0.156/hidden-video.log) decoded a local H.264 video with silent audio. WebKit reported the standard Picture in Picture API enabled. Return to Video restored the original WebKit view from another workspace with one navigation commit. The system player was simulated in both tests. Opening and closing the real system window, focus, automatic transitions on live sites and VoiceOver still need foreground testing.

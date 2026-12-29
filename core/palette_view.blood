@@ -78,6 +78,7 @@ priv fn palette_input(mut v: ui.View<Intent>, p: Palette, t: Look) {
         v.system_symbol("glass",if actions { "arrow.turn.down.right" } else if p.search.scope == 25 || p.search.scope == 29 { "pencil" } else { "magnifyingglass" },21.0,16.0,1,.Color(blood_red(1.0)))
         let spec = ui.FieldSpec { w:.Fill,h:.Fixed(32.0),style:field }
         let placeholder = if actions { "Filter actions" }
+        else if p.search.scope == 73 { "Find an action or site" }
         else if p.search.scope == 72 { "Find a pin, site or workspace" }
         else if p.search.scope == 67 { "How long have tabs been idle?" }
         else if p.search.scope == 68 { "Narrow by tab, site or folder" }
@@ -168,7 +169,15 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
     let at = if total == 0 { 0 } else { p.cursor()+1 }
     let nested = !p.actions.is_empty()
     v.row("footer",ui.Box { h:.Fixed(38.0),align:.Center,gap:14.0,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
-        if p.search.scope == 72 {
+        if p.search.scope == 73 {
+            let op = if total == 0 { "" } else { p.row(at-1).command.clone() }
+            let label = match op {
+                "enable" => "Only audible videos on this site", "disable" => "Stop floating automatically on this site",
+                "return" => "Close the player and go to its tab", "stop" => "Leave the video in its tab",
+                _ => "Play a video on the page first"
+            }
+            v.text_box("status",label,.Fill,.Fixed(17.0),muted)
+        } else if p.search.scope == 72 {
             let shown = total != 0 && p.row(at-1).command == "showPin"
             let label = if shown { "⇧⌘↵  Return to tab" } else { "Same tab and profile  ·  Separate window" }
             v.text_box("status",label,.Fill,.Fixed(17.0),muted)
@@ -312,7 +321,11 @@ priv fn palette_footer(mut v: ui.View<Intent>, p: Palette, t: Look) {
         }
         if total > 0 && p.search.scope != 23 {
             let selected = p.row(at-1)
-            let verb = if p.search.scope == 72 { if selected.command == "showPin" { "Show" } else { "Open" } }
+            let verb = if p.search.scope == 73 {
+                match selected.command {
+                    "enable" => "Turn on", "disable" => "Turn off", "return" => "Return", "stop" => "Close", _ => "Float"
+                }
+            } else if p.search.scope == 72 { if selected.command == "showPin" { "Show" } else { "Open" } }
                 else if p.search.is_archive() {
                     match selected.command {
                         "review" => "Review", "toggle" => "Toggle", "store" => "Archive", "actions" => "Manage",
@@ -455,6 +468,8 @@ pub fn draw_palette(mut v: ui.View<Intent>, p: Palette, t: Look) {
                         else if (p.search.scope == 20 || p.search.scope == 21) && p.query.value.trim().is_empty() { "Type a name for this tab folder" }
                         else if p.search.scope == 20 || p.search.scope == 21 { "Choose a unique folder name up to 48 bytes" }
                         else if p.search.scope >= 30 && p.search.scope <= 36 { p.search.session_message(p.query.value) }
+                        else if p.search.scope == 73 && p.query.value.is_empty() { "Open a video page to get started" }
+                        else if p.search.scope == 73 { "No matching actions or sites" }
                         else if p.search.scope == 72 && p.query.value.is_empty() { "Pin a site outside Split View to open it here" }
                         else if p.search.scope == 72 { "No matching pins" }
                         else if p.search.scope == 67 && p.search.archive.room == 0 { "Archive full. Restore or remove tabs in Tab Archive." }

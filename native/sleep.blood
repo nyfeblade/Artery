@@ -133,6 +133,7 @@ fn probe_checked_view(view:Cocoa,address:str,reply:objc.ObjcBlock<fn(u64,u64) ->
 // this set again when probe replies arrive in case a child opened mid-check.
 fn NativeWindow.guarded_tabs(b:NativeWindow) -> Set<u64> {
     let guarded = std.hot.with_box<Window,Set<u64>>(b.handle) { w => w.pinned_tab_ids() }
+    if b.picture.ticket != 0 { let _ = guarded.insert(b.picture.source.id) }
     for item in b.watches.items {
         if !item.row.paused { let _ = guarded.insert(item.source.live.id) }
     }
@@ -194,6 +195,7 @@ fn NativeWindow.change_keep_live(mut b:NativeWindow,r:Request) needs { Apple } {
 
 fn NativeWindow.workspace_kept(b:NativeWindow) -> bool {
     let kept = Set.new<u64>()
+    if b.picture.ticket != 0 { let _ = kept.insert(b.picture.source.id) }
     for win in b.pin_apps { if win.pin != 0 { let _ = kept.insert(win.pin) } }
     for page in b.pages {
         if page.live.kept { let _ = kept.insert(page.id) }
