@@ -29,6 +29,7 @@ pub struct TabOverview {
     field:ui.TextField = ui.TextField {}
     mode:u64 = 0
     cursor:u64 = 0
+    close_ticket:u64 = 0
     marked:u64 = 0
     eligible:u64 = 0
     visible_marks:u64 = 0
@@ -46,6 +47,9 @@ pub enum OverviewEvent {
     Mark { id:u64 = 0 }
     Matches
     Clear
+    ReviewClose
+    CancelClose
+    ConfirmClose { ticket:u64 }
     Group
     Save
     Escape
@@ -85,7 +89,15 @@ fn Chrome.begin_overview(mut s:Chrome,w:Window) -> bool {
         for parked in w.parked_spaces { o.append_space(s,parked.session,parked.id,parked.name) }
     }
     if o.cards.is_empty() { return false }
+    if s.picks_current() && w.tabs_revision == s.tab_version {
+        let ids = s.picks.members()
+        for i in 0..o.cards.len() {
+            if ids.contains(o.cards[i].id) { o.change_mark(i,true) }
+        }
+        if o.marked > 0 { o.mode = 5 }
+    }
     o.filter(o.origin)
+    s.clear_picks()
     s.close_palette()
     s.palette = Palette { panel:.Overview,overview:move o }
     true
@@ -201,6 +213,9 @@ fn Chrome.back_to_overview(mut s:Chrome,mut cmds:ui.Cmds<Intent>) {
 
 fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cmds:ui.Cmds<Intent>) {
     if !(s.palette.panel is .Overview) || ticket == 0 || ticket != s.palette.overview.ticket { return }
+    let confirmation = s.palette.overview.close_ticket
+    s.palette.overview.close_ticket = 0
+    if confirmation != 0 && event is .Escape { cmds.focus(overview_id());return }
     if !s.overview_valid() || event is .Dismiss || event is .Escape {
         palette_dismiss(mut s,mut cmds)
         return
@@ -243,10 +258,45 @@ fn Chrome.overview_event(mut s:Chrome,ticket:u64,move event:OverviewEvent,mut cm
             if s.palette.overview.mode == 5 { s.palette.overview.mode = 0 }
             s.palette.overview.filter(0)
         }
+        .ReviewClose => {
+            if s.palette.overview.close_count() > 0 { s.palette.overview.close_ticket = std.sync.next_unique_id() }
+        }
+        .CancelClose => {}
+        .ConfirmClose { ticket:confirm } => {
+            if confirm == 0 || confirm != confirmation { return }
+            let .Some(r) = s.palette.overview.close_request() else { return }
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(move r)
+            return
+        }
         .Group => { s.overview_batch(false,mut cmds);return }
         .Save => { s.overview_batch(true,mut cmds);return }
         .Escape => return
         .Dismiss => return
     }
     cmds.focus(overview_id())
+}
+
+// Only offer Close after reviewing the complete selection. A filtered
+// grid must never close pages hidden by another search or workspace.
+fn TabOverview.close_count(o:TabOverview) -> u64 {
+    if o.mode != 5 || o.marked == 0 || o.marked != o.visible_marks || o.order.len() != o.marked { return 0 }
+    for i in o.order {
+        if o.cards[i].id == o.origin { return o.marked-1 }
+    }
+    o.marked
+}
+
+priv fn TabOverview.close_request(o:TabOverview) -> Option<Request> {
+    let n = o.close_count()
+    if n == 0 || o.revision == 0 { return .None }
+    let ids:Vec<u64> = []
+    for i in o.order {
+        let card = o.cards[i]
+        if !card.marked || !card.selectable(o.space) { return .None }
+        if card.id != o.origin { ids.push(card.id) }
+    }
+    if ids.len() != n { return .None }
+    let choice = SelectedClose { origin:o.origin,space:o.space,person:o.person,temporary:o.temporary,ids:move ids }
+    .Some(Request { name:"closeSelectedTabs",id:o.revision,value:std.json.encode(choice) })
 }

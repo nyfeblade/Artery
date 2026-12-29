@@ -73,8 +73,8 @@ priv fn overview_card(mut v:ui.View<Intent>,s:Chrome,pos:u64) {
     let id = c.id
     let current = id == o.origin
     let image = s.tab_image(id)
-    let stroke = if focused || c.marked { blood_red(1.0) } else { t.tone(if t.contrast { 0.6 } else { 0.09 }) }
-    let fill = if c.marked { blood_red(0.075) } else if focused { t.tone(0.085) } else { t.tone(0.035) }
+    let stroke = if focused || (c.marked && t.contrast) { blood_red(1.0) } else { t.tone(if t.contrast { 0.6 } else { 0.09 }) }
+    let fill = if c.marked { t.tone(0.055) } else if focused { t.tone(0.085) } else { t.tone(0.035) }
     let card = v.style(ui.Style { radius:13.0,bg:.Some(fill),border:.Some(stroke),border_w:if focused { 2.0 } else { 1.0 },
         hover_bg:.Some(t.tone(0.095)),clip_children:true })
     let title = v.style(ui.Style { font:ui.Font.sized(14.0,2),color:.Some(t.ink()) })
@@ -198,7 +198,7 @@ priv fn overview_head(mut v:ui.View<Intent>,s:Chrome,layout:OverviewLayout) {
                 i == o.mode,overview_action(o,.Filter { mode:i }))
         }
         v.spacer("gap",.Fill,.Fixed(1.0))
-        if o.eligible != 0 {
+        if o.eligible != 0 && (o.mode != 5 || o.visible_marks != o.marked) {
             let all = o.eligible == o.visible_marks
             let action = if all { "Deselect" } else { "Select" }
             let count = o.eligible
@@ -214,12 +214,22 @@ priv fn overview_footer(mut v:ui.View<Intent>,s:Chrome) {
     let hint = v.style(ui.Style { color:.Some(t.tone(0.76)),font:ui.Font.sized(12.0,1) })
     v.row("foot",ui.Box { h:.Fixed(32.0),align:.Center,gap:8.0,pad:ui.Insets { left:5.0 } }) { mut v =>
         let n = o.marked
-        if n > 0 {
+        let closable = o.close_count()
+        if o.close_ticket != 0 && closable > 0 {
+            let label = if closable == 1 { "Close 1 background tab?" } else { "Close $closable background tabs?" }
+            v.text_box("confirm",if v.width() >= 710.0 { "$label Protected tabs stay open." } else { label.clone() },.Fill,.Fixed(18.0),hint)
+            v.describe_live_polite()
+            overview_button(mut v,t,"cancel","Cancel","Cancel closing tabs",false,overview_action(o,.CancelClose))
+            overview_button(mut v,t,"confirmClose","Close tabs",label,true,overview_action(o,.ConfirmClose { ticket:o.close_ticket }))
+        } else if n > 0 {
             let hidden = n-o.visible_marks
             let label = if hidden > 0 { "$n selected · $hidden hidden" } else { "$n selected" }
             v.text_box("selected",label,.Fill,.Fixed(18.0),hint)
             v.describe_live_polite()
             overview_button(mut v,t,"clear","Clear","Clear all selections",false,overview_action(o,.Clear))
+            if closable > 0 {
+                overview_button(mut v,t,"reviewClose","Close…","Review closing selected background tabs",false,overview_action(o,.ReviewClose))
+            }
             if s.can_use_sessions() {
                 overview_button(mut v,t,"save","Save session…","Review selected tabs as a session, Shift Command Return",false,overview_action(o,.Save))
             }

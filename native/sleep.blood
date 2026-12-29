@@ -259,7 +259,7 @@ priv fn NativeWindow.finish_tab_close(mut b:NativeWindow,plan:TabClosePlan,clean
     let message = if duplicate {
         if count == 1 { "Closed 1 duplicate tab" } else { "Closed $count duplicate tabs" }
     } else if count == 1 { "Closed 1 tab" } else { "Closed $count tabs" }
-    let kept = plan.targets.len()-count
+    let kept = (if plan.selection != 0 { plan.selection } else { plan.targets.len() })-count
     b.notify(if kept == 0 { message } else { "$message · Kept $kept" })
 }
 
@@ -389,4 +389,16 @@ pub fn NativeWindow.poll_sleep(mut b:NativeWindow,now:u64) -> Option<SleepOutcom
     b.notify(sleep_notice(out))
     b.dirty = true
     .Some(out)
+}
+
+fn NativeWindow.prepare_selected_close(mut b:NativeWindow,r:Request,now:u64) -> u64 needs { Apple } {
+    if b.sleep.ticket != 0 || b.active == 0 || !b.running || b.files.closing || b.covered || b.little_only ||
+        b.prompt.ticket != 0 || b.recovery != 0 { return 0 }
+    let live = b.live_tab_ids()
+    let w = std.hot.box_take<Window>(b.handle)
+    let pending = w.plan_selected_close(r,b.person,b.temporary,move live)
+    std.hot.box_put(b.handle,move w)
+    let .Some(plan) = pending else { b.notify("Tabs changed · Select again");return 0 }
+    if plan.active != b.active { return 0 }
+    b.prepare_tab_check(now,.Some(move plan))
 }

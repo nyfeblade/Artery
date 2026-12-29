@@ -100,9 +100,10 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
     }
     let .Some(i) = s.session.index(id) else { return }
     if !moved && ev.dx*ev.dx+ev.dy*ev.dy < 25.0 {
-        if ev.kind is .End && ev.rect.contains(ev.x,ev.y) { s.outbox.push(Request { name:"select",id }) }
+        if ev.kind is .End && ev.rect.contains(ev.x,ev.y) { s.click_tab(id) }
         return
     }
+    if s.picking() { s.drag_picks(id,ev,width,previous);return }
     let pinned = s.session.tabs[i].pinned
     let workspace = if s.rail() {
         ev.x >= 47.0 && ev.x < 79.0 && ev.y >= s.tabs_top()-45.0 && ev.y < s.tabs_top()-13.0

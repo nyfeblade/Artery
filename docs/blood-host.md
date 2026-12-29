@@ -1,4 +1,4 @@
-# Artery Blood 0.142.0 for macOS
+# Artery Blood 0.143.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -434,6 +434,20 @@ Pull left until the titles disappear or choose **Browse → Icons Only in Sideba
 Click the sidebar icon at the lower left to restore your preferred width, shortcuts, profile button and optional workspace strip. **⌘K** offers **Collapse Sidebar**, **Expand Sidebar**, **Widen Sidebar**, **Narrow Sidebar** and **Reset Sidebar Width** as applicable. Assign your own key to **Icons Only in Sidebar** in Settings → Shortcuts. Private windows retain the standard width. Top tabs and Compact Mode leave the preference intact.
 
 [Default width](results/blood-host/0.139/sidebar-start.png) · [Wider titles](results/blood-host/0.140/sidebar-start.png) · [Icons only](results/blood-host/0.140/sidebar-light.png) · [Dark compact rows](results/blood-host/0.140/sidebar-dark.png) · [Hover](results/blood-host/0.140/sidebar-hover.png) · [Settings](results/blood-host/0.140/sidebar-settings.png)
+
+## Select tabs in the sidebar
+
+**⌘-click** each tab you want. **⇧-click** selects a range from the last anchor or, if you start with Shift, from the active tab. **⇧⌘-click** adds a range to your selection. Pins and rows inside collapsed folders stay out of the range. A checkmark means selected for an action. The slim accent still marks the page you’re on.
+
+The count and actions temporarily replace **New tab**. Your tabs stay in place. Press **Escape** or click **×** to clear the selection. A plain click opens one tab as usual.
+
+- **File together.** Drag a marked row onto a folder heading. Or click the folder button to choose an existing folder or name a new one. Tabs keep their relative order.
+- **Save for later.** The tray button opens a Saved Session review. Check the pages before saving. Full URLs can contain personal information. Private windows support grouping without saving sessions.
+- **Review the selection.** Click the count or right-click a marked tab. In icons-only mode, use the count for all actions. In Tab Overview, the **Selected** filter opens with your choices. Use **⌘Return** to group or **⇧⌘Return** to review a session.
+- **Close background tabs.** With all selections visible under **Selected**, choose **Close…** and confirm the count. Escape cancels confirmation. Your current tab, pinned tabs, split pairs, reading shelves, unfinished New Tab searches and tabs kept live are protected. Artery checks live pages for edits and media, but custom editors can hide unsaved work. Save important work first.
+- **Undo.** Press **⌥⌘Z** once to reverse the entire move or close. A reopened page may need to load again. Rewind does not restore unsaved site data.
+
+[Selection](results/blood-host/0.143/sidebar-selected.png) · [Narrow window](results/blood-host/0.143/sidebar-narrow.png) · [Icons only](results/blood-host/0.143/sidebar-rail.png) · [Review](results/blood-host/0.143/sidebar-review.png) · [Confirmation](results/blood-host/0.143/sidebar-confirm.png)
 
 ## File Shelf
 
@@ -2794,3 +2808,12 @@ Both [core runners](results/blood-host/0.142/core.log) passed 425 tests each. Al
 The [678 windowless checks](results/blood-host/0.142/detached.log) include repeated page loads. The pin fixture checked actual timetable pixels in both sidebar layouts, release on pointer exit, revocation, focus loss, timeout and document replacement. A cold tab, a password form and an edited text area produced no picture. An additional isolated run mounted the background WebKit view hidden in an unattached parent view. The timetable still reached both layouts. The server saw one request for each of the three test pages.
 
 The File Shelf pasteboard checks passed with two sandbox extension warnings. The fixtures simulate focus and pointer events. Live window interaction and VoiceOver remain untested for this change.
+
+## 0.143 verification
+
+Artery Blood 0.143.0 (build 128) adds [direct sidebar selection](#select-tabs-in-the-sidebar). The five examples were rendered offscreen with Blood UI, sample sites and synthetic icons. They omit macOS window controls.
+
+- Both [Blood runners](results/blood-host/0.143/core.log) passed 431 tests each, including selection ranges, private isolation, stale requests, confirmation and Rewind. All 17 helper tests passed. The public C interface matched its fixture. The [app](results/blood-host/0.143/linkage.txt) links to system WebKit.
+- All [681 windowless checks](results/blood-host/0.143/detached.log) passed, including repeated page loads. Command and Shift clicks crossed separate input batches in both sidebar layouts. Four tabs reached the folder picker and Tab Overview while the live editor stayed in place and the other pages stayed dormant.
+- In separate regular and private fixtures, the selected close removed two dormant tabs. Both live editors, the unfinished New Tab query and unselected pages stayed open. One Rewind brought the closed tabs back without a reload. The nested editor kept its text and selection.
+- The two existing login code copy advisories and the isolated File Shelf pasteboard sandbox warnings remain. Physical pointer events, live window focus and VoiceOver still need a foreground check.

@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.142.0 · Build 127 · Apple Silicon · macOS 15+**
+**0.143.0 · Build 128 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -9,6 +9,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 ## Tabs, pins and folders
 
 - **Tab Overview** — Press ⇧⌘\ for a searchable grid across workspaces. Filter by state, then use Tab and Return to switch. ⌥Return selects unpinned tabs here. ⌘Return groups them and ⇧⌘Return reviews a session.
+- **Sidebar selection** — ⌘-click tabs or ⇧-click a range. Drag to a folder or click the count to review, save or close background tabs. Esc clears the selection. ⌥⌘Z undoes a move or close.
 - **Tab basics** — ⌘T creates a tab, ⌘W closes it and ⇧⌘T reopens the last closed tab. Duplicate tabs and move them up or down.
 - **Tab menu** — Right-click a sidebar tab, pin or top tab for actions on that tab. Copy its URL, duplicate it, pair it, file it, pin it or close it where available. Right-click a folder for its options.
 - **Custom names** — Choose Rename Tab from the tab menu, Browse or ⌘K. The label stays with the tab through page changes. Search open tabs by your name or the website title. Clear the field and press Return to follow the website title again.
@@ -160,4 +161,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.142/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.143/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

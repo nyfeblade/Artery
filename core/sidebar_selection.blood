@@ -1,0 +1,167 @@
+namespace artery
+
+// A sidebar gesture owns only tab IDs. A title refresh may change a
+// document's label, but must never turn an index into a different tab.
+pub struct SidebarSelection {
+    ticket:u64 = 0
+    origin:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    temporary:bool = false
+    anchor:u64 = 0
+    ids:Vec<u64> = []
+}
+
+fn SidebarSelection.has(p:SidebarSelection,id:u64) -> bool {
+    for item in p.ids { if item == id { return true } }
+    false
+}
+
+fn SidebarSelection.members(p:SidebarSelection) -> Set<u64> {
+    let ids = Set.new<u64>()
+    for id in p.ids { let _ = ids.insert(id) }
+    move ids
+}
+
+fn Chrome.picking(s:Chrome) -> bool { s.picks.ticket != 0 }
+
+fn Chrome.can_pick_rows(s:Chrome) -> bool {
+    s.look.layout == 0 && s.tab_folders && !s.sign_in && !s.little && s.recovery == 0 &&
+        !s.palette.visible() && s.session.active != 0 && s.tab_version != 0
+}
+
+fn Chrome.picks_current(s:Chrome) -> bool {
+    s.picking() && s.can_pick_rows() && s.picks.origin == s.session.active &&
+        s.picks.space == s.location_space && s.picks.person == s.person && s.picks.temporary == s.private_mode
+}
+
+fn Chrome.clear_picks(mut s:Chrome) {
+    if !s.picking() { return }
+    s.picks = SidebarSelection {}
+    s.clear_tab_drag()
+    s.revision += 1
+}
+
+// Called on model changes, never on pointer motion. If the marked set
+// would silently shrink, cancel the gesture before showing an action.
+fn Chrome.sync_picks(mut s:Chrome,version:u64) {
+    let changed = version != s.tab_version
+    s.tab_version = version
+    if !s.picking() { return }
+    if !s.picks_current() { s.clear_picks();return }
+    if !changed { return }
+    let marked = s.picks.members()
+    let n = 0u64
+    for tab in s.session.tabs {
+        if !tab.pinned && !tab.folded && marked.contains(tab.id) { n += 1 }
+    }
+    if n != s.picks.ids.len() { s.clear_picks() }
+}
+
+// Use the modifiers at primary button down even if a key comes up first.
+// Blood UI emits the click either as an action or as the end of a short drag.
+fn Chrome.click_tab(mut s:Chrome,id:u64) {
+    let flags = s.row_mods
+    if flags == 0 || !s.can_pick_rows() {
+        s.clear_picks()
+        s.outbox.push(Request { name:"select",id })
+        return
+    }
+    let .Some(i) = s.session.index(id) else { return }
+    if s.session.tabs[i].pinned || s.session.tabs[i].folded { return }
+    if !s.picks_current() { s.clear_picks() }
+    let range = (flags & 2) != 0
+    let extend = (flags & 1) != 0
+    let start = if s.picking() { s.picks.anchor } else { s.session.active }
+    let from = s.session.index(start) ?? i
+    if s.session.tabs[from].pinned || s.session.tabs[from].folded { from = i }
+    let anchor = if range { s.session.tabs[from].id } else { id }
+    let previous = s.picks.members()
+    let ids:Vec<u64> = []
+    let lo = std.num.min(i,from)
+    let hi = std.num.max(i,from)
+    for j in 0..s.session.tabs.len() {
+        let tab = s.session.tabs[j]
+        if tab.pinned || tab.folded { continue }
+        let marked = previous.contains(tab.id)
+        let choose = if range { (j >= lo && j <= hi) || (extend && marked) }
+            else if j == i { !marked } else { marked }
+        if choose { ids.push(tab.id) }
+    }
+    if ids.is_empty() { s.clear_picks();return }
+    if !range && previous.contains(id) { anchor = ids[ids.len()-1] }
+    s.picks = SidebarSelection { ticket:std.sync.next_unique_id(),origin:s.session.active,person:s.person,
+        temporary:s.private_mode,space:s.location_space,anchor,ids:move ids }
+    s.revision += 1
+}
+
+fn Chrome.pick_action(mut s:Chrome,name:str,ticket:u64) {
+    if ticket == 0 || ticket != s.picks.ticket || !s.picks_current() { return }
+    if name == "clearPicks" { s.clear_picks();return }
+    if name == "savePicks" {
+        if !s.can_use_sessions() { return }
+        let selected = SessionSelection { space:s.location_space,origin:s.session.active,ids:s.picks.ids.clone() }
+        s.outbox.push(Request { name:"saveSelectedSession",id:s.tab_version,value:std.json.encode(selected) })
+        s.clear_picks()
+    } else if name == "reviewPicks" || name == "groupPicks" {
+        s.outbox.push(Request { name:name.clone(),id:ticket })
+    }
+}
+
+// A batch drag can only file into an existing heading. Never fall
+// through to pinning, reordering or moving just the grabbed tab.
+fn Chrome.drag_picks(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32,previous:u64) {
+    if !s.picks_current() || !s.picks.has(id) { return }
+    let target = s.folder_drop(id,ev,width)
+    if ev.kind is .Move {
+        s.drag_tab = id
+        if target is .Some(i) { s.over_folder = s.session.tabs[i].id }
+        if s.over_folder != previous { s.revision += 1 }
+    } else if ev.kind is .End {
+        s.revision += 1
+        let .Some(i) = target else { return }
+        let dest = s.session.tabs[i]
+        if previous != dest.id { return }
+        let batch = TabGroupMove { space:s.location_space,ids:s.picks.ids.clone(),folder:dest.tab_folder.clone(),anchor:dest.id }
+        s.outbox.push(Request { name:"groupTabs",id:s.tab_version,value:std.json.encode(batch) })
+        s.clear_picks()
+    }
+}
+
+// A transient action row occupies exactly the New Tab row's height.
+// The narrow rail opens the same keyboard-accessible overview by count.
+fn selection_actions(mut v:ui.View<Intent>,s:Chrome) {
+    let n = s.picks.ids.len()
+    let t = s.look
+    let rail = s.rail()
+    let ink = t.tone(0.85)
+    let title = if rail { "$n" } else { "$n selected" }
+    let style = v.style(ui.Style { radius:8.0,hover_bg:.Some(t.tone(0.075)),pressed_bg:.Some(t.tone(0.11)) })
+    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.5,2) })
+    v.row("actions",ui.Box { h:.Fixed(40.0),gap:2.0,align:.Center }) { mut v =>
+        v.row("reviewPicks",ui.Box { w:.Fill,h:.Fixed(32.0),pad:ui.Insets.xy(if rail { 0.0 } else { 9.0 },0.0),
+            align:.Center,justify:if rail { .Center } else { .Start },style }) { mut v =>
+            v.text("n",title,label)
+        }
+        v.on_click(.SidebarBatch { name:"reviewPicks",ticket:s.picks.ticket })
+        v.describe_click_label("Review $n selected tabs")
+        for name in ["groupPicks","savePicks","clearPicks"] {
+            if (rail && name != "clearPicks") || (name == "savePicks" && !s.can_use_sessions()) { continue }
+            let symbol = if name == "groupPicks" { "folder" } else if name == "savePicks" { "tray.and.arrow.down" } else { "xmark" }
+            v.row(name,ui.Box { w:.Fixed(30.0),h:.Fixed(32.0),align:.Center,justify:.Center,style }) { mut v =>
+                v.system_symbol("icon",symbol,18.0,14.5,1,.Color(ink))
+            }
+            v.on_click(.SidebarBatch { name:name.clone(),ticket:s.picks.ticket })
+            v.describe_click_label(pick_label(name))
+        }
+    }
+}
+
+fn pick_label(name:str) -> str {
+    match name {
+        "reviewPicks" => "Review selected tabs"
+        "groupPicks" => "Move selected tabs to a folder"
+        "savePicks" => "Save selected tabs as a session"
+        _ => "Clear selection"
+    }
+}

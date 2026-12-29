@@ -38,6 +38,11 @@ priv fn sidebar_page(tab:Tab) -> (str,str) {
 fn Chrome.sidebar_label(s:Chrome,key:ui.Id,height:f32) -> (str,str) {
     let side = ui.key("window").child("root").child("sidebar")
     let actions = side.child("actions")
+    if s.picking() {
+        for name in ["reviewPicks","groupPicks","savePicks","clearPicks"] {
+            if key == actions.child(name) { return (pick_label(name),if name == "clearPicks" { "Esc" } else { "" }) }
+        }
+    }
     if key == actions.child("add") { return ("New tab",binding_hint(s.bindings,"new","⌘T")) }
     if s.rail() {
         if key == actions.child("workspaces") { return (s.space_name.clone(),"Workspaces") }
@@ -85,7 +90,7 @@ fn Chrome.sidebar_label(s:Chrome,key:ui.Id,height:f32) -> (str,str) {
 // Only an opted-in, inactive pin can start a request. Resolve the
 // real hit target, including pins beyond the six tiles.
 fn Chrome.hover_pin(s:Chrome,key:ui.Id) -> u64 {
-    if s.preview_pins.is_empty() || s.private_mode || s.sign_in || s.little ||
+    if s.picking() || s.preview_pins.is_empty() || s.private_mode || s.sign_in || s.little ||
         s.look.layout != 0 || s.drag_tab != 0 || s.palette.visible() || s.suggesting() { return 0 }
     let count = s.session.tile_count()
     for p in s.preview_pins {

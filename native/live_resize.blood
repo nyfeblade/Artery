@@ -114,6 +114,13 @@ fn Desktop.route_location_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool
         if event.kind != ui.engine.EV_TEXT { d.complete_location(handle) }
         d.dismiss_location_outside(event)
         if d.route_location_key(event) { continue }
+        if d.route_selection_key(event) { continue }
+        if event.kind == ui.engine.EV_DOWN {
+            // Blood UI host ABI uses bits 0 and 1 for Command and Shift.
+            d.state.row_mods = if event.mods <= 3 { event.mods } else { 0 }
+        } else if event.kind == ui.engine.EV_BLUR || event.kind == ui.engine.EV_A11Y_ACTION {
+            d.state.row_mods = 0
+        }
         // Holding Return to choose Resume must not submit the restored URL.
         if event.kind == ui.engine.EV_KEY && event.a == 13 && (event.mods & ui.engine.MOD_REPEAT) != 0 &&
             (d.state.editing || d.state.draft_ticket != 0) { continue }
@@ -121,6 +128,7 @@ fn Desktop.route_location_batch(mut d:Desktop,start:u64,count:u64,interrupt:bool
         if !ui.engine.route_event_step_with(mut d.shell,event,mut d.scene,mut d.state,draw_chrome,on_intent) {
             return .None
         }
+        if event.kind == ui.engine.EV_UP { d.state.row_mods = 0 }
         if interrupt && i+1 < count && before == 0 && d.state.draft_ticket != 0 &&
             d.state.resume_request() != 0 { return .Some(i+1) }
     }

@@ -537,8 +537,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if b.look.layout != 0 { b.notify("Workspace · $label") }
         return
     }
-    if cmd == "tabOverview" {
-        if Apple.sheet(b.window).is_none() && b.prepare_overview() {
+    if cmd == "tabOverview" || cmd == "reviewPicks" || cmd == "groupPicks" {
+        if Apple.sheet(b.window).is_none() && (if cmd == "tabOverview" { b.prepare_overview() } else { b.prepare_picks(r) }) {
             b.end_find(false)
             b.files.visible = false
             b.overlay(true)
@@ -1017,6 +1017,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         b.set_pin_home(id)
     } else if cmd == "rewind" {
         b.apply_rewind()
+    } else if cmd == "closeSelectedTabs" {
+        let check = b.prepare_selected_close(r,Apple.clock(8))
+        if check != 0 { b.send_tab_checks(check) }
     } else if cmd == "closeOthers" || cmd == "closeBelow" {
         b.close_group(if cmd == "closeBelow" { .Below } else { .Others },id)
     } else if cmd == "closeDuplicates" {

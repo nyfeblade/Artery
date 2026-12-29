@@ -11,6 +11,7 @@ pub struct TabClosePlan {
     space: u64
     active: u64
     revision: u64
+    selection:u64 = 0
     targets: Map<u64,str>
     live: Set<u64>
 }
@@ -76,7 +77,7 @@ pub fn Window.apply_tab_close(mut w: Window, plan: TabClosePlan, live: Set<u64>,
     }
     if approved.len() == 0 { return [] }
     w.record_rewind(match plan.kind {
-        .Others => "close other tabs",
+        .Others => if plan.selection != 0 { "close selected tabs" } else { "close other tabs" },
         .Below => "close tabs below",
         .Duplicates => "close duplicate tabs"
     })
@@ -97,4 +98,37 @@ pub fn Window.apply_tab_close(mut w: Window, plan: TabClosePlan, live: Set<u64>,
     }
     w.tabs_revision += 1
     move removed
+}
+
+// Restrict the existing background cleanup plan before starting probes.
+// Never infer a target from a row number or from the current search filter.
+@derive(std.Json)
+pub struct SelectedClose {
+    origin:u64
+    space:u64
+    person:u64
+    temporary:bool
+    ids:Vec<u64>
+}
+
+fn Window.plan_selected_close(w:Window,r:Request,person:u64,temporary:bool,move live:Set<u64>) -> Option<TabClosePlan> {
+    if r.name != "closeSelectedTabs" || r.id == 0 || r.id != w.tabs_revision || r.value.len() > 524288 { return .None }
+    let selected = std.json.decode_bytes<SelectedClose>(std.bytes.of_str(r.value)) catch { std.json.Bad { .. } => { return .None } }
+    if selected.temporary != temporary || selected.person != person || selected.space != w.space_id ||
+        selected.origin != w.session.active || selected.ids.is_empty() || selected.ids.len() >= w.session.tabs.len() { return .None }
+    let wanted = Set.new<u64>()
+    for id in selected.ids {
+        if id == selected.origin || !wanted.insert(id) { return .None }
+    }
+    let plan = w.plan_tab_close(.Others,move live)
+    let targets = Map.new<u64,str>()
+    for tab in w.session.tabs {
+        if !wanted.contains(tab.id) { continue }
+        if tab.pinned { return .None }
+        plan.selection += 1
+        if plan.targets.contains(tab.id) { targets.insert(tab.id,tab.url.clone()) }
+    }
+    if plan.selection != wanted.len() { return .None }
+    plan.targets = move targets
+    .Some(move plan)
 }

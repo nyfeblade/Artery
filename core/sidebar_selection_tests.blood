@@ -1,0 +1,209 @@
+namespace artery
+
+priv fn sidebar_sample(n:u64) -> Window {
+    let w = Window {}
+    for i in 1..n+1 {
+        let id = w.session.open(true)
+        assert w.session.update(id,"https://page.test/$i","Page $i")
+    }
+    w
+}
+
+priv fn pick_row(mut s:Chrome,id:u64,flags:u32) {
+    s.row_mods = flags
+    s.click_tab(id)
+    s.row_mods = 0
+}
+
+test "sidebar selection ranges skip folded groups, preserve the anchor, extend and toggle by identity" {
+    let w = sidebar_sample(100)
+    w.session.pin(1)
+    w.session.active = 2
+    for i in 4..9 { w.session.tabs[i].tab_folder = "Closed";w.session.tabs[i].folded = true }
+    let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:w.tabs_revision }
+    s.rebuild_tab_rows()
+    pick_row(mut s,1,1)
+    assert !s.picking()
+    pick_row(mut s,100,2)
+    assert s.picks.ids.len() == 94 && !s.picks.has(1) && !s.picks.has(7) && s.picks.has(2)
+    pick_row(mut s,10,2)
+    assert s.picks.ids.len() == 4 && s.picks.anchor == 2 && s.picks.has(10)
+    pick_row(mut s,98,1)
+    let old = s.picks.ticket
+    pick_row(mut s,100,3)
+    assert s.picks.ids.len() == 7 && s.picks.has(99)
+    s.pick_action("savePicks",old)
+    assert s.outbox.is_empty()
+    pick_row(mut s,99,1)
+    assert !s.picks.has(99) && s.picks.ids.len() == 6
+    pick_row(mut s,98,2)
+    assert s.picks.ids.len() == 3 && s.picks.has(99)
+    assert s.session.active == 2 && s.outbox.is_empty()
+    assert s.begin_overview(w)
+    assert !s.picking() && s.palette.overview.mode == 5 && s.palette.overview.marked == 3
+    assert s.palette.overview.order.len() == 3 && s.palette.overview.focused() == 98
+}
+
+test "sidebar marks survive titles and layout width but never active tab, workspace, profile, pin or privacy boundaries" {
+    for reason in 0..8 {
+        let w = sidebar_sample(6)
+        let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:1 }
+        pick_row(mut s,4,1)
+        pick_row(mut s,3,1)
+        s.session.tabs[3].title = "New label"
+        s.sidebar.icons = true
+        s.sync_picks(2)
+        assert s.picks_current() && s.picks.ids.len() == 2 && s.picks.has(4)
+        match reason {
+            0 => s.session.active = 2
+            1 => s.location_space += 1
+            2 => s.person += 1
+            3 => s.private_mode = true
+            4 => s.session.pin(4)
+            5 => s.look.layout = 1
+            6 => s.session.tabs[3].folded = true
+            _ => s.sign_in = true
+        }
+        s.sync_picks(3)
+        assert !s.picking() && s.outbox.is_empty()
+    }
+}
+
+test "sidebar session review accepts exactly the chosen IDs and refuses private and stale requests" {
+    for temporary in [false,true] {
+        let w = sidebar_sample(7)
+        let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:1,private_mode:temporary }
+        pick_row(mut s,6,1)
+        pick_row(mut s,3,1)
+        s.pick_action("savePicks",s.picks.ticket)
+        if temporary {
+            assert s.outbox.is_empty() && s.picking()
+            s.pick_action("clearPicks",s.picks.ticket)
+            assert !s.picking()
+            continue
+        }
+        assert !s.picking() && s.outbox.len() == 1 && s.outbox[0].name == "saveSelectedSession"
+        let .Some(review) = w.session_picker(1,Set.new<u64>(),s.outbox[0]) else { assert false;return }
+        let tabs = review.capture.item.pages.tabs
+        assert tabs.len() == 2 && tabs[0].title == "Page 3" && tabs[1].title == "Page 6"
+        w.tabs_revision += 1
+        assert w.session_picker(1,Set.new<u64>(),s.outbox[0]).is_none()
+    }
+}
+
+test "dragging selected rows to a folder is atomic and one Rewind restores their order in either sidebar" {
+    for rail in [false,true] {
+        let w = sidebar_sample(5)
+        w.session.tabs[0].tab_folder = "Journey"
+        let s = Chrome { tab_folders:true,session:w.session.clone(),page:true,tab_version:1,sidebar_height:440.0 }
+        s.sidebar.icons = rail
+        s.rebuild_tab_rows()
+        let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let root = tab_scroll_id()
+        let .Some(row) = scene.rect_of(root.index(3)) else { assert false;return }
+        let .Some(header) = scene.rect_of(root.index(std.u64.MAX-1)) else { assert false;return }
+        let x = row.x+28.0
+        let y = row.y+12.0
+        let end = header.y+12.0
+        pick_row(mut s,3,1)
+        pick_row(mut s,5,1)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(still) = scene.rect_of(root.index(3)) else { assert false;return }
+        assert still.y == row.y && s.session.active == 1
+        let controls = ui.key("window").child("root").child("sidebar").child("actions")
+        assert scene.rect_of(controls.child("clearPicks")).is_some() && scene.rect_of(controls.child("add")).is_none()
+        assert scene.rect_of(controls.child("groupPicks")).is_some() != rail
+        scene.input_with(mut s,.Move { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Move { x,y:end },draw_chrome,on_intent)
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert s.over_folder == 1 && s.drag_tab == 3 && s.outbox.is_empty()
+        scene.input_with(mut s,.Up { x,y:end },draw_chrome,on_intent)
+        assert !s.picking() && s.outbox.len() == 1 && w.group_tabs(s.outbox[0])
+        assert !w.group_tabs(s.outbox[0]) && w.session.active == 1
+        assert w.session.tabs[1].id == 3 && w.session.tabs[2].id == 5 && w.session.tabs[2].tab_folder == "Journey"
+        assert w.rewind(Set.new<u64>()).is_some() && w.session.valid()
+        for i in 1..5 { assert w.session.tabs[i].id == i+1 && w.session.tabs[i].tab_folder.is_empty() }
+        scene.close()
+    }
+}
+
+test "review close needs a fresh confirmation with all matches visible and excludes the active tab" {
+    let w = sidebar_sample(8)
+    let s = Chrome { tab_folders:true,session:w.session.clone(),tab_version:1 }
+    pick_row(mut s,4,2)
+    assert s.begin_overview(w) && s.palette.overview.close_count() == 3
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
+    let ticket = s.palette.overview.ticket
+    let foot = ui.key("window").child("overview").child("position").child("panel").child("foot")
+    ui.dispatch_with(mut scene,mut s,Intent.FocusOverview,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"Page 2" },draw_chrome,on_intent)
+    assert s.palette.overview.close_count() == 0
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.ReviewClose },draw_chrome,on_intent)
+    assert s.palette.overview.close_ticket == 0
+    s.palette.overview.field.set("")
+    s.palette.overview.filter(0)
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.ReviewClose },draw_chrome,on_intent)
+    let stale = s.palette.overview.close_ticket
+    assert stale != 0
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert s.palette.panel is .Overview && s.palette.overview.close_ticket == 0 && s.outbox.is_empty()
+    ui.dispatch_with(mut scene,mut s,Intent.Overview { ticket,event:.ConfirmClose { ticket:stale } },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    for key in ["reviewClose","confirmClose"] {
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(rect) = scene.rect_of(foot.child(key)) else { assert false;return }
+        assert rect.x+rect.w <= 720.0 && rect.y+rect.h <= 440.0
+        let x = rect.x+10.0
+        let y = rect.y+10.0
+        scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+    }
+    assert !s.palette.visible() && s.outbox.len() == 2
+    let r = s.outbox[1]
+    assert w.plan_selected_close(r,2,false,Set.new<u64>()).is_none()
+    assert w.plan_selected_close(r,1,true,Set.new<u64>()).is_none()
+    let .Some(plan) = w.plan_selected_close(r,1,false,Set.new<u64>()) else { assert false;return }
+    assert plan.selection == 3 && !plan.targets.contains(1) && !plan.targets.contains(5)
+    let closed = w.apply_tab_close(plan,Set.new<u64>(),Set.new<u64>())
+    assert closed.len() == 3 && w.session.active == 1 && w.session.tabs.len() == 5
+    assert w.plan_selected_close(r,1,false,Set.new<u64>()).is_none()
+    assert w.rewind(Set.new<u64>()).is_some() && w.session.valid() && w.session.tabs.len() == 8
+    scene.close()
+}
+
+test "selected close rejects malformed targets, protects pairs and shelves and rechecks every live page" {
+    let w = sidebar_sample(12)
+    w.session.pin(2)
+    w.pairs.push(TabSplit { left:3,right:4 })
+    w.shelves.push(TripShelf { home:3,items:[5] })
+    let selection = SelectedClose { origin:1,space:1,person:1,temporary:false,ids:[] }
+    let r = Request { name:"closeSelectedTabs",id:w.tabs_revision }
+    let invalid:Vec<Vec<u64>> = [[1,3],[2,8],[3,99],[7,7]]
+    for ids in invalid {
+        selection.ids = ids.clone()
+        r.value = std.json.encode(selection)
+        assert w.plan_selected_close(r,1,false,Set.new<u64>()).is_none()
+    }
+    selection.ids = [3,4,5,6,7,8,9,10]
+    r.value = std.json.encode(selection)
+    let live = Set.new<u64>()
+    let _ = live.insert(6)
+    let _ = live.insert(7)
+    let .Some(plan) = w.plan_selected_close(r,1,false,live.clone()) else { assert false;return }
+    assert plan.selection == 8 && plan.targets.len() == 5
+    let _ = live.insert(8)
+    assert w.session.update(9,"https://page.test/other","Other")
+    let clean = Set.new<u64>()
+    let _ = clean.insert(7)
+    let closed = w.apply_tab_close(plan,live,clean)
+    assert closed.len() == 2 && closed[0] == 7 && closed[1] == 10 && w.session.active == 1
+}
