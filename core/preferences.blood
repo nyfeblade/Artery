@@ -10,7 +10,7 @@ pub enum PreferenceEvent {
 }
 
 pub fn inline_preference(cmd:str) -> bool {
-    sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
+    cmd == "toggleIntelligence" || sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
         cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "adsEverywhere" || cmd == "toggleTrackerPreset"
 }
 
@@ -19,19 +19,24 @@ priv fn on_off(on:bool) -> str { if on { "On" } else { "Off" } }
 
 priv fn section_title(i:u64) -> str {
     match i {
-        0 => "General", 1 => "Privacy", 2 => "Tabs", 3 => "Library", 4 => "Shortcuts", 6 => "Sidebar", _ => "Page Tools"
+        0 => "General", 1 => "Privacy", 2 => "Tabs", 3 => "Library", 4 => "Shortcuts", 6 => "Sidebar", 7 => "Experimental", _ => "Page Tools"
     }
 }
 
 priv fn section_icon(i:u64) -> str {
     match i {
-        0 => "gearshape", 1 => "hand.raised", 2 => "square.on.square", 3 => "books.vertical", 6 => "sidebar.left", _ => "keyboard"
+        0 => "gearshape", 1 => "hand.raised", 2 => "square.on.square", 3 => "books.vertical", 6 => "sidebar.left", 7 => "sparkles", _ => "keyboard"
     }
 }
 
 pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
     let rows:Vec<Choice> = []
     let regular = !s.private_mode && !s.sign_in && s.recovery == 0
+    if section == 7 && s.can_edit_sidebar() {
+        rows.push(Choice { title:"Artery Intelligence",symbol:"sparkles",command:"toggleIntelligence",hint:on_off(s.intelligence),
+            id:if s.intelligence { 2 } else { 1 } })
+        return move rows
+    }
     if section == 6 && s.can_edit_sidebar() { return s.sidebar_rows() }
     if section == 0 {
         let theme = match s.look.mode { 1 => "Light", 2 => "Dark", _ => "System" }
@@ -147,7 +152,7 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
     match move event {
         .Close => palette_dismiss(mut s,mut cmds)
         .Section { index } => {
-            if section == 5 || (index >= 5 && !(index == 6 && s.can_edit_sidebar())) { return }
+            if section == 5 || (index >= 5 && !((index == 6 || index == 7) && s.can_edit_sidebar())) { return }
             s.palette.section = index
             s.palette.control = 0
             s.palette.key_focus = true
@@ -177,7 +182,7 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
 
 // Section 5 belongs to the stand-alone Page Tools panel.
 fn Chrome.settings_sections(s:Chrome) -> Vec<u64> {
-    if s.can_edit_sidebar() { [0,1,2,6,3,4] } else { [0,1,2,3,4] }
+    if s.can_edit_sidebar() { [0,1,2,6,3,4,7] } else { [0,1,2,3,4] }
 }
 
 priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64,sections:Vec<u64>) {
@@ -193,7 +198,7 @@ priv fn settings_sidebar(mut v:ui.View<Intent>,t:Look,section:u64,sections:Vec<u
             let style = v.style(ui.Style { bg:if active { .Some(t.paper()) } else { .None },hover_bg:.Some(t.tone(0.07)),radius:8.0 })
             let title = section_title(i)
             v.row_ix(i+1,ui.Box { h:.Fixed(35.0),align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,0.0),style }) { mut v =>
-                v.system_symbol("symbol",section_icon(i),17.0,13.0,1,.Color(if active { blood_red(1.0) } else { t.tone(0.68) }))
+                v.system_symbol("symbol",section_icon(i),17.0,13.0,1,.Color(if active && i != 7 { blood_red(1.0) } else { t.tone(0.68) }))
                 v.text("label",title,text)
             }
             v.on_click(pref(.Section { index:i }))
@@ -216,7 +221,10 @@ priv fn preference_row(mut v:ui.View<Intent>,t:Look,item:Choice,i:u64,focus:bool
     v.row_ix(i+1,ui.Box { h:.Fixed(height),pad:ui.Insets.xy(10.0,0.0),align:.Center,gap:9.0,style }) { mut v =>
         v.system_symbol("symbol",item.symbol,17.0,13.0,0,.Color(t.tone(0.76)))
         v.text_box("label",name,.Fill,.Fixed(19.0),label)
-        if toggle {
+        if item.command == "toggleIntelligence" {
+            v.text("state",hint,muted)
+            v.system_symbol("dot",if hint == "On" { "circle.inset.filled" } else { "circle" },16.0,13.0,1,.Color(t.ink()))
+        } else if toggle {
             let on = hint == "On"
             let track = v.style(ui.Style { bg:.Some(if on { blood_red(1.0) } else { t.tone(0.25) }),radius:9.0 })
             let knob = v.style(ui.Style { bg:.Some(ui.Color.srgb(255,255,255,1.0)),radius:7.0 })
@@ -295,6 +303,12 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                             }
                         }
                         preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,row_h)
+                        if section == 7 {
+                            let muted = v.style(ui.Style { color:.Some(t.tone(0.7)),font:ui.Font.sized(12.0,0) })
+                            v.row("description",ui.Box { h:.Fixed(22.0),pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
+                                v.text("subtitle","Enable on-device reasoning. Uses your brain. 0 MB download.",muted)
+                            }
+                        }
                     }
                 }
             }

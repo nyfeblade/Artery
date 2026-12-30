@@ -91,14 +91,21 @@ fn vault_flow(phase:VaultPhase,signup:bool) -> str {
             if (!sample.validity.valid || sample.value !== account ||
                 (sample.maxLength >= 0 && account.length > sample.maxLength)) return false;
         } else if (user.value) return false;
+        let active = null;
+        if (typeof revision !== 'undefined') {
+            const offer = globalThis.__arteryOffer;
+            if (creating || offer?.attempt !== attempt) return false;
+            active = offer.claim(Number(revision));
+            if (active !== user && active !== pass) return false;
+        }
         globalThis.__arteryLogin?.consume();
         delete globalThis.__arteryLogin;
         const controls = [form,...fields];
         const consume = guardControls(controls, 10000, () => {
             if (globalThis.__arteryLogin?.attempt === attempt) delete globalThis.__arteryLogin;
-        });
+        }, active);
         if (!consume) return false;
-        globalThis.__arteryLogin = {attempt,consume,href:location.href,action:action.href,creating,count:controls.length,nodes:new WeakSet(controls)};
+        globalThis.__arteryLogin = {attempt,consume,active,href:location.href,action:action.href,creating,count:controls.length,nodes:new WeakSet(controls)};
         return true;"#
         return "$check\n$guard\n$reserve"
     }
@@ -130,7 +137,7 @@ fn vault_flow(phase:VaultPhase,signup:bool) -> str {
         return "$start\n$check\n$fill"
     }
     let submit = r#"
-        if (state.creating || state.action !== action.href || ![form,user,pass,send].every(el => state.nodes.has(el)) ||
+        if (state.creating || (state.active && document.activeElement !== state.active) || state.action !== action.href || ![form,user,pass,send].every(el => state.nodes.has(el)) ||
             user.value || pass.value || !account || !secret) return false;
         try {
             user.value = account;
@@ -209,13 +216,18 @@ fn NativeWindow.vault_run(mut b:NativeWindow,phase:VaultPhase,secret:Option<Coco
         vault_argument(args,"account",pair[1])
     }
     let world = login_world(view,Apple.selector(c"arteryVaultWorld"),"dev.artery.vault")
-    if phase == .Probe { watch_signup(view,world,ticket) }
+    if phase == .Probe { watch_field_offer(view,world,ticket) }
+    if phase == .Reserve && !b.vault.signup && b.vault.revision != 0 {
+        let revision = b.vault.revision
+        if b.vault.account.is_empty() { return false }
+        vault_argument(args,"revision","$revision")
+    }
     if phase == .Suggest {
         let revision = b.vault.revision
         if !b.vault.signup || revision == 0 { return false }
         vault_argument(args,"revision","$revision")
     }
-    let body = apple_string(if phase == .Probe { signup_probe() } else if phase == .Suggest { signup_choose() }
+    let body = apple_string(if phase == .Probe { field_probe() } else if phase == .Suggest { signup_choose() }
         else { vault_flow(phase,b.vault.signup) })
     defer Apple.release(body)
     let callback = std.sync.next_unique_id()

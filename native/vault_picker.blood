@@ -1,0 +1,174 @@
+namespace artery
+
+// The site never receives this view, the usernames or the number of rows.
+// Keep list work separate from an explicit read so dismissing an offer
+// cannot deliver a pending response to a subsequent command.
+pub struct FieldAccounts {
+    revision:u64 = 0
+    lookup:Option<Cocoa> = .None
+    expires:u64 = 0
+    entries:Vec<str> = []
+}
+
+fn NativeWindow.close_accounts_menu(mut b:NativeWindow) needs { Apple } {
+    if b.vault.menu.revision == 0 { return }
+    if b.vault.menu.lookup is .Some(job) { Apple.release(job) }
+    remove_offer(b.window,Apple.selector(c"arteryLoginMenu"))
+    b.vault.menu = FieldAccounts {}
+}
+
+fn NativeWindow.dismiss_field_offer(mut b:NativeWindow) needs { Apple } {
+    dismiss_signup(b.window)
+    b.close_accounts_menu()
+}
+
+fn remove_offer(window:Cocoa,key:Cocoa) needs { Apple } {
+    if Apple.attached(window,key) is .Some(panel) {
+        Apple.remove(panel)
+        Apple.associate(window,key,.None,1)
+    }
+}
+
+fn offer_panel(window:Cocoa,key:Cocoa,root:Cocoa,rect:Rect) -> Cocoa needs { Apple } {
+    remove_offer(window,key)
+    let panel = Apple.make(Apple.view_class())
+    defer Apple.release(panel)
+    Apple.set_frame(panel,rect)
+    Apple.want_layer(panel,true)
+    let layer = Apple.layer(panel)
+    let background = Apple.opaque_color(Apple.window_color(Apple.color_class()),1.0)
+    Apple.paint(layer,Apple.cg(background))
+    Apple.radius(layer,11.0)
+    Apple.border_width(layer,0.75)
+    Apple.border_color(layer,Apple.cg(Apple.gray(Apple.color_class(),0.5,0.30)))
+    Apple.shadow_alpha(layer,0.18)
+    Apple.shadow_radius(layer,9.0)
+    Apple.shadow_offset(layer,Point { x:0.0,y:-2.0 })
+    Apple.add(root,panel)
+    Apple.attach(window,key,panel,1)
+    panel
+}
+
+// Prefer open space to either side so the next field's label stays legible.
+// On narrow pages fall back to a solid popover below or above the input.
+fn field_rect(page:Rect,flipped:bool,left:u64,top:u64,right:u64,bottom:u64,count:u64) -> Option<Rect> {
+    if page.w < 228.0 || page.h < 92.0 || right <= left || bottom <= top || right > 100000 || bottom > 100000 { return .None }
+    let l = left.to_f64()*page.w/100000.0
+    let r = right.to_f64()*page.w/100000.0
+    let t = top.to_f64()*page.h/100000.0
+    let b = bottom.to_f64()*page.h/100000.0
+    let w = if count == 0 { 218.0 } else { std.num.min(page.w-12.0,std.num.max(264.0,std.num.min(340.0,r-l))) }
+    let h = if count == 0 { 40.0 } else { 32.0+34.0*std.num.min(5u64,count).to_f64() }
+    let side = r+w+16.0 <= page.w || l >= w+16.0
+    let room = if side { page.h-12.0 } else { std.num.max(page.h-b,t)-12.0 }
+    if h > room && count != 0 { h = room }
+    if h > room || (count != 0 && h < 66.0) { return .None }
+    let x = if r+w+16.0 <= page.w { r+10.0 } else if side { l-w-10.0 }
+        else { std.num.max(6.0,std.num.min(page.w-w-6.0,l)) }
+    let y = if side { std.num.max(6.0,std.num.min(page.h-h-6.0,t)) }
+        else if b+h+12.0 <= page.h { b+6.0 } else { t-h-6.0 }
+    .Some(Rect { x:page.x+x,y:page.y+(if flipped { y } else { page.h-y-h }),w,h })
+}
+
+fn account_menu(window:Cocoa,root:Cocoa,rect:Rect,origin:str,entries:Vec<str>) -> Option<Cocoa> needs { Apple } {
+    let key = Apple.selector(c"arteryLoginMenu")
+    if Apple.attached(window,key) is .Some(panel) {
+        let old = Apple.frame(panel)
+        if old.w == rect.w && old.h == rect.h {
+            if old.x != rect.x || old.y != rect.y { Apple.set_frame(panel,rect) }
+            return Apple.attached(panel,Apple.selector(c"arteryOfferTarget"))
+        }
+    }
+    if entries.is_empty() { return .None }
+    let symbol = apple_string("key.fill")
+    defer Apple.release(symbol)
+    let .Some(icon) = Apple.offer_image(Apple.image_class(),symbol,.None) else { return .None }
+    let panel = offer_panel(window,key,root,rect)
+    let target = Apple.make(Apple.class_named(c"ArteryBloodTarget"))
+    defer Apple.release(target)
+    Apple.attach(panel,Apple.selector(c"arteryOfferTarget"),target,1)
+    let host = origin.split("/")[2]
+    let title = apple_string("Sign in to $host")
+    defer Apple.release(title)
+    let caption = Apple.offer_label(Apple.account_field(),title)
+    Apple.label_ink(caption,Apple.muted_ink(Apple.color_class()))
+    Apple.break_mode(caption,5)
+    Apple.tip(caption,title)
+    Apple.set_frame(caption,Rect { x:13.0,y:rect.h-24.0,w:rect.w-26.0,h:18.0 })
+    Apple.add(panel,caption)
+    let scroll = Apple.make(Apple.offer_scroll_class())
+    defer Apple.release(scroll)
+    let doc = Apple.make(Apple.view_class())
+    defer Apple.release(doc)
+    let height = entries.len().to_f64()*34.0
+    let overflow = height > rect.h-32.0
+    let width = rect.w-(if overflow { 26.0 } else { 10.0 })
+    Apple.set_frame(scroll,Rect { x:5.0,y:5.0,w:rect.w-10.0,h:rect.h-32.0 })
+    Apple.draws_background(scroll,false)
+    Apple.vertical_scroller(scroll,overflow)
+    Apple.auto_scrollers(scroll,true)
+    Apple.set_frame(doc,Rect { x:0.0,y:0.0,w:width,h:height })
+    for i in 0..entries.len() {
+        let account = entries[i].split("\n")[1]
+        let name = apple_string(account)
+        let label = apple_string("Sign in to $host as $account")
+        let row = Apple.offer_button(Apple.button_class(),name,icon,target,Apple.selector(c"arteryChoosePassword:"))
+        Apple.hover_border(row,true)
+        Apple.preserve_focus(row,true)
+        Apple.alignment(row,0)
+        Apple.break_mode(row,5)
+        Apple.set_tag(row,i+1)
+        Apple.label(row,label)
+        Apple.tip(row,label)
+        Apple.set_frame(row,Rect { x:0.0,y:height-34.0*(i+1).to_f64(),w:width,h:34.0 })
+        Apple.add(doc,row)
+        Apple.release(label)
+        Apple.release(name)
+    }
+    Apple.scroll_document(scroll,doc)
+    Apple.add(panel,scroll)
+    if overflow { Apple.scroll_point(doc,Point { x:0.0,y:height-rect.h+32.0 }) }
+    .Some(target)
+}
+
+fn NativeWindow.offer_accounts(mut b:NativeWindow,view:Cocoa,data:Cocoa,serial:u64) needs { Apple,objc.BlockRuntime } {
+    if b.vault.menu.revision != serial {
+        b.close_accounts_menu()
+        let .Some(keys) = b.demo_store.keys else { return }
+        let job = vault_job(keys,.SuggestNames,b.vault.scope,b.vault.origin,.None)
+        b.vault.menu = FieldAccounts { revision:serial,lookup:.Some(job),expires:Apple.clock(8)+5000000000 }
+    }
+    if b.vault.menu.lookup is .Some(job) {
+        if Apple.clock(8) >= b.vault.menu.expires {
+            Apple.release(job)
+            b.vault.menu.lookup = .None
+            return
+        }
+        let .Some(names) = vault_result(job) else { return }
+        b.vault.menu.lookup = .None
+        defer Apple.release(job)
+        if !Apple.kind(names,Apple.list_class()) { return }
+        for i in 0..Apple.count(names) {
+            let pair = read_string(Apple.at_index(names,i),540)
+            if vault_pair(pair) && pair.split("\n")[0] == b.vault.origin {
+                b.vault.menu.entries.push(pair)
+            }
+        }
+    }
+    let count = b.vault.menu.entries.len()
+    if count == 0 { return }
+    let .Some(rect) = offer_position(data,Apple.frame(view),Apple.flipped(b.root),count) else {
+        remove_offer(b.window,Apple.selector(c"arteryLoginMenu"))
+        return
+    }
+    let .Some(target) = account_menu(b.window,b.root,rect,b.vault.origin,b.vault.menu.entries) else { return }
+    let choice = associated_number(target,Apple.selector(c"arteryOfferClick"))
+    if choice == 0 || choice > count { return }
+    b.vault.account = b.vault.menu.entries[choice-1].clone()
+    b.close_accounts_menu()
+    b.vault_button(0)
+    b.vault.signup = false
+    b.vault.revision = serial
+    b.vault.deadline = Apple.clock(8)+10000000000
+    if !b.vault_run(.Reserve,.None) { b.stop_vault("") }
+}

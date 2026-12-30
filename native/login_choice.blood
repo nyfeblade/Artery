@@ -4,7 +4,7 @@ namespace artery
 // outstanding choice can leave it. No field values or input events.
 fn login_control_guard() -> str {
     r#"
-    function guardControls(fields, lifetime, invalidate) {
+    function guardControls(fields, lifetime, invalidate, focus = null) {
         const nodes = new Set();
         for (const field of fields) {
             for (const root of [field, field.form]) {
@@ -28,6 +28,7 @@ fn login_control_guard() -> str {
         // Watch only this choice and never inspect the event or field data.
         const life = new AbortController();
         const options = { capture:true, signal:life.signal };
+        focus?.addEventListener('blur', expire, options);
         window.addEventListener('pagehide', expire, options);
         window.addEventListener('popstate', expire, options);
         for (const node of nodes) {

@@ -1,0 +1,104 @@
+namespace artery
+
+test "Intelligence disappears from every command surface until explicitly enabled" {
+    let s = Chrome { page:true,tab_folders:true,search_engine:.Some(0) }
+    let id = s.session.open(false)
+    assert s.session.update(id,"https://example.test/","Page")
+    let scene = ui.Scene.open<Intent>(1024,850.0,530.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    assert !s.intelligence && preference_rows(s,7)[0].hint == "Off"
+    for on in [false,true,false] {
+        s.intelligence = on
+        for layout in 0..3 {
+            s.look.layout = layout
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.rect_of(toolbar_id(layout).child("intelligence")).is_some() == on
+        }
+        s.look.layout = 0
+        let index = build_search(s,Library {},false,0)
+        let hits = 0u64
+        for row in index.rows { if row.command == "intelligence" { hits += 1 } }
+        assert hits == (if on { 31u64 } else { 0u64 })
+        assert s.spark_address(">ai ask") == (if on { 13u64 } else { 0u64 })
+        assert s.spark_address("https://example.test/") == 0
+        assert s.begin_tab_menu(id,ui.Rect { x:4.0,y:180.0,w:220.0,h:30.0 })
+        let menu = s.palette.actions
+        assert (menu[menu.len()-1].command == "intelligence") == on
+        s.close_palette()
+    }
+}
+
+test "local actions, tone choices, feedback and escape use the Blood panel" {
+    let s = Chrome { intelligence:true,page:true }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for i in 1..30 {
+        let text = spark_line(i).split("|")
+        assert text.len() == 3 && !text[1].is_empty() && text[1] != text[2]
+        s.palette = spark_panel(i)
+        s.look.dark = i%2 == 0
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
+        assert s.palette.alternate && s.palette.spark == i
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:1+i%2 } },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+        s.outbox.clear()
+    }
+    s.palette = spark_panel(31)
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:4 } },draw_chrome,on_intent)
+    assert s.palette.spark == 35 && s.palette.actions.len() == 3
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:2 } },draw_chrome,on_intent)
+    assert s.outbox[1].name == "intelligence" && s.outbox[1].id == 7
+    s.palette = spark_panel(1)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.visible()
+}
+
+test "Intelligence address prefix stays local and settings toggles in place" {
+    let w = restore([])
+    let s = Chrome { search_engine:.Some(0),session:w.session.clone(),location_space:w.space_id,editing:true,
+        intelligence:true,field:ui.TextField {},page:true }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    s.field.set(">ai fix grammar")
+    w.suggest(mut s)
+    assert s.location_list.rows.len() == 1 && s.location_list.rows[0].id == 4
+    ui.dispatch_with(mut scene,mut s,Intent.Location { event:.Click { ticket:s.location_list.ticket,index:0 } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "intelligence" && s.outbox[0].id == 4 && s.location_pick.is_none()
+    s.palette = Palette { panel:.Preferences }
+    ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Section { index:7 } },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Run { name:"toggleIntelligence" } },draw_chrome,on_intent)
+    assert s.palette.visible() && s.outbox[1].name == "toggleIntelligence" && s.outbox[1].id == 2
+}
+
+test "the palette executes the local action and a tab menu remembers its background target" {
+    let s = Chrome { intelligence:true,page:true,tab_folders:true }
+    let first = s.session.open(false)
+    let second = s.session.open(false)
+    assert s.session.update(first,"https://example.test/a","One")
+    assert s.session.update(second,"https://example.test/b","Two")
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    let index = build_search(s,Library {},false,0)
+    index.filter("Fix grammar")
+    assert !index.order.is_empty() && index.result(0).command == "intelligence"
+    s.palette = Palette { panel:.Search,search:move index }
+    ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[1].name == "intelligence" && s.outbox[1].id == 4
+    s.outbox.clear()
+    assert s.begin_tab_menu(first,ui.Rect { x:0.0,y:80.0,w:200.0,h:36.0 })
+    let last = s.palette.actions.len()-1
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:last } },draw_chrome,on_intent)
+    assert s.palette.spark == 34
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:6 } },draw_chrome,on_intent)
+    assert s.outbox[1].id == 29 && s.outbox[1].value == "$first"
+}

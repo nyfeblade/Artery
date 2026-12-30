@@ -44,6 +44,13 @@ fn check_test_chain(keys:LoginKeys) needs { Apple,objc.BlockRuntime,std.sys.Stdi
     assert !test_vault_operation(keys,.Add,"detached",key,"duplicate","")
     assert test_vault_operation(keys,.List,"detached","","",key)
     assert test_vault_operation(keys,.List,"other","","","")
+    assert test_vault_operation(keys,.SuggestNames,"detached","https://example.invalid","",key)
+    for other in ["https://other.invalid","https://example.invalid:8443","https://www.example.invalid"] {
+        assert test_vault_operation(keys,.SuggestNames,"detached",other,"","")
+    }
+    assert test_vault_operation(keys,.SuggestNames,"other","https://example.invalid","","")
+    assert !test_vault_operation(keys,.SuggestNames,"detached","http://example.invalid","","")
+    std.sys.Stdio.eprintln("PASS suggestions returned account metadata only for the exact HTTPS origin and profile")
     assert !test_vault_operation(keys,.Read,"other",key,"","test fixture one")
     assert !test_vault_operation(keys,.Forget,"detached","","","")
     assert test_vault_operation(keys,.Read,"detached",key,"","test fixture one")
@@ -110,6 +117,7 @@ fn check_vault_panel(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     assert b.vault.phase == .Idle
     close_model(move b)
     check_generated_signup(app,loop_ref,keys)
+    check_account_offers(app,loop_ref)
     check_practice_guards(app,loop_ref)
     check_background(app)
     std.sys.Stdio.eprintln("PASS masked fields, save, picker, private refusal and form guards without a window")
@@ -141,11 +149,11 @@ fn check_vault_forms(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,origin:s
 fn check_signup_offer(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let world = "dev.artery.vault"
-    watch_signup(view,login_world(view,Apple.selector(c"arteryVaultWorld"),world),72)
+    watch_field_offer(view,login_world(view,Apple.selector(c"arteryVaultWorld"),world),72)
     let context = "const expected='https://example.invalid',attempt='72',f=document.forms[0],[a,b,c,d]=f.elements;"
-    let probe = signup_probe()
+    let probe = field_probe()
     let choose = signup_choose()
-    let selector = Apple.selector(c"arterySignupRect")
+    let selector = Apple.selector(c"arteryOfferRect")
     let late = "d.hidden=true;setTimeout(()=>{d.hidden=false},40);"
     assert probe_isolated_dom(app,loop_ref,view,observer,"$context $late $probe",world) == 3
     assert Apple.attached(view,selector).is_none()
@@ -157,12 +165,12 @@ fn check_signup_offer(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa)
     let root = Apple.make(Apple.view_class())
     defer Apple.release(root)
     let page = Rect { x:160.0,y:22.0,w:900.0,h:600.0 }
-    let .Some(rect) = signup_position(data,page,true) else { assert false; return }
-    let .Some(other) = signup_position(data,page,false) else { assert false; return }
-    assert rect.y > page.y && rect.x >= page.x && rect.y+other.y+rect.h == 644.0
-    let .Some(edge) = signup_rect(page,true,90000,92000,99000,99500) else { assert false; return }
-    assert edge.x+edge.w <= 1060.0 && edge.y+edge.h < 574.0
-    assert signup_rect(page,true,99000,0,100001,4000).is_none()
+    let .Some(rect) = offer_position(data,page,true,0) else { assert false; return }
+    let .Some(other) = offer_position(data,page,false,0) else { assert false; return }
+    assert rect.y > page.y && rect.x >= page.x && rect.y+other.y+rect.h > 643.9 && rect.y+other.y+rect.h < 644.1
+    let .Some(edge) = field_rect(page,true,90000,92000,99000,99500,0) else { assert false; return }
+    assert edge.x+edge.w <= 1060.0 && edge.x+edge.w < 970.0
+    assert field_rect(page,true,99000,0,100001,4000,0).is_none()
     let serial = Apple.value(Apple.at_index(data,1))
     let .Some(button) = signup_button(observer,root,rect,serial) else { assert false; return }
     assert associated_number(button,Apple.selector(c"arteryOfferClick")) == 0
@@ -173,7 +181,7 @@ fn check_signup_offer(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa)
     let click = "const revision='$serial';return +((()=>{ $choose })()==='new@example.invalid');"
     assert probe_isolated_dom(app,loop_ref,view,observer,"$context $click",world) == 1
     assert probe_isolated_dom(app,loop_ref,view,observer,"$context $click",world) == 0
-    let active = "return +(!!globalThis.__arterySignup && !b.value && !c.value);"
+    let active = "return +(!!globalThis.__arteryOffer && !b.value && !c.value);"
     for change in ["b.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))","a.focus()",
         "b.value='x';b.dispatchEvent(new Event('input',{bubbles:true}));b.value=''", "f.action='/reset';b.click();f.action='/register'"] {
         assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.focus();b.focus();$change;$active",world) == 1
@@ -181,7 +189,7 @@ fn check_signup_offer(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa)
     }
     assert probe_isolated_dom(app,loop_ref,view,observer,"$context c.focus();$active",world) == 1
     assert Apple.attached(view,selector).is_some()
-    assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.value='';c.blur();globalThis.__arterySignup.stop();return 1;",world) == 1
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.value='';c.blur();globalThis.__arteryOffer.stop();return 1;",world) == 1
     assert Apple.attached(view,selector).is_none()
     std.sys.Stdio.eprintln("PASS native strong password suggestion at field focus, positioning, username reuse, Escape, blur, input and stale click rejection")
 }
@@ -253,4 +261,87 @@ fn check_generated_signup(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     assert Apple.kind(stored,Apple.string_class()) && Apple.equal(password,stored)
     assert test_vault_operation(keys,.Forget,"detached",key,"","")
     std.sys.Stdio.eprintln("PASS strong password, Keychain duplicate refusal, matching confirmation, no submission and stale form rejection")
+}
+
+fn account_button(parent:Cocoa,name:str) -> Option<Cocoa> needs { Apple } {
+    if Apple.kind(parent,Apple.button_class()) && Apple.title(parent) is .Some(title) &&
+        read_string(title,256) == name { return .Some(parent) }
+    let children = Apple.children(parent)
+    for i in 0..Apple.count(children) {
+        if account_button(Apple.at_index(children,i),name) is .Some(button) { return .Some(button) }
+    }
+    .None
+}
+
+fn check_account_offers(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    configure_browser_config(config,true)
+    let page = Rect { x:0.0,y:0.0,w:920.0,h:620.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),page,config)
+    defer Apple.release(view)
+    let origin = "https://example.invalid"
+    let text = apple_string("$origin/login")
+    defer Apple.release(text)
+    let .Some(base) = Apple.parse(Apple.url_class(),text) else { assert false;return }
+    let html = apple_string(r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'">
+      <title>ready-accounts</title><form method="post" action="/login">
+      <input name="email" autocomplete="username"><input type="password" name="password" autocomplete="current-password">
+      <button type="submit">Sign in</button></form>"#)
+    defer Apple.release(html)
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"accounts")
+    let observer = Apple.make(Apple.array())
+    defer Apple.release(observer)
+    let world = "dev.artery.vault"
+    watch_field_offer(view,login_world(view,Apple.selector(c"arteryVaultWorld"),world),76)
+    let context = "const expected='$origin',attempt='76',f=document.forms[0],[a,b,d]=f.elements;"
+    let probe = field_probe()
+    let key = Apple.selector(c"arteryOfferRect")
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context $probe",world) == 1
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context a.focus();a.click();return 1;") == 1
+    assert Apple.attached(view,key).is_none()
+    let offer = "globalThis.__arteryDetachedClick=true;"
+    let reserve = vault_script(.Reserve)
+    let submit = vault_script(.Send)
+    let root = Apple.make(Apple.view_class())
+    defer Apple.release(root)
+    let list:Vec<str> = []
+    for i in 0..7 { list.push(vault_account(origin,"example$i")) }
+    for field in ["a","b"] {
+        let script = "$context $offer $field.focus();$field.click();return +(!a.value && !b.value);"
+        assert probe_isolated_dom(app,loop_ref,view,observer,script,world) == 1
+        let .Some(data) = Apple.attached(view,key) else { assert false;return }
+        let serial = Apple.value(Apple.at_index(data,1))
+        assert Apple.value(Apple.at_index(data,6)) == 2
+        let .Some(rect) = offer_position(data,page,true,7) else { assert false;return }
+        assert rect.w >= 264.0 && rect.h == 202.0
+        let .Some(target) = account_menu(observer,root,rect,origin,list) else { assert false;return }
+        let .Some(panel) = Apple.attached(observer,Apple.selector(c"arteryLoginMenu")) else { assert false;return }
+        let .Some(button) = account_button(panel,"example1") else { assert false;return }
+        assert associated_number(target,Apple.selector(c"arteryOfferClick")) == 0
+        assert probe_reader_dom(app,loop_ref,view,observer,"$context return +(!a.value && !b.value && !document.body.innerText.includes('example1'))") == 1
+        Apple.perform_click(button,.None)
+        assert associated_number(target,Apple.selector(c"arteryOfferClick")) == 2
+        remove_offer(observer,Apple.selector(c"arteryLoginMenu"))
+        let click = "$context const revision='$serial';$reserve"
+        assert probe_isolated_dom(app,loop_ref,view,observer,click,world) == 1
+        assert probe_isolated_dom(app,loop_ref,view,observer,click,world) == 0
+        let drop = "$context $field.blur();const account='example1',secret='test';return +((()=>{ $submit })()===false && !a.value && !b.value);"
+        assert probe_isolated_dom(app,loop_ref,view,observer,drop,world) == 1
+    }
+    for change in ["a.blur()","b.focus()","b.value='typed';b.dispatchEvent(new Event('input',{bubbles:true}));b.value=''",
+        "a.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))","d.replaceWith(d.cloneNode(true))",
+        "f.action='/elsewhere'"] {
+        assert probe_isolated_dom(app,loop_ref,view,observer,"$context $offer a.focus();a.click();return 1;",world) == 1
+        let .Some(data) = Apple.attached(view,key) else { assert false;return }
+        let id = Apple.value(Apple.at_index(data,1))
+        let stale = "$context $change;const revision='$id';return +((()=>{ $reserve })()===false && !a.value && !b.value);"
+        assert probe_isolated_dom(app,loop_ref,view,observer,stale,world) == 1
+        assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.blur();f.action='/login';return 1;",world) == 1
+    }
+    let .Some(small) = field_rect(Rect { x:0.0,y:0.0,w:260.0,h:190.0 },true,5000,76000,92000,96000,10) else { assert false;return }
+    assert small.y >= 0.0 && small.y+small.h < 144.0 && small.x+small.w <= 260.0
+    std.sys.Stdio.eprintln("PASS native account selection on both fields, scrollable rows, page isolation, synthetic click refusal, blur, Escape, form changes and replay")
 }

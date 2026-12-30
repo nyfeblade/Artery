@@ -58,6 +58,8 @@ fn Chrome.suggesting(s:Chrome) -> bool {
 fn Chrome.literal_choice(s:Chrome) -> Option<Choice> {
     let input = s.location_text().trim()
     if input.is_empty() || input.len() > 32768 { return .None }
+    let action = s.spark_address(input)
+    if action != 0 { return .Some(spark_choice(action,true)) }
     let provider = s.search_engine ?? 0
     if input.starts_with("?") && input.len() > 1 {
         if parse_keyword_query(input[1..input.len()].clone(),s.custom_engines) is .Some(hit) {
@@ -132,6 +134,12 @@ fn Window.suggest(mut w:Window,mut s:Chrome) {
     let q = search_key(if literal.symbol == "globe" { search_detail(literal.url) } else { input.clone() })
     let list = LocationList { owner:s.session.active,space:w.space_id,person:s.person,epoch:s.address_epoch,
         bar:s.editing,ticket:std.sync.next_unique_id() }
+    if literal.command == "intelligence" {
+        literal.hint = "Artery Intelligence"
+        list.rows.push(move literal)
+        s.location_list = move list
+        return
+    }
     list.rows.push(move literal)
     if !q.is_empty() && !input.starts_with("?") {
         let index = Search { can_file_tabs:true }
@@ -166,7 +174,7 @@ fn Window.location_current(w:Window,item:Choice,revision:u64) -> bool {
     }
     if item.source == 2 { return revision != 0 && revision == w.saved_revision }
     if item.source == 3 { return link_index(w.library.history,item.url).is_some() }
-    item.source == 5
+    item.source == 5 || item.command == "intelligence"
 }
 
 fn Chrome.validate_locations(mut s:Chrome,w:Window) {
@@ -225,6 +233,12 @@ fn Chrome.pick_location(mut s:Chrome,dest:Option<TabDestination>,mut cmds:ui.Cmd
     } else {
         let .Some(literal) = s.literal_choice() else { return }
         move literal
+    }
+    if row.command == "intelligence" {
+        s.editing = false
+        cmds.focus(ui.Id.none())
+        s.outbox.push(Request { name:"intelligence",id:row.id })
+        return
     }
     let ticket = std.sync.next_unique_id()
     s.location_pick = .Some(LocationPick { owner:s.session.active,space:s.location_space,person:s.person,epoch:s.address_epoch,

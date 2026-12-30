@@ -91,6 +91,8 @@ pub struct NativeWindow {
     home_page:str = ""
     clear_history_phase:u64 = 0
     ads:AdBlock = AdBlock {}
+    intelligence:bool = false
+    spark_toggle:bool = false
     ads_everywhere:bool = false
     saved_ads:bool = false
     ads_request:Option<bool> = .None
@@ -158,8 +160,11 @@ fn configure_web_config(config:Cocoa,temporary:bool) needs { Apple } {
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple,std.Unsafe } {
+    let intelligence = spark_default(Apple.user_defaults(Apple.defaults_class()))
+    if intelligence { spark_enable(window,true) }
     let passkey_build = !temporary && passkey_entitled()
     std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
+        d.state.intelligence = intelligence
         d.state.art.available = true
         d.state.quick_switch = true
         d.state.bookmark_folders = !temporary
@@ -194,10 +199,11 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
     let side = if temporary { SidebarEdge {} } else {
         make_sidebar_edge(std.hot.with_box<Window,SidebarOptions>(handle) { w => w.space_options.sidebar })
     }
-    NativeWindow { slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,swipe_slot,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider(),side:move side }
+    NativeWindow { intelligence,slot,handle,window,root,editor,config,themes,target,keys,icon_jobs,swipe_slot,menu:menus.browse,menus,active,temporary,passkey_build,files:transfer_list(window),divider:make_divider(),side:move side }
 }
 
 pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,FileReply,Policy,std.sys.Stdio,ui.WindowHost } {
+    spark_enable(b.window,false)
     b.clear_pin_preview()
     b.side.dispose()
     b.file_tray.dispose(b.window)
@@ -351,7 +357,7 @@ fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
 }
 
 fn NativeWindow.make_view(mut b:NativeWindow,id:u64,frame:Rect) -> u64 needs { Apple } {
-    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let view = Apple.web(Apple.alloc(page_class()),frame,b.config)
     let observer = listener(b.target)
     configure_page(view,observer)
     let page = Surface { id,view,observer }
@@ -418,7 +424,7 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     if b.accounts.phase is .Loading || b.accounts.phase is .Reading { wait = std.num.min(16u64,wait) }
     if b.accounts.phase is .Authorizing { wait = std.num.min(150u64,wait) }
     wait = wait_until(wait,now,b.accounts.deadline)
-    if b.vault.job.is_some() { wait = std.num.min(16u64,wait) }
+    if b.vault.job.is_some() || b.vault.menu.lookup.is_some() { wait = std.num.min(16u64,wait) }
     wait = wait_until(wait,now,b.vault.deadline)
     if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.export.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
@@ -537,7 +543,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         b.peer_tint = peer_tint
     }
     if b.dirty || !b.vault.resting() || b.vault.phase == .Probe { b.poll_vault() }
-    b.sync_signup()
+    b.sync_field_offer()
     if !b.dirty && !b.titles.request(.Quiet,now) { b.project_icons(false); return }
     b.titles.pending = false
     b.dirty = false

@@ -472,6 +472,10 @@ priv fn saved_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSit
     let view = b.pages[0].view
     if b.pages[0].address != login { return false }
     save_test_login(mut b,origin,site.account(),fixture)
+    let other = apple_string("disposable fixture")
+    defer Apple.release(other)
+    save_test_login(mut b,origin,"other@example.invalid",other)
+    save_test_login(mut b,"https://other.invalid","excluded@example.invalid",other)
     b.dirty = true
     b.poll_vault()
     let end = Apple.clock(8)+12000000000
@@ -494,10 +498,8 @@ priv fn saved_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSit
     }
     assert b.vault.phase == .Ready && b.vault.ticket != old
     let prior = b.pages[0].commits
-    let clicked = practice_click(b.vault.ticket,login,origin,true)
-    b.act(clicked)
+    if !choose_saved_row(app,loop_ref,mut b,site.account(),2,true) { return false }
     assert b.vault.phase == .Reserve
-    b.act(clicked)
     let read = false
     while Apple.clock(8) < end && b.vault.phase != .Send {
         let pool = Apple.pool()
@@ -517,6 +519,58 @@ priv fn saved_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSit
     let .Some(logout) = page_request("$origin/logout") else { return false }
     let after = b.pages[0].commits
     if Apple.navigate(view,logout).is_none() || !practice_wait(app,loop_ref,mut b,after) || b.pages[0].address != login { return false }
-    std.sys.Stdio.eprintln("PASS saved login on The Internet, stale click refused, one toolbar click, authenticated reload and logout")
+    std.sys.Stdio.eprintln("PASS saved login on The Internet, both fields, origin filtering, stale click refused, one account click, authenticated reload and logout")
+    true
+}
+
+// User gestures are simulated only in the detached vault world. Exercise
+// actual AppKit row actions while the views stay outside all windows.
+fn choose_saved_row(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,expected:str,count:u64,password:bool) -> bool
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let root = Apple.make(Apple.view_class())
+    defer Apple.release(root)
+    b.root = root
+    defer { b.root = b.window }
+    let view = b.pages[0].view
+    let observer = b.pages[0].observer
+    let world = "dev.artery.vault"
+    let key = Apple.selector(c"arteryLoginMenu")
+    let form = "const [user,pass]=document.forms[0].elements;"
+    let step = 0u64
+    while step < (if password { 2u64 } else { 1u64 }) {
+        let field = if step == 0 { "user" } else { "pass" }
+        let action = "$form globalThis.__arteryDetachedClick=true; $field.focus();$field.click();delete globalThis.__arteryDetachedClick;return +(document.activeElement===$field && !user.value && !pass.value);"
+        if probe_isolated_dom(app,loop_ref,view,observer,action,world) != 1 { return false }
+        let end = Apple.clock(8)+8000000000
+        while Apple.clock(8) < end {
+            tick(loop_ref,app)
+            b.sync_field_offer()
+            if Apple.attached(b.window,key).is_some() { break }
+        }
+        let .Some(panel) = Apple.attached(b.window,key) else { std.sys.Stdio.eprintln("FAIL inline accounts for $field");return false }
+        assert b.vault.menu.entries.len() == count && b.vault.job.is_none() && b.vault.account.is_empty()
+        assert account_button(panel,"excluded@example.invalid").is_none()
+        if count == 2 { assert account_button(panel,"other@example.invalid").is_some() }
+        let chosen = if expected.is_empty() && count == 1 { b.vault.menu.entries[0].split("\n")[1].clone() } else { expected.clone() }
+        let .Some(row) = account_button(panel,chosen) else { return false }
+        assert Apple.event_window(row).is_none()
+        assert probe_reader_dom(app,loop_ref,view,observer,"$form return +(!user.value && !pass.value);") == 1
+        if password && step == 0 {
+            let previous = Apple.retain(row)
+            defer Apple.release(previous)
+            assert probe_reader_dom(app,loop_ref,view,observer,"$form user.blur();return 1;") == 1
+            b.sync_field_offer()
+            assert Apple.attached(b.window,key).is_none()
+            Apple.perform_click(previous,.None)
+            b.sync_field_offer()
+            assert b.vault.phase == .Ready && b.vault.job.is_none() && b.vault.account.is_empty()
+        } else {
+            Apple.perform_click(row,.None)
+            b.sync_field_offer()
+            if b.vault.phase != .Reserve || b.vault.account != vault_account(b.vault.origin,chosen) { return false }
+            assert Apple.attached(b.window,key).is_none()
+        }
+        step += 1
+    }
     true
 }

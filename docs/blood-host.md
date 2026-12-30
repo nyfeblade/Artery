@@ -1,4 +1,4 @@
-# Artery Blood 0.165.0 for macOS
+# Artery Blood 0.166.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -3177,3 +3177,11 @@ Artery Blood 0.165.0 (build 150) adds a [native strong password suggestion](sign
 - The initial registration succeeded but the first login check after relaunch missed the form. A later read found the same form. A page with password inputs now gets two bounded discovery retries if needed. Neither a Keychain operation nor a submission is retried. The full rerun passed.
 - [Both core runners](results/blood-host/0.165/core.log) passed 513 tests each. The 17 helpers and [764 windowless checks and page loads](results/blood-host/0.165/detached.log) passed, including a late form, focused field geometry, Escape, blur, typing, stale clicks and the confirmation field. Four existing lint advisories remain.
 - These checks used an unattached button and an unpresented confirmation sheet. The visible Mac window, system prompts and default Keychain still need verification with dummy accounts.
+
+## 0.166 verification
+
+Artery Blood 0.166.0 (build 151) adds an account menu at eligible sign-in fields, opaque password suggestions, collapsible recent bookmarks, and [Artery Intelligence](features.md#artery-intelligence). The optional joke uses Blood UI, AppKit menu actions and existing browser commands. It defaults to off. The toggle lives in regular-window Settings and applies across windows without a restart. It installs no observers, starts no service and makes no network requests.
+
+- [Both core runners](results/blood-host/0.166/core.log) passed 518 tests apiece, plus 17 helper tests. The [769 detached checks and page loads](results/blood-host/0.166/detached.log) include two opt-in cycles with a real WebKit selection and three window models. Core tests cover all layouts, action routing, Escape, feedback, regeneration and stale bookmark clicks. Native menu tracking with a physical pointer remains unverified.
+- [Expand Testing](results/blood-host/0.166/relaunch.log) accepted a generated dummy registration. A fresh signed-out process chose a saved account from the username field, reloaded the authenticated page and signed out. [The Internet](results/blood-host/0.166/practice.log) exercised both fields and a stale choice. These use simulated input, unattached AppKit controls and a disposable Keychain. Keep using test accounts only.
+- On the same Apple Silicon machine, a paired release build without the Intelligence changes included the login and sidebar work. With Blood 0.0.27, size optimization, full LTO, the same art and ad hoc signing, the executable grew from 3,656,624 to 3,689,536 bytes (+32,912). The app ZIP grew from 4,350,624 to 4,365,852 bytes (+15,228). These are measured file sizes. Switching the setting off leaves the code in the app.

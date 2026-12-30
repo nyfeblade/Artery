@@ -1,0 +1,175 @@
+namespace artery
+
+// App-wide opt-in. Window tokens invalidate even retained menu items on
+// disable/re-enable. No observers, global event monitors or page scripts.
+fn spark_default(store:Cocoa) -> bool needs { Apple } {
+    let key = apple_string("ArteryIntelligence")
+    defer Apple.release(key)
+    let .Some(value) = Apple.lookup(store,key) else { return false }
+    Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
+}
+
+fn spark_enable(window:Cocoa,on:bool) needs { Apple } {
+    let key = Apple.selector(c"arterySparkEpoch")
+    if on { set_associated_number(window,key,std.sync.next_unique_id()) }
+    else { Apple.associate(window,key,.None,1) }
+    Apple.associate(window,Apple.selector(c"arterySparkSource"),.None,1)
+}
+
+fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
+    if !on && b.notice_kind == 7 { b.until = 0;b.notice = "" }
+    b.reader.spark = false
+    b.intelligence = on
+    spark_enable(b.window,on)
+    let close = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
+        let close = (d.state.palette.panel is .Search) || (d.state.palette.panel is .Options)
+        if close { d.state.close_palette() }
+        d.state.intelligence = on
+        d.state.location_changed()
+        d.scene.invalidate()
+        close
+    }
+    if close { b.overlay(false) }
+    b.dirty = true
+}
+
+fn switch_sparks(mut windows:Vec<NativeWindow>,i:u64,store:Cocoa) needs { Apple } {
+    windows[i].spark_toggle = false
+    if !windows[i].running || windows[i].temporary || windows[i].files.closing || windows[i].little_only ||
+        windows[i].recovery != 0 { return }
+    let on = !windows[i].intelligence
+    let key = apple_string("ArteryIntelligence")
+    defer Apple.release(key)
+    Apple.argument(store,Apple.number(Apple.number_class(),if on { 1 } else { 0 }),key)
+    for j in 0..windows.len() {
+        if windows[j].running && !windows[j].files.closing { windows[j].project_sparks(on) }
+    }
+}
+
+fn NativeWindow.spark_hud(mut b:NativeWindow,id:u64) needs { Apple } {
+    if !b.intelligence || b.covered || b.files.closing || b.prompt.ticket != 0 || Apple.sheet(b.window).is_some() { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.show_spark(id) }
+    b.overlay(true)
+}
+
+fn NativeWindow.spark_notice(mut b:NativeWindow,id:u64) needs { Apple } {
+    b.notify(spark_line(id).split("|")[1])
+    b.notice_kind = 7
+}
+
+fn NativeWindow.run_spark(mut b:NativeWindow,id:u64,tab:u64) needs { Apple,objc.BlockRuntime } {
+    if !b.intelligence || id == 0 || id > 35 || b.covered || b.little_only || b.files.closing ||
+        b.recovery != 0 || b.prompt.ticket != 0 || Apple.sheet(b.window).is_some() ||
+        !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offers_sparks() }) { return }
+    if id == 12 || id == 28 {
+        tab_change(mut b,"new",0)
+        b.spark_notice(id)
+        return
+    }
+    if id == 29 {
+        let target = if tab == 0 { b.active } else { tab }
+        if b.index(target) is .Some(i) {
+            Apple.scroll_start(b.pages[i].view,.None)
+            b.spark_notice(id)
+            return
+        }
+    }
+    if b.index(b.active) is .Some(i) {
+        if id == 1 {
+            if b.pages[i].reader_active { b.focus_page();return }
+            if b.reader.ticket != 0 { b.clear_reader() }
+            b.start_reader(true)
+            if b.reader.ticket != 0 { return }
+        } else if id == 13 {
+            b.find_command("find",b.active)
+            if b.find_owner != 0 { b.spark_notice(id);return }
+        } else if (id == 3 || id == 8) && spark_text(b.pages[i].view,true) {
+            b.focus_page()
+            if id == 8 { b.spark_notice(id) }
+            return
+        }
+    }
+    b.spark_hud(id)
+}
+
+// Ask only for AppKit Services eligibility. Never copy or inspect the text.
+fn spark_text(view:Cocoa,editing:bool) -> bool needs { Apple } {
+    let type = apple_string("NSStringPboardType")
+    defer Apple.release(type)
+    let result = if editing { Apple.text_requestor(view,.None,.Some(type)) }
+        else { Apple.text_requestor(view,.Some(type),.None) }
+    if result is .Some(owner) { owner.raw == view.raw } else { false }
+}
+
+fn register_spark_view() needs { Apple } {
+    let cls = Apple.subclass(Apple.web_class(),c"ArteryPageView",0)
+    assert Apple.add_load(cls,Apple.selector(c"willOpenMenu:withEvent:"),Apple.spark_open_imp(),c"v@:@@")
+    assert Apple.add_event(cls,Apple.selector(c"arterySpark:"),Apple.spark_imp(),c"v@:@")
+    Apple.register(cls)
+}
+
+fn page_class() -> ObjcClass needs { Apple } {
+    Apple.class_named(c"ArteryPageView")
+}
+
+fn spark_submenu(menu:Cocoa,view:Cocoa,epoch:u64,group:u64) needs { Apple } {
+    let blank = apple_string("")
+    defer Apple.release(blank)
+    let ids:Vec<u64> = if group == 0 { [30u64] } else if group == 30 { [1u64,2,3,4,35,8,9,10,11,32,33] } else { spark_ids(group) }
+    for id in ids {
+        let title = apple_string(spark_line(id).split("|")[0])
+        defer Apple.release(title)
+        let item = Apple.item(menu,title,Apple.selector(c"arterySpark:"),blank)
+        Apple.target(item,view)
+        Apple.set_tag(item,32000+id)
+        if id >= 30 {
+            let sub = Apple.init_menu(Apple.alloc(Apple.menu_class()),title)
+            defer Apple.release(sub)
+            spark_submenu(sub,view,epoch,id)
+            Apple.sub(item,sub)
+        } else { set_associated_number(item,Apple.selector(c"arterySparkEpoch"),epoch) }
+    }
+}
+
+fn update_spark_menu(window:Cocoa,view:Cocoa,menu:Cocoa) needs { Apple } {
+    let epoch = associated_number(window,Apple.selector(c"arterySparkEpoch"))
+    let key = Apple.selector(c"arterySparkMenu")
+    if Apple.attached(menu,key) is .Some(old) {
+        if Apple.tagged_item(menu,32030) is .Some(item) && item.raw == old.raw { Apple.remove_item(menu,item) }
+        Apple.associate(menu,key,.None,1)
+    }
+    if epoch != 0 && (spark_text(view,false) || spark_text(view,true)) {
+        spark_submenu(menu,view,epoch,0)
+        if Apple.tagged_item(menu,32030) is .Some(item) { Apple.attach(menu,key,item,1) }
+    }
+}
+
+@c_fn("artery_spark_open")
+pub fn spark_open(raw:u64,sel:u64,menu:u64,event:u64) {
+    provide { std.Unsafe } {
+        provide { Apple,PaletteInput } {
+            let base = PaletteInput.implementation(Apple.web_class(),Cocoa { raw:sel })
+            PaletteInput.super_menu(base,raw,sel,menu,event)
+            let pool = Apple.pool()
+            defer Apple.drain(pool)
+            let view = Cocoa { raw }
+            let .Some(window) = Apple.event_window(view) else { return }
+            update_spark_menu(window,view,Cocoa { raw:menu })
+        }
+    }
+}
+
+@c_fn("artery_spark")
+pub fn spark_selected(raw:u64,_sel:u64,sender:u64) {
+    provide { Apple } {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let .Some(window) = Apple.event_window(Cocoa { raw }) else { return }
+        let item = Cocoa { raw:sender }
+        let epoch = Apple.selector(c"arterySparkEpoch")
+        let token = associated_number(item,epoch)
+        if token == 0 || token != associated_number(window,epoch) { return }
+        set_associated_number(window,Apple.selector(c"arterySparkSource"),raw)
+        enqueue(window.raw,Apple.tag(item))
+    }
+}

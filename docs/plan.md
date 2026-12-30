@@ -326,3 +326,5 @@ Version 0.163.0 adds [browser-wide ad blocking](blood-host.md#ad-blocker) and [s
 Version 0.164.0 verifies [registration through one-click login in a new process](sign-in.md#sign-in-after-relaunch) with a temporary Keychain and a public test site. Next verify the foreground sheet, access after relaunch and upgrades, permission denial and multiple-account selection on a disposable Mac user. Keep existing personal logins in their current manager.
 
 Version 0.165.0 puts [Use Strong Password at the focused registration field](sign-in.md#strong-passwords). The isolated live test covered a typed username, confirmation, registration and saved sign-in after relaunch. Check placement, click focus, zoom and keyboard navigation in the installed Mac window with permission.
+
+Version 0.166.0 adds [field-level saved test logins](sign-in.md#saved-test-logins), recent sidebar bookmarks and the optional [Artery Intelligence](features.md#artery-intelligence) joke. Verify installed field placement, menu tracking and accessibility with approval before claiming foreground coverage. Keep real credentials in their existing manager.

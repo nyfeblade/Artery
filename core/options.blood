@@ -42,7 +42,20 @@ pub fn option_action(mut s: Chrome, move event: ControlEvent, mut cmds: ui.Cmds<
     if item.command.is_empty() { return }
     let target = s.palette.context
     let valid = target.id == 0 || target.current(s.session)
-    let request = Request { name:item.command.clone(),id:target.id,value:item.url.clone() }
+    if item.command == "feedback" {
+        if valid && s.offers_sparks() && s.palette.control == 0 { s.palette.alternate = !s.palette.alternate }
+        else { palette_dismiss(mut s,mut cmds) }
+        return
+    }
+    if item.command == "intelligence" && valid && s.offers_sparks() && item.id >= 30 {
+        let next = spark_panel(item.id)
+        next.context = target.clone()
+        s.palette = move next
+        return
+    }
+    let request = if item.command == "intelligence" {
+        Request { name:item.command.clone(),id:item.id,value:if target.id != 0 { "${target.id}" } else { "" } }
+    } else { Request { name:item.command.clone(),id:target.id,value:item.url.clone() } }
     palette_dismiss(mut s,mut cmds)
     if valid { s.outbox.push(move request) }
 }
@@ -59,7 +72,7 @@ priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, row_h:f3
     let text = v.style(ui.Style { color:.Some(t.tone(if enabled { 1.0 } else { 0.37 })),font:ui.Font.sized(13.0,1) })
     let hint = v.style(ui.Style { color:.Some(t.tone(if enabled { 0.60 } else { 0.34 })),font:ui.Font.sized(12.0,1) })
     v.row_ix(i+1,ui.Box { h:.Fixed(row_h),align:.Center,gap:9.0,pad:ui.Insets.xy(10.0,0.0),style:row }) { mut v =>
-        let ink = if focus { blood_red(1.0) } else { t.tone(if enabled { 0.8 } else { 0.34 }) }
+        let ink = if focus && item.command != "intelligence" { blood_red(1.0) } else { t.tone(if enabled { 0.8 } else { 0.34 }) }
         v.system_symbol("glyph",item.symbol,18.0,13.0,0,.Color(ink))
         v.text_box("label",item.title,.Fill,.Fixed(18.0),text)
         if !item.hint.is_empty() { v.text("shortcut",item.hint,hint) }
@@ -73,7 +86,9 @@ priv fn option_row(mut v: ui.View<Intent>, t: Look, p: Palette, i: u64, row_h:f3
 
 pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
     let t = s.look
-    let side = t.layout == 0
+    let spark = s.palette.spark
+    let answer = spark > 0 && spark < 30
+    let side = t.layout == 0 && spark == 0
     let overlay = v.style(ui.Style { overlay:true,blocks_input:true })
     let panel = v.style(ui.Style {
         bg:.Some(t.paper()),border:.Some(t.tone(if t.dark { 0.17 } else { 0.095 }))
@@ -82,7 +97,7 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
     let c = s.palette.context
     let tab = c.id != 0
     let row_h = if tab { std.num.min(30.0,(v.height()-38.0)/s.palette.actions.len().to_f32()) } else { 30.0 }
-    let height = 22.0+s.palette.actions.len().to_f32()*row_h
+    let height = (if spark != 0 { 54.0f32 } else { 22.0 })+s.palette.actions.len().to_f32()*row_h
     let pad = if tab {
         ui.Insets { left:std.num.max(8.0,std.num.min(c.x,v.width()-264.0)),
             top:std.num.max(8.0,std.num.min(c.y,v.height()-height-8.0)) }
@@ -100,14 +115,25 @@ pub fn draw_options(mut v: ui.View<Intent>, s: Chrome) {
         v.key(.Enter,ui.Mods {},menu_event(.Apply))
         v.key(.Space,ui.Mods {},menu_event(.Apply))
         v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad,align:if side || tab { .Start } else { .End },justify:if side && !tab { .End } else { .Start } }) { mut v =>
-            v.col("panel",ui.Box { w:.Fixed(256.0),h:.Hug,pad:ui.Insets.all(7.0),style:panel }) { mut v =>
-                v.describe_pane_title(if tab { "Tab actions" } else { "More options" })
-                for i in 0..s.palette.actions.len() {
-                    if !tab && i == 3 { v.spacer("go",.Fill,.Fixed(8.0)) }
-                    if !tab && i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
-                    if !tab && i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
-                    if tab && i == last && i != 0 { v.spacer("close",.Fill,.Fixed(8.0)) }
-                    option_row(mut v,t,s.palette,i,row_h)
+            v.col("panel",ui.Box { w:.Fixed(if answer { 430.0 } else if spark != 0 && !tab { 284.0 } else { 256.0 }),h:.Hug,pad:ui.Insets.all(7.0),style:panel }) { mut v =>
+                v.describe_pane_title(if spark != 0 { "Artery Intelligence" } else if tab { "Tab actions" } else { "More options" })
+                if answer { spark_answer(mut v,t,s.palette) }
+                else if spark != 0 {
+                    let muted = v.style(ui.Style { color:.Some(t.tone(0.66)),font:ui.Font.sized(12.0,1) })
+                    v.row("heading",ui.Box { h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
+                        v.text("label",spark_line(spark),muted)
+                    }
+                }
+                if !answer {
+                    for i in 0..s.palette.actions.len() {
+                        if spark == 0 {
+                            if !tab && i == 3 { v.spacer("go",.Fill,.Fixed(8.0)) }
+                            if !tab && i == 7 { v.spacer("tabs",.Fill,.Fixed(8.0)) }
+                            if !tab && i == 9 { v.spacer("settings",.Fill,.Fixed(8.0)) }
+                            if tab && i == last && i != 0 { v.spacer("close",.Fill,.Fixed(8.0)) }
+                        }
+                        option_row(mut v,t,s.palette,i,row_h)
+                    }
                 }
             }
         }

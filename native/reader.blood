@@ -12,6 +12,7 @@ pub struct ReaderRequest {
     address: str = ""
     mode: ReaderMode = .Off
     silent: bool = false
+    spark: bool = false
 }
 
 pub fn ReaderRequest.deadline(r:ReaderRequest) -> u64 {
@@ -127,10 +128,15 @@ pub fn NativeWindow.prepare_reader(mut b:NativeWindow,mode:ReaderMode,silent:boo
 }
 
 pub fn NativeWindow.toggle_reader(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    b.start_reader(false)
+}
+
+fn NativeWindow.start_reader(mut b:NativeWindow,spark:bool) needs { Apple,objc.BlockRuntime } {
     let .Some(i) = b.index(b.active) else { return }
     let mode = if b.pages[i].reader_active { ReaderMode.Off } else if b.look.dark { ReaderMode.Dark } else { ReaderMode.Light }
-    let ticket = b.prepare_reader(mode,false,Apple.clock(8))
+    let ticket = b.prepare_reader(mode,spark,Apple.clock(8))
     if ticket == 0 { return }
+    b.reader.spark = spark
     let number = Apple.window_number(b.window)
     let reply = Apple.object_error_handler({ value,error => reader_reply(number,ticket,value,error) })
     run_reader_view(b.pages[i],b.reader.mode,b.reader.address,b.reader_preferences(),reply)
@@ -150,6 +156,7 @@ pub fn NativeWindow.poll_reader(mut b:NativeWindow,now:u64) -> Option<u64> needs
     let req_route = b.reader.route
     let req_addr = b.reader.address.clone()
     let req_off = b.reader.mode is .Off
+    let spark = b.reader.spark
     let req_silent = b.reader.silent
     b.clear_reader()
     let code = if done && raw > 0 { raw - 1 } else { 0u64 }
@@ -167,6 +174,7 @@ pub fn NativeWindow.poll_reader(mut b:NativeWindow,now:u64) -> Option<u64> needs
     } else if code == 2 || code == 3 || req_off {
         b.pages[i].reader_active = false
     }
+    if spark && code != 1 && req_id == b.active { b.spark_hud(1) }
     let notice = reader_notice(code,req_silent)
     if !notice.is_empty() { b.notify(notice) }
     b.dirty = true

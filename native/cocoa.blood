@@ -22,6 +22,10 @@ pub struct KeychainRef { raw:u64 = 0 }
 
 @derive(Copy)
 @repr(C)
+pub struct KeychainStatus { flags:u32 = 0 }
+
+@derive(Copy)
+@repr(C)
 pub struct KeychainLength { length:u32 = 0 }
 
 // Darwin arm64 struct stat, with the timestamp and reserved fields opaque.
@@ -66,6 +70,7 @@ extern service Apple {
     fn main_thread() -> i32 = "pthread_main_np"
     // Saved test accounts use a separate service per profile. The offline
     // fixtures keep using their own disposable chains.
+    fn chain_status(chain:Cocoa,mut status:KeychainStatus) -> i32 = "SecKeychainGetStatus"
     fn default_chain(mut out:KeychainRef) -> i32 = "SecKeychainCopyDefault"
     @c_symbol("kSecUseKeychain") fn use_chain() -> std.ffi.Ptr<Cocoa>
     @c_symbol("kSecMatchSearchList") fn search_chain() -> std.ffi.Ptr<Cocoa>
@@ -184,6 +189,25 @@ extern service Apple {
     @objc("body") fn message_body(message:Cocoa) -> Cocoa
     @c_symbol("artery_offer_message") fn offer_message_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
     @c_symbol("artery_offer_click") fn offer_click_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @objc_class("NSScrollView") fn offer_scroll_class() -> ObjcClass
+    @objc("setDocumentView:") fn scroll_document(scroll:Cocoa,view:Cocoa)
+    @objc("setHasVerticalScroller:") fn vertical_scroller(scroll:Cocoa,on:bool)
+    @objc("setAutohidesScrollers:") fn auto_scrollers(scroll:Cocoa,on:bool)
+    @objc("setDrawsBackground:") fn draws_background(view:Cocoa,on:bool)
+    @objc("scrollPoint:") fn scroll_point(view:Cocoa,move point:Point)
+    @objc("setShowsBorderOnlyWhileMouseInside:") fn hover_border(button:Cocoa,on:bool)
+    @objc("setAlignment:") fn alignment(view:Cocoa,alignment:i64)
+    @objc("setLineBreakMode:") fn break_mode(view:Cocoa,mode:i64)
+    @objc("labelWithString:") fn offer_label(cls:ObjcClass,text:Cocoa) -> Cocoa
+    @objc("setTextColor:") fn label_ink(view:Cocoa,color:Cocoa)
+    @objc("secondaryLabelColor") fn muted_ink(cls:ObjcClass) -> Cocoa
+    @objc("colorWithAlphaComponent:") fn opaque_color(color:Cocoa,alpha:f64) -> Cocoa
+    @objc("windowBackgroundColor") fn window_color(cls:ObjcClass) -> Cocoa
+    @objc("setBorderColor:") fn border_color(layer:Cocoa,color:Cocoa)
+    @objc("setBorderWidth:") fn border_width(layer:Cocoa,width:f64)
+    @objc("setShadowOpacity:") fn shadow_alpha(layer:Cocoa,alpha:f32)
+    @objc("setShadowRadius:") fn shadow_radius(layer:Cocoa,radius:f64)
+    @objc("setShadowOffset:") fn shadow_offset(layer:Cocoa,move offset:Point)
     @objc_class("NSButton") fn button_class() -> ObjcClass
     @objc("buttonWithTitle:image:target:action:") fn offer_button(cls:ObjcClass,title:Cocoa,image:Cocoa,target:Cocoa,action:Cocoa) -> Cocoa
     @objc("imageWithSystemSymbolName:accessibilityDescription:") fn offer_image(cls:ObjcClass,name:Cocoa,description:Option<Cocoa>) -> Option<Cocoa>
@@ -508,6 +532,8 @@ extern service Apple {
     @objc("keyWindow") fn key_window(app:Cocoa) -> Option<Cocoa>
     @objc("mainWindow") fn main_window(app:Cocoa) -> Option<Cocoa>
     @objc("performKeyEquivalent:") fn perform_key(menu:Cocoa,event:Cocoa) -> bool
+    @objc("itemWithTag:") fn tagged_item(menu:Cocoa,tag:u64) -> Option<Cocoa>
+    @objc("removeItem:") fn remove_item(menu:Cocoa,item:Cocoa)
     @objc("itemAtIndex:") fn menu_entry(menu:Cocoa,index:u64) -> Cocoa
     @objc("isPersistent") fn persistent(store:Cocoa) -> bool
     @objc("websiteDataStore") fn store(config:Cocoa) -> Cocoa
@@ -663,6 +689,10 @@ extern service Apple {
     @objc("setNavigationDelegate:") fn delegate(view:Cocoa, obj:Option<Cocoa>)
     fn pool() -> u64 = "objc_autoreleasePoolPush"
     fn drain(pool:u64) = "objc_autoreleasePoolPop"
+    @c_symbol("artery_spark_open") fn spark_open_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @c_symbol("artery_spark") fn spark_imp() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @objc("validRequestorForSendType:returnType:") fn text_requestor(view:Cocoa,send:Option<Cocoa>,receive:Option<Cocoa>) -> Option<Cocoa>
+    @objc("scrollToBeginningOfDocument:") fn scroll_start(view:Cocoa,sender:Option<Cocoa>)
     @objc_class("WKWebView") fn web_class() -> ObjcClass
     @objc_class("WKWebViewConfiguration") fn config_class() -> ObjcClass
     @objc_class("WKWebsiteDataStore") fn store_class() -> ObjcClass

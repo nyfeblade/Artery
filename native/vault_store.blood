@@ -1,7 +1,7 @@
 namespace artery
 
 @derive(Copy,Eq)
-pub enum VaultOp { List, Add, Change, Forget, Read, Create }
+pub enum VaultOp { SuggestNames, List, Add, Change, Forget, Read, Create }
 
 // Generate only on the worker, after native confirmation and a fresh form
 // reservation. A 64-character alphabet divides the byte range evenly.
@@ -54,12 +54,15 @@ priv fn vault_status(ok:bool) -> Cocoa needs { Apple } {
     Apple.retain(Apple.number(Apple.number_class(),if ok { 1 } else { 0 }))
 }
 
-// One chain, one service. Only List may omit the account, and it requests
-// attributes only. An Add never overwrites an existing login.
+// Both listing paths request attributes only. Inline suggestions require an
+// exact HTTPS origin and filter it on the worker before returning any names.
 fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:Option<Cocoa>) -> Option<Cocoa> needs { Apple } {
     if Apple.main_thread() != 0 || !read_string(service,100).starts_with("dev.artery.bloodhost.test-logins.v1.") { return .None }
     let key = read_string(account,540)
-    if op != .List && !vault_pair(key) { return .None }
+    let hints = op == .SuggestNames
+    let listing = hints || op == .List
+    if hints && (key.is_empty() || checked_account_site(key) != key) { return .None }
+    if !listing && !vault_pair(key) { return .None }
     if (op == .Add || op == .Change) != password.is_some() { return .None }
     let .Some(chain) = vault_chain() else { return .None }
     defer Apple.dispose(chain)
@@ -67,7 +70,16 @@ fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:
     defer Apple.release(query)
     Apple.argument(query,keys.generic_password,keys.item_class_key)
     Apple.argument(query,service,keys.service_key)
-    if op != .List { Apple.argument(query,account,keys.account_key) }
+    if hints {
+        let status = KeychainStatus {}
+        if Apple.chain_status(chain,mut status) != 0 || (status.flags & 1) == 0 { return .None }
+        let context = Apple.make(Apple.auth_context())
+        defer Apple.release(context)
+        Apple.forbid_interaction(context,true)
+        if !Apple.silent(context) { return .None }
+        Apple.argument(query,context,keys.auth_context_key)
+    }
+    if !listing { Apple.argument(query,account,keys.account_key) }
     if op == .Add || op == .Create { Apple.argument(query,chain,keys.use_chain) }
     else { Apple.argument(query,Apple.single(Apple.list_class(),chain),keys.search_chain) }
     if op == .Forget { return .Some(vault_status(Apple.delete_sample(query) == 0)) }
@@ -90,7 +102,6 @@ fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:
         let update = Apple.script_argument(Apple.dict_class(),data,keys.data_key)
         return .Some(vault_status(Apple.update_sample(query,update) == 0))
     }
-    let listing = op == .List
     Apple.argument(query,if listing { keys.all_matches } else { keys.one_match },keys.match_limit)
     Apple.argument(query,keys.yes_value,if listing { keys.return_attrs } else { keys.return_data })
     let out = KeychainRef {}
@@ -111,7 +122,10 @@ fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:
         let .Some(domain) = Apple.lookup(row,keys.service_key) else { continue }
         let .Some(value) = Apple.lookup(row,keys.account_key) else { continue }
         if Apple.kind(domain,Apple.string_class()) && Apple.equal(domain,service) &&
-            Apple.kind(value,Apple.string_class()) && vault_pair(read_string(value,540)) { Apple.push(entries,value) }
+            Apple.kind(value,Apple.string_class()) {
+            let pair = read_string(value,540)
+            if vault_pair(pair) && (!hints || pair.split("\n")[0] == key) { Apple.push(entries,value) }
+        }
     }
     .Some(entries)
 }

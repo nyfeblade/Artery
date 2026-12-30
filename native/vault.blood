@@ -12,6 +12,7 @@ pub struct LoginVault {
     ticket:u64 = 0
     signup:bool = false
     revision:u64 = 0
+    menu:FieldAccounts = FieldAccounts {}
     explicit_check:bool = false
     deadline:u64 = 0
     scope:str = ""
@@ -43,11 +44,11 @@ fn NativeWindow.vault_button(b:NativeWindow,ticket:u64) {
 
 fn NativeWindow.reset_vault(mut b:NativeWindow) needs { Apple } {
     if b.vault.job is .Some(job) { Apple.release(job) }
-    dismiss_signup(b.window)
+    b.dismiss_field_offer()
     if b.index(b.vault.target.tab) is .Some(i) && b.pages[i].view.raw == b.vault.target.view {
         let view = b.pages[i].view
-        Apple.associate(view,Apple.selector(c"arterySignupAttempt"),.None,1)
-        Apple.associate(view,Apple.selector(c"arterySignupRect"),.None,1)
+        Apple.associate(view,Apple.selector(c"arteryOfferAttempt"),.None,1)
+        Apple.associate(view,Apple.selector(c"arteryOfferRect"),.None,1)
     }
     Apple.associate(b.window,Apple.selector(c"arterySignupUser"),.None,1)
     b.drop_vault_sheet()
@@ -86,7 +87,7 @@ priv fn NativeWindow.begin_vault(mut b:NativeWindow,target:VaultPage) -> bool ne
     true
 }
 
-// Only a fresh toolbar click can start a lookup. A palette request may
+// Only a fresh toolbar or saved-account click can start a password read. A palette request may
 // re-scan a dynamically mounted form but cannot release a password.
 fn NativeWindow.vault_action(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
     if !b.vault.resting() || b.temporary || b.recovery != 0 || b.files.closing || !b.running ||
@@ -94,7 +95,7 @@ fn NativeWindow.vault_action(mut b:NativeWindow,r:Request) needs { Apple,objc.Bl
     if r.name == "useVault" || r.name == "strongPassword" {
         if b.vault.signup != (r.name == "strongPassword") || b.vault.phase != .Ready || r.id == 0 || b.vault.ticket != r.id || !r.value.is_empty() ||
             b.vault.target != b.vault_page() || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { return }
-        dismiss_signup(b.window)
+        b.dismiss_field_offer()
         b.vault_button(0)
         if b.vault.signup { b.show_vault_sheet(.Generate); return }
         b.vault.deadline = Apple.clock(8)+10000000000

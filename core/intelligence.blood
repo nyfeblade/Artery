@@ -1,0 +1,135 @@
+namespace artery
+
+// One local catalogue for native menus, toolbar and search. IDs 1–29 are
+// leaves (tone has three choices). 30–35 are menus, never model requests.
+fn spark_line(id:u64) -> str {
+    match id {
+        1 => "Summarize this article|Summarize this article. By writing a report.|Read the first paragraph and the last paragraph."
+        2 => "Generate takeaways|Here are your 3 takeaways:\n1. Read the page. 2. Think about it. 3. Remember it.|Four if you count closing the tab."
+        3 => "Rewrite this|Rewrite this. Yourself.|Delete the adverbs and try again."
+        4 => "Fix grammar|Fix grammar. Did you go to school?|Spellcheck is already free. Turn it on."
+        5 => "Professional|Check your tone. In your head.|Begin with Dear. Proceed carefully."
+        6 => "Casual|Just remove the exclamation marks.|Try a contraction."
+        7 => "Concise|Say less. Manually.|Cut half."
+        8 => "Draft a reply|Go ahead. Type.|The cursor is waiting."
+        9 => "Proofread before sending|Read it out loud. You'll catch it.|Once more, slowly."
+        10 => "Expand this bullet|Write the rest of the sentence.|A verb would help."
+        11 => "Make it sound human|Write it yourself.|You're qualified."
+        12 => "Deep research|Start typing.|Another tab should do it."
+        13 => "Ask Artery|Keywords are free.|Try a shorter word."
+        14 => "Compare prices|Compare prices. Manually.|Open two tabs and look at both numbers."
+        15 => "Summarize reviews|Sort by lowest rating and read 3 of them.|Start with the one in all caps."
+        16 => "Find coupon codes|Try WELCOME10. Good luck.|Now try WELCOME15."
+        17 => "Fact-check this|Check the primary source.|Who wrote this, and why?"
+        18 => "Explain like I'm 5|Look up the words you don't know.|Ask a six-year-old."
+        19 => "Explain this code|Read the stack trace.|Print the variables."
+        20 => "Fix this bug|Did you reproduce it first?|Start with the last thing you changed."
+        21 => "Translate page|Learn the language.|Context clues."
+        22 => "Detect AI-generated text|If it says 'delve' or 'tapestry', yes.|Ask the author."
+        23 => "Hand off a task|Hand a task off to yourself.|You have a keyboard."
+        24 => "Smart tab groups|Drag a tab onto another tab.|Give the folder a name."
+        25 => "Close stale tabs|Close the 40 tabs you haven't looked at since October.|Start with this one."
+        26 => "Prioritize bookmarks|You're never going to read those.|The oldest one has waited long enough."
+        27 => "Auto-fill form|Type your name. It's like 10 letters.|You know your address."
+        28 => "Smart Shopping Agent|Buy it yourself.|Consider saving the money."
+        29 => "Catch me up on this tab|Start here.|Keep scrolling."
+        30 => "Artery Intelligence"
+        31 => "Reading & Writing"
+        32 => "Search, Research & Shopping"
+        33 => "Code & Technical"
+        34 => "Tabs & Organization"
+        35 => "Adjust tone"
+        _ => ""
+    }
+}
+
+fn spark_ids(group:u64) -> Vec<u64> {
+    match group {
+        30 => [1,13,31,32,33,34]
+        31 => [1,2,3,4,35,8,9,10,11]
+        32 => [12,13,14,15,16,17,18]
+        33 => [19,20,21,22]
+        34 => [23,24,25,26,27,28,29]
+        35 => [5,6,7]
+        _ => []
+    }
+}
+
+fn Chrome.offers_sparks(s:Chrome) -> bool {
+    s.intelligence && !s.little && !s.sign_in && s.recovery == 0
+}
+
+fn spark_choice(id:u64,full:bool) -> Choice {
+    let name = spark_line(id).split("|")[0].clone()
+    let title = if full && id >= 5 && id <= 7 { "Adjust tone · $name" } else { name.clone() }
+    Choice { id,title,command:"intelligence",symbol:"sparkles",hint:if !full && id > 30 { "›" } else { "" } }
+}
+
+fn spark_commands(mut search:Search) {
+    for id in 1..31 { search.command(spark_choice(id,true),"artery intelligence") }
+    search.command(spark_choice(35,true),"artery intelligence")
+}
+
+// An explicit prefix keeps ordinary URL input and literal search intact.
+fn Chrome.spark_address(s:Chrome,input:str) -> u64 {
+    if !s.offers_sparks() || !(input == ">ai" || input.starts_with(">ai ")) { return 0 }
+    let query = search_key(input[3..input.len()].trim())
+    if !query.is_empty() {
+        for id in 1..36 {
+            if search_key(spark_choice(id,true).title).starts_with(query) { return id }
+        }
+    }
+    30
+}
+
+fn spark_panel(id:u64) -> Palette {
+    let p = Palette { panel:.Options,spark:id }
+    if id >= 30 {
+        for child in spark_ids(id) { p.actions.push(spark_choice(child,false)) }
+    } else {
+        for label in ["Regenerate","No","Also No"] {
+            p.actions.push(Choice { title:label.clone(),command:"feedback",symbol:"circle.fill" })
+        }
+    }
+    move p
+}
+
+fn Desktop.show_spark(mut d:Desktop,id:u64) {
+    d.state.close_palette()
+    d.state.palette = spark_panel(id)
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+    d.scene.invalidate()
+}
+
+fn spark_feedback(mut v:ui.View<Intent>,t:Look,p:Palette,i:u64) {
+    let focused = p.key_focus && p.control == i
+    let bg = v.style(ui.Style { bg:.Some(t.tone(if focused { 0.14 } else { 0.045 })),radius:7.0,hover_bg:.Some(t.tone(0.105)) })
+    let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,1) })
+    let label = p.actions[i].title
+    v.row_ix(i+1,ui.Box { w:.Hug,h:.Fixed(26.0),pad:ui.Insets.xy(9.0,0.0),align:.Center,style:bg }) { mut v =>
+        v.text("label",label,ink)
+    }
+    v.on_click(.Menu { event:.Select { index:i } })
+    v.describe_click_label(label)
+}
+
+fn spark_answer(mut v:ui.View<Intent>,t:Look,p:Palette) {
+    let parts = spark_line(p.spark).split("|")
+    let text = parts[if p.alternate { 2u64 } else { 1u64 }]
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.70)),font:ui.Font.sized(12.0,1) })
+    let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(14.0,1) })
+    v.col("answer",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets.all(9.0),gap:13.0 }) { mut v =>
+        v.row("title",ui.Box { h:.Fixed(27.0),align:.Center,gap:7.0 }) { mut v =>
+            v.system_symbol("spark","sparkles",16.0,13.0,1,.Color(t.tone(0.76)))
+            v.text_box("name",parts[0],.Fill,.Fixed(18.0),muted)
+            spark_feedback(mut v,t,p,0)
+        }
+        for line in text.split("\n") { v.text(line,line,ink) }
+        v.describe_live_polite()
+        v.row("feedback",ui.Box { h:.Fixed(27.0),align:.Center,gap:6.0 }) { mut v =>
+            v.text_box("prompt","Was this helpful?",.Fill,.Hug,muted)
+            spark_feedback(mut v,t,p,1)
+            spark_feedback(mut v,t,p,2)
+        }
+    }
+}

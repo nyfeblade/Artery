@@ -603,6 +603,14 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
     if b.find_owner != 0 && !is_find(cmd) && !cmd.starts_with("zoom") && cmd != "bookmark" {
         b.end_find(true)
     }
+    if cmd == "toggleIntelligence" {
+        if !b.temporary && r.id == (if b.intelligence { 2 } else { 1 }) { b.spark_toggle = true }
+        return
+    }
+    if cmd == "intelligence" {
+        b.run_spark(r.id,std.num.parse_u64(r.value) ?? 0)
+        return
+    }
     if cmd == "refreshLoginTab" {
         b.refresh_login_tab(r.id,r.value)
         return
@@ -1355,6 +1363,15 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
+        if code > 32000 && code < 32030 {
+            let key = Apple.selector(c"arterySparkSource")
+            let view = associated_number(b.window,key)
+            Apple.associate(b.window,key,.None,1)
+            if b.web() is .Some(page) && page.raw == view && b.intelligence && !b.covered && b.prompt.ticket == 0 {
+                b.dispatch(Request { name:"intelligence",id:code-32000 })
+            }
+            continue
+        }
         if code >= FIRST_FILL_TICKET {
             if !b.covered && b.prompt.ticket == 0 { b.dispatch(Request { name:"autofillExtension",id:code }) }
             continue

@@ -1,0 +1,83 @@
+namespace artery
+
+// Bound the projection even for imported libraries. The original bookmark
+// tool remains the entry point to folders, search and the full collection.
+struct SidebarBookmarks {
+    version:u64 = 0
+    folded:bool = false
+    items:Vec<Choice> = []
+}
+
+fn Window.sidebar_bookmarks(w:Window) -> SidebarBookmarks {
+    let bar = SidebarBookmarks { version:w.saved_revision }
+    let n = w.library.saved.len()
+    for i in 0..std.num.min(n,4u64) {
+        let link = w.library.saved[n-i-1]
+        bar.items.push(Choice { id:std.sync.next_unique_id(),title:link.title.clone(),url:link.url.clone(),
+            symbol:if link.folder.is_empty() { "bookmark" } else { "folder" },command:"visit" })
+    }
+    move bar
+}
+
+fn Chrome.bookmark_count(s:Chrome) -> u64 {
+    if s.bookmarks_bar.items.is_empty() || s.look.layout != 0 || s.rail() || !s.can_edit_sidebar() ||
+        !s.sidebar.contains(1) { return 0 }
+    let room = s.tabs_bottom(s.sidebar_height)-94.0-s.pin_area()-3.0*s.tab_step()-37.0
+    std.num.min(s.bookmarks_bar.items.len(),(std.num.max(0.0,room)/32.0).to_u64())
+}
+
+fn Chrome.bookmark_height(s:Chrome) -> f32 {
+    let n = s.bookmark_count()
+    if n == 0 { 0.0 } else if s.bookmarks_bar.folded { 37.0 } else { 37.0+32.0*n.to_f32() }
+}
+
+fn Chrome.use_sidebar_bookmark(mut s:Chrome,id:u64) {
+    let n = s.bookmark_count()
+    if n == 0 || s.drag_tab != 0 || s.picking() || s.palette.visible() { return }
+    if id == 0 { s.bookmarks_bar.folded = !s.bookmarks_bar.folded; s.revision += 1; return }
+    if s.bookmarks_bar.folded { return }
+    for i in 0..n {
+        let item = s.bookmarks_bar.items[i]
+        if item.id != id { continue }
+        for tab in s.session.tabs {
+            if tab.url == item.url { s.outbox.push(Request { name:"select",id:tab.id });return }
+        }
+        s.outbox.push(Request { name:"visit",value:item.url.clone() })
+        return
+    }
+}
+
+fn sidebar_bookmarks(mut v:ui.View<Intent>,s:Chrome) {
+    let n = s.bookmark_count()
+    if n == 0 { return }
+    let t = s.look
+    let folded = s.bookmarks_bar.folded
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.66)),font:ui.Font.sized(12.0,1) })
+    let title = v.style(ui.Style { color:.Some(t.tone(0.85)),font:ui.Font.sized(13.0,0) })
+    let style = v.style(ui.Style { hover_bg:.Some(t.tone(0.065)),radius:8.0 })
+    v.col("bookmarks",ui.Box { h:.Fixed(s.bookmark_height()-9.0) }) { mut v =>
+        v.row("toggle",ui.Box { h:.Fixed(28.0),align:.Center,pad:ui.Insets.xy(10.0,0.0),style }) { mut v =>
+            v.text_box("label","Bookmarks",.Fill,.Hug,muted)
+            v.system_symbol("fold",if folded { "chevron.down" } else { "chevron.up" },14.0,10.0,1,.Color(t.tone(0.6)))
+        }
+        v.on_click(.Action { name:"sideBooks" })
+        v.describe_click_label(if folded { "Show recent bookmarks" } else { "Hide recent bookmarks" })
+        if !folded {
+            for i in 0..n {
+                let item = s.bookmarks_bar.items[i]
+                let open = 0u64
+                for tab in s.session.tabs { if tab.url == item.url { open = tab.id;break } }
+                let icon = s.tab_image(open)
+                let label = if item.title.is_empty() { visit_host(item.url) } else { item.title.clone() }
+                v.row_ix(item.id,ui.Box { h:.Fixed(32.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),gap:10.0,style }) { mut v =>
+                    if !icon.is_none() { v.image("site",ui.Size { w:16.0,h:16.0 },icon) }
+                    else { v.system_symbol("saved",item.symbol,16.0,12.0,0,.Color(t.tone(0.64))) }
+                    v.text_box("title",label,.Fill,.Fixed(19.0),title)
+                    if open != 0 { v.system_symbol("open","circle.fill",10.0,5.0,0,.Color(t.tone(0.75))) }
+                }
+                v.on_click(.Action { name:"sideBooks",id:item.id })
+                v.describe_click_label(label)
+            }
+        }
+    }
+}

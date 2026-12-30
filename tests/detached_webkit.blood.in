@@ -2829,7 +2829,7 @@ priv fn check_bundled_art() needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sy
     std.sys.Stdio.eprintln("PASS all eight offline wallpapers at original size, both wordmarks and every theme thumbnail decoded via ImageIO")
 }
 
-priv fn check_everywhere(app:Cocoa,list:Cocoa) needs { Apple,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let prefs = Apple.make(Apple.argument_class())
     defer Apple.release(prefs)
     let cache = Apple.selector(c"arteryCompiledAds")
@@ -2843,6 +2843,40 @@ priv fn check_everywhere(app:Cocoa,list:Cocoa) needs { Apple,objc.BlockRuntime,u
         b.restore_ads(AdPreferences { local:i == 1,everywhere:false })
         windows.push(move b)
     }
+    let view = Apple.web(Apple.alloc(page_class()),Rect { x:0.0,y:0.0,w:640.0,h:480.0 },windows[0].config)
+    defer Apple.release(view)
+    let menu = Apple.make(Apple.menu_class())
+    defer Apple.release(menu)
+    let html = apple_string("<title>ready-spark</title><p>A short paragraph.</p>")
+    defer Apple.release(html)
+    let url = apple_string("https://example.invalid/")
+    defer Apple.release(url)
+    let .Some(base) = Apple.parse(Apple.url_class(),url) else { assert false;return }
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"spark")
+    assert !spark_default(prefs)
+    assert Apple.responds(view,Apple.selector(c"arterySpark:"))
+    Apple.delayed(view,Apple.selector(c"selectAll:"),view,0.0)
+    let limit = Apple.clock(8)+3000000000
+    while Apple.clock(8) < limit && !spark_text(view,false) { tick(loop_ref,app) }
+    assert spark_text(view,false) && !spark_text(view,true)
+    for step in 0..5 {
+        let on = step%2 == 1
+        if step != 0 {
+            windows[0].act(Request { name:"toggleIntelligence",id:if on { 1 } else { 2 } })
+            assert windows[0].spark_toggle
+            switch_sparks(mut windows,0,prefs)
+        }
+        assert spark_default(prefs) == on
+        for win in windows {
+            assert win.intelligence == on
+            assert std.hot.with_box<Desktop,bool>(win.slot) { d => d.state.offers_sparks() == on }
+            update_spark_menu(win.window,view,menu)
+            assert Apple.tagged_item(menu,32030).is_some() == on
+        }
+    }
+    assert Apple.attached(menu,Apple.selector(c"arterySparkMenu")).is_none()
+    std.sys.Stdio.eprintln("PASS native selection menu and two opt-in cycles in three window models without observers")
     assert !ads_default(prefs)
     windows[2].act(Request { name:"adsEverywhere" })
     assert windows[2].ads_request.is_none()
@@ -2997,7 +3031,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer Apple.release(web)
             assert Apple.event_window(web).is_none() && !Apple.persistent(Apple.store(Apple.configuration(web)))
             let observer = listener(native_class())
-            check_everywhere(app,list)
+            check_everywhere(app,loop_ref,list)
             defer Apple.release(observer)
             Apple.delegate(web,.Some(observer))
             defer Apple.delegate(web,.None)

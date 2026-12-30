@@ -99,12 +99,12 @@ priv fn account_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,creating:bool)
         let key = Apple.selector(c"arterySignupButton")
         while Apple.attached(b.window,key).is_none() && Apple.clock(8) < end {
             tick(loop_ref,app)
-            b.sync_signup()
+            b.sync_field_offer()
         }
         let .Some(button) = Apple.attached(b.window,key) else { std.sys.Stdio.eprintln("FAIL password suggestion beside field"); return false }
         if Apple.event_window(button).is_some() || b.vault.phase != .Ready || b.vault.job.is_some() { return false }
         Apple.perform_click(button,.None)
-        b.sync_signup()
+        b.sync_field_offer()
         if b.vault.phase != .Suggest { std.sys.Stdio.eprintln("FAIL native suggestion click"); return false }
         while b.vault.phase == .Suggest && Apple.clock(8) < end {
             tick(loop_ref,app)
@@ -117,9 +117,7 @@ priv fn account_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,creating:bool)
         set_associated_number(b.window,Apple.selector(c"arteryVaultChoice"),1)
         b.poll_vault()
     } else {
-        let click = login_button_click(b.vault.ticket,address,origin,true,false)
-        if click.id == 0 || click.id != b.vault.ticket { return false }
-        b.act(click)
+        if !choose_saved_row(app,loop_ref,mut b,"",1,false) { return false }
     }
     if b.vault.phase != .Reserve { std.sys.Stdio.eprintln("FAIL sign-in or registration dispatch"); return false }
     let worker = false
@@ -162,7 +160,7 @@ priv fn account_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,creating:bool)
         std.sys.Stdio.eprintln("PASS Expand Testing accepted a generated dummy account and redirected to login")
         return true
     }
-    std.sys.Stdio.eprintln("PASS saved dummy account matched in the reopened Keychain after one toolbar click")
+    std.sys.Stdio.eprintln("PASS saved dummy account matched in the reopened Keychain after one username-field selection")
     if !practice_proof(app,loop_ref,mut b,before,secure) {
         if b.pages[0].address == login &&
             probe_reader_dom(app,loop_ref,view,observer,"return +(/invalid|incorrect/i.test(document.body.innerText))") == 1 {

@@ -138,3 +138,28 @@ test "a blank start page has a single search, preserves device access and reveal
     assert !s.editing && scene.rect_of(start_query(s)).is_some()
     scene.close()
 }
+
+test "sidebar bookmarks follow saved pages and reuse tabs within the current window" {
+    let w = restore([])
+    for i in 0..7 { w.library.saved.push(Link { title:"Story $i",url:"https://news.test/$i" }) }
+    assert w.session.update(1,"https://news.test/6","Story 6")
+    let s = Chrome { session:w.session.clone(),bookmarks_bar:w.sidebar_bookmarks() }
+    assert s.bookmark_count() == 4
+    let first = s.bookmarks_bar.items[0].id
+    s.use_sidebar_bookmark(first)
+    assert s.outbox.len() == 1 && s.outbox[0].name == "select" && s.outbox[0].id == 1
+    s.use_sidebar_bookmark(s.bookmarks_bar.items[1].id)
+    assert s.outbox[1].name == "visit" && s.outbox[1].value == "https://news.test/5"
+    s.use_sidebar_bookmark(0)
+    assert s.bookmark_height() == 37.0
+    s.use_sidebar_bookmark(first)
+    assert s.outbox.len() == 2
+    s.bookmarks_bar = w.sidebar_bookmarks()
+    s.use_sidebar_bookmark(first)
+    assert s.outbox.len() == 2
+    s.sidebar.icons = true
+    assert s.bookmark_height() == 0.0
+    s.sidebar.icons = false
+    s.private_mode = true
+    assert s.bookmark_height() == 0.0
+}

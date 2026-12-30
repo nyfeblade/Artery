@@ -63,6 +63,7 @@ pub struct TabHistoryEntry {
 }
 
 pub struct Chrome {
+    intelligence:bool = false
     art: Art = Art {}
     session: Session = Session {}
     presentation:Presentation = Presentation {}
@@ -109,6 +110,7 @@ pub struct Chrome {
     over_space: bool = false
     over_pins: bool = false
     palette: Palette = Palette {}
+    bookmarks_bar:SidebarBookmarks = SidebarBookmarks {}
     saved_cache: SavedRows = SavedRows {}
     can_show_folder: bool = false
     url: str = ""
@@ -336,7 +338,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
             }
         }
         .Action { name, id } => {
-            if name == "select" { s.click_tab(id) }
+            if name == "sideBooks" { s.use_sidebar_bookmark(id) }
+            else if name == "select" { s.click_tab(id) }
             else if s.row_mods != 0 && s.can_pick_rows() && id != 0 &&
                 (name == "close" || name == "pin" || name == "tabFolderPicker") {
                 // A hover tool may appear just as the user presses the modifier.
@@ -370,6 +373,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
         let label = match name {
             "back" => "Back", "forward" => "Forward", "close" => "Close tab",
             "pin" => if symbol == "pin.slash" { "Unpin tab" } else { "Pin tab" },
+            "intelligence" => "Artery Intelligence",
             "openHomePage" => "Open home page",
             "pageTools" => "Page tools and sharing",
             "bookmark" => if symbol == "bookmark.fill" { "Remove bookmark" } else { "Bookmark this page" },
@@ -464,7 +468,7 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
     let selected = tab.id == s.session.active
     let inserting = s.drop_edge.id == tab.id
     let side = t.layout == 0
-    let mark = side && selected && !inserting
+    let mark = side && selected && !inserting && t.contrast
     // Keep a single, stable end slot in a narrow sidebar. Drag and the
     // context menu still cover filing and pinning at every width.
     let simple = side && s.tab_folders && !tab.pinned && !s.sign_in && s.recovery == 0 && s.content_left(v.width()) < 292.0
@@ -472,13 +476,13 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
     let icon = s.tab_image(tab.id)
     let text = v.style(ui.Style {
         color: .Some(if selected || t.layout != 0 { t.ink() } else { t.tone(0.82) })
-        font: ui.Font.sized(13.5, if selected { 2 } else { 0 })
+        font: ui.Font.sized(13.5, if selected && side { 1 } else if selected { 2 } else { 0 })
     })
     let id = tab.id
     let nested = side && s.tab_folders && !tab.tab_folder.is_empty()
     let indent = if nested { if simple { 21.0f32 } else { 27.0 } } else if side { 11.0 } else { 8.0 }
     let gap = if simple && nested { 7.0f32 } else if side { 10.0 } else { 8.0 }
-    let pad = ui.Insets { left:if mark { 2.0 } else if side { indent+4.0 } else { indent },right:if simple { 4.0 } else { 8.0 } }
+    let pad = ui.Insets { left:if mark { 2.0 } else if side && t.contrast { indent+4.0 } else { indent },right:if simple { 4.0 } else { 8.0 } }
     v.row_ix(id,ui.Box { w:width,h:.Fixed(s.tab_step()-2.0),gap,align:.Center,pad,style:row }) { mut v =>
         if mark {
             let accent = v.style(ui.Style { bg:.Some(s.sidebar_accent()),radius:1.5 })
@@ -507,6 +511,10 @@ priv fn labeled_tab(mut v:ui.View<Intent>,s:Chrome,tab:Tab,t:Look,width:ui.Sizin
             v.row("status",ui.Box { w:.Fixed(22.0),h:.Fill,align:.Center,justify:.Center }) { mut v =>
                 if kept {
                     v.system_symbol("kept","bolt.fill",12.0,10.0,0,.Color(t.tone(0.75)))
+                    v.decorative()
+                } else if selected {
+                    let dot = v.style(ui.Style { bg:.Some(t.ink()),radius:3.0 })
+                    v.rect("current",ui.Box { w:.Fixed(5.0),h:.Fixed(5.0),style:dot })
                     v.decorative()
                 }
             }
@@ -642,6 +650,7 @@ pub fn sidebar(mut v: ui.View<Intent>, s: Chrome) {
         if s.can_choose_space() && !s.rail() { workspace_button(mut v,s) }
         else { v.spacer("lights",.Fill,.Fixed(29.0)) }
         pins(mut v,s)
+        sidebar_bookmarks(mut v,s)
         if s.picking() { selection_actions(mut v,s) }
         else if !s.rail() && s.drag_tab != 0 && !s.drag_pin { pin_target(mut v,s) }
         else { sidebar_actions(mut v,s) }

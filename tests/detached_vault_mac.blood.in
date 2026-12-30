@@ -21,7 +21,7 @@ fn vault_chain() -> Option<Cocoa> needs { Apple } {
 fn NativeWindow.vault_sheet_visible(b:NativeWindow) -> bool needs { Apple } { false }
 
 fn NativeWindow.can_present_vault(b:NativeWindow) -> bool needs { Apple } {
-    b.vault.signup && b.vault.target.tab != 0 && b.vault.target == b.vault_page()
+    b.vault.target.tab != 0 && b.vault.target == b.vault_page()
 }
 
 fn NativeWindow.present_vault_panel(b:NativeWindow,alert:Cocoa,ticket:u64) needs { Apple,objc.BlockRuntime } {
@@ -29,3 +29,7 @@ fn NativeWindow.present_vault_panel(b:NativeWindow,alert:Cocoa,ticket:u64) needs
     let .Some(panel) = Apple.attached(b.window,Apple.selector(c"arteryVaultSheet")) else { assert false; return }
     assert panel.raw == alert.raw
 }
+
+// No foreground input in this test build. The isolated test world can
+// stand in for a physical click. The page world never sees this flag.
+fn login_gesture() -> str { "(event.isTrusted || globalThis.__arteryDetachedClick === true)" }

@@ -1,10 +1,16 @@
 # Artery Blood · Feature guide
 
-**0.165.0 · Build 150 · Apple Silicon · macOS 15+**
+**0.166.0 · Build 151 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
 **Try this first** — Open your favorite site, press ⌘K and choose Add to New Tab. Press ⌘T to see your shortcut. Press ⌃⌘K to find a place you visited or saved, even if you forgot where you filed it.
+
+## Artery Intelligence
+
+In a regular window, go to **Settings → Experimental → Artery Intelligence**. This optional joke is off by default. Switching it on makes the sparkle available across windows. Click it for reading, writing, search, shopping, technical and tab actions. Try selecting text and right-clicking, opening a tab’s menu, searching ⌘K or typing `>ai fix grammar` in the address bar. The prefix only applies while enabled.
+
+The 27 actions use fixed text and local controls. Summarize tries Reader, Ask Artery opens Find on a page, and Deep research and Smart Shopping Agent open blank tabs. Rewrite and Draft return focus to the current editor when possible. Catch me up scrolls to the beginning. Regenerate swaps the punchline. Escape and either feedback button dismiss it. No model, upload, telemetry or download is involved.
 
 ## Windows, tabs, pins and folders
 
@@ -19,6 +25,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Fast switching** — Control-Tab switches to the last used tab. ⇧⌘[ and ⇧⌘] move in order. ⌘1 through ⌘8 count from the first pin. ⌘9 jumps to the last tab. ⇧⌘A searches open tabs.
 - **Snooze Tab** — Right-click a tab and pick a time or type 30m, 2h or 17:30. It returns quietly to its workspace. Use ⌘K → Snoozed Tabs to open it early or change the time.
 - **Background links** — ⌘-click queues a regular link. The clock marks a page waiting for its first load.
+- **Recent bookmarks** — When the Bookmarks shortcut is enabled, up to four recent entries appear below the pins if space permits. Collapse the list with its heading. A dot indicates an open tab. Choose the entry to switch to it or open a new tab. The full library stays in the Bookmarks button.
 - **Sidebar pins** — Drag a tab to the pin area or right-click it and choose Pin Tab. Six tiles fit at the top and more pins stay above regular tabs. Artery looks for favicons and Apple touch icons and remembers pin artwork.
 - **Pin homes** — A pin remembers its starting address. Typing another destination opens a regular tab. A dot marks a pin that followed a link away from home. Return home or set a new home.
 - **Tab folders** — Create, collapse, expand, rename, search and ungroup single-level folders. Drag a tab to a folder heading, move it out, or start a new tab inside. A collapsed folder indicates when it contains the active tab.
@@ -58,7 +65,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Themes** — Follow macOS or select Light or Dark. Increased Contrast keeps the toolbar solid.
 - **Quick Links** — Choose Add to New Tab in ⌘K to save up to eight shortcuts per profile. Rename, reorder, hide or remove them in Settings → General → Quick Links. Tiles use saved icons or initials and never preload the sites.
 - **New Tab** — Choose Ribbon, Bloom or Axis with light and dark artwork, the Title or Split film stills, or Horizon. Wallpaper continues behind the toolbar and the center search field keeps its draft through appearance changes.
-- **Settings** — ⌘, opens General, Privacy, Tabs, Sidebar, Library and Shortcuts. Run common actions from the shortcut list. Reset preferences to defaults.
+- **Settings** — ⌘, opens General, Privacy, Tabs, Sidebar, Library, Shortcuts and Experimental. Run common actions from the shortcut list. Reset preferences to defaults.
 - **Personal keyboard shortcuts** — Customize 65 commands per regular profile in Settings → Shortcuts. Pick Pin or Unpin Tab, type D and choose ⇧⌘D. Shortcut hints throughout this guide show the defaults.
 - **Shortcut conflicts and reset** — Look up a combination or filter by custom and unassigned. See who uses a key, remove a binding, restore one command or reset all shortcuts. Private windows keep the defaults.
 - **Portable preferences** — Export and import settings, keyboard shortcuts, search engines and per-site zoom. Bookmarks have their own transfer flow. The Home URL, tabs, history and website data stay out of settings backups.
@@ -160,7 +167,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 - **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
 - **[Strong Password](sign-in.md#strong-passwords)** — Focus an empty password field on a supported HTTPS sign-up page and choose **Use Strong Password**. Confirm the site and username to save a generated 24-character password in Keychain and fill both fields. Review the form before you submit it.
-- **[Saved test logins](sign-in.md#saved-test-logins)** — Choose Save Login in ⌘K and enter a disposable account in the Mac sheet. Choose **Saved login** beside the address on a supported empty form, [including after relaunch](sign-in.md#sign-in-after-relaunch). Narrow windows show the key icon. Manage Logins lets you change a saved password or remove an entry.
+- **[Saved test logins](sign-in.md#saved-test-logins)** — Choose Save Login in ⌘K and enter a disposable account in the Mac sheet. Click the empty username or password field and choose a matching account on a supported form, [including after relaunch](sign-in.md#sign-in-after-relaunch). The toolbar also offers Saved login or a key icon. Manage Logins lets you change a saved password or remove an entry.
 - **One-click demo login** — Use ⌘K and `test login` for the simplest example, or `login demos` for both. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
 - **Artery Logins** — Try Artery Logins presents fictional accounts on a reserved test origin. Try sign-in, approval, save, update, removal and restore using a temporary macOS Keychain. Personal credentials are outside this preview.
 - **Site extensions** — On macOS 15.4 or later, review a trusted WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Grant temporary access to a test site in a new tab. Show the extension with ⇧⌘E, inspect permissions and close the extension tab to end access.
