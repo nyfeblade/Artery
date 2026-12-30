@@ -1,4 +1,4 @@
-# Artery Blood 0.156.0 for macOS
+# Artery Blood 0.157.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -60,6 +60,19 @@ On a listing, open **⌘K → [Product Reviews](results/blood-host/0.151/reviews
 - The results open in a Side Trip beside the product. Escape returns to the listing. If the listing already belongs to a split, results open in a new tab.
 - Artery suggests terms from product metadata only. It leaves the field blank when it cannot identify a name. Opening the panel makes no review request. Once you search, the provider receives the query and the results page follows the usual history, cookie and session rules for the window.
 - The store supplies its own rating. Artery does not combine it with social posts, certify authors or detect paid or generated content.
+
+## Price Tracker
+
+1. Open **⌘K → Price Tracker** or the Browse menu on a product page. On supported listings you can also choose the chart icon in Product Reviews or Compare Products. From a comparison this selects the product’s original tab.
+2. [Check the item, price and saved address](results/blood-host/0.157/track.png). Choose **Track price** or press Return. If the offer changes during review, check the new details and choose again.
+3. Revisit the listing in the same profile. When the active page finishes loading, Artery reads the store’s product metadata. A brief notice flags a lower price or a return to stock. **Read again** checks the current page without reloading. Artery makes no background requests. For interval checks while a tab stays open, see [Page Watches](#page-watches).
+4. Open the [tracker](results/blood-host/0.157/overview.png) from any regular tab. Select a product with ↑ or ↓, then click a bar or use ← and → to [inspect a past price](results/blood-host/0.157/history.png). Each bar represents a recorded change. Dates can be unevenly spaced. **Open listing** opens the saved link in a new tab. **Stop tracking** or Delete asks before removing the product and its history.
+
+The list stays in the current profile on this Mac. Each of 32 products can keep the last 32 distinct price or stock observations, including the date. History starts when you add the product. Pause History pauses collection. Private windows cannot open the list. Clear History leaves saved products in place. **Forget Site** removes matching products, including subdomains.
+
+Use a short HTTPS product link. Artery drops recognized tracking fields and accepts simple identifiers such as variant, color and size. It skips fragments, other query fields, some account paths, and links longer than 144 ASCII bytes after cleanup. Review the path for private details. Artery matches the address, product name, variant, SKU, seller and currency where supplied. Changed identifiers can start a separate history if you choose to track them.
+
+Prices come from the store’s structured data, which can be missing, stale or different from checkout. Check the current listing for discounts, delivery, taxes and availability. Artery skips ambiguous offers and pages with sign-in or payment fields. It does not calculate a final total or convert currencies.
 
 ## Compare products
 
@@ -965,7 +978,7 @@ Press **⌘K**, type **site data**, and press Return. You can also choose **Mana
 | Clear Cache Only | Clears disk and memory caches. Keeps cookies, offline storage and visits. |
 | Clear Website Data | Clears the listed WebKit storage, cookies and caches. This can sign you out and erase offline work. |
 | Remove Visits | Removes matching history entries and recently closed tabs. Keeps WebKit storage. |
-| Forget Site | Clears both website data and visits. |
+| Forget Site | Clears website data, visits and matching Price Tracker entries. |
 
 Only applicable actions appear. Review the domain and window in the sheet. A WebKit group can include several subdomains, schemes and ports. A host listed only in history is an exact match. Open tabs, their back lists, pins, bookmarks, saved files and separate extension storage stay. A private window has its own WebKit store and its own recently closed tabs. An open page can recreate data immediately.
 
@@ -3105,3 +3118,12 @@ Artery Blood 0.156.0 (build 141) adds [Picture in Picture](#picture-in-picture).
 - Each [Blood runner](results/blood-host/0.156/core.log) passed 496 tests. All 17 helper tests passed and the public C interface matched the baseline. The [video tests](../core/picture_tests.blood) include site limits, stale clicks, profile separation and returning across workspaces.
 - The [734 offscreen checks and page loads](results/blood-host/0.156/detached.log) include [a detached WebKit page](../tests/detached_webkit.blood.in) with simulated playback and player responses. They cover a delayed opening after cancellation, multiple videos, an existing player, site opt-out, a history change and forgetting a site across restarts.
 - A separate [hidden test](results/blood-host/0.156/hidden-video.log) decoded a local H.264 video with silent audio. WebKit reported the standard Picture in Picture API enabled. Return to Video restored the original WebKit view from another workspace with one navigation commit. The system player was simulated in both tests. Opening and closing the real system window, focus, automatic transitions on live sites and VoiceOver still need foreground testing.
+
+## 0.157 verification
+
+Artery Blood 0.157.0 (build 142) adds [Price Tracker](#price-tracker).
+
+- Both [Blood runners](results/blood-host/0.157/core.log) passed 501 tests each. The 17 helper tests and public C interface check passed. [Core tests](../core/price_tests.blood) cover amount parsing, product identity, retention limits, profile and site boundaries, keyboard actions and duplicate submissions.
+- The [740 offscreen checks and page loads](results/blood-host/0.157/detached.log) include [synthetic WebKit listings](../tests/detached_webkit.blood.in). A price change during confirmation required a new review. SKU, seller and currency changes did not trigger a drop. A restock triggered a notice and a route change invalidated an outstanding reading.
+- A second visit after restarting the profile reported a drop from USD 79.99 to USD 72.49. Removal survived another restart. Real store coverage, visible notification timing and VoiceOver need separate checks.
+- A separate offscreen WebKit check used saved product metadata from [Keychron](https://www.keychron.com/products/keychron-q1-pro-qmk-via-wireless-custom-mechanical-keyboard) and [Apple](https://www.apple.com/shop/buy-mac/macbook-air). Artery matched the price, currency and SKU for all 17 distinct Keychron variant links. It declined to record a single price for the group URL and the MacBook Air price range. The test excluded store scripts, shopping sessions and checkout. It measures those two snapshots only.

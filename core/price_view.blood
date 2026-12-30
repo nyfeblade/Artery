@@ -1,0 +1,186 @@
+namespace artery
+
+priv fn price_intent(p:PricePanel,event:PriceEvent) -> Intent { .Prices { ticket:p.ticket,event } }
+
+priv fn price_list(mut v:ui.View<Intent>,t:Look,p:PricePanel) {
+    let total = p.items.len()
+    let first = p.cursor/4*4
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.72)) })
+    let ink = v.style(ui.Style { font:ui.Font.sized(13.0,2),color:.Some(t.ink()) })
+    v.col("items",ui.Box { w:.Fixed(200.0),h:.Fill,gap:4.0 }) { mut v =>
+        for i in first..std.num.min(first+4,total) {
+            let item = p.items[i]
+            let selected = p.cursor == i
+            let style = v.style(ui.Style { radius:10.0,bg:.Some(t.tone(if selected { 0.072 } else { 0.0 })),
+                hover_bg:.Some(t.tone(0.085)),border:.Some(t.tone(if t.contrast && selected { 0.82 } else { 0.0 })),border_w:1.0 })
+            let host = visit_host(item.url)
+            let detail = if i == 0 && p.preview { "This page" }
+                else if !item.variant.is_empty() { "${item.variant} · $host" } else { host.clone() }
+            let name = item.name
+            v.col_ix(i,ui.Box { w:.Fill,h:.Fixed(50.0),pad:ui.Insets.xy(10.0,5.0),justify:.Center,style }) { mut v =>
+                v.text_box("name",name,.Fill,.Fixed(20.0),ink)
+                v.text_box("origin",detail,.Fill,.Fixed(18.0),hint)
+            }
+            v.on_click(price_intent(p,.Pick { index:i,history:false }))
+            v.describe_click_label("See prices for $name · $detail")
+        }
+        v.spacer("gap",.Fill,.Fill)
+        v.row("paging",ui.Box { h:.Fixed(28.0),align:.Center,gap:3.0 }) { mut v =>
+            if total > 4 {
+                let n = p.cursor+1
+                panel_icon(mut v,t,"prev","chevron.up","Previous product",price_intent(p,.Step { next:false,history:false }))
+                v.text("position","$n of $total",hint)
+                panel_icon(mut v,t,"next","chevron.down","Next product",price_intent(p,.Step { next:true,history:false }))
+            }
+        }
+    }
+}
+
+priv fn price_graph(mut v:ui.View<Intent>,t:Look,p:PricePanel,a:PriceTrack) {
+    let n = a.points.len()
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.0,0),color:.Some(t.tone(0.7)) })
+    let label = v.style(ui.Style { font:ui.Font.sized(12.0,1),color:.Some(t.ink()) })
+    let low = a.low()
+    let high = low
+    for point in a.points { high = std.num.max(high,point.cents) }
+    let floor = price_money(a.currency,low)
+    let ceiling = price_money(a.currency,high)
+    v.row("range",ui.Box { h:.Fixed(20.0),align:.Center }) { mut v =>
+        v.text_box("low","Low  $floor",.Fill,.Fixed(18.0),hint)
+        if high > low { v.text("high","High  $ceiling",hint) }
+    }
+    v.row("plot",ui.Box { h:.Fixed(64.0),align:.End,gap:3.0 }) { mut v =>
+        for i in 0..n {
+            let point = a.points[i]
+            let amount = price_money(a.currency,point.cents)
+            let stamp = if i < p.dates.len() { p.dates[i].clone() } else { "" }
+            let size = if low == high { 34.0f32 } else { 10.0f32+50.0f32*(point.cents-low).to_f32()/(high-low).to_f32() }
+            let style = v.style(ui.Style { radius:3.0,bg:.Some(if i == p.point { blood_red(1.0) } else { t.tone(0.27) }) })
+            v.col_ix(i,ui.Box { w:.Fill,h:.Fill,justify:.End,align:.Center }) { mut v =>
+                v.rect("bar",ui.Box { w:if n < 12 { .Fixed(24.0) } else { .Fill },h:.Fixed(size),style })
+            }
+            v.on_click(price_intent(p,.Pick { index:i,history:true }))
+            v.describe_click_label("$stamp · $amount · ${point.stock}")
+        }
+    }
+    let point = a.points[p.point]
+    let date = if p.point < p.dates.len() { p.dates[p.point].clone() } else { "" }
+    let amount = price_money(a.currency,point.cents)
+    v.row("sample",ui.Box { h:.Fixed(22.0),align:.Center,gap:10.0 }) { mut v =>
+        v.text("date",date,hint)
+        v.text("value",amount,label)
+        v.text_box("stock",point.stock,.Fill,.Fixed(18.0),hint)
+    }
+    v.describe_live_polite()
+}
+
+priv fn price_details(mut v:ui.View<Intent>,t:Look,p:PricePanel) {
+    let a = p.items[p.cursor]
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.72)) })
+    let title = v.style(ui.Style { font:ui.Font.sized(16.0,2),color:.Some(t.ink()) })
+    let money = v.style(ui.Style { font:ui.Font.sized(24.0,2),color:.Some(t.ink()) })
+    let last = a.latest()
+    let site = visit_host(a.url)
+    let variant = if a.variant.is_empty() { "" } else { "   ·   ${a.variant}" }
+    let seller = if a.seller.is_empty() { "" } else { "   ·   ${a.seller}" }
+    let sku = if a.sku.is_empty() || a.sku == a.variant { "" } else { "   ·   ${a.sku}" }
+    v.col("details",ui.Box { w:.Fill,h:.Fill,gap:6.0 }) { mut v =>
+        v.text_box("name",a.name,.Fill,.Fixed(22.0),title)
+        v.text_box("source","$site$variant$sku$seller",.Fill,.Fixed(18.0),hint)
+        v.row("price",ui.Box { h:.Fixed(38.0),align:.Center,gap:12.0 }) { mut v =>
+            v.text("latest",price_money(a.currency,last.cents),money)
+            v.text_box("change",if p.candidate() { last.stock.clone() } else { a.delta() },.Fill,.Fixed(20.0),hint)
+        }
+        if p.confirm {
+            v.spacer("pad",.Fill,.Fixed(18.0))
+            v.text_box("warning","Remove this product and all its price history?",.Fill,.Fixed(24.0),title)
+            v.describe_live_polite()
+        } else if p.candidate() {
+            v.spacer("pad",.Fill,.Fixed(4.0))
+            v.text_box("privacy","Save this product and link in this profile",.Fill,.Fixed(20.0),hint)
+            let url = a.url
+            let link = v.style(ui.Style { font:ui.Font.sized(12.0,1),color:.Some(t.ink()) })
+            for i in 0..(url.len()+31)/32 {
+                let from = i*32
+                let end = std.num.min(from+32,url.len())
+                v.text_box("line$i",url[from..end].clone(),.Fill,.Fixed(15.0),link)
+            }
+        } else if a.points.len() > 1 {
+            price_graph(mut v,t,p,a)
+        } else {
+            let date = if p.dates.is_empty() { "" } else { p.dates[0].clone() }
+            v.spacer("pad",.Fill,.Fixed(16.0))
+            v.text_box("start","Tracking since $date",.Fill,.Fixed(20.0),hint)
+            v.text_box("stock",last.stock,.Fill,.Fixed(20.0),hint)
+            v.text_box("help","Price and stock changes will appear here.",.Fill,.Fixed(20.0),hint)
+        }
+    }
+}
+
+fn draw_prices(mut v:ui.View<Intent>,s:Chrome) {
+    let p = s.palette.prices
+    let t = s.look
+    let card = v.style(ui.Style { bg:.Some(t.paper()),radius:18.0,shadow_blur:32.0,shadow_alpha:0.19,shadow_dy:12.0,
+        border:.Some(t.tone(0.14)),border_w:1.0 })
+    let outer = v.style(ui.Style { overlay:true,blocks_input:true,bg:.Some(t.scrim()) })
+    let title = v.style(ui.Style { font:ui.Font.sized(18.0,2),color:.Some(t.ink()) })
+    let hint = v.style(ui.Style { font:ui.Font.sized(12.5,0),color:.Some(t.tone(0.72)) })
+    let width = std.num.min(v.width()-40.0,730.0f32)
+    let populated = !p.items.is_empty() && !p.reading
+    v.stack("prices",ui.Box { w:.Fill,h:.Fill,style:outer }) { mut v =>
+        v.rect("outside",ui.Box { w:.Fill,h:.Fill })
+        v.on_click(price_intent(p,.Close))
+        v.decorative()
+        v.key(.Escape,ui.Mods {},price_intent(p,.Back))
+        v.key(.Enter,ui.Mods {},price_intent(p,.Run))
+        v.key(.Backspace,ui.Mods {},price_intent(p,.Remove))
+        v.key(.Up,ui.Mods {},price_intent(p,.Step { next:false,history:false }))
+        v.key(.Down,ui.Mods {},price_intent(p,.Step { next:true,history:false }))
+        v.key(.Left,ui.Mods {},price_intent(p,.Step { next:false,history:true }))
+        v.key(.Right,ui.Mods {},price_intent(p,.Step { next:true,history:true }))
+        v.col("position",ui.Box { w:.Fill,h:.Fill,justify:.Center,align:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(if populated { 384.0 } else { 156.0 }),
+                pad:ui.Insets.all(20.0),gap:14.0,style:card }) { mut v =>
+                v.describe_pane_title("Price Tracker")
+                v.row("title",ui.Box { h:.Fixed(30.0),align:.Center,gap:8.0 }) { mut v =>
+                    v.text("title","Price Tracker",title)
+                    v.spacer("gap",.Fill,.Fixed(1.0))
+                    panel_icon(mut v,t,"close","xmark","Close",price_intent(p,.Close))
+                }
+                if populated {
+                    v.row("contents",ui.Box { h:.Fill,gap:20.0 }) { mut v =>
+                        price_list(mut v,t,p)
+                        price_details(mut v,t,p)
+                    }
+                    v.row("footer",ui.Box { h:.Fixed(30.0),align:.Center,gap:6.0 }) { mut v =>
+                        let note = if p.confirm { "This can’t be undone." } else if !p.message.is_empty() { p.message.clone() }
+                            else if p.candidate() { "Check for a lower price when you revisit this page." }
+                            else { "Updates on visits · Listed prices only" }
+                        v.text_box("hint",note,.Fill,.Fixed(20.0),hint)
+                        v.describe_live_polite()
+                        if p.confirm {
+                            overview_button(mut v,t,"cancel","Cancel","Keep tracking",false,price_intent(p,.Back))
+                            overview_button(mut v,t,"forget","Remove","Remove product and history",true,price_intent(p,.Run))
+                        } else if p.candidate() {
+                            overview_button(mut v,t,"track","Track price  ↵","Track price on this Mac",true,price_intent(p,.Run))
+                        } else {
+                            overview_button(mut v,t,"stop","Stop tracking","Stop tracking this product",false,price_intent(p,.Remove))
+                            if p.here && p.cursor == 0 {
+                                overview_button(mut v,t,"read","Read again","Read the price again without reloading",true,price_intent(p,.Run))
+                            } else {
+                                overview_button(mut v,t,"open","Open listing","Open listing in new tab",true,price_intent(p,.Run))
+                            }
+                        }
+                    }
+                } else {
+                    v.col("empty",ui.Box { h:.Fill,justify:.Center,gap:5.0 }) { mut v =>
+                        let note = if p.reading { "Reading price…" } else if p.message.is_empty() { "Open Price Tracker on a store’s product page." } else { p.message.clone() }
+                        v.text_box("help",note,.Fill,.Fixed(22.0),hint)
+                        v.text_box("note","Artery checks prices when you visit a tracked listing.",.Fill,.Fixed(22.0),hint)
+                    }
+                    v.describe_live_polite()
+                }
+            }
+        }
+    }
+}

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.156.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.157.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -21,6 +21,8 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 Watch a tutorial while you follow along in another tab. Choose **⌘K → [Picture in Picture](docs/blood-host.md#picture-in-picture) → Float Playing Video**. You can also turn on **Float When Switching Tabs** for just that site.
 
 Keep a chat beside your work. Right-click its pin and choose **[Open Pin in Window](docs/blood-host.md#pinned-windows)**. Click **Return to Tab** when you’re done. **⌘K → Pinned Windows** finds pins across workspaces in the same profile.
+
+Waiting for a better price? Open **⌘K → [Price Tracker](docs/blood-host.md#price-tracker)** on a product page. Check the listing, then choose **Track price**. Artery records price and stock changes when you revisit it. Your list stays on this Mac.
 
 Shopping for something? Open **⌘K → [Product Reviews](docs/blood-host.md#product-reviews)**, check the model name and choose where to search. Keep the listing in view while reading the results. To compare prices and return windows across stores, open **⌘K → [Compare Products](docs/blood-host.md#compare-products)**.
 

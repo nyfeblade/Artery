@@ -1,0 +1,116 @@
+namespace artery
+
+pub struct PricePanel {
+    ticket:u64 = 0
+    origin:u64 = 0
+    person:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    items:Vec<PriceTrack> = []
+    cursor:u64 = 0
+    point:u64 = 0
+    dates:Vec<str> = []
+    reading:bool = false
+    preview:bool = false
+    here:bool = false
+    confirm:bool = false
+    message:str = ""
+    pending:u64 = 0
+    action:PriceOp = .Open
+}
+
+@derive(Copy,Eq)
+pub enum PriceOp { Open, Track, Stop }
+
+@derive(Copy)
+pub enum PriceEvent {
+    Back
+    Close
+    Step { next:bool,history:bool }
+    Pick { index:u64,history:bool }
+    Remove
+    Run
+}
+
+fn Chrome.can_prices(s:Chrome) -> bool {
+    !s.private_mode && !s.little && !s.sign_in && !s.presentation.active() && s.recovery == 0 &&
+        s.person != 0 && s.session.active != 0
+}
+
+fn PricePanel.choose(mut p:PricePanel,i:u64) {
+    if i >= p.items.len() { return }
+    p.cursor = i
+    p.point = p.items[i].points.len()-1
+    p.confirm = false
+    p.dates.clear()
+}
+
+// Keep this page first. A candidate is visible for review before the
+// user grants permission to remember its address and subsequent prices.
+fn PricePanel.populate(mut p:PricePanel,w:Window,offer:Option<PriceTrack>) {
+    p.ticket = std.sync.next_unique_id()
+    p.revision = w.price_revision
+    p.items.clear()
+    p.dates.clear()
+    p.pending = 0
+    p.reading = false
+    p.preview = false
+    p.here = false
+    p.confirm = false
+    p.cursor = 0
+    let skip = w.price_tracks.len()
+    if offer is .Some(a) {
+        if w.price_index(a) is .Some(i) {
+            p.items.push(w.price_tracks[i].clone())
+            skip = i
+            p.here = true
+        } else if w.price_tracks.len() < 32 {
+            p.items.push(a.clone())
+            p.preview = true
+        } else { p.message = "Remove an item to track another price." }
+    }
+    for i in 0..w.price_tracks.len() {
+        let j = w.price_tracks.len()-1-i
+        if j != skip { p.items.push(w.price_tracks[j].clone()) }
+    }
+    p.choose(0)
+}
+
+fn PricePanel.candidate(p:PricePanel) -> bool { p.preview && p.cursor == 0 }
+
+fn Chrome.price_event(mut s:Chrome,ticket:u64,event:PriceEvent,mut cmds:ui.Cmds<Intent>) {
+    let p = s.palette.prices
+    if !(s.palette.panel is .Prices) || p.ticket != ticket || ticket == 0 { return }
+    if event is .Back && p.confirm { s.palette.prices.confirm = false;return }
+    if event is .Close || event is .Back { palette_dismiss(mut s,mut cmds);return }
+    if !s.can_prices() || p.person != s.person || p.origin != s.session.active || p.space != s.location_space ||
+        p.reading || p.pending != 0 || p.cursor >= p.items.len() { return }
+    let row = p.items[p.cursor]
+    match event {
+        .Close | .Back => return
+        .Step { next,history } => {
+            if p.confirm { return }
+            if history {
+                if next && p.point+1 < row.points.len() { s.palette.prices.point += 1 }
+                else if !next && p.point > 0 { s.palette.prices.point -= 1 }
+            } else {
+                let n = p.items.len()
+                let i = if next { (p.cursor+1)%n } else { (p.cursor+n-1)%n }
+                s.palette.prices.choose(i)
+            }
+        }
+        .Pick { index,history } => {
+            if p.confirm { return }
+            if !history { s.palette.prices.choose(index) }
+            else if index < row.points.len() { s.palette.prices.point = index }
+        }
+        .Remove => { if !p.candidate() { s.palette.prices.confirm = true } }
+        .Run => {
+            let op = if p.candidate() { PriceOp.Track } else if p.confirm { PriceOp.Stop } else { PriceOp.Open }
+            let token = std.sync.next_unique_id()
+            s.palette.prices.pending = token
+            s.palette.prices.action = op
+            s.outbox.push(Request { name:"priceAction",id:token })
+        }
+    }
+}

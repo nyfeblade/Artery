@@ -1,11 +1,15 @@
 namespace artery
 
 // The page supplies untrusted display text. Keep URLs, WebKit handles and
-// callbacks outside the palette. Never persist an offer or a review query.
+// callbacks outside the palette. The explicit tracker stores only its own
+// item identity and price points. Review queries stay in memory.
 @derive(std.Json)
 pub struct ProductFacts {
     name:str = ""
     variant:str = ""
+    sku:str = ""
+    seller:str = ""
+    trackable:bool = false
     price:str = ""
     currency:str = ""
     availability:str = ""
@@ -16,6 +20,7 @@ pub struct ProductFacts {
 
 fn ProductFacts.valid(f:ProductFacts) -> bool {
     valid_tab_name(f.name) && valid_tab_name(f.variant) && valid_tab_name(f.price) &&
+        valid_tab_name(f.sku) && valid_tab_name(f.seller) &&
         valid_tab_name(f.availability) && valid_tab_name(f.delivery) && valid_tab_name(f.returns) &&
         valid_tab_name(f.rating) && valid_tab_name(f.currency) &&
         (f.currency.is_empty() || (f.currency.len() == 3 && for c in f.currency.chars() {
@@ -75,7 +80,7 @@ fn Listing.line(a:Listing,i:u64) -> str {
 }
 
 @derive(Copy,Eq)
-pub enum ProductOp { Visit, Search, Refresh }
+pub enum ProductOp { Visit, Search, Refresh, Prices }
 
 pub struct ProductAction {
     ticket:u64
@@ -201,7 +206,8 @@ fn Chrome.product_event(mut s:Chrome,ticket:u64,move event:ProductEvent,mut cmds
             let a = p.listings[p.cursor]
             if !(op is .Refresh) && !a.available() { return }
             let url = if op is .Search { p.review_url() } else { "" }
-            if (op is .Search && url.is_empty()) || (p.reviews && !(op is .Search)) { return }
+            if (op is .Search && url.is_empty()) || (p.reviews && !(op is .Search) && !(op is .Prices)) ||
+                (op is .Prices && (!s.can_prices() || !a.facts.trackable || a.facts.amount().is_none())) { return }
             let token = std.sync.next_unique_id()
             let action = ProductAction { ticket:token,id:a.id,op,url:move url }
             s.palette.products.pending = .Some(move action)

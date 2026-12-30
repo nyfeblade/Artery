@@ -194,10 +194,19 @@ fn NativeWindow.product_action(mut b:NativeWindow,token:u64,now:u64) needs { App
         b.dirty = true
         return
     }
+    if action.op is .Prices && b.temporary { return }
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
     if b.active != action.id { tab_change(mut b,"select",action.id) }
     b.overlay(false)
     if action.op is .Visit || b.active != action.id { return }
+    if action.op is .Prices {
+        b.project_address()
+        // The normal chrome projection runs later in this event loop.
+        // A comparison may have taken us to a different column's tab.
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => let _ = d.state.session.select(b.active) }
+        if b.prepare_prices(now) { b.overlay(true) }
+        return
+    }
     if b.split.left != 0 {
         if b.prepare_submission(action.url,true) is .Some(request) { b.navigate(request) }
         else { b.notify("Couldn’t open reviews") }

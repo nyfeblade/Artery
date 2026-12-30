@@ -308,3 +308,5 @@ Version 0.154.0 adds [Tab Archive](blood-host.md#tab-archive). Review idle tabs 
 Version 0.155.0 adds [Pinned Windows](blood-host.md#pinned-windows). Move a live pin into a compact window, search across workspaces in the current profile and return the same document. Check multi-window focus, closing, shortcuts and resizing on an approved desktop run.
 
 Version 0.156.0 adds [Picture in Picture](blood-host.md#picture-in-picture) with manual use, per-site automatic requests and a way back to the original tab. [Windowless checks](blood-host.md#0156-verification) cover cancellation, site rules and simulated player behavior. Verify the real system player separately.
+
+Version 0.157.0 adds [Price Tracker](blood-host.md#price-tracker) to the command palette, comparison and review tools. Keep chosen price histories in the current profile. [Offscreen checks](blood-host.md#0157-verification) cover metadata changes, alerts, confirmation, restart and deletion. Test real store coverage separately.

@@ -1,0 +1,130 @@
+namespace artery
+
+priv fn sample_price(cents:u64,at:u64) -> PriceTrack {
+    PriceTrack { url:"https://audio.example.test/p/one?variant=stone",name:"Studio",variant:"Stone",
+        sku:"A01",seller:"Audio",currency:"USD",points:[PricePoint { at,cents,stock:"In stock" }] }
+}
+
+test "Price Tracker keeps product identifiers but rejects logins and arbitrary parameters" {
+    let base = "https://audio.test/gear"
+    assert price_link("$base?utm_source=mail&variant=red&gclid=z") == "$base?variant=red"
+    assert price_link("$base?size=M&sku=a-1") == "$base?size=M&sku=a-1"
+    for link in ["http://audio.test/gear","https://a@audio.test/gear","$base?session=1","$base#secret",
+        "$base?variant=red&Variant=green","$base?sku=%22x","$base?pid=","$base?sku=foo@bar","$base?email=a",
+        "https://127.0.0.1/p","https://audio.test/account/me","https://audio.test/checkout"] {
+        assert price_link(link).is_empty()
+    }
+    let f = ProductFacts { name:"Radio",currency:"EUR",price:"7.05" }
+    assert price_offer(base,f,10).is_none()
+    f.trackable = true
+    let .Some(offer) = price_offer(base,f,10) else { assert false;return }
+    assert offer.latest().cents == 705 && price_money("EUR",705) == "EUR 7.05"
+    for value in ["0","0.00","10.009","9–20","2,200","USD 4","-4","1000000000000"] {
+        f.price = value.clone()
+        assert price_offer(base,f,10).is_none()
+    }
+}
+
+test "Price Tracker requires consent, product identity and current revision for every recorded change" {
+    let w = restore([])
+    let a = sample_price(105,10)
+    assert w.observe_price(a,1) is .None && w.price_tracks.is_empty()
+    assert w.track_price(a.clone(),1) && !w.track_price(a.clone(),2)
+    assert w.observe_price(a,2) is .None && w.price_revision == 2
+    let b = sample_price(100,12)
+    for i in 0..6 {
+        let altered = b.clone()
+        if i == 0 { altered.name = "Studio II" }
+        if i == 1 { altered.url = "https://audio.test/p/one" }
+        if i == 2 { altered.sku = "A02" }
+        if i == 3 { altered.variant = "Green" }
+        if i == 4 { altered.seller = "Studio" }
+        if i == 5 { altered.currency = "CAD" }
+        assert w.observe_price(altered,2) is .None
+    }
+    assert w.observe_price(b,1) is .None && w.observe_price(b,2) is .Lower
+    assert w.price_tracks[0].delta() == "Down USD 0.05"
+    assert w.observe_price(a,3) is .None && w.price_tracks[0].points.len() == 2
+    assert !w.stop_price(a,2) && w.stop_price(a,3) && w.price_tracks.is_empty()
+    assert w.observe_price(b,3) is .None && w.observe_price(b,4) is .None
+}
+
+test "Price and stock observations honor availability and retain only the latest 32 changes" {
+    let w = restore([])
+    assert w.track_price(sample_price(4000,2),1)
+    let out = sample_price(3950,3)
+    out.points[0].stock = "Sold out"
+    assert w.observe_price(out,2) is .Recorded
+    assert w.observe_price(sample_price(3950,4),3) is .Restocked
+    assert w.price_tracks[0].delta() == "Stock changed"
+    for i in 0..42 {
+        assert w.observe_price(sample_price(4100+i,5+i),w.price_revision) is .Recorded
+    }
+    assert w.price_tracks[0].points.len() == 32 && w.price_tracks[0].low() == 4110
+    assert w.price_tracks[0].latest().cents == 4141 && valid_prices(w.price_tracks)
+    let bad = w.price_tracks.clone()
+    bad[0].points[1].at = 1
+    assert !valid_prices(bad)
+    assert !valid_prices([sample_price(2,1),sample_price(3,2)])
+}
+
+test "Tracker capacity and forgetting use the same profile and DNS boundaries as site controls" {
+    let w = restore([])
+    for i in 0..32 {
+        let a = sample_price(199,i+1)
+        if i != 0 { a.url = "https://notexample.test/products/$i" }
+        assert w.track_price(move a,w.price_revision)
+    }
+    let another = sample_price(149,15)
+    another.name = "Extra"
+    assert !w.track_price(another.clone(),w.price_revision)
+    assert valid_prices(w.price_tracks)
+    let p = PricePanel {}
+    p.populate(w,.Some(another.clone()))
+    assert !p.candidate() && p.items.len() == 32 && !p.message.is_empty()
+    assert w.forget_prices(["example.test"]) && w.price_tracks.len() == 31
+    assert !w.forget_prices(["example.test"]) && w.track_price(move another,w.price_revision)
+    assert w.forget_prices(["notexample.test","audio.example.test"]) && w.price_tracks.is_empty()
+}
+
+test "Price panel guards private profiles, keyboard navigation, confirmation and stale clicks" {
+    let w = restore([])
+    assert w.track_price(sample_price(6700,1),1)
+    assert w.observe_price(sample_price(6200,2),2) is .Lower
+    let p = PricePanel { origin:1,person:1,space:1 }
+    let other = sample_price(9300,1)
+    other.name = "Studio Max"
+    p.populate(w,.Some(move other))
+    let ticket = p.ticket
+    let s = Chrome { session:w.session.clone() }
+    let q = build_search(s,Library {},false,0)
+    q.filter("price tracker")
+    assert q.result(0).command == "prices"
+    s.private_mode = true
+    let private_commands = build_search(s,Library {},false,0)
+    for row in private_commands.rows { assert row.command != "prices" }
+    s.private_mode = false
+    s.palette = Palette { panel:.Prices,prices:move p }
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let panel = ui.key("window").child("prices").child("position").child("panel")
+    let .Some(r) = scene.rect_of(panel.child("footer").child("track")) else { assert false;return }
+    assert r.x+r.w < 720.0 && r.y+r.h < 440.0
+    scene.input_with(mut s,.Key { key:.Down },draw_chrome,on_intent)
+    assert s.palette.prices.cursor == 1 && s.palette.prices.point == 1
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert s.palette.prices.point == 0
+    scene.input_with(mut s,.Key { key:.Backspace },draw_chrome,on_intent)
+    assert s.palette.prices.confirm && s.outbox.is_empty()
+    scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+    assert !s.palette.prices.confirm && s.palette.panel is .Prices
+    scene.input_with(mut s,.Key { key:.Up },draw_chrome,on_intent)
+    ui.dispatch_with(mut scene,mut s,Intent.Prices { ticket:ticket+1,event:.Run },draw_chrome,on_intent)
+    assert s.outbox.is_empty()
+    for _ in 0..2 { scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent) }
+    assert s.outbox.len() == 1 && s.outbox[0].name == "priceAction" && s.outbox[0].value.is_empty()
+    assert s.palette.prices.action is .Track && s.palette.prices.pending != 0
+}

@@ -1,0 +1,187 @@
+namespace artery
+
+// Only an explicit user action creates a record. Nothing from form fields,
+// the tab title, a review query or the site's ratings belongs in this file.
+@derive(std.Json)
+pub struct PricePoint {
+    at:u64
+    cents:u64
+    stock:str = ""
+}
+
+@derive(std.Json)
+pub struct PriceTrack {
+    url:str
+    name:str
+    variant:str = ""
+    sku:str = ""
+    seller:str = ""
+    currency:str
+    points:Vec<PricePoint> = []
+}
+
+fn price_link(raw:str) -> str {
+    if raw.len() > 4096 || !can_share_link(raw) || !raw.starts_with("https://") || raw.contains("#") { return "" }
+    let link = clean_tracking_url(raw).url
+    if link.len() > 144 { return "" }
+    let parts = link.split("?")
+    if parts.len() > 2 || !tab_set_url(parts[0]) || parts[0].contains("@") { return "" }
+    let path = std.text.ascii_lower_str(parts[0])
+    for segment in path.split("/") {
+        if segment == "account" || segment == "checkout" || segment == "cart" || segment == "orders" ||
+            segment == "login" || segment == "signin" || segment == "payment" || segment == "password" ||
+            segment == "." || segment == ".." { return "" }
+    }
+    if parts.len() == 2 {
+        let used = Set.new<str>()
+        for part in parts[1].split("&") {
+            let fields = part.split("=")
+            if fields.len() != 2 || fields[1].is_empty() || fields[1].len() > 48 { return "" }
+            let key = std.text.ascii_lower_str(fields[0])
+            if (key != "variant" && key != "sku" && key != "pid" && key != "color" && key != "size" &&
+                key != "style" && key != "id") || !used.insert(move key) { return "" }
+            for b in fields[1].chars() {
+                if (b < 48 || b > 57) && (b < 65 || b > 90) && (b < 97 || b > 122) &&
+                    b != 45 && b != 95 && b != 46 { return "" }
+            }
+        }
+    }
+    link.clone()
+}
+
+fn price_money(code:str,cents:u64) -> str {
+    let whole = cents/100
+    let fraction = cents%100
+    if fraction < 10 { "$code $whole.0$fraction" } else { "$code $whole.$fraction" }
+}
+
+fn PriceTrack.same_item(a:PriceTrack,b:PriceTrack) -> bool {
+    a.url == b.url && a.currency == b.currency && a.name == b.name &&
+        a.variant == b.variant && a.sku == b.sku && a.seller == b.seller
+}
+
+fn PricePoint.same_offer(a:PricePoint,b:PricePoint) -> bool { a.cents == b.cents && a.stock == b.stock }
+
+fn PricePoint.valid_price(a:PricePoint) -> bool {
+    if a.at == 0 || a.at > 253402300799 || a.cents == 0 || a.cents > 99999999999999 { return false }
+    match a.stock {
+        "" | "In stock" | "Out of stock" | "Sold out" | "Preorder" | "Backorder" |
+        "Discontinued" | "Limited stock" => true
+        _ => false
+    }
+}
+
+fn PriceTrack.valid_track(a:PriceTrack) -> bool {
+    if a.url.is_empty() || a.url != price_link(a.url) || a.name.is_empty() ||
+        a.points.is_empty() || a.points.len() > 32 || a.currency.len() != 3 { return false }
+    for b in a.currency.chars() { if b < 65 || b > 90 { return false } }
+    for part in [a.name.clone(),a.variant.clone(),a.sku.clone(),a.seller.clone()] {
+        if !valid_tab_name(part) || part.contains("@") || part.contains("://") { return false }
+    }
+    for i in 0..a.points.len() {
+        let v = a.points[i]
+        if !v.valid_price() || (i > 0 && (a.points[i-1].at > v.at || a.points[i-1].same_offer(v))) { return false }
+    }
+    true
+}
+
+fn valid_prices(items:Vec<PriceTrack>) -> bool {
+    if items.len() > 32 { return false }
+    for i in 0..items.len() {
+        if !items[i].valid_track() { return false }
+        for j in 0..i { if items[i].same_item(items[j]) { return false } }
+    }
+    true
+}
+
+fn price_offer(link:str,f:ProductFacts,at:u64) -> Option<PriceTrack> {
+    if !f.valid() || !f.trackable || link.is_empty() { return .None }
+    let .Some(cents) = f.amount() else { return .None }
+    let a = PriceTrack { url:link.clone(),name:f.name.clone(),currency:f.currency.clone(),
+        variant:f.variant.clone(),sku:f.sku.clone(),seller:f.seller.clone(),
+        points:[PricePoint { at,cents,stock:f.availability.clone() }] }
+    if a.valid_track() { .Some(move a) } else { .None }
+}
+
+fn Window.price_index(w:Window,a:PriceTrack) -> Option<u64> {
+    for i in 0..w.price_tracks.len() { if w.price_tracks[i].same_item(a) { return .Some(i) } }
+    .None
+}
+
+fn Window.prices_changed(mut w:Window) {
+    w.price_revision += 1
+    w.tabs_revision += 1
+}
+
+fn Window.track_price(mut w:Window,move a:PriceTrack,revision:u64) -> bool {
+    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() ||
+        w.price_tracks.len() >= 32 || w.price_index(a).is_some() { return false }
+    w.price_tracks.push(move a)
+    w.prices_changed()
+    true
+}
+
+fn Window.stop_price(mut w:Window,a:PriceTrack,revision:u64) -> bool {
+    if revision != w.price_revision { return false }
+    let .Some(i) = w.price_index(a) else { return false }
+    let _ = w.price_tracks.try_remove(i)
+    w.prices_changed()
+    true
+}
+
+fn Window.forget_prices(mut w:Window,hosts:Vec<str>) -> bool {
+    let before = w.price_tracks.len()
+    let i = before
+    while i > 0 {
+        i -= 1
+        let host = visit_host(w.price_tracks[i].url)
+        for name in hosts {
+            if !name.is_empty() && (host == name || host.ends_with(".$name")) {
+                let _ = w.price_tracks.try_remove(i)
+                break
+            }
+        }
+    }
+    if before == w.price_tracks.len() { return false }
+    w.prices_changed()
+    true
+}
+
+@derive(Copy,Eq)
+pub enum PriceChange { None, Recorded, Lower, Restocked }
+
+// Older callbacks cannot create records, replace deleted offers or mix
+// currencies. Keep only changes, in observation order, with integer amounts.
+fn Window.observe_price(mut w:Window,a:PriceTrack,revision:u64) -> PriceChange {
+    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() { return .None }
+    let .Some(i) = w.price_index(a) else { return .None }
+    let n = w.price_tracks[i].points.len()
+    let old = w.price_tracks[i].points[n-1]
+    let next = a.points[0]
+    if next.at < old.at || old.same_offer(next) { return .None }
+    let lower = next.cents < old.cents
+    let restocked = (old.stock == "Out of stock" || old.stock == "Sold out" || old.stock == "Backorder") &&
+        (next.stock == "In stock" || next.stock == "Limited stock")
+    if n == 32 { let _ = w.price_tracks[i].points.try_remove(0) }
+    w.price_tracks[i].points.push(next.clone())
+    w.prices_changed()
+    if restocked { .Restocked } else if lower && (next.stock.is_empty() || next.stock == "In stock" ||
+        next.stock == "Limited stock") { .Lower } else { .Recorded }
+}
+
+fn PriceTrack.latest(a:PriceTrack) -> view PricePoint from { a } { a.points[a.points.len()-1] }
+
+fn PriceTrack.low(a:PriceTrack) -> u64 {
+    let cents = a.latest().cents
+    for sample in a.points { cents = std.num.min(cents,sample.cents) }
+    cents
+}
+
+fn PriceTrack.delta(a:PriceTrack) -> str {
+    if a.points.len() < 2 { return "First price" }
+    let prev = a.points[a.points.len()-2].cents
+    let last = a.latest().cents
+    if prev == last { return "Stock changed" }
+    if prev > last { return "Down ${price_money(a.currency,prev-last)}" }
+    "Up ${price_money(a.currency,last-prev)}"
+}

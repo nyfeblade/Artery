@@ -10,7 +10,7 @@ fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntim
         const text = v => {
             if (typeof v !== 'string' && typeof v !== 'number') return '';
             const s = String(v).normalize('NFC').replace(/\s+/gu,' ').trim();
-            return s.length <= 128 && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(s) &&
+            return s.length <= 192 && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(s) &&
                 new TextEncoder().encode(s).length <= 192 ? s : '';
         };
         const list = x => Array.isArray(x) ? x : x == null ? [] : [x];
@@ -18,7 +18,10 @@ fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntim
         const type = (x,t) => list(x?.['@type']).some(s => s === t || s === 'https://schema.org/'+t);
         const here = x => {
             if (typeof x?.url !== 'string' || !x.url.trim()) return false;
-            try { return new URL(x.url,document.baseURI).href === expected; } catch { return false; }
+            try {
+                const url = new URL(x.url,document.baseURI).href;
+                return url === expected || url === listing;
+            } catch { return false; }
         };
         const choose = xs => xs.length === 1 ? xs[0] : one(xs.filter(here));
         const meta = key => text(document.head?.querySelector('meta[property="'+key+'"]')?.content);
@@ -44,7 +47,10 @@ fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntim
                 }
             }
         }
-        let product = choose(products);
+        // Stores can identify each variant by its offer URL instead of
+        // the product URL. Require a unique product and a unique offer.
+        let product = products.length === 1 ? products[0] : one(products.filter(p =>
+            here(p) || list(p.offers).some(here)));
         if (products.length && !product) return null;
         if (!product) {
             if (meta('og:type') !== 'product' && !meta('product:price:amount')) return null;
@@ -91,10 +97,20 @@ fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntim
         const rating = score && topScore && +topScore > 0 && +score <= +topScore && +score >= +(agg.worstRating ?? 1)
             ? score+'/'+topScore+(/^[1-9]\d{0,9}$/.test(count) ? ' ('+count+')' : '') : '';
         if (!name && !(price && currency) && !rating && !availability && !variant && !delivery && !returns) return null;
-        return JSON.stringify({name,variant,price,currency,availability,delivery,returns,rating});
+        const sku = text(product.sku);
+        const merchant = one(offer.seller);
+        const seller = text(merchant?.name ?? merchant);
+        const trackable = !!(name && price && currency && (!offer.seller || seller) &&
+            [product.sku,product.color,product.size].every(x => x == null || text(x)) &&
+            (!parts.length || text(parts.join(' · '))));
+        return JSON.stringify({name,variant,price,currency,availability,delivery,returns,rating,sku,seller,trackable});
     "#)
     let world = apple_string("dev.artery.products")
     let expected = apple_string("expected")
+    let target = apple_string("listing")
+    let canonical = apple_string(price_link(address))
+    defer Apple.release(target)
+    defer Apple.release(canonical)
     let url = apple_string(address)
     let args = Apple.make(Apple.argument_class())
     defer Apple.release(world)
@@ -103,6 +119,7 @@ fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntim
     defer Apple.release(args)
     defer Apple.release(body)
     Apple.argument(args,url,expected)
+    Apple.argument(args,canonical,target)
     let mailbox = Apple.retain(box)
     let done = Apple.object_error_handler({ raw,error =>
         if error == 0 && raw != 0 {

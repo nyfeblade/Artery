@@ -1,0 +1,278 @@
+namespace artery
+
+// A single active document supplies one store reading. Neither automatic
+// visits nor the review screen issue requests, open tabs or wake pages.
+@derive(Copy,Eq)
+pub enum PriceRead { Visit, Preview, Confirm }
+
+pub struct PriceDesk {
+    person:u64 = 0
+    origin:u64 = 0
+    space:u64 = 0
+    revision:u64 = 0
+    epoch:u64 = 0
+    ticket:u64 = 0
+    kind:PriceRead = .Visit
+    source:Option<PageIdentity> = .None
+    link:str = ""
+    box:Option<Cocoa> = .None
+    deadline:u64 = 0
+}
+
+fn PriceDesk.clear(mut desk:PriceDesk) needs { Apple } {
+    if desk.box is .Some(mail) { Apple.release(mail) }
+    desk = PriceDesk {}
+}
+
+priv fn NativeWindow.price_context(b:NativeWindow) -> bool {
+    !b.temporary && !b.little_only && b.person != 0 && b.active != 0 && b.running && !b.files.closing &&
+        !b.presenting() && b.recovery == 0 && b.prompt.ticket == 0 && b.accounts.ticket == 0
+}
+
+priv fn NativeWindow.price_source(b:NativeWindow) -> Option<PageIdentity> needs { Apple } {
+    if b.pause_history || !b.price_context() { return .None }
+    let .Some(i) = b.index(b.active) else { return .None }
+    let page = b.pages[i]
+    if page.opener != 0 || page.reader_active || !page.handoff_title.is_empty() ||
+        page.address.len() > 4096 || page.capture.devices != 0 || page.capture.granted != 0 { return .None }
+    b.bind_page(b.active)
+}
+
+priv fn PriceDesk.valid_source(desk:PriceDesk,b:NativeWindow) -> bool needs { Apple } {
+    let .Some(id) = desk.source else { return false }
+    if b.pause_history || id.id != b.active || !id.matches(b,true) { return false }
+    let .Some(i) = b.index(id.id) else { return false }
+    let page = b.pages[i]
+    page.opener == 0 && !page.reader_active && page.handoff_title.is_empty() &&
+        page.capture.devices == 0 && page.capture.granted == 0
+}
+
+priv fn PriceDesk.start(mut desk:PriceDesk,kind:PriceRead,now:u64) needs { Apple,objc.BlockRuntime } {
+    let .Some(id) = desk.source else { return }
+    let box = Apple.make(Apple.base())
+    desk.box = .Some(box)
+    desk.deadline = now+2000000000
+    desk.kind = kind
+    read_product(Cocoa { raw:id.view },id.address,box)
+}
+
+priv fn PriceDesk.result(mut desk:PriceDesk,now:u64) -> Option<PriceTrack> needs { Apple } {
+    let .Some(box) = desk.box else { return .None }
+    desk.box = .None
+    defer Apple.release(box)
+    let late = now >= desk.deadline
+    desk.deadline = 0
+    if late { return .None }
+    let .Some(facts) = product_result(box) else { return .None }
+    price_offer(desk.link,facts,wall_seconds())
+}
+
+priv fn PriceDesk.waiting(desk:PriceDesk,now:u64) -> bool needs { Apple } {
+    if desk.box is .Some(box) {
+        return now < desk.deadline && associated_number(box,Apple.selector(c"arteryProductReady")) == 0
+    }
+    false
+}
+
+// Called on navigation finish, never by a timer. An empty list skips URL
+// processing and WebKit entirely, including on Macs with hundreds of tabs.
+fn NativeWindow.visit_prices(mut b:NativeWindow,now:u64) needs { Apple,objc.BlockRuntime } {
+    if b.covered || b.pause_history || !b.price_context() || b.handle == 0 { return }
+    let any = std.hot.with_box<Window,bool>(b.handle) { w => !w.price_tracks.is_empty() }
+    if !any { return }
+    let .Some(i) = b.index(b.active) else { return }
+    let link = price_link(b.pages[i].address)
+    if link.is_empty() { return }
+    let desk = PriceDesk { person:b.person,origin:b.active,link:move link }
+    let saved = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if w.session.active != b.active { return false }
+        desk.space = w.space_id
+        desk.revision = w.price_revision
+        for a in w.price_tracks { if a.url == desk.link { return true } }
+        false
+    }
+    if !saved { return }
+    desk.source = b.price_source()
+    if desk.source.is_none() { return }
+    b.prices.clear()
+    desk.start(.Visit,now)
+    desk.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.prices = move desk
+}
+
+priv fn PricePanel.stamp(mut p:PricePanel) needs { Apple } {
+    if p.cursor >= p.items.len() || !p.dates.is_empty() || p.reading { return }
+    for sample in p.items[p.cursor].points { p.dates.push(download_date(sample.at)) }
+}
+
+fn NativeWindow.prepare_prices(mut b:NativeWindow,now:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    if b.covered || !b.price_context() { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    if !d.state.can_prices() || d.state.palette.visible() || b.person != d.state.person ||
+        d.state.session.active != b.active {
+        std.hot.box_put(b.slot,move d)
+        return false
+    }
+    let desk = PriceDesk { person:b.person,origin:b.active,kind:.Preview,source:b.price_source() }
+    if desk.source is .Some(page) { desk.link = price_link(page.address) }
+    let panel = PricePanel { person:b.person,origin:b.active,space:d.state.location_space }
+    let ok = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if w.session.active != b.active || w.space_id != panel.space { return false }
+        if desk.link.is_empty() { panel.populate(w,.None) }
+        else {
+            panel.ticket = std.sync.next_unique_id()
+            panel.revision = w.price_revision
+        }
+        true
+    }
+    if !ok { std.hot.box_put(b.slot,move d);return false }
+    desk.space = panel.space
+    desk.ticket = panel.ticket
+    desk.revision = panel.revision
+    if b.pause_history { panel.message = "History paused · Price tracking paused" }
+    else if !desk.link.is_empty() {
+        panel.reading = true
+        desk.start(.Preview,now)
+    } else if desk.source.is_some() {
+        panel.message = "Use an HTTPS listing without account or extra link details."
+    }
+    panel.stamp()
+    b.prices.clear()
+    desk.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.prices = move desk
+    d.state.close_palette()
+    d.state.palette = Palette { panel:.Prices,prices:move panel }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+    true
+}
+
+priv fn NativeWindow.price_owner(b:NativeWindow) -> bool needs { Apple } {
+    let a = b.prices
+    if !b.price_context() || b.person != a.person || b.active != a.origin ||
+        a.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    std.hot.with_box<Window,bool>(b.handle) { w =>
+        a.origin == w.session.active && a.space == w.space_id && a.revision == w.price_revision
+    }
+}
+
+priv fn NativeWindow.price_panel(b:NativeWindow,s:Chrome) -> bool needs { Apple } {
+    let p = s.palette.prices
+    b.covered && b.price_owner() && s.can_prices() && s.palette.panel is .Prices &&
+        s.session.active == b.active && s.person == b.person && s.location_space == b.prices.space &&
+        p.ticket != 0 && p.ticket == b.prices.ticket && p.revision == b.prices.revision &&
+        p.space == b.prices.space && p.origin == b.active && p.person == b.person
+}
+
+priv fn NativeWindow.finish_price_visit(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.covered || !b.price_owner() || !b.prices.valid_source(b) { b.prices.clear();return }
+    if b.prices.waiting(now) { return }
+    let revision = b.prices.revision
+    let result = b.prices.result(now)
+    b.prices.clear()
+    let .Some(a) = result else { return }
+    let change = std.hot.with_box_mut<Window,PriceChange>(b.handle) { mut w => w.observe_price(a,revision) }
+    if change is .None { return }
+    b.dirty = true
+    if change is .Lower { b.notify("Price dropped to ${price_money(a.currency,a.latest().cents)} · Price Tracker") }
+    if change is .Restocked { b.notify("Back in stock · Price Tracker") }
+}
+
+priv fn NativeWindow.show_price(mut b:NativeWindow,mut p:PricePanel,offer:Option<PriceTrack>) {
+    let adding = b.prices.kind is .Confirm
+    let revision = b.prices.revision
+    p.message = ""
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        if offer is .Some(a) {
+            if adding {
+                if !p.candidate() || p.items.is_empty() || !a.same_item(p.items[0]) ||
+                    !a.latest().same_offer(p.items[0].latest()) { p.message = "The offer changed · Review the latest price." }
+                else if w.track_price(a.clone(),revision) { p.message = "Tracking on this Mac" }
+                else { p.message = "Couldn’t save this product." }
+            } else {
+                let _ = w.observe_price(a,revision)
+            }
+        } else { p.message = "No single price found on this page." }
+        p.populate(w,offer)
+    }
+    b.prices.kind = .Preview
+    b.prices.ticket = p.ticket
+    b.prices.revision = p.revision
+}
+
+fn NativeWindow.poll_prices(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.prices.origin == 0 { return }
+    if b.prices.kind is .Visit { b.finish_price_visit(now);return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    if !b.price_panel(d.state) {
+        let close = d.state.palette.panel is .Prices
+        if close { d.state.close_palette();d.scene.invalidate() }
+        std.hot.box_put(b.slot,move d)
+        b.prices.clear()
+        if close { b.overlay(false) }
+        return
+    }
+    if b.prices.box.is_some() && !b.prices.waiting(now) {
+        let valid = b.prices.valid_source(b)
+        let result = b.prices.result(now)
+        b.show_price(mut d.state.palette.prices,if valid { move result } else { .None })
+        if !valid { d.state.palette.prices.message = "Page changed · Reopen Price Tracker." }
+        d.scene.invalidate()
+        b.dirty = true
+    }
+    if d.state.palette.prices.dates.is_empty() && !d.state.palette.prices.items.is_empty() &&
+        !d.state.palette.prices.reading {
+        d.state.palette.prices.stamp()
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+}
+
+fn NativeWindow.price_action(mut b:NativeWindow,token:u64,now:u64) needs { Apple,objc.BlockRuntime } {
+    if token == 0 || b.prices.ticket == 0 { return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let p = d.state.palette.prices
+    if !b.price_panel(d.state) || p.pending != token || p.reading || p.cursor >= p.items.len() {
+        std.hot.box_put(b.slot,move d)
+        return
+    }
+    let item = p.items[p.cursor].clone()
+    let op = p.action
+    let adding = p.candidate()
+    let confirmed = p.confirm
+    let here = p.here && p.cursor == 0
+    let revision = p.revision
+    d.state.palette.prices.pending = 0
+    let open = false
+    if (op is .Track && adding) || (op is .Open && here && !confirmed && !adding) {
+        if b.prices.valid_source(b) && item.url == b.prices.link {
+            d.state.palette.prices.reading = true
+            b.prices.start(if adding { .Confirm } else { .Preview },now)
+        } else {
+            b.show_price(mut d.state.palette.prices,.None)
+            d.state.palette.prices.message = "Page changed · Reopen Price Tracker."
+        }
+    } else if op is .Stop && confirmed && !adding {
+        std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+            if w.stop_price(item,revision) {
+                d.state.palette.prices.populate(w,.None)
+                d.state.palette.prices.message = "Product and price history removed"
+            }
+        }
+        b.prices.ticket = d.state.palette.prices.ticket
+        b.prices.revision = d.state.palette.prices.revision
+    } else if op is .Open && !adding && !confirmed {
+        open = std.hot.with_box<Window,bool>(b.handle) { w => w.price_index(item).is_some() }
+        if open { d.state.close_palette() }
+    }
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+    if open {
+        b.overlay(false)
+        if b.prepare_submission(item.url,true) is .Some(request) { b.navigate(request) }
+        else { b.notify("Couldn’t open listing") }
+    }
+}
