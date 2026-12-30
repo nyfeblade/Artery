@@ -848,6 +848,19 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         search.command(Choice { title:"Open Passwords",command:"passwords",symbol:"key.fill",detail:"Apple · Mac app",hint:"⌥⌘P" },
             "apple passwords saved passwords passkeys logins password manager")
         if !s.private_mode && !s.sign_in && s.recovery == 0 {
+            if s.vault_enabled {
+                search.login_row(290)
+                search.command(Choice { title:"Manage Logins",command:"manageLogins",symbol:"key",detail:"Artery · Test accounts only" },
+                    "saved logins password manager change forget")
+                let origin = account_site(s.url)
+                if s.page && !s.loading && !s.addon_active && !s.inspectable && !s.reader_active &&
+                    s.split.left == 0 && !origin.is_empty() && !login_handoff(s.url) {
+                    search.command(Choice { title:"Save Login",command:"saveLogin",id:s.session.active,symbol:"key.fill",
+                        url:origin.clone(),detail:"Test accounts only" },"save password add account")
+                    search.command(Choice { title:"Check Login Form",command:"checkLogin",id:s.session.active,symbol:"key",
+                        url:origin.clone(),detail:"Look for a sign-in form" },"find password fields")
+                }
+            }
             search.login_row(500)
             search.command(Choice { title:"Try Artery Logins",command:"previewLogins",symbol:"key",detail:"Offline demo · Two test accounts" },
                 "artery logins demo keychain one click two step approval verification")
@@ -968,8 +981,9 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if s.ad_block is .Some(on) {
         let title = if on { "Turn Off Ad Blocker" } else { "Turn On Ad Blocker" }
+        let ad_scope = if s.private_mode { "this private window" } else { "this profile" }
         search.command(Choice { title,command:"adBlock",symbol:"shield",
-            detail:if on { "Allow ads in this window" } else { "Block third-party ads in this window" } },
+            detail:if on { "Allow ads in $ad_scope" } else { "Block third-party ads in $ad_scope" } },
             "adblock ad blocker block ads advertising content blocking")
         let clean_title = if s.clean_links { "Turn Off Clean Links" } else { "Turn On Clean Links" }
         let clean_detail = if s.clean_links { "Automatically stripping tracking parameters" } else { "Strip tracking parameters automatically on links" }

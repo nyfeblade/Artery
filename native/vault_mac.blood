@@ -1,0 +1,22 @@
+namespace artery
+
+// All production windows use their own bound website data store identity.
+// The detached harness replaces this adapter with a disposable Keychain.
+fn NativeWindow.vault_service(b:NativeWindow) -> str needs { Apple } {
+    if b.temporary || b.little_only || b.recovery != 0 || b.demo_store.keys.is_none() { return "" }
+    let store = Apple.store(b.config)
+    let key = if Apple.store_identity(store) is .Some(id) { read_string(Apple.uuid_text(id),64) } else { "" }
+    if !b.bound_profile(b.person,key) { return "" }
+    let suffix = if key.is_empty() { "default" } else { key.clone() }
+    "dev.artery.bloodhost.test-logins.v1.$suffix"
+}
+
+fn vault_chain() -> Option<Cocoa> needs { Apple } {
+    if Apple.main_thread() != 0 { return .None }
+    let .Temporary = login_identity() else { return .None }
+    let .Some(identity) = Apple.identity(Apple.bundle(Apple.bundle_class())) else { return .None }
+    if read_string(identity,128) != "dev.artery.bloodhost" { return .None }
+    let out = KeychainRef {}
+    if Apple.default_chain(mut out) != 0 || out.raw == 0 { return .None }
+    .Some(Cocoa { raw:out.raw })
+}

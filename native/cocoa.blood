@@ -64,8 +64,24 @@ extern service Apple {
     fn update_demo_item(item:Cocoa,attributes:u64,size:u32,@ptr data:[u8]) -> i32 = "SecKeychainItemModifyAttributesAndData"
     fn remove_demo_item(item:Cocoa) -> i32 = "SecKeychainItemDelete"
     fn main_thread() -> i32 = "pthread_main_np"
-    // The preview owns a short-lived test keychain. No default keychain,
-    // search-list or item enumeration calls are bound.
+    // Saved test accounts use a separate service per profile. The offline
+    // fixtures keep using their own disposable chains.
+    fn default_chain(mut out:KeychainRef) -> i32 = "SecKeychainCopyDefault"
+    @c_symbol("kSecUseKeychain") fn use_chain() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecMatchSearchList") fn search_chain() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecReturnAttributes") fn return_attrs() -> std.ffi.Ptr<Cocoa>
+    @c_symbol("kSecMatchLimitAll") fn all_matches() -> std.ffi.Ptr<Cocoa>
+    @objc_class("NSTextField") fn account_field() -> ObjcClass
+    @objc_class("NSSecureTextField") fn password_field() -> ObjcClass
+    @objc_class("NSPopUpButton") fn account_picker() -> ObjcClass
+    @objc("setAccessoryView:") fn accessory(alert:Cocoa,view:Cocoa)
+    @objc("setPlaceholderString:") fn field_hint(view:Cocoa,text:Cocoa)
+    @objc("setStringValue:") fn field_set(view:Cocoa,text:Cocoa)
+    @objc("stringValue") fn field_value(view:Cocoa) -> Cocoa
+    @objc("addItemWithTitle:") fn add_choice(view:Cocoa,title:Cocoa)
+    @objc("indexOfSelectedItem") fn picker_index(view:Cocoa) -> i64
+    @objc("setNextKeyView:") fn next_field(view:Cocoa,next:Cocoa)
+    @objc("setInitialFirstResponder:") fn initial_field(window:Cocoa,view:Cocoa)
     fn create_keychain(@ptr path:[u8],size:u32,@ptr key:[u8],prompt:bool,access:u64,mut result:KeychainRef) -> i32 = "SecKeychainCreate"
     fn delete_keychain(chain:Cocoa) -> i32 = "SecKeychainDelete"
     fn store_login(chain:Cocoa,service_size:u32,@ptr service:[u8],user_size:u32,@ptr user:[u8],size:u32,@ptr password:[u8],mut item:KeychainRef) -> i32 = "SecKeychainAddGenericPassword"

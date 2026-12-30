@@ -56,14 +56,15 @@ priv fn practice_proof(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,before:u64,se
 }
 
 // Forward the actual toolbar request. Do not reconstruct a command from its ID.
-priv fn practice_click(ticket:u64,url:str,origin:str) -> Request {
-    let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:ticket }
+priv fn practice_click(ticket:u64,url:str,origin:str,vault:bool) -> Request {
+    let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:ticket,vault_enabled:vault,vault_ticket:if vault { ticket } else { 0 } }
+    let action = if vault { "useVault" } else { "practiceLogin" }
     let _ = s.session.open(false)
     let scene = ui.Scene.open<Intent>(512,1340.0,1100.0)
     scene.prefer(.Instant)
     let shell = ui.FakeShell {}
     let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-    let .Some(rect) = scene.rect_of(toolbar_id(0).child("locationStrip").child("practiceLogin")) else {
+    let .Some(rect) = scene.rect_of(toolbar_id(0).child("locationStrip").child(action)) else {
         scene.close()
         return Request { name:"missing" }
     }
@@ -72,7 +73,7 @@ priv fn practice_click(ticket:u64,url:str,origin:str) -> Request {
     scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
     scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
     scene.close()
-    assert s.outbox.len() == 1 && s.outbox[0].name == "practiceLogin" && s.outbox[0].value.is_empty()
+    assert s.outbox.len() == 1 && s.outbox[0].name == action && s.outbox[0].value.is_empty()
     s.outbox[0].clone()
 }
 
@@ -180,7 +181,7 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
     wrong.site = if site is .Internet { .Expand } else { .Internet }
     assert !stale.matches(b.pages[0]) && !wrong.matches(b.pages[0])
     let prior = b.pages[0].commits
-    let clicked = practice_click(current.ticket,login,origin)
+    let clicked = practice_click(current.ticket,login,origin,false)
     assert clicked.id == current.ticket
     // The event loop drains its pool on every frame, including the one
     // that dispatches the command. Exercise this in the detached run too.
@@ -258,10 +259,20 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
     let logged_out = b.pages[0].commits
     let .Some(again) = page_request(secure) else { return false }
     if Apple.navigate(view,again).is_none() || !practice_wait(app,loop_ref,mut b,logged_out) ||
-        b.pages[0].address != login || b.pages[0].practice_document() == 0 ||
-        probe_reader_dom(app,loop_ref,view,observer,probe) != 1 {
-        std.sys.Stdio.eprintln("FAIL $origin protected page did not return to an empty login form")
+        b.pages[0].address != login || b.pages[0].practice_document() == 0 {
+        std.sys.Stdio.eprintln("FAIL $origin protected page did not redirect to the trusted login page")
         return false
+    }
+    // Apply the same readiness check on return as on first load. Do not
+    // navigate or submit again. The committed document must stay put.
+    let returned_doc = b.pages[0].practice_document()
+    let until = Apple.clock(8)+10000000000
+    while probe_reader_dom(app,loop_ref,view,observer,probe) != 1 {
+        if Apple.clock(8) >= until || b.pages[0].practice_document() != returned_doc {
+            std.sys.Stdio.eprintln("FAIL $origin empty login form unavailable after logout")
+            return false
+        }
+        for _ in 0..10 { tick(loop_ref,app) }
     }
     b.project_practice()
     assert b.practice.ticket != 0 && b.practice.ticket != clicked.id && !current.matches(b.pages[0])
@@ -269,16 +280,18 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
     assert b.accounts.ticket == 0 && b.practice.ticket != 0
     std.sys.Stdio.eprintln("PASS $origin Blood toolbar click, command, form check, Keychain, protected redirect and authenticated reload")
     std.sys.Stdio.eprintln("PASS $origin signed out, protected URL returned to an empty form, previous click refused")
+    if site is .Internet { return saved_visit(app,loop_ref,mut b,site) }
     true
 }
 
-priv fn check_practice_sites(app:Cocoa,loop_ref:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+priv fn check_practice_sites(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let _ = native_class()
     let ok = true
     for id in 1..3 {
         let .Some(site) = practice_destination(id) else { assert false; return }
         let b = detached_model(std.hot.box_new(restore([])),false)
         configure_browser_config(b.config,true)
+        b.demo_store.keys = .Some(keys)
         if !practice_visit(app,loop_ref,mut b,site) { ok = false }
         close_model(move b)
         check_background(app)
@@ -324,6 +337,11 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         if site is .Expand {
             let setup = "const [a,b,c]=document.forms[0].elements;a.autocomplete='off';b.autocomplete='new-password';c.id=c.name='submit-login';return 1"
             assert probe_reader_dom(app,loop_ref,view,observer,setup) == 1
+        }
+        if site is .Internet { check_vault_forms(app,loop_ref,view,observer,origin) }
+        else {
+            let probe = vault_script(.Probe)
+            assert probe_reader_dom(app,loop_ref,view,observer,"const expected='$origin';return +((()=>{ $probe })()===false)") == 1
         }
         let guard = practice_guard()
         let probe = "const expected = '$origin'; $guard return 1;"
@@ -419,4 +437,69 @@ priv fn test_practice_ticket(mut b:NativeWindow,phase:AccessPhase) -> u64 needs 
         selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")),focus:window_focus_epoch(b.window) }
     b.pages[i].practice_used = doc
     ticket
+}
+
+// The site's own published disposable pair, entered via the real masked
+// controls. The test never selects or fills any other destination.
+priv fn saved_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSite) -> bool
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    if !(site is .Internet) || b.pages[0].practice_document() == 0 { return false }
+    let .Some(chain) = with_test_chain() else { return false }
+    defer close_test_chain(chain)
+    defer b.reset_vault()
+    let .Some(fixture) = practice_password(site) else { return false }
+    defer Apple.release(fixture)
+    let origin = site.origin()
+    let login = "$origin/login"
+    let secure = "$origin/secure"
+    let view = b.pages[0].view
+    if b.pages[0].address != login { return false }
+    save_test_login(mut b,origin,site.account(),fixture)
+    b.dirty = true
+    b.poll_vault()
+    let end = Apple.clock(8)+12000000000
+    while b.vault.phase == .Probe && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.poll_vault()
+    }
+    if b.vault.phase != .Ready { std.sys.Stdio.eprintln("FAIL saved login form detection"); return false }
+    let old = b.vault.ticket
+    b.active = 2
+    b.record_selection()
+    b.active = 1
+    b.record_selection()
+    b.act(Request { name:"useVault",id:old })
+    assert b.vault.phase == .Ready && b.vault.job.is_none()
+    b.poll_vault()
+    while b.vault.phase == .Probe && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.poll_vault()
+    }
+    assert b.vault.phase == .Ready && b.vault.ticket != old
+    let prior = b.pages[0].commits
+    let clicked = practice_click(b.vault.ticket,login,origin,true)
+    b.act(clicked)
+    assert b.vault.phase == .Reserve
+    b.act(clicked)
+    let read = false
+    while Apple.clock(8) < end && b.vault.phase != .Send {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        tick(loop_ref,app)
+        b.pages[0].read_events()
+        b.poll_vault()
+        if b.vault.phase == .Read { read = true }
+        if b.vault.phase == .Idle { break }
+    }
+    if !read || b.vault.phase != .Send || !practice_proof(app,loop_ref,mut b,prior,secure) {
+        std.sys.Stdio.eprintln("FAIL saved login dispatch or redirect")
+        return false
+    }
+    let before = b.pages[0].commits
+    if Apple.reload_origin(view).is_none() || !practice_proof(app,loop_ref,mut b,before,secure) { return false }
+    let .Some(logout) = page_request("$origin/logout") else { return false }
+    let after = b.pages[0].commits
+    if Apple.navigate(view,logout).is_none() || !practice_wait(app,loop_ref,mut b,after) || b.pages[0].address != login { return false }
+    std.sys.Stdio.eprintln("PASS saved login on The Internet, stale click refused, one toolbar click, authenticated reload and logout")
+    true
 }

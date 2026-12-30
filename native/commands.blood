@@ -1021,6 +1021,8 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let origin = site.origin()
         tab_change(mut b,"new",0)
         b.load("$origin/login")
+    } else if cmd == "saveLogin" || cmd == "manageLogins" || cmd == "useVault" || cmd == "checkLogin" {
+        b.vault_action(r)
     } else if cmd == "practiceLogin" {
         if r.value.is_empty() { b.request_practice(r.id) }
     } else if cmd == "autofillExtension" {
@@ -1282,6 +1284,9 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
     if b.prompt.ticket != 0 { b.finish_capture(false) }
     // Dispatch can refresh before the queued navigation has changed the
     // visible page. Drop an outstanding lookup before that refresh.
+    if item.name != "useVault" && (b.vault.phase == .Reserve || b.vault.phase == .Matching || b.vault.phase == .Read) {
+        b.stop_vault("")
+    }
     if b.accounts.offline() || (b.accounts.before_practice() && item.name != "practiceLogin") {
         b.clear_accounts()
     }

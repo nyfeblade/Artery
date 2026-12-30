@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.158.0 · Build 143 · Apple Silicon · macOS 15+**
+**0.162.0 · Build 147 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -147,7 +147,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Suggestion privacy** — In Settings → Privacy → Address suggestions, choose Tabs & library, Tabs only or Off for this profile. Private windows can suggest only their own tabs. You can disable those too.
 
 - **Private windows** — ⇧⌘N opens a window with disposable website data and a separate in-memory reopen stack. Regular bookmarks and history stay out of it. Files you save still remain on disk.
-- **Ad Blocker** — Turn on Blood’s domain matcher and WebKit rules for selected third-party ads. Allow ads on a site for the window and reload. Blocking starts off and can miss first-party ads, embedded video ads and empty ad slots.
+- **Ad Blocker** — Type `adblock` in ⌘K to block selected third-party ads across the current profile. A private window has its own switch. Allow ads on a site for the window and reload. Blocking starts off and can miss first-party ads, embedded video ads and empty ad slots.
 - **Additional blocking** — Opt into analytics tracker protection and add or remove third-party request domains on the custom blocklist.
 - **Clean Links** — Remove known tracking parameters on supported links. Copy Clean URL is available separately. Check the remaining address before sharing.
 - **Manage Site Data** — Find a site and clear only its cache, remove its visits, clear its WebKit data or forget both. A separate window-wide cache clear preserves cookies and offline storage.
@@ -158,6 +158,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 ## Sign-in and extensions · limited preview
 
 - **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
+- **[Saved test logins](sign-in.md#saved-test-logins)** — Choose Save Login in ⌘K and enter a disposable account in the Mac sheet. Click the key beside the address on supported sign-in forms. Manage Logins lets you change a saved password or remove an entry.
 - **One-click demo login** — Use ⌘K and `test login` for the simplest example, or `login demos` for both. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
 - **Artery Logins** — Try Artery Logins presents fictional accounts on a reserved test origin. Try sign-in, approval, save, update, removal and restore using a temporary macOS Keychain. Personal credentials are outside this preview.
 - **Site extensions** — On macOS 15.4 or later, review a trusted WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Grant temporary access to a test site in a new tab. Show the extension with ⇧⌘E, inspect permissions and close the extension tab to end access.

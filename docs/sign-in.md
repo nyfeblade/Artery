@@ -2,11 +2,28 @@
 
 **Use test sites and synthetic accounts only.** The [0.80 checks](blood-host.md#080-verification) covered two HTTPS practice sites and an offline retry after a failed lookup or rejected test password. The [offline demo](blood-host.md#artery-logins-preview) lets you save, update, remove and restore the two samples independently in each regular window. The Studio account uses a simulated second factor. Personal password storage, saving, recovery, real MFA and passkey sign-in are still unverified. Keep your existing manager for sensitive sign-ins.
 
+## Saved test logins
+
+Use **only disposable test accounts**. The locally signed preview can write to your Mac’s Keychain. Do not import, copy or retire your existing password manager.
+
+1. Open a test site in a regular window. On [The Internet](https://the-internet.herokuapp.com/login), the page shows its public test credentials. Leave its form empty.
+2. Choose **⌘K → Save Login**. Verify the exact HTTPS site in the sheet, enter the test username and password, then choose **Save**. The password is masked. Artery saves exactly what you enter, even if it is incorrect. It never captures a password from a page you submit.
+3. On the sign-in form, click the **key** beside the address. With one saved match this fills and submits the form. Multiple matches open a chooser. With no match you can add a test login. The separate **Demo login** button on practice sites uses the site’s fixed sample.
+4. Check that the site signed you in, then sign out. **⌘K → Manage Logins** lists accounts saved in this profile. Select one to update its saved password or remove it with confirmation. Updating the saved entry does not change the password on the website.
+
+**Recognition.** The [form check](../native/vault_form.blood) runs in a separate WebKit script world on a trusted top-level HTTPS document. It looks for visible user, password and submit controls and a same-origin POST. The automatic check returns a boolean and never opens Keychain. **Check Login Form** in ⌘K repeats this check after a form appears late. A key indicates a compatible form. It does not promise a saved account. Before sign-in, the browser requires empty fields and checks that the window, tab, page, route and original controls are still current.
+
+**Limits.** Private windows, split views, popups, extensions, inspector sessions and Reader are excluded. Forms in frames, custom JavaScript flows, multiple steps, new-password fields, challenges and cross-site posts may be unsupported. Stay on the exact login origin. A parent domain or another port gets no match. A site and its scripts can see a password you submit to it. Artery does not generate passwords, complete MFA, sync entries or store passkeys in this manager.
+
+**Storage.** The [Mac adapter](../native/vault_mac.blood) targets the default file-based Keychain on this locally signed build. The [worker](../native/vault_store.blood) uses a service per profile and the exact origin and username as account metadata. It requests password data for a single chosen account after the form check. Saving and updating use explicit sheet actions. No password is written to Artery’s JSON files. Clearing site data or rolling back the app does not remove Keychain items. Remove test entries in Manage Logins before rolling back. macOS may request access again after an ad hoc build changes. See [Apple’s guide to Mac keychains](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
+
+**Test isolation.** `scripts/check-webkit.sh --vault` uses a [disposable Keychain](../tests/detached_vault_mac.blood.in) and hidden, unpresented controls. The opt-in live run uses that same substitution and a detached window adapter. Neither check accesses a user’s Keychain entries. Native presentation, the default Keychain, cross-launch access and migration across signatures remain unverified.
+
 ## Testing one-click login
 
 In a regular window, use **⌘K → test login → Return**. Wait for the blank form, then click **Demo login** next to the address. Look for **Logout** on the protected page. Click it when you finish. You never need to type or import a password. The shortcut only opens [The Internet](https://the-internet.herokuapp.com/login). The separate `login demos` query also offers [Expand Testing](https://practice.expandtesting.com/login).
 
-Both sites explicitly publish credentials for their practice forms. The [browser](../native/practice.blood) supports just these exact HTTPS forms and fixed sample pairs. It does not offer arbitrary password entry, vault import, or general autofill. A cookie keeping you signed in is separate from a browser storing your password.
+Both sites explicitly publish credentials for their practice forms. The [Demo login action](../native/practice.blood) supports just these exact HTTPS forms and fixed sample pairs. It is independent of saved test accounts. A cookie keeping you signed in is separate from a browser storing your password.
 
 - `scripts/check-webkit.sh --login-fields` starts ten isolated processes for the offline form tests. The report distinguishes untouched, accepted and prefilled forms from a residual password. A missing result fails the check. No submission is retried.
 - `scripts/check-webkit.sh --practice-logins` contacts both public sites and signs in and out. Run it only when a live demo test is intended. It replaces the [window adapter](../native/practice_window.blood) in the detached test build with a [temporary owner](../tests/detached_practice_window.blood.in). The Blood button issues the command. The host checks the controls, looks up the test item, submits, and waits for a protected page. The test checks reload, logout and a second visit to the protected URL.
@@ -14,7 +31,7 @@ Both sites explicitly publish credentials for their practice forms. The [browser
 
 ## Daily use testing
 
-Two different checks cover session persistence and browser-managed credentials. The first exercises a site that keeps you signed in. Artery Logins still handles only fixed samples. Keep existing vaults and recovery factors in their original managers.
+Two different checks cover session persistence and browser-managed credentials. The first exercises a site that keeps you signed in. The daily-use fixtures use fixed samples. Saved test logins have a separate check. Keep existing vaults and recovery factors in their original managers.
 
 Run `scripts/check-webkit.sh --daily-use` to repeat two local tests ten times in isolated directories. The first terminates a test process after the two autosave files are complete, then checks the 101 tabs across two windows, a pin, a bookmark, a damaged primary copy and a profile from the older format. The second submits fixed sample fields to a dedicated loopback server. The server confirms the exact request order, two redirects, a simulated approval, a persistent HttpOnly cookie, cache clearing, private browsing and logout across three WebKit processes. Each packaging run also executes both tests once. The extension fixture continues to reject every POST.
 
@@ -64,7 +81,7 @@ WebKit handles website WebAuthn requests inside `WKWebView`. Keep that implement
 
 ## Data Protection Keychain trial
 
-Use only the two fixed offline samples. The locally signed preview keeps using the disposable adapter. A provisioned test build must have the sandbox, explicit Mac application identifier, team and embedded profile. Run `python3 scripts/check-passkeys.py --require-login-store "/path/to/Artery Blood.app"` to check the signing metadata. This check does not read any Keychain items or authorize browser passkeys.
+This trial applies only to the two fixed offline samples. On the locally signed preview these samples use the disposable adapter. A provisioned test build must have the sandbox, explicit Mac application identifier, team and embedded profile. Run `python3 scripts/check-passkeys.py --require-login-store "/path/to/Artery Blood.app"` to check the signing metadata. This check does not read any Keychain items or authorize browser passkeys.
 
 The [Blood adapter](../native/protected_logins.blood) binds a regular window’s serial worker once. It uses a random service per window, the signed app’s own [access group](https://developer.apple.com/documentation/security/ksecattraccessgroup), two reserved sample names and [local, unlocked-only accessibility](https://developer.apple.com/documentation/security/ksecattraccessiblewhenunlockedthisdeviceonly). Sync and interactive prompts are disabled. Reads, updates and deletes require a successful add in that window. Unexpected data fails the read. Keychain failures never trigger a search of another store. The management card displays only a storage label.
 

@@ -624,3 +624,46 @@ test "a title prefix still yields to an exact alias and wins against partial ali
         assert search.order == expected
     }
 }
+
+test "adblock search reports the scope of the actual toggle" {
+    for temporary in [false,true] {
+        for on in [false,true] {
+            let s = Chrome { ad_block:.Some(on),private_mode:temporary }
+            let _ = s.session.open(false)
+            let search = build_search(s,Library {},false,0)
+            search.filter("adblock")
+            let first = search.result(0)
+            assert first.command == "adBlock"
+            assert first.detail.ends_with(if temporary { "this private window" } else { "this profile" })
+        }
+    }
+}
+
+test "saved test logins expose only account management and origin-bound manual commands" {
+    for mode in 0..9 {
+        let url = if mode == 1 { "http://example.invalid/login" } else { "https://example.invalid/login?from=demo" }
+        let s = Chrome { mac_passwords:true,vault_enabled:mode != 2,page:true,site:"example.invalid",url,
+            private_mode:mode == 3,sign_in:mode == 4,addon_active:mode == 5,loading:mode == 6,
+            recovery:if mode == 7 { 1 } else { 0 },inspectable:mode == 8 }
+        let _ = s.session.open(false)
+        let search = build_search(s,Library {},false,0)
+        let available = mode != 2 && mode != 3 && mode != 4 && mode != 7
+        if available {
+            search.filter("logins")
+            assert search.result(0).command == "manageLogins"
+            search.filter("manage logins")
+            assert search.result(0).command == "manageLogins"
+        }
+        if mode == 0 {
+            search.filter("save login")
+            assert search.result(0).command == "saveLogin" && search.result(0).url == "https://example.invalid"
+            search.filter("check login form")
+            assert search.result(0).command == "checkLogin" && search.result(0).id == s.session.active
+        }
+        for row in search.rows {
+            assert row.command != "useVault"
+            if !available { assert row.command != "manageLogins" }
+            if mode != 0 { assert row.command != "saveLogin" && row.command != "checkLogin" }
+        }
+    }
+}

@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.161.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.162.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -18,7 +18,7 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 
 ## Using the Blood browser
 
-[Version 0.161](docs/blood-host.md#0161-verification) adds a shortcut to test one-click sign-in. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
+[Version 0.162](docs/blood-host.md#0162-verification) adds [saved test logins](docs/sign-in.md#saved-test-logins). On an HTTPS test site choose **⌘K → Save Login**, then click the key on an empty supported sign-in form. Use **Manage Logins** to update or remove an entry. Use disposable accounts only. For a demo without saving anything, use the separate shortcut. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
 
 Watch a tutorial while you follow along in another tab. Choose **⌘K → [Picture in Picture](docs/blood-host.md#picture-in-picture) → Float Playing Video**. You can also turn on **Float When Switching Tabs** for just that site.
 

@@ -1,0 +1,165 @@
+namespace artery
+
+// A probe returns a boolean only. No values, labels or page-supplied
+// origins are sent to the host. Use the DOM getters even for named forms.
+fn vault_form() -> str {
+    r#"
+    if (self !== top || !isSecureContext || location.origin !== expected ||
+        document.readyState !== 'complete' || document.querySelector('base')) return false;
+    const passwords = document.querySelectorAll('input[type=password i]');
+    if (passwords.length !== 1 || document.querySelector(
+        'input[autocomplete~=one-time-code i],iframe[src*="captcha" i],.g-recaptcha,.h-captcha,.cf-turnstile')) return false;
+    const pass = passwords[0], form = pass.form;
+    if (!(form instanceof HTMLFormElement) || !pass.name ||
+        !['','off','on','current-password'].includes(pass.autocomplete)) return false;
+    const get = name => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,name).get.call(form);
+    const action = new URL(get('action'));
+    if (get('method') !== 'post' || action.origin !== expected || action.username || action.password ||
+        !['','_self'].includes(get('target')) || get('noValidate') ||
+        get('enctype') !== 'application/x-www-form-urlencoded' ||
+        /register|sign[-_ ]?up|create[-_ ]?(account|user)|forgot|reset|change[-_ ]?password/i.test(
+            action.pathname+' '+form.id+' '+location.pathname)) return false;
+    const elements = Array.from(get('elements'));
+    const users = elements.filter(el => el instanceof HTMLInputElement &&
+        ['text','email','tel'].includes(el.type));
+    const buttons = elements.filter(el => el.type === 'submit' || el.type === 'image');
+    if (users.length !== 1 || buttons.length !== 1 ||
+        elements.some(el => /one-time-code|new-password/.test(el.autocomplete) ||
+            /captcha|(?:^|[_-])(otp|totp|mfa)(?:$|[_-])/i.test(el.name))) return false;
+    const user = users[0], send = buttons[0];
+    if (!user.name || user.name === pass.name || elements.indexOf(user) > elements.indexOf(pass) ||
+        (!/username|email/.test(user.autocomplete) && !/user|mail|login|identifier|account|phone/i.test(user.id+' '+user.name)) ||
+        !(send instanceof HTMLButtonElement || send instanceof HTMLInputElement) ||
+        send.type !== 'submit' || send.formNoValidate ||
+        ['formaction','formmethod','formtarget','formenctype'].some(a => send.hasAttribute(a)) ||
+        /register|sign\s*up|create|reset|change password|join/i.test(send.textContent+' '+send.value)) return false;
+    for (const el of [user,pass,send]) {
+        if (el.form !== form || !Node.prototype.contains.call(form,el) || el.readOnly ||
+            el.matches(':disabled') || el.closest('[inert],[hidden],[aria-hidden=true]')) return false;
+        const r = el.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8 || !el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))) return false;
+        for (let parent = el; parent; parent = parent.parentElement) {
+            const style = getComputedStyle(parent);
+            if (style.visibility !== 'visible' || Number(style.opacity) < 0.5) return false;
+        }
+    }
+    "#
+}
+
+fn vault_script(phase:VaultPhase) -> str {
+    let check = vault_form()
+    if phase == .Probe { return "$check\nreturn true;" }
+    if phase == .Reserve {
+        let guard = login_control_guard()
+        let reserve = r#"
+        if (user.value || pass.value || typeof secret !== 'undefined') return false;
+        globalThis.__arteryLogin?.consume();
+        delete globalThis.__arteryLogin;
+        const controls = [form,user,pass,send];
+        const consume = guardControls(controls, 10000, () => {
+            if (globalThis.__arteryLogin?.attempt === attempt) delete globalThis.__arteryLogin;
+        });
+        if (!consume) return false;
+        globalThis.__arteryLogin = {attempt,consume,href:location.href,action:action.href,nodes:new WeakSet(controls)};
+        return true;"#
+        return "$check\n$guard\n$reserve"
+    }
+    if phase != .Send { return "return false;" }
+    let start = r#"
+        const state = globalThis.__arteryLogin;
+        if (!state || state.attempt !== attempt) return false;
+        delete globalThis.__arteryLogin;
+        if (!state.consume() || state.href !== location.href) return false;"#
+    let submit = r#"
+        if (state.action !== action.href || ![form,user,pass,send].every(el => state.nodes.has(el)) ||
+            user.value || pass.value || !account || !secret) return false;
+        try {
+            user.value = account;
+            pass.value = secret;
+            if (user.value !== account || pass.value !== secret || !user.validity.valid || !pass.validity.valid)
+                return false;
+            HTMLFormElement.prototype.requestSubmit.call(form,send);
+            return true;
+        } finally {
+            user.value = pass.value = '';
+        }"#
+    "$start\n$check\n$submit"
+}
+
+@derive(Copy,Eq)
+pub struct VaultPage {
+    tab:u64 = 0
+    view:u64 = 0
+    document:u64 = 0
+    route:u64 = 0
+    selection:u64 = 0
+    focus:u64 = 0
+}
+
+fn NativeWindow.vault_page(b:NativeWindow) -> VaultPage needs { Apple } {
+    let empty = VaultPage {}
+    if b.temporary || b.little_only || b.recovery != 0 || !b.running || b.files.closing || b.prompt.ticket != 0 ||
+        b.accounts.ticket != 0 || b.login_transition_pending() || b.split.left != 0 || b.open_editor || b.covered ||
+        b.demo_store.keys.is_none() || b.presenting() { return empty }
+    let .Some(i) = b.index(b.active) else { return empty }
+    let page = b.pages[i]
+    if !page.account_ready() || page.opener != 0 || page.inspectable || page.reader_active ||
+        Apple.loading(page.view) || Apple.hidden(page.view) || Apple.inspectable(page.view) ||
+        !Apple.secure_content(page.view) || Apple.server_trust(page.view).is_none() ||
+        practice_window_number(b.window,page.view).is_none() || login_handoff(page.address) { return empty }
+    let .Some(url) = Apple.url(page.view) else { return empty }
+    if read_string(Apple.address(url),65536) != page.address || checked_account_site(page.address).is_empty() { return empty }
+    let doc = associated_number(page.observer,Apple.selector(c"arteryFileDocument"))
+    if doc == 0 || doc != associated_number(page.observer,Apple.selector(c"arteryCaptureCommit")) { return empty }
+    VaultPage { tab:b.active,view:page.view.raw,document:doc,route:track_page_route(page.observer),
+        selection:associated_number(b.window,Apple.selector(c"arteryFileEpoch")),focus:window_focus_epoch(b.window) }
+}
+
+priv fn vault_argument(args:Cocoa,key:str,value:str) needs { Apple } {
+    let name = apple_string(key)
+    defer Apple.release(name)
+    let text = apple_string(value)
+    defer Apple.release(text)
+    Apple.argument(args,text,name)
+}
+
+// Run only in the main frame. An isolated world keeps the one-use control
+// reservation alive across the worker read, never across a navigation.
+fn NativeWindow.vault_run(mut b:NativeWindow,phase:VaultPhase,secret:Option<Cocoa>) -> bool needs { Apple,objc.BlockRuntime } {
+    let target = b.vault.target
+    if target.tab == 0 || target != b.vault_page() || b.vault.deadline <= Apple.clock(8) ||
+        b.vault.scope != b.vault_service() || b.vault.scope.is_empty() { return false }
+    let view = Cocoa { raw:target.view }
+    let .Some(number) = practice_window_number(b.window,view) else { return false }
+    let .Some(url) = Apple.url(view) else { return false }
+    if b.vault.origin.is_empty() || grant_origin(url) != b.vault.origin { return false }
+    let ticket = b.vault.ticket
+    if (phase == .Send) != secret.is_some() || ticket == 0 { return false }
+    let args = if secret is .Some(password) {
+        let pair = b.vault.account.split("\n")
+        if !vault_pair(b.vault.account) || pair[0] != b.vault.origin { return false }
+        login_arguments(pair[1],password)
+    } else { Apple.make(Apple.argument_class()) }
+    defer Apple.release(args)
+    vault_argument(args,"expected",b.vault.origin)
+    vault_argument(args,"attempt","$ticket")
+    let body = apple_string(vault_script(phase))
+    defer Apple.release(body)
+    let world = login_world(view,Apple.selector(c"arteryVaultWorld"),"dev.artery.vault")
+    let callback = std.sync.next_unique_id()
+    set_associated_number(b.window,Apple.selector(c"arteryVaultCallback"),callback)
+    set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
+    let reply = Apple.object_error_handler({ value,error =>
+        if practice_window_for_reply(number) is .Some(owner) &&
+            associated_number(owner,Apple.selector(c"arteryVaultCallback")) == callback {
+            let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
+                Apple.value(Cocoa { raw:value }) == 1
+            set_associated_number(owner,Apple.selector(c"arteryVaultReply"),if ok { 1 } else { 2 })
+            wake_app()
+        }
+    })
+    b.vault.phase = phase
+    Apple.call_script(view,body,args,.None,world,reply)
+    objc.block_release(move reply)
+    true
+}

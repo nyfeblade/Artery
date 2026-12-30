@@ -1,0 +1,17 @@
+namespace artery
+
+// No path to the default keychain in this build. The test owner and
+// worker share a single temporary chain only for the duration of this test.
+fn NativeWindow.vault_service(b:NativeWindow) -> str needs { Apple } {
+    if b.temporary || b.recovery != 0 || b.little_only || b.demo_store.keys.is_none() ||
+        Apple.persistent(Apple.store(b.config)) { return "" }
+    "dev.artery.bloodhost.test-logins.v1.detached"
+}
+
+fn vault_chain() -> Option<Cocoa> needs { Apple } {
+    if Apple.main_thread() != 0 { return .None }
+    let owner = Cocoa { raw:Apple.application_class().raw }
+    let raw = associated_number(owner,Apple.selector(c"arteryDetachedChain"))
+    if raw == 0 { return .None }
+    .Some(Apple.retain(Cocoa { raw }))
+}

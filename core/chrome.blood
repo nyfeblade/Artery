@@ -142,6 +142,8 @@ pub struct Chrome {
     sign_in: bool = false
     addon_active: bool = false
     fill_ticket: u64 = 0
+    vault_ticket: u64 = 0
+    vault_enabled: bool = false
     practice_ticket: u64 = 0
     access: Access = Access {}
     media: MediaState = MediaState {}
@@ -386,6 +388,7 @@ pub fn icon_button(mut v: ui.View<Intent>, t: Look, name: str, symbol: str, enab
             "downloads" => "Downloads", "options" => "More options", "commands" => "Command palette",
             "expandSidebar" => "Expand sidebar",
             "profiles" => "Switch profile", "workspaces" => "Workspaces", "new" => "New tab", "previous" => "Previous tab", "next" => "Next tab",
+            "useVault" => "Sign in with a saved Artery test login",
             "autofillExtension" => "Autofill login with extension",
             "showExtension" => "Show extension", "reviewExtension" => "Extension issue. Review access", _ => name.clone()
         }
@@ -603,6 +606,10 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 icon_button(mut v,t,"toggleReader","book.fill",true,0)
             }
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
+            if s.vault_enabled && s.vault_ticket != 0 && s.page && !s.loading && !s.private_mode && !s.sign_in &&
+                !s.editing && !s.addon_active && !s.inspectable && !s.reader_active && s.recovery == 0 {
+                icon_button(mut v,t,"useVault","key.fill",true,s.vault_ticket)
+            }
             if s.can_practice() { practice_button(mut v,s,t) }
             if s.addon_active && !s.private_mode {
                 if s.can_fill() { icon_button(mut v,t,"autofillExtension","key.fill",true,s.fill_ticket) }

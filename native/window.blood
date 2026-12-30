@@ -105,6 +105,7 @@ pub struct NativeWindow {
     pending:ExtensionImport = ExtensionImport {}
     accounts:AccountAccess = AccountAccess {}
     demo_store:DemoStore = DemoStore {}
+    vault:LoginVault = LoginVault {}
     practice:PracticeTarget = PracticeTarget {}
     fill:FillTarget = FillTarget {}
     login_picker:LoginPicker = LoginPicker {}
@@ -163,6 +164,7 @@ pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcC
         d.state.tab_folders = !d.state.little
         d.state.app_extensions = true
         d.state.mac_passwords = true
+        d.state.vault_enabled = true
         d.state.passkey_build = passkey_build
         d.state.memory_saver = .Some(false)
         d.state.ad_block = .Some(false)
@@ -208,6 +210,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
     b.clear_sleep()
     b.dormant.clear()
     b.clear_reader()
+    b.reset_vault()
     b.clear_accounts()
     b.end_settings("")
     b.clear_markup()
@@ -411,6 +414,8 @@ pub fn NativeWindow.event_wait(b:NativeWindow,limit:u64,now:u64,profile:Profile,
     if b.accounts.phase is .Loading || b.accounts.phase is .Reading { wait = std.num.min(16u64,wait) }
     if b.accounts.phase is .Authorizing { wait = std.num.min(150u64,wait) }
     wait = wait_until(wait,now,b.accounts.deadline)
+    if b.vault.job.is_some() { wait = std.num.min(16u64,wait) }
+    wait = wait_until(wait,now,b.vault.deadline)
     if b.prompt.ticket != 0 || b.pending.ticket != 0 || b.settings.phase != 0 || b.export.phase != 0 || b.clear_history_phase != 0 || b.files.transferring() ||
         b.files.closing || !(b.sites.phase is .Closed) || Apple.count(b.icon_jobs) != 0 || b.has_extension() {
         wait = std.num.min(150u64,wait)
@@ -527,6 +532,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         b.peer_busy = peer_busy
         b.peer_tint = peer_tint
     }
+    if b.dirty || !b.vault.resting() || b.vault.phase == .Probe { b.poll_vault() }
     if !b.dirty && !b.titles.request(.Quiet,now) { b.project_icons(false); return }
     b.titles.pending = false
     b.dirty = false

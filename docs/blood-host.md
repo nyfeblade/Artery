@@ -1,4 +1,4 @@
-# Artery Blood 0.160.0 for macOS
+# Artery Blood 0.162.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -336,7 +336,7 @@ For a different tab, find it with **⌘K** and press **⌘K** again. Choose **Us
 
 Choose **Browse → Ad Blocker** or press **⌘K**, type `adblock` and press Return. Use the same control to turn it off. A checkmark means the rules are active. A dash means you’ve requested blocking and the rules are still loading or unavailable. Artery never reloads an open page automatically. Reload manually to refetch content after changing the setting.
 
-Blocking starts off. Regular windows remember the preference. A new private window inherits the setting from its opener and can change it independently. Launching directly into a private window starts with blocking off. The separate system sign-in window does not use this setting. Artery reuses the compiled rules while the app stays open. Windows keep independent settings and content controllers.
+Blocking starts off. The switch applies to all sites in the current profile. Its regular windows share the setting and remember it after restart. Other profiles have their own switch. A new private window inherits the setting from its opener and can change it independently. Launching directly into a private window starts with blocking off. The separate system sign-in window does not use this setting. Artery reuses the compiled rules while the app stays open. Each window has its own content controller and temporary site exceptions.
 
 When blocking is requested, a fresh web view can show the destination while it waits to send its first request. You can switch tabs, edit the address, stop the request or replace it. If WebKit rejects the rules or takes longer than eight seconds, choose **Retry** or **Turn off**. The first request stays paused until the rules are installed or you choose to continue without them. The preference survives errors and quitting. A tab left in the background waits for selection. Existing websites can still generate network requests while the blocker is starting or unavailable.
 
@@ -758,6 +758,10 @@ The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmar
 
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
 
+## Saved test logins
+
+In a regular window, choose **⌘K → Save Login** on an HTTPS site. Enter a disposable account in the masked Mac sheet. Click the key beside the address to submit a compatible empty sign-in form. If the form appeared late, use **Check Login Form**. Choose **Manage Logins** to update or delete a test entry. See [recognition, Keychain storage and limitations](sign-in.md#saved-test-logins).
+
 ## One-click demo login
 
 1. In a regular window press **⌘K**, type `test login` and press Return to open The Internet. For both options, type `login demos` and choose a site. This opens a new tab and leaves the form untouched. You can also open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
@@ -773,7 +777,7 @@ The [Blood implementation](../native/practice.blood) checks the form without pas
 
 Opening a Side Trip or starting Bring Back cancels an unfinished check or lookup. Returning can cancel it even when the original pane already has focus. An unfinished address stays with its tab. Check the site's current state and use a fresh click if the button reappears. Artery never retries a submission for you.
 
-Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. There is no way to supply a personal password, change the destination or use this button on other sites.
+Artery uses the site's published test pair. A click sends that public pair to the real site. Scripts on that page may see it. The demo button works only on those two sites and always uses the public sample.
 
 ## Artery Logins preview
 
@@ -3131,3 +3135,12 @@ Artery Blood 0.161.0 (build 146) uses Blood 0.0.27 on Apple Silicon. The [test l
 - The offline samples now signal readiness at load. Each web view retains the isolated script context between steps. The field check uses one read-only expression and a dedicated reply object. It explicitly rejects a residual dummy password. [Ten cold runs](results/blood-host/0.161/fields.log) passed all 12 scenarios each. The earlier intermittent failure did not recur during 90 focused pre-change trials either. Its exact cause remains unknown.
 - [Both HTTPS practice sites](results/blood-host/0.161/practice.log) reached a protected page through the toolbar command, held the session on reload and returned to an empty login form after sign-out. The old action could not sign in again. Only the detached test substitutes the Mac window lookup.
 - [One native diagnostic run](results/blood-host/0.161/native-login.log) on The Internet passed the production foreground gate, reached the protected page and signed out after a local AppKit toolbar click. An earlier direct launch timed out before navigation. The successful retry used macOS Launch Services. Both ran under a separate test identity. Personal password storage, other providers, MFA and passkeys remain unverified.
+
+## 0.162 verification
+
+Artery Blood 0.162.0 (build 147) adds [saved test logins](sign-in.md#saved-test-logins). The ad blocker command describes its scope in regular and private windows. The default stays off.
+
+- [Both core runners](results/blood-host/0.162/core.log) passed 511 tests each. The 17 helpers and [760 windowless checks and page loads](results/blood-host/0.162/detached.log) include disposable Keychain operations, masked fields, the picker and form rejection tests. Four existing lint advisories remain.
+- On [The Internet](results/blood-host/0.162/practice.log), a published dummy account passed through the save controls and a disposable Keychain. After a stale click was rejected, a fresh click reached the protected page. Reload preserved the session and logout returned to the login page.
+- Both fixed practice accounts also passed. An earlier Expand Testing check failed at the final empty form check. The rerun used the same bounded readiness wait on return as on first load. The test never retries a submission. Expand Testing marks its password field as a new password, so the general saved-login path intentionally declines that form.
+- The [detached run](../tests/detached_practice.blood.in) uses the real Blood toolbar and WebKit with a test window owner and no visible sheet. The default Keychain, native interaction, multiple-account sign-in, app updates, recovery and passkeys remain unverified. Use dummy accounts only.

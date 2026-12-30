@@ -2843,7 +2843,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         }
         return
     }
-    if root == "--login-preview" || root == "--login-fields" || root == "--practice-logins" || root == "--public-pages" {
+    if root == "--vault" || root == "--login-preview" || root == "--login-fields" || root == "--practice-logins" || root == "--public-pages" {
         provide { std.Unsafe } {
             provide { Apple,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
                 let pool = Apple.pool()
@@ -2851,8 +2851,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let app = Apple.app(Apple.application_class())
                 check_background(app)
                 let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
-                if root == "--public-pages" { check_public_pages(app,loop_ref) }
-                else if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
+                if root == "--vault" { check_test_chain(login_keys()); check_vault_panel(app,loop_ref,login_keys()) }
+                else if root == "--public-pages" { check_public_pages(app,loop_ref) }
+                else if root == "--practice-logins" { check_practice_sites(app,loop_ref,login_keys()) }
                 else {
                     let keys = login_keys()
                     assert login_identity() is .Temporary && keys.yes_value.raw != keys.no_value.raw

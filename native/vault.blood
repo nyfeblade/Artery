@@ -1,0 +1,192 @@
+namespace artery
+
+@derive(Copy,Eq)
+pub enum VaultPhase {
+    Idle, Probe, Unavailable, Ready, Reserve, Matching, Read, Send,
+    Manage, Picker, Choose, Add, Change, Confirm, Writing
+}
+
+pub struct LoginVault {
+    phase:VaultPhase = .Idle
+    target:VaultPage = VaultPage {}
+    ticket:u64 = 0
+    explicit_check:bool = false
+    deadline:u64 = 0
+    scope:str = ""
+    origin:str = ""
+    account:str = ""
+    entries:Vec<str> = []
+    job:Option<Cocoa> = .None
+    op:VaultOp = .List
+}
+
+fn LoginVault.sheet(v:LoginVault) -> bool {
+    v.phase == .Picker || v.phase == .Choose || v.phase == .Add || v.phase == .Change || v.phase == .Confirm
+}
+
+fn LoginVault.resting(v:LoginVault) -> bool {
+    v.phase == .Idle || v.phase == .Unavailable || v.phase == .Ready || v.phase == .Probe
+}
+
+fn NativeWindow.vault_button(b:NativeWindow,ticket:u64) {
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.vault_ticket != ticket {
+            d.state.vault_ticket = ticket
+            d.scene.invalidate()
+        }
+    }
+}
+
+fn NativeWindow.reset_vault(mut b:NativeWindow) needs { Apple } {
+    if b.vault.job is .Some(job) { Apple.release(job) }
+    b.drop_vault_sheet()
+    set_associated_number(b.window,Apple.selector(c"arteryVaultCallback"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
+    b.vault = LoginVault {}
+    b.vault_button(0)
+}
+
+fn NativeWindow.stop_vault(mut b:NativeWindow,message:str) needs { Apple } {
+    b.reset_vault()
+    b.dirty = true
+    if !message.is_empty() { b.notify(message) }
+}
+
+fn NativeWindow.start_vault_job(mut b:NativeWindow,phase:VaultPhase,op:VaultOp,secret:Option<Cocoa>) needs { Apple,objc.BlockRuntime } {
+    let .Some(keys) = b.demo_store.keys else { b.stop_vault(""); return }
+    if b.vault.scope.is_empty() || b.vault.scope != b.vault_service() || b.vault.job.is_some() {
+        b.stop_vault("")
+        return
+    }
+    if phase == .Writing || phase == .Manage { b.vault.deadline = Apple.clock(8)+60000000000 }
+    b.vault.phase = phase
+    b.vault.op = op
+    b.vault.job = .Some(vault_job(keys,op,b.vault.scope,b.vault.account,secret))
+}
+
+priv fn NativeWindow.begin_vault(mut b:NativeWindow,target:VaultPage) -> bool needs { Apple } {
+    let scope = b.vault_service()
+    if scope.is_empty() { return false }
+    let .Some(i) = b.index(target.tab) else { return false }
+    let origin = checked_account_site(b.pages[i].address)
+    if origin.is_empty() { return false }
+    b.reset_vault()
+    b.vault = LoginVault { target,scope,origin,ticket:std.sync.next_unique_id(),deadline:Apple.clock(8)+10000000000 }
+    true
+}
+
+// Only a fresh toolbar click can start a lookup. A palette request may
+// re-scan a dynamically mounted form but cannot release a password.
+fn NativeWindow.vault_action(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
+    if !b.vault.resting() || b.temporary || b.recovery != 0 || b.files.closing || !b.running ||
+        b.accounts.ticket != 0 || b.prompt.ticket != 0 || b.covered || b.open_editor || b.little_only { return }
+    if r.name == "useVault" {
+        if b.vault.phase != .Ready || r.id == 0 || b.vault.ticket != r.id || !r.value.is_empty() ||
+            b.vault.target != b.vault_page() || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { return }
+        b.vault_button(0)
+        b.vault.deadline = Apple.clock(8)+10000000000
+        if !b.vault_run(.Reserve,.None) { b.stop_vault("") }
+        return
+    }
+    if !foreground_window(b.window) || Apple.sheet(b.window).is_some() { return }
+    if r.name == "manageLogins" {
+        if r.id != 0 || !r.value.is_empty() { return }
+        b.reset_vault()
+        b.vault.scope = b.vault_service()
+        b.start_vault_job(.Manage,.List,.None)
+        return
+    }
+    let target = b.vault_page()
+    if target.tab == 0 || target.tab != r.id || !b.begin_vault(target) || b.vault.origin != r.value {
+        b.stop_vault("Open the secure site and try again")
+        return
+    }
+    if r.name == "saveLogin" { b.show_vault_sheet(.Add) }
+    else {
+        b.vault.explicit_check = true
+        if !b.vault_run(.Probe,.None) { b.stop_vault("Login check unavailable") }
+    }
+}
+
+priv fn NativeWindow.vault_list(mut b:NativeWindow,list:Cocoa,manage:bool) needs { Apple,objc.BlockRuntime } {
+    if !Apple.kind(list,Apple.list_class()) { b.stop_vault("Couldn’t read Artery Logins"); return }
+    b.vault.entries.clear()
+    for i in 0..Apple.count(list) {
+        let key = read_string(Apple.at_index(list,i),540)
+        if vault_pair(key) && (manage || key.split("\n")[0] == b.vault.origin) { b.vault.entries.push(key) }
+    }
+    if manage {
+        if b.vault.entries.is_empty() { b.stop_vault("No logins yet · Use Save Login on a website") }
+        else { b.show_vault_sheet(.Picker) }
+    } else if b.vault.entries.is_empty() { b.show_vault_sheet(.Add) }
+    else if b.vault.entries.len() > 1 { b.show_vault_sheet(.Choose) }
+    else {
+        b.vault.account = b.vault.entries[0].clone()
+        b.start_vault_job(.Read,.Read,.None)
+    }
+}
+
+priv fn NativeWindow.vault_delivery(mut b:NativeWindow,result:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let phase = b.vault.phase
+    if phase == .Writing {
+        let ok = Apple.kind(result,Apple.number_class()) && Apple.value(result) == 1
+        let op = b.vault.op
+        b.stop_vault(if ok && op == .Forget { "Login removed" } else if ok { "Login saved in Keychain" }
+            else if op == .Add { "Couldn’t save · Check Manage Logins for an existing entry" } else { "Couldn’t change login" })
+    } else if phase == .Manage || phase == .Matching { b.vault_list(result,phase == .Manage) }
+    else if phase == .Read {
+        if !Apple.kind(result,Apple.string_class()) || !b.vault_run(.Send,.Some(result)) {
+            b.stop_vault("Couldn’t sign in · Check Manage Logins")
+        }
+    } else { b.stop_vault("") }
+}
+
+fn NativeWindow.poll_vault(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let phase = b.vault.phase
+    if b.vault.sheet() { b.vault_sheet_reply(); return }
+    if phase == .Writing || phase == .Manage {
+        if b.vault.scope != b.vault_service() || (phase == .Manage && !foreground_window(b.window)) {
+            b.stop_vault("")
+            return
+        }
+    } else {
+        if b.vault.resting() && phase != .Probe && !b.dirty { return }
+        b.record_selection()
+        let target = b.vault_page()
+        if target.tab == 0 || target != b.vault.target {
+            if phase != .Idle { b.reset_vault() }
+            if target.tab != 0 && b.begin_vault(target) && !b.vault_run(.Probe,.None) { b.vault.phase = .Unavailable }
+            return
+        }
+        if phase == .Unavailable || phase == .Ready { return }
+        if b.has_commands() || b.vault.scope != b.vault_service() { b.stop_vault(""); return }
+    }
+    if b.vault.deadline <= Apple.clock(8) {
+        if phase == .Probe { b.vault.phase = .Unavailable; b.vault.deadline = 0 }
+        else { b.stop_vault("Login timed out · Check Manage Logins") }
+        return
+    }
+    if b.vault.job is .Some(job) {
+        let .Some(value) = vault_result(job) else { return }
+        b.vault.job = .None
+        defer Apple.release(job)
+        b.vault_delivery(value)
+        return
+    }
+    let response = associated_number(b.window,Apple.selector(c"arteryVaultReply"))
+    if response == 0 { return }
+    set_associated_number(b.window,Apple.selector(c"arteryVaultCallback"),0)
+    set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
+    if phase == .Probe {
+        b.vault.deadline = 0
+        b.vault.phase = if response == 1 { .Ready } else { .Unavailable }
+        if response == 1 { b.vault_button(b.vault.ticket) }
+        if b.vault.explicit_check {
+            b.notify(if response == 1 { "Click the key beside the address to sign in" } else { "No supported sign-in form found" })
+        }
+    } else if response != 1 { b.stop_vault("Show an empty sign-in form and try again") }
+    else if phase == .Reserve {
+        if b.vault.account.is_empty() { b.start_vault_job(.Matching,.List,.None) }
+        else { b.start_vault_job(.Read,.Read,.None) }
+    } else { b.stop_vault("") }
+}

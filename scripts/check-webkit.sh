@@ -34,6 +34,8 @@ cp tests/detached_quotes.blood.in "$root/app/quotes.blood"
 cp tests/detached_logins.blood.in "$root/app/login_checks.blood"
 cp tests/detached_passkeys.blood.in "$root/app/passkey_checks.blood"
 cp tests/detached_protected.blood.in "$root/app/protected_checks.blood"
+cp tests/detached_vault_mac.blood.in "$root/app/vault_mac.blood"
+cp tests/detached_vault.blood.in "$root/app/vault_checks.blood"
 cp tests/detached_practice.blood.in "$root/app/examples.blood"
 # The opt-in live run substitutes only the AppKit window ownership adapter.
 # All default tests and both browser builds use the real foreground gate.
@@ -77,6 +79,10 @@ scripts/pack-art.sh "$login/Contents/Resources/Art"
 cp native/Artery.icns "$login/Contents/Resources/"
 python3 scripts/pack-resources.py "$login/Contents/Resources"
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
+if [[ -z "${1:-}" || "${1:-}" == "--vault" ]]; then
+    "$login/Contents/MacOS/ArteryLoginCheck" --vault
+    if [[ -n "${1:-}" ]]; then exit 0; fi
+fi
 if [[ "${1:-}" == "--login-fields" ]]; then
     # Start a new sandboxed process for every first-document check.
     for round in {1..10}; do

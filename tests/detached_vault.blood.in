@@ -1,0 +1,128 @@
+namespace artery
+
+fn with_test_chain() -> Option<Cocoa> needs { Apple } {
+    let owner = Cocoa { raw:Apple.application_class().raw }
+    let .Some(chain) = temporary_chain() else { return .None }
+    set_associated_number(owner,Apple.selector(c"arteryDetachedChain"),chain.raw)
+    .Some(chain)
+}
+
+fn close_test_chain(chain:Cocoa) needs { Apple } {
+    let app = Apple.app(Apple.application_class())
+    if Apple.attached(app,Apple.selector(c"arteryVaultWorker")) is .Some(queue) { Apple.drain_operations(queue) }
+    set_associated_number(Cocoa { raw:Apple.application_class().raw },Apple.selector(c"arteryDetachedChain"),0)
+    assert discard_chain(chain)
+}
+
+fn test_vault_operation(keys:LoginKeys,op:VaultOp,suffix:str,key:str,secret:str,expected:str) -> bool
+    needs { Apple,objc.BlockRuntime } {
+    let text = apple_string(secret)
+    defer Apple.release(text)
+    let password:Option<Cocoa> = if op == .Add || op == .Change { .Some(text) } else { .None }
+    let job = vault_job(keys,op,"dev.artery.bloodhost.test-logins.v1.$suffix",key,password)
+    defer Apple.release(job)
+    let app = Apple.app(Apple.application_class())
+    let .Some(queue) = Apple.attached(app,Apple.selector(c"arteryVaultWorker")) else { return false }
+    Apple.drain_operations(queue)
+    let .Some(value) = vault_result(job) else { return false }
+    if Apple.kind(value,Apple.list_class()) {
+        if expected.is_empty() { return Apple.count(value) == 0 }
+        return Apple.count(value) == 1 && read_string(Apple.at_index(value,0),540) == expected
+    }
+    if Apple.kind(value,Apple.string_class()) { return read_string(value,256) == expected }
+    Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
+}
+
+fn check_test_chain(keys:LoginKeys) needs { Apple,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(chain) = with_test_chain() else { assert false; return }
+    defer close_test_chain(chain)
+    let key = vault_account("https://example.invalid","test@example.invalid")
+    assert !key.is_empty() && vault_pair(key) && vault_account("http://example.invalid","test").is_empty()
+    assert vault_account("https://example.invalid","test\nsecond").is_empty()
+    assert test_vault_operation(keys,.List,"detached","","","")
+    assert test_vault_operation(keys,.Add,"detached",key,"test fixture one","")
+    assert !test_vault_operation(keys,.Add,"detached",key,"duplicate","")
+    assert test_vault_operation(keys,.List,"detached","","",key)
+    assert test_vault_operation(keys,.List,"other","","","")
+    assert !test_vault_operation(keys,.Read,"other",key,"","test fixture one")
+    assert !test_vault_operation(keys,.Forget,"detached","","","")
+    assert test_vault_operation(keys,.Read,"detached",key,"","test fixture one")
+    assert test_vault_operation(keys,.Change,"detached",key,"test fixture two","")
+    assert test_vault_operation(keys,.Read,"detached",key,"","test fixture two")
+    assert test_vault_operation(keys,.Forget,"detached",key,"","")
+    assert test_vault_operation(keys,.List,"detached","","","")
+    std.sys.Stdio.eprintln("PASS disposable Keychain add, duplicate refusal, list, isolation, update, read and removal")
+}
+
+fn save_test_login(mut b:NativeWindow,origin:str,name:str,value:Cocoa) needs { Apple,objc.BlockRuntime } {
+    b.reset_vault()
+    b.vault.scope = b.vault_service()
+    b.vault.origin = origin.clone()
+    b.vault.phase = .Add
+    let panel = b.vault_panel(.Add)
+    defer Apple.release(panel)
+    let .Some(user) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { assert false; return }
+    let .Some(secret) = Apple.attached(b.window,Apple.selector(c"arteryVaultSecret")) else { assert false; return }
+    assert Apple.kind(secret,Apple.password_field())
+    let account = apple_string(name)
+    defer Apple.release(account)
+    Apple.field_set(user,account)
+    Apple.field_set(secret,value)
+    b.accept_vault_fields(true)
+    assert b.vault.phase == .Writing && b.vault.job.is_some() && Apple.length(Apple.field_value(secret),4) == 0
+    let app = Apple.app(Apple.application_class())
+    let .Some(queue) = Apple.attached(app,Apple.selector(c"arteryVaultWorker")) else { assert false; return }
+    Apple.drain_operations(queue)
+    b.poll_vault()
+    assert b.vault.phase == .Idle && b.notice == "Login saved in Keychain"
+}
+
+fn check_vault_panel(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
+    needs { Apple,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(chain) = with_test_chain() else { assert false; return }
+    defer close_test_chain(chain)
+    let _ = native_class()
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    b.demo_store.keys = .Some(keys)
+    let value = apple_string("fake test value")
+    defer Apple.release(value)
+    save_test_login(mut b,"https://example.invalid","sample",value)
+    assert test_vault_operation(keys,.Read,"detached","https://example.invalid\nsample","","fake test value")
+    b.vault.entries = ["https://example.invalid\nsample","https://example.invalid\nother"]
+    let panel = b.vault_panel(.Picker)
+    let .Some(picker) = Apple.attached(b.window,Apple.selector(c"arteryVaultPicker")) else { assert false; return }
+    assert Apple.picker_index(picker) == 0
+    b.reset_vault()
+    Apple.release(panel)
+    b.temporary = true
+    assert b.vault_service().is_empty()
+    b.act(Request { name:"manageLogins" })
+    assert b.vault.phase == .Idle
+    close_model(move b)
+    check_practice_guards(app,loop_ref)
+    check_background(app)
+    std.sys.Stdio.eprintln("PASS masked fields, save, picker, private refusal and form guards without a window")
+}
+
+fn check_vault_forms(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,origin:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let probe = vault_script(.Probe)
+    let reserve = vault_script(.Reserve)
+    let send = vault_script(.Send)
+    let context = "const expected='$origin',attempt='1',f=document.forms[0],[a,b,c]=f.elements;"
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context $probe") == 1
+    for edits in [
+        "f.method='get'","f.action='https://other.invalid/'","c.formAction='/elsewhere'",
+        "b.autocomplete='new-password'","a.readOnly=true","b.hidden=true","c.disabled=true",
+        "b.value='already typed'","a.value='already typed'","f.target='_blank'",
+        "c.textContent='Create Account'","f.append(b.cloneNode())","a.autocomplete='one-time-code'"
+    ] {
+        let js = "$context const copy=f.cloneNode(true);$edits;const denied=(()=>{ $reserve })()===false;f.replaceWith(copy);return +denied;"
+        assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
+    }
+    for edit in ["f.reset()","b.replaceWith(b.cloneNode())","f.action='/other';f.setAttribute('action','/authenticate')"] {
+        let js = "$context if (!(()=>{ $reserve })()) return 0; $edit; return +((()=>{ $send })()===false);"
+        assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
+    }
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context $probe") == 1
+}

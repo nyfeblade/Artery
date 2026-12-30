@@ -1,0 +1,115 @@
+namespace artery
+
+@derive(Copy,Eq)
+pub enum VaultOp { List, Add, Change, Forget, Read }
+
+// Username and HTTPS origin are Keychain account metadata. Password bytes
+// travel only as Cocoa data, never as a command, log, profile or script.
+fn vault_account(origin:str,name:str) -> str needs { Apple } {
+    if origin.is_empty() || checked_account_site(origin) != origin ||
+        name.is_empty() || name.len() > 254 || name.trim() != name { return "" }
+    for c in name.chars() {
+        if c < 32 || (c >= 127 && c <= 159) || (c >= 8232 && c <= 8238) ||
+            (c >= 8294 && c <= 8297) { return "" }
+    }
+    "$origin\n$name"
+}
+
+fn vault_pair(key:str) -> bool needs { Apple } {
+    let parts = key.split("\n")
+    parts.len() == 2 && vault_account(parts[0],parts[1]) == key
+}
+
+priv fn vault_status(ok:bool) -> Cocoa needs { Apple } {
+    Apple.retain(Apple.number(Apple.number_class(),if ok { 1 } else { 0 }))
+}
+
+// One chain, one service. Only List may omit the account, and it requests
+// attributes only. An Add never overwrites an existing login.
+fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:Option<Cocoa>) -> Option<Cocoa> needs { Apple } {
+    if Apple.main_thread() != 0 || !read_string(service,100).starts_with("dev.artery.bloodhost.test-logins.v1.") { return .None }
+    let key = read_string(account,540)
+    if op != .List && !vault_pair(key) { return .None }
+    if (op == .Add || op == .Change) != password.is_some() { return .None }
+    let .Some(chain) = vault_chain() else { return .None }
+    defer Apple.dispose(chain)
+    let query = Apple.make(Apple.argument_class())
+    defer Apple.release(query)
+    Apple.argument(query,keys.generic_password,keys.item_class_key)
+    Apple.argument(query,service,keys.service_key)
+    if op != .List { Apple.argument(query,account,keys.account_key) }
+    if op == .Add { Apple.argument(query,chain,keys.use_chain) }
+    else { Apple.argument(query,Apple.single(Apple.list_class(),chain),keys.search_chain) }
+    if op == .Forget { return .Some(vault_status(Apple.delete_sample(query) == 0)) }
+    if password is .Some(text) {
+        let .Some(data) = Apple.encoded_string(text,4) else { return .None }
+        if Apple.byte_count(data) == 0 || Apple.byte_count(data) > 4096 { return .None }
+        if op == .Add {
+            Apple.argument(query,data,keys.data_key)
+            return .Some(vault_status(Apple.add_sample(query,0) == 0))
+        }
+        let update = Apple.script_argument(Apple.dict_class(),data,keys.data_key)
+        return .Some(vault_status(Apple.update_sample(query,update) == 0))
+    }
+    let listing = op == .List
+    Apple.argument(query,if listing { keys.all_matches } else { keys.one_match },keys.match_limit)
+    Apple.argument(query,keys.yes_value,if listing { keys.return_attrs } else { keys.return_data })
+    let out = KeychainRef {}
+    let code = Apple.read_sample(query,mut out)
+    if listing && code == -25300 { return .Some(Apple.make(Apple.array())) }
+    if code != 0 || out.raw == 0 { return .None }
+    let result = Cocoa { raw:out.raw }
+    defer Apple.dispose(result)
+    if !listing {
+        if !Apple.kind(result,Apple.data_class()) || Apple.byte_count(result) == 0 || Apple.byte_count(result) > 4096 { return .None }
+        return Apple.from_data(Apple.alloc(Apple.string_class()),result,4)
+    }
+    if !Apple.kind(result,Apple.list_class()) { return .None }
+    let entries = Apple.make(Apple.array())
+    for i in 0..Apple.count(result) {
+        let row = Apple.at_index(result,i)
+        if !Apple.kind(row,Apple.dict_class()) { continue }
+        let .Some(domain) = Apple.lookup(row,keys.service_key) else { continue }
+        let .Some(value) = Apple.lookup(row,keys.account_key) else { continue }
+        if Apple.kind(domain,Apple.string_class()) && Apple.equal(domain,service) &&
+            Apple.kind(value,Apple.string_class()) && vault_pair(read_string(value,540)) { Apple.push(entries,value) }
+    }
+    .Some(entries)
+}
+
+// All windows serialize operations on one worker. Only a retained mailbox
+// crosses threads. Dropping it cancels delivery, even during Keychain UI.
+fn vault_job(keys:LoginKeys,op:VaultOp,scope:str,key:str,secret:Option<Cocoa>) -> Cocoa needs { Apple,objc.BlockRuntime } {
+    let app = Apple.app(Apple.application_class())
+    let id = Apple.selector(c"arteryVaultWorker")
+    if Apple.attached(app,id).is_none() {
+        let serial = Apple.make(Apple.operation_queue())
+        Apple.serial(serial,1)
+        Apple.attach(app,id,serial,1)
+        Apple.release(serial)
+    }
+    let box = Apple.make(Apple.base())
+    let .Some(queue) = Apple.attached(app,id) else { return box }
+    let owner = Apple.retain(box)
+    let service = apple_string(scope)
+    let account = apple_string(key)
+    let password:Option<Cocoa> = if secret is .Some(text) { .Some(Apple.retain(text)) } else { .None }
+    let work = Apple.void_handler(|| -> () {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        defer Apple.release(owner)
+        defer Apple.release(service)
+        defer Apple.release(account)
+        let result = vault_perform(keys,op,service,account,password) ?? vault_status(false)
+        if password is .Some(text) { Apple.release(text) }
+        Apple.attach(owner,Apple.selector(c"arteryVaultResult"),result,769)
+        Apple.release(result)
+    })
+    Apple.enqueue(queue,work)
+    objc.block_release(move work)
+    box
+}
+
+fn vault_result(box:Cocoa) -> Option<Cocoa> needs { Apple } {
+    Apple.attached(box,Apple.selector(c"arteryVaultResult"))
+}
