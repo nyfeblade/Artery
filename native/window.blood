@@ -93,6 +93,7 @@ pub struct NativeWindow {
     ads:AdBlock = AdBlock {}
     intelligence:bool = false
     spark_toggle:bool = false
+    spark_level_request:u64 = 0
     spark_due:u64 = 0
     ads_everywhere:bool = false
     saved_ads:bool = false
@@ -161,11 +162,14 @@ fn configure_web_config(config:Cocoa,temporary:bool) needs { Apple } {
 }
 
 pub fn start_native(slot:u64,handle:u64,window:Cocoa,temporary:bool,target:ObjcClass,menus:NativeMenus) -> NativeWindow needs { Apple,std.Unsafe } {
-    let intelligence = spark_default(Apple.user_defaults(Apple.defaults_class()))
+    let defaults = Apple.user_defaults(Apple.defaults_class())
+    let intelligence = spark_default(defaults)
+    let annoyance = spark_level_default(defaults)
     if intelligence { spark_enable(window,true) }
     let passkey_build = !temporary && passkey_entitled()
     std.hot.with_box_mut<Desktop,()>(slot) { mut d =>
         d.state.intelligence = intelligence
+        d.state.sparks.level = annoyance
         d.state.art.available = true
         d.state.quick_switch = true
         d.state.bookmark_folders = !temporary

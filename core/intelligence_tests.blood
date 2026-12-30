@@ -299,10 +299,10 @@ test "Intelligence settings help never delays or impersonates the switch" {
     let s = Chrome { palette:Palette { panel:.Preferences,section:7 } }
     assert preference_rows(s,7).len() == 1
     s.intelligence = true
-    assert preference_rows(s,7).len() == 2
+    assert preference_rows(s,7).len() == 3
     ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Run { name:"sparkHelp" } },draw_chrome,on_intent)
     assert s.palette.spark_help && s.palette.visible() && s.outbox.is_empty()
-    assert preference_rows(s,7).len() == 1
+    assert preference_rows(s,7).len() == 2
     ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Run { name:"toggleIntelligence" } },draw_chrome,on_intent)
     assert s.outbox.len() == 1 && s.outbox[0].id == 2
 }
@@ -339,4 +339,80 @@ test "Intelligence hint preserves toolbar action positions and rejects a new doc
         s.sparks.schedule(2100000000,changed)
         assert s.sparks.hint == 0 && s.sparks.due == 0
     }
+}
+
+test "Intelligence annoyance slider previews a drag, commits once and steps with the arrow keys" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { palette:Palette { panel:.Preferences,section:7,key_focus:true } }
+    let body = ui.key("window").child("preferences").child("position").child("panel").child("body")
+    let hit = body.child("annoyance").child("slider").child("hit")
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(hit).is_none() && s.sparks.level == 3
+    s.intelligence = true
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(area) = scene.rect_of(hit) else { assert false;return }
+    assert area.w == 384.0 && area.h == 32.0
+    let x = area.x+area.w*0.5
+    let y = area.y+area.h*0.5
+    scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Move { x:area.x-20.0,y },draw_chrome,on_intent)
+    assert s.palette.spark_drag == 1 && s.sparks.level == 3 && s.outbox.is_empty()
+    scene.input_with(mut s,.Up { x:area.x-20.0,y },draw_chrome,on_intent)
+    assert s.sparks.level == 1 && s.palette.spark_drag == 0 && s.outbox.len() == 1
+    assert s.outbox[0].name == "sparkLevel" && s.outbox[0].id == 1
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(body.child("help")).is_none()
+    scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+    assert s.palette.section == 7 && s.outbox.len() == 1
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.sparks.level == 2 && s.outbox.len() == 2
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(help) = scene.rect_of(body.child("help")) else { assert false;return }
+    assert help.y >= area.y+area.h && help.y+help.h < 440.0
+    let end = area.x+area.w-2.0
+    scene.input_with(mut s,.Down { x:end,y },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:end,y },draw_chrome,on_intent)
+    assert s.sparks.level == 5 && s.outbox.len() == 3
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.section == 7 && s.outbox.len() == 3
+    scene.input_with(mut s,.Key { key:.Tab },draw_chrome,on_intent)
+    assert s.palette.control == 2
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+    assert s.palette.section == 0
+}
+
+test "Intelligence timing respects all stops without polling, and manual only cancels pending hints" {
+    let s = Chrome { intelligence:true }
+    let _ = s.session.open(false)
+    let m = s.spark_moment(false)
+    for level in 2..6 {
+        let r = SparkRhythm { level }
+        let seconds = [300u64,75,20,6]
+        r.schedule(1,m)
+        r.offer(SparkContext { blank:true },2000000000)
+        let due = 2000000000+seconds[level-2]*1000000000
+        assert r.hint == 38 && r.quiet_until == due
+        r.schedule(due-1,s.spark_moment(true))
+        assert r.due == 0
+        r.schedule(due,m)
+        assert r.due == 0
+        r.schedule(due,s.spark_moment(true))
+        assert r.due != 0
+        r.set_level(1)
+        for _ in 0..6 { r.used() }
+        r.schedule(due+500000000000,s.spark_moment(true))
+        assert r.due == 0 && r.award == 0 && r.memory == 0 && r.hint == 0
+    }
+    s.sparks.show(38,100)
+    s.sparks.set_level(2)
+    assert s.sparks.quiet_until == 300000000100 && s.sparks.hint == 0
+    s.sparks.set_level(1)
+    assert !s.can_hint() && s.offers_sparks()
+    s.enter_spark(37)
+    assert s.palette.thought_due == 1
 }

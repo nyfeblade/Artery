@@ -9,6 +9,15 @@ fn spark_default(store:Cocoa) -> bool needs { Apple } {
     Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
 }
 
+fn spark_level_default(store:Cocoa) -> u64 needs { Apple } {
+    let key = apple_string("ArteryIntelligenceAnnoyance")
+    defer Apple.release(key)
+    let .Some(value) = Apple.lookup(store,key) else { return 3 }
+    if !Apple.kind(value,Apple.number_class()) { return 3 }
+    let level = Apple.value(value)
+    if level >= 1 && level <= 5 { level } else { 3 }
+}
+
 fn spark_enable(window:Cocoa,on:bool) needs { Apple } {
     let key = Apple.selector(c"arterySparkEpoch")
     if on { set_associated_number(window,key,std.sync.next_unique_id()) }
@@ -21,6 +30,7 @@ fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
     if !on && b.notice_kind == 7 { b.until = 0;b.notice = "" }
     b.reader.spark = false
     b.spark_due = 0
+    b.spark_level_request = 0
     b.intelligence = on
     spark_enable(b.window,on)
     let close = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
@@ -28,7 +38,9 @@ fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
         if close { d.state.close_palette() }
         d.state.intelligence = on
         d.state.spark_facts = SparkContext {}
-        d.state.sparks = SparkRhythm {}
+        let level = d.state.sparks.level
+        d.state.sparks = SparkRhythm { level }
+        d.state.palette.spark_drag = 0
         d.state.palette.spark_help = false
         if d.state.palette.panel is .Preferences && d.state.palette.section == 7 {
             d.state.palette.control = 0
@@ -52,6 +64,29 @@ fn switch_sparks(mut windows:Vec<NativeWindow>,i:u64,store:Cocoa) needs { Apple 
     Apple.argument(store,Apple.number(Apple.number_class(),if on { 1 } else { 0 }),key)
     for j in 0..windows.len() {
         if windows[j].running && !windows[j].files.closing { windows[j].project_sparks(on) }
+    }
+}
+
+fn apply_spark_level(mut windows:Vec<NativeWindow>,i:u64,store:Cocoa) needs { Apple } {
+    let level = windows[i].spark_level_request
+    windows[i].spark_level_request = 0
+    if level < 1 || level > 5 || !windows[i].intelligence || !windows[i].running || windows[i].temporary ||
+        windows[i].files.closing || windows[i].little_only || windows[i].recovery != 0 { return }
+    let key = apple_string("ArteryIntelligenceAnnoyance")
+    defer Apple.release(key)
+    Apple.argument(store,Apple.number(Apple.number_class(),level),key)
+    for j in 0..windows.len() {
+        if !windows[j].running || windows[j].files.closing { continue }
+        let due = std.hot.with_box_mut<Desktop,u64>(windows[j].slot) { mut d =>
+            d.state.sparks.set_level(level)
+            d.state.palette.spark_drag = 0
+            if level == 1 && d.state.palette.panel is .Preferences && d.state.palette.section == 7 &&
+                d.state.palette.control == 2 { d.state.palette.control = 1 }
+            d.scene.invalidate()
+            d.state.palette.thought_due
+        }
+        windows[j].spark_due = due
+        windows[j].dirty = true
     }
 }
 
@@ -246,7 +281,7 @@ fn NativeWindow.tick_sparks(mut b:NativeWindow,now:u64) needs { Apple } {
         let thinking = d.state.palette.thought_due != 0
         let due = d.state.palette.think(now)
         if thinking && due == 0 { d.scene.invalidate() }
-        if b.temporary { return due }
+        if b.temporary || d.state.sparks.level == 1 { return due }
         let before = d.state.sparks.hint
         let moment = d.state.spark_moment(pressed)
         if !b.spark_available() || !d.state.hint_room(d.scene.vp().w) { moment.eligible = false }

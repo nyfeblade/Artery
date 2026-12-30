@@ -5,12 +5,14 @@ namespace artery
 pub enum PreferenceEvent {
     Section { index:u64 }
     Step { forward:bool }
+    Slide { ev:ui.DragEvent }
+    Adjust { more:bool }
     Run { name:str }
     Close
 }
 
 pub fn inline_preference(cmd:str) -> bool {
-    cmd == "toggleIntelligence" || sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
+    cmd == "sparkLevel" || cmd == "toggleIntelligence" || sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
         cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "adsEverywhere" || cmd == "toggleTrackerPreset"
 }
 
@@ -35,7 +37,8 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
     if section == 7 && s.can_edit_sidebar() {
         rows.push(Choice { title:"Artery Intelligence",symbol:"sparkles",command:"toggleIntelligence",hint:on_off(s.intelligence),
             id:if s.intelligence { 2 } else { 1 } })
-        if s.intelligence && !s.palette.spark_just_enabled && !s.palette.spark_help {
+        if s.intelligence { rows.push(Choice { title:"Annoyance",symbol:"slider.horizontal.3",command:"sparkLevel" }) }
+        if s.intelligence && s.sparks.level != 1 && !s.palette.spark_just_enabled && !s.palette.spark_help {
             rows.push(Choice { title:"Yes",symbol:"sparkles",command:"sparkHelp" })
         }
         return move rows
@@ -147,6 +150,12 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
     move rows
 }
 
+priv fn set_annoyance(mut s:Chrome,level:u64) {
+    if level == s.sparks.level { return }
+    s.sparks.set_level(level)
+    s.outbox.push(Request { name:"sparkLevel",id:level })
+}
+
 pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmds<Intent>) {
     if !(s.palette.panel is .Preferences) { return }
     let section = s.palette.section
@@ -156,13 +165,36 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
         .Close => palette_dismiss(mut s,mut cmds)
         .Section { index } => {
             if section == 5 || (index >= 5 && !((index == 6 || index == 7) && s.can_edit_sidebar())) { return }
+            s.palette.spark_drag = 0
             s.palette.spark_just_enabled = false
             s.palette.spark_help = false
             s.palette.section = index
             s.palette.control = 0
             s.palette.key_focus = true
         }
+        .Slide { ev } => {
+            if ev.kind is .Cancel { s.palette.spark_drag = 0;return }
+            if section != 7 || !s.intelligence || !s.can_edit_sidebar() || ev.rect.w <= 16.0 { return }
+            if !(ev.kind is .Start) && s.palette.spark_drag == 0 { return }
+            let ratio = (ev.x-ev.rect.x-8.0)/(ev.rect.w-16.0)
+            let level = 1+(std.num.min(1.0f32,std.num.max(0.0f32,ratio))*4.0+0.5).to_u64()
+            s.palette.control = 1
+            s.palette.key_focus = true
+            s.palette.spark_drag = level
+            if ev.kind is .End {
+                s.palette.spark_drag = 0
+                set_annoyance(mut s,level)
+            }
+        }
+        .Adjust { more } => {
+            if section != 7 || !s.intelligence || !s.can_edit_sidebar() || s.palette.control != 1 ||
+                !s.palette.key_focus || s.palette.spark_drag != 0 { return }
+            let level = s.sparks.level
+            if more && level < 5 { set_annoyance(mut s,level+1) }
+            if !more && level > 1 { set_annoyance(mut s,level-1) }
+        }
         .Step { forward } => {
+            s.palette.spark_drag = 0
             if n == 0 { return }
             let pos = s.palette.control
             s.palette.control = if !s.palette.key_focus { if forward { 0 } else { n-1 } }
@@ -176,6 +208,7 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
         .Run { name } => {
             for i in 0..n {
                 if rows[i].command != name || rows[i].hint == "Full" { continue }
+                if name == "sparkLevel" { return }
                 if name == "sparkHelp" {
                     s.palette.spark_help = true
                     s.palette.control = 0
@@ -278,7 +311,10 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
         v.key(.Up,ui.Mods {},pref(.Step { forward:false }))
         v.key(.Tab,ui.Mods {},pref(.Step { forward:true }))
         v.key(.Tab,ui.Mods { shift:true },pref(.Step { forward:false }))
-        if !tools {
+        if section == 7 && s.intelligence && s.palette.key_focus && s.palette.control == 1 {
+            v.key(.Left,ui.Mods {},pref(.Adjust { more:false }))
+            v.key(.Right,ui.Mods {},pref(.Adjust { more:true }))
+        } else if !tools {
             let n = sections.len()
             for i in 0..n {
                 if sections[i] == section {
@@ -320,7 +356,10 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                             v.row("description",ui.Box { h:.Fixed(22.0),pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
                                 v.text("subtitle","Enable on-device reasoning. Uses your brain. 0 MB download.",muted)
                             }
-                            if s.intelligence && !s.palette.spark_just_enabled { spark_disable_help(mut v,t,s.palette) }
+                            if s.intelligence {
+                                spark_slider(mut v,t,s.palette,s.sparks.level)
+                                if s.sparks.level != 1 && !s.palette.spark_just_enabled { spark_disable_help(mut v,t,s.palette) }
+                            }
                         }
                     }
                 }
@@ -353,7 +392,7 @@ priv fn spark_disable_help(mut v:ui.View<Intent>,t:Look,p:Palette) {
     let box = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:12.0,fade_enter:true,enter_dy:2.0 })
     let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
     let faint = v.style(ui.Style { color:.Some(t.tone(0.75)),font:ui.Font.sized(12.0,0) })
-    v.spacer("gap",.Fill,.Fixed(20.0))
+    v.spacer("gap",.Fill,.Fixed(12.0))
     v.col("help",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets.all(14.0),gap:9.0,style:box }) { mut v =>
         v.row("heading",ui.Box { h:.Fixed(18.0),gap:6.0,align:.Center }) { mut v =>
             v.system_symbol("mark","sparkles",14.0,12.0,1,.Color(t.tone(0.75)))
@@ -365,7 +404,7 @@ priv fn spark_disable_help(mut v:ui.View<Intent>,t:Look,p:Palette) {
         } else {
             v.text_box("question","It looks like you’re trying to disable Artery Intelligence.",.Fill,.Hug,text)
             v.text("ask","Would you like me to help?",faint)
-            let button = v.style(ui.Style { bg:.Some(t.tone(if p.key_focus && p.control == 1 { 0.19 } else { 0.09 })),
+            let button = v.style(ui.Style { bg:.Some(t.tone(if p.key_focus && p.control == 2 { 0.19 } else { 0.09 })),
                 hover_bg:.Some(t.tone(0.14)),radius:7.0 })
             v.row("yes",ui.Box { w:.Fixed(54.0),h:.Fixed(28.0),style:button,justify:.Center,align:.Center }) { mut v =>
                 v.text("title","Yes",text)
@@ -373,5 +412,60 @@ priv fn spark_disable_help(mut v:ui.View<Intent>,t:Look,p:Palette) {
             v.on_click(pref(.Run { name:"sparkHelp" }))
             v.describe_click_label("Yes, show how to turn off Artery Intelligence")
         }
+    }
+}
+
+priv fn spark_slider(mut v:ui.View<Intent>,t:Look,p:Palette,saved:u64) {
+    let level = if p.spark_drag != 0 { p.spark_drag } else { saved }
+    let name = match level {
+        1 => "Only when asked"
+        2 => "Polite"
+        4 => "Overeager"
+        5 => "Insufferable"
+        _ => "Helpful"
+    }
+    let line = match level {
+        1 => "I’ll wait for you to click the sparkle."
+        2 => "Five minutes between suggestions. Take your time."
+        4 => "Twenty seconds. Just circling back."
+        5 => "Six seconds. Per your explicit request."
+        _ => "At least 75 seconds of peace. You’re welcome."
+    }
+    let label = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let muted = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(12.0,0) })
+    let track = v.style(ui.Style { bg:.Some(t.tone(0.16)),radius:1.5 })
+    let fill = v.style(ui.Style { bg:.Some(t.tone(0.83)),radius:1.5 })
+    let tick = v.style(ui.Style { bg:.Some(t.tone(0.45)),radius:2.5 })
+    let focus = p.key_focus && p.control == 1
+    let knob = v.style(ui.Style { bg:.Some(t.ink()),border:.Some(t.paper()),border_w:1.5,radius:8.0 })
+    let ring = v.style(ui.Style { border:if focus { .Some(t.tone(0.46)) } else { .None },border_w:1.0,radius:8.0 })
+    let span = (level-1).to_f32()*92.0
+    v.spacer("aboveAnnoyance",.Fill,.Fixed(8.0))
+    v.col("annoyance",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets.xy(10.0,8.0),style:ring }) { mut v =>
+        v.row("level",ui.Box { w:.Fill,h:.Fixed(20.0),align:.Center }) { mut v =>
+            v.text("label","Annoyance",label)
+            v.spacer("space",.Fill,.Fixed(1.0))
+            v.text("value",name,label)
+        }
+        if focus { v.describe_live_polite() }
+        v.stack("slider",ui.Box { w:.Fixed(384.0),h:.Fixed(32.0) }) { mut v =>
+            v.row("track",ui.Box { w:.Fill,h:.Fill,align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+                if level > 1 { v.rect("active",ui.Box { w:.Fixed(span),h:.Fixed(3.0),style:fill }) }
+                if level < 5 { v.rect("inactive",ui.Box { w:.Fill,h:.Fixed(3.0),style:track }) }
+            }
+            v.row("stops",ui.Box { w:.Fill,h:.Fill,align:.Center,pad:ui.Insets.xy(5.5,0.0),gap:87.0 }) { mut v =>
+                for i in 0..5 {
+                    v.row_ix(i+1,ui.Box { w:.Fixed(5.0),h:.Fixed(5.0) }) { mut v =>
+                        v.rect("tick",ui.Box { w:.Fill,h:.Fill,style:tick })
+                    }
+                }
+            }
+            v.row("thumb",ui.Box { w:.Fill,h:.Fill,align:.Center,pad:ui.Insets { left:span } }) { mut v =>
+                v.rect("dot",ui.Box { w:.Fixed(16.0),h:.Fixed(16.0),style:knob })
+            }
+            v.rect("hit",ui.Box { w:.Fill,h:.Fill })
+            v.on_drag(|ev:ui.DragEvent| -> Option<Intent> { .Some(.Preferences { event:.Slide { ev } }) })
+        }
+        v.text("caption",line,muted)
     }
 }

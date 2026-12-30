@@ -3,6 +3,7 @@ namespace artery
 // Per-window, volatile state. No page, text, event, or account is retained.
 // Only a new opportunity can start a hint. Expiring a cooldown never does.
 struct SparkRhythm {
+    level:u64 = 3
     tab:u64 = 0
     epoch:u64 = 0
     tabs:u64 = 0
@@ -20,9 +21,32 @@ struct SparkRhythm {
     dismissed:bool = false
 }
 
+// One is manual-only. Every other stop still requires a fresh opportunity.
+fn SparkRhythm.interval(r:SparkRhythm) -> u64 {
+    match r.level {
+        2 => 300000000000
+        4 => 20000000000
+        5 => 6000000000
+        _ => 75000000000
+    }
+}
+
+fn SparkRhythm.set_level(mut r:SparkRhythm,level:u64) {
+    if level < 1 || level > 5 || level == r.level { return }
+    let previous = r.interval()
+    r.level = level
+    r.clear_hint()
+    r.award = 0
+    r.memory = 0
+    // Keep elapsed quiet time. Turning it down must never trigger a new offer.
+    if r.quiet_until >= previous { r.quiet_until = r.quiet_until-previous+r.interval() }
+}
+
 fn SparkRhythm.used(mut r:SparkRhythm) {
     r.uses += 1
-    if r.uses%3 == 0 { r.award = if r.uses%6 == 0 { 51 } else { 50 } }
+    if r.level == 1 { return }
+    let every = if r.level == 2 { 6u64 } else if r.level >= 4 { 2 } else { 3 }
+    if r.uses%every == 0 { r.award = if r.uses%(every*2) == 0 { 51 } else { 50 } }
 }
 
 fn SparkRhythm.clear_hint(mut r:SparkRhythm) {
@@ -39,7 +63,7 @@ fn SparkRhythm.show(mut r:SparkRhythm,id:u64,now:u64) {
     r.due = now+if id < 50 { 5800000000u64 } else { 4300000000u64 }
     if id < 50 {
         r.last = id
-        r.quiet_until = now+75000000000
+        r.quiet_until = now+r.interval()
     }
 }
 
@@ -64,7 +88,7 @@ fn spark_suggestion(c:SparkContext,click:bool) -> u64 {
 }
 
 fn Chrome.can_hint(s:Chrome) -> bool {
-    s.offers_sparks() && !s.private_mode && s.split.left == 0 && !s.loading && !s.editing && !s.palette.visible() &&
+    s.sparks.level != 1 && s.offers_sparks() && !s.private_mode && s.split.left == 0 && !s.loading && !s.editing && !s.palette.visible() &&
         !s.suggesting() && s.status.is_empty() && s.find.owner == 0 && s.drag_tab == 0 && !s.picking() &&
         s.vault_ticket == 0 && s.practice_ticket == 0 && !s.addon_active && !s.reader_active &&
         !s.inspectable && !s.downloading && !s.media_suspended && !s.has_quote() &&
@@ -105,7 +129,7 @@ fn SparkRhythm.schedule(mut r:SparkRhythm,now:u64,s:SparkMoment) {
         r.tabs = s.tabs
         r.settled = false
     }
-    if !s.eligible {
+    if r.level == 1 || !s.eligible {
         r.clear_hint()
         if s.loading { r.settled = false }
         return
@@ -123,7 +147,7 @@ fn SparkRhythm.schedule(mut r:SparkRhythm,now:u64,s:SparkMoment) {
         r.show(r.award,now)
         r.award = 0
         r.settled = true
-        r.quiet_until = now+75000000000
+        r.quiet_until = now+r.interval()
         return
     }
     if r.settled && !click { return }
@@ -143,9 +167,9 @@ fn SparkRhythm.offer(mut r:SparkRhythm,c:SparkContext,now:u64) {
     if action == 0 || !c.allows(action) || now < r.quiet_until { return }
     if r.memory > 1 && now >= r.memory {
         r.memory = 1
-        r.quiet_until = now+120000000000
+        r.quiet_until = now+r.interval()+45000000000
         r.show(53,now)
-    } else if action != r.last {
+    } else if action != r.last || r.level == 5 {
         r.show(action,now)
     } else { r.last = 0 }
 }

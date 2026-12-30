@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.168.0 · Build 153 · Apple Silicon · macOS 15+**
+**0.169.0 · Build 154 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -15,7 +15,17 @@ Turn on **Settings → Experimental → Artery Intelligence** in a regular windo
 - In a regular window an occasional suggestion appears near the sparkle. Try a new tab, a source file on GitHub, a product page, a Google search, selecting prose or clicking in a mail editor. Click the suggestion to use it. Ignore it and it will disappear on its own. Try the × and give it a little time.
 - Expand **Thought for 0.1s** for the reasoning. **Regenerate** changes the answer. Escape and both feedback buttons dismiss it. Use the sparkle or enter `>ai pro` for the entirely fictional upgrade. It has no checkout. Revisit **Settings → Experimental** for help finding the off switch.
 
-Automatic suggestions leave the page in focus. They usually wait at least 75 seconds between appearances in a window. Private windows, narrow toolbars, split panes and active login controls suppress them. The manual menus still work. The memory joke uses a timer that resets when you close the window or turn the feature off.
+The **Annoyance** slider appears when you turn Intelligence on. Click or drag it, or press Tab to focus it and use the left and right arrow keys. The setting applies to all windows and survives turning Intelligence off and back on.
+
+| Annoyance | What to expect |
+| --- | --- |
+| Only when asked | Use the sparkle, menus or commands. No automatic suggestions, achievements or offers to help you turn it off. |
+| Polite | Wait at least five minutes between suggestions. |
+| Helpful | Wait 75 seconds. This is the default. |
+| Overeager | Wait 20 seconds. Just circling back. |
+| Insufferable | Wait six seconds. Even the same suggestion can return. |
+
+The wait applies to ordinary suggestions in each window. A new page, tab or click still has to give Artery something relevant to say. Suggestions leave the page in focus. Private windows, narrow toolbars, split panes and active login controls suppress them. A dismissal or using a command several times can prompt a separate joke. Changing the level, closing the window or turning the feature off clears the pending jokes.
 
 The feature uses local shortcuts and fixed text. Suggestions use the address and title, native selection and editing availability and browser state. It never reads selected words or field values. The four seconds saved, thinking and productivity statistics are jokes. Detection can miss code inside an article, misclassify a familiar URL or miss an editor. There’s no model, upload or download.
 

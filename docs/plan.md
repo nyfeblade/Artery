@@ -332,3 +332,5 @@ Version 0.166.0 adds [field-level saved test logins](sign-in.md#saved-test-login
 Version 0.167.0 filters [Artery Intelligence](features.md#artery-intelligence) across menus, commands and the address bar. The optional nine-scene preview keeps every simulated interruption in one dismissible Blood popover. The feature stays off by default.
 
 Version 0.168.0 removes the nine-scene preview. [Artery Intelligence](features.md#artery-intelligence) now offers occasional contextual suggestions, expandable reasoning, a fictional Pro plan and help disabling itself. It remains off by default. Verify prompt timing with keyboard and pointer input in a foreground window when authorized.
+
+Version 0.169.0 adds the opt-in [Annoyance slider](features.md#artery-intelligence) in Experimental settings. Only when asked keeps the manual commands available while silencing automatic hints. Keep the switch off by default and preserve the chosen level across windows and launches.
