@@ -1,4 +1,4 @@
-# Artery Blood 0.159.0 for macOS
+# Artery Blood 0.160.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -96,6 +96,8 @@ Open **⌘K → Volume Mixer** or click the sliders in Media Center. Turn down a
 Artery changes standard HTML audio and video elements in the main page on request. Players can override these changes. A site might remember a volume change. Calls using MediaStream, encrypted players, embedded frames and Web Audio do not have general volume controls here. Use the player itself or [Media Center](#media-center) to suspend a whole tab. Artery leaves the Mac’s output volume alone.
 
 ## Site Controls
+
+On HTTP pages, the toolbar shows a warning triangle. A wide address bar also shows **Not secure** if there is room beside the host. Site Controls distinguishes plain HTTP, HTTPS with insecure content, HTTPS with a WebKit trust object and unavailable connection details. A missing trust object is inconclusive. Check the actual domain before signing in.
 
 On a loaded web page, click the sliders next to the address. On plain HTTP the button is a warning triangle. You can also choose **Browse → Site Controls…**, type **Site Controls** in ⌘K or assign a shortcut in Settings. The panel names the host, connection scheme and profile or private window. In Split View, click the pane you want first. The panel stays out of new tabs, sign-in handoffs and Little Artery.
 
@@ -999,6 +1001,8 @@ Press `⌘\` on a webpage. Type a URL or choose an open tab, saved page or recen
 - Press `⌘\` to separate the pages. Closing one side keeps the other in front. Private windows keep their pairs only until they close.
 
 ## Sign-in and restart
+
+Artery also recognizes common email verification, magic link and password reset parameters. It treats ambiguous fields such as `token` as temporary only on account routes. A link can still open normally. It stays out of Rewind, Recently Closed and both automatic recovery files. When reopening a previously saved session, Artery skips recognized one-time links while leaving the original collection intact. Existing bookmarks and Reading List notes remain on disk.
 
 If you quit during a sign-in, start it again from the site. Artery keeps the live request intact and excludes recognized sign-in links from both session copies, visit history, Recently Closed and Rewind. Memory Saver leaves these pages awake. The rule covers all workspaces.
 
@@ -3108,3 +3112,13 @@ Artery Blood 0.159.0 (build 144) upgrades both Mac targets to [Blood 0.0.27](htt
 | 1,000 | 335.29 | 323.48 |
 
 [Per-run timings](results/blood-host/0.159/search.csv) include 101 measured queries after five warmups per size. The Mac was busy and the small differences varied by workload. These timings exclude painting and page loads. No foreground tests were run. Check desktop focus, dragging, relaunch and scrolling in a disposable profile before relying on them.
+
+## 0.160 verification
+
+Artery Blood 0.160.0 (build 145) uses Blood 0.0.27 and system WebKit on Apple Silicon. Tests ran offscreen with disposable data.
+
+- Both [core runners](results/blood-host/0.160/core.log) passed 508 cases each. All 17 helpers and [751 windowless checks and page loads](results/blood-host/0.160/detached.log) passed. Four existing lint advisories remain.
+- The [daily-use run](results/blood-host/0.160/daily.log) repeated the local sign-in, logout and interrupted-save tests ten times. Killing the test process after a completed autosave exercised the next launch with a stale open marker. Another launch used the recovery copy after the test truncated the primary file. This checks saved navigation state. It cannot restore unsaved text on a site.
+- The first multi-window experiment supplied an unfiltered sibling snapshot directly to the writer. The normal capture path already filters it. The final writer now rechecks each window independently, including parked workspaces, before encoding. The regression test checks both files for the synthetic marker.
+- The [public-page observations](results/blood-host/0.160/public-pages.log) cover ten anonymous HTTPS entry pages. No account was entered. These observations cannot verify pixels, provider acceptance, MFA or passkey sign-in. See the [test method](sign-in.md#daily-use-testing).
+- The earlier intermittent offline login field failure did not recur in these builds. A test reply now belongs to one request and reports missing results separately from wrong field values. The underlying cause remains unresolved. No tests resubmit credentials on timeout.

@@ -1,0 +1,193 @@
+namespace artery
+
+// Run each phase in a different, non-activating process. The harness owns
+// a temporary HOME and a fresh v4 WebKit store. Never use the default store.
+priv fn check_daily_login(port:u64,key:str,phase:str)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    assert valid_store_key(key) && port > 1023 && port <= 65535
+    let pool = Apple.pool()
+    defer Apple.drain(pool)
+    let app = Apple.app(Apple.application_class())
+    check_background(app)
+    let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
+    let base = "http://127.0.0.1:$port"
+    let cls = native_class()
+    let .Some(store) = named_store(key) else { assert false; return }
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    configure_browser_config(config,false)
+    Apple.use_store(config,store)
+    let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:720.0,h:550.0 },config)
+    defer Apple.release(web)
+    let observer = listener(cls)
+    defer Apple.release(observer)
+    Apple.delegate(web,.Some(observer))
+    defer Apple.delegate(web,.None)
+    assert Apple.event_window(web).is_none() && Apple.persistent(Apple.store(Apple.configuration(web)))
+    if phase == "login" {
+        read_fixture(app,loop_ref,web,base,"login")
+        // Neither cache eviction nor a trip to a private window should
+        // sign the regular profile out. The private store starts empty.
+        check_http_cache(app,loop_ref,store)
+        let separate = Apple.make(Apple.config_class())
+        defer Apple.release(separate)
+        configure_browser_config(separate,true)
+        other_view(app,loop_ref,separate,base,"private")
+        read_fixture(app,loop_ref,web,base,"warm")
+    } else if phase == "resume" {
+        read_fixture(app,loop_ref,web,base,"resume")
+        read_fixture(app,loop_ref,web,base,"logout")
+    } else {
+        assert phase == "cold"
+        read_fixture(app,loop_ref,web,base,"cold")
+    }
+    check_background(app)
+}
+
+// Optional network smoke test. No imported account state, form interaction,
+// passkey calls, screenshots, page text, identifiers or redirect URL logs.
+priv fn check_public_pages(app:Cocoa,loop_ref:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let cls = native_class()
+    for host in ["accounts.google.com","login.live.com","github.com","slack.com","www.youtube.com",
+        "discord.com","www.figma.com","www.icloud.com","linear.app","www.wikipedia.org"] {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let config = Apple.make(Apple.config_class())
+        defer Apple.release(config)
+        configure_browser_config(config,true)
+        let web = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:1280.0,h:900.0 },config)
+        defer Apple.release(web)
+        let observer = listener(cls)
+        defer Apple.release(observer)
+        Apple.delegate(web,.Some(observer))
+        defer Apple.delegate(web,.None)
+        assert !Apple.persistent(Apple.store(Apple.configuration(web))) && Apple.event_window(web).is_none()
+        let path = match host {
+            "github.com" | "discord.com" | "www.figma.com" => "/login"
+            "slack.com" => "/signin"
+            _ => "/"
+        }
+        let .Some(request) = page_request("https://$host$path") else { assert false;return }
+        let _ = Apple.navigate(web,request)
+        let deadline = Apple.clock(8)+15000000000
+        let status = "no HTTPS document"
+        let surface = Surface { id:1,view:web,observer }
+        let next = 0u64
+        while Apple.clock(8) < deadline {
+            tick(loop_ref,app)
+            surface.read_events()
+            if surface.failed { status = "navigation failed"; break }
+            if Apple.clock(8) < next || !surface.committed || surface.provisional { continue }
+            let .Some(url) = Apple.url(web) else { continue }
+            if !read_string(Apple.address(url),65536).starts_with("https://") { continue }
+            next = Apple.clock(8)+400000000
+            let value = probe_reader_dom(app,loop_ref,web,app,r#"
+                const status = performance.getEntriesByType('navigation')[0]?.responseStatus || 0;
+                if (status >= 400 && status <= 599) return status;
+                if (location.protocol !== 'https:' || !isSecureContext) return 3;
+                if (document.readyState === 'loading' || !document.body) return 4;
+                // An absolutely positioned application can leave its body
+                // with zero layout height. Report that case separately.
+                const controls = document.body.querySelectorAll('button,a,input,main,[role=main]');
+                if (document.body.getBoundingClientRect().height < 32) {
+                    for (const node of controls) {
+                        const r = node.getBoundingClientRect();
+                        if (r.width >= 12 && r.height >= 12 && r.right > 0 && r.bottom > 0 &&
+                            r.left < innerWidth && r.top < innerHeight && getComputedStyle(node).visibility === 'visible')
+                            return 7;
+                    }
+                    return 5;
+                }
+                if (!controls.length) return 6;
+                return (window.PublicKeyCredential && navigator.credentials) ? 2 : 1;
+            "#)
+            if value >= 400 { status = "HTTP $value"; break }
+            let trust = Apple.server_trust(web).is_some()
+            let secure = Apple.secure_content(web)
+            let result = match value {
+                1 => "document ready, no WebAuthn API"
+                2 => "document ready, WebAuthn API present"
+                3 => "no secure context"
+                4 => "document still loading"
+                5 => "body under 32 points"
+                6 => "no top-level controls"
+                7 => "short body with on-screen control"
+                _ => "no script reply"
+            }
+            status = "$result, trust object $trust, secure content $secure"
+            if (value == 1 || value == 2 || value == 7) && trust { break }
+        }
+        Apple.stop(web)
+        check_background(app)
+        std.sys.Stdio.eprintln("PAGE $host · $status")
+    }
+}
+
+// Only the synthetic test entry point has this command. The launcher creates
+// a disposable working directory. No real profile path or URL is accepted.
+priv fn check_daily_recovery(mode:str)
+    needs { Apple,LoadCheck,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let pool = Apple.pool()
+    defer Apple.drain(pool)
+    let app = Apple.app(Apple.application_class())
+    check_background(app)
+    let _ = native_class()
+    let w = restore([])
+    let p = open_profile("recovery-test",mut w)
+    assert p.fd >= 0 && !p.tabs.blocked
+    if mode == "save" {
+        assert p.recovery == 0 && !p.tabs.primary.exists && !p.tabs.mirror.exists
+        assert w.session.update(1,"https://mail.test/inbox","Inbox")
+        w.session.pin(1)
+        assert w.session.update(1,"https://mail.test/verify?token=temporary-sample","temporary-sample")
+        for n in 2..100 {
+            let id = w.session.open(false)
+            assert w.session.update(id,"https://docs.test/work/$n","Work $n")
+        }
+        assert w.library.bookmark(Link { url:"https://docs.test/start",title:"Start here" })
+        let side = restore([])
+        assert side.session.update(1,"https://docs.test/review","Review")
+        let transient = side.session.open(false)
+        assert side.session.update(transient,"https://mail.test/auth?oobCode=temporary-sample","temporary-sample")
+        p.peers.push(SavedPeer { session:move side.session })
+        let b = detached_model(std.hot.box_new(move w),false)
+        b.library_dirty = true
+        let input = std.sync.Channel.new<SaveJob>(1)
+        let output = std.sync.Channel.new<SaveJob>(1)
+        std.sync.Channel.close(input)
+        std.sync.Channel.close(output)
+        let now = Apple.clock(8)
+        let _ = p.checkpoint(mut b,now,false,input,output)
+        let _ = p.checkpoint(mut b,now+2000000000,false,input,output)
+        std.sync.Channel.release(move input)
+        std.sync.Channel.release(move output)
+        assert p.tabs.primary_written && p.links.primary_written && p.warning.is_empty()
+        assert commit_file("recovery-test/saved",[1])
+        let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
+        // The parent terminates only this child after it sees both copies.
+        let until = Apple.clock(8)+12000000000
+        while Apple.clock(8) < until { tick(loop_ref,app) }
+        let _ = Archive.release(p.fd)
+        close_model(move b)
+        assert false
+        return
+    }
+    assert mode == "resume" || mode == "backup" || mode == "older"
+    assert p.recovery == (if mode == "backup" { 2u64 } else { 1u64 })
+    assert w.session.tabs.len() == 99 && w.session.active == 99
+    assert w.session.tabs[0].pinned && w.session.tabs[0].url == "https://mail.test/inbox"
+    for n in 2..100 {
+        assert w.session.tabs[n-1].url == "https://docs.test/work/$n"
+    }
+    assert w.library.saved.len() == 1 && w.library.saved[0].title == "Start here"
+    assert p.peers.len() == 1 && p.peers[0].session.tabs.len() == 2
+    assert p.peers[0].session.tabs[0].url == "https://docs.test/review"
+    assert p.peers[0].session.tabs[1].url.is_empty() && p.peers[0].session.tabs[1].title.is_empty()
+    if mode == "older" {
+        assert p.tabs.dirty && p.peers[0].snoozed.is_empty() && p.peers[0].archived.is_empty()
+        assert w.quick.items.len() == 1 && w.quick.items[0].url == "https://docs.test/start"
+    }
+    assert Archive.release(p.fd) == 0
+    check_background(app)
+}

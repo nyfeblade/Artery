@@ -177,3 +177,54 @@ test "a sign-in handoff cannot start a Side Trip, queue a shelf item or become a
     let _ = w.close(away)
     assert w.closed.is_empty()
 }
+
+test "one-time account links stay out of recovery, sharing, and undo" {
+    for url in [
+        "https://app.test/reset-password?token=sample",
+        "https://account.test/#/verify-email?KEY=sample",
+        "https://account.test/ok?lang=en#/magic-link?ticket=sample",
+        "https://app.test/#/confirm?code=sample",
+        "https://app.test/%61uth/verify?token_hash=sample",
+        "https://app.test/finish?reset%5fpassword_token=sample",
+        "https://app.test/finish?oobCode=sample",
+        "https://app.test/finish#login_token=sample",
+        "https://app.test/finish?confirmation_token=sample"
+    ] {
+        assert login_handoff(url) && !can_share_link(url) && !valid_home_page(url)
+        let w = restore([])
+        let id = w.session.open(false)
+        assert w.session.update(id,url,"Sample account")
+        assert !w.session.tabs[1].can_snooze()
+        w.record_rewind("close tab")
+        assert w.rewind_stack[0].tabs[1].url.is_empty() && w.rewind_stack[0].tabs[1].title.is_empty()
+        assert w.session.tabs[1].url == url
+        let _ = w.close(id)
+        assert w.closed.is_empty()
+    }
+    for url in [
+        "https://verify.test/?key=public",
+        "https://app.test/tickets?ticket=123",
+        "https://app.test/docs/verification?token=syntax",
+        "https://app.test/?q=reset_password_token=example",
+        "https://app.test/?q=https://site.test/login?key=demo",
+        "https://app.test/notes?code=GB&token=syntax",
+        "https://app.test/authors#section?key=demo"
+    ] { assert !login_handoff(url) && can_share_link(url) }
+}
+
+test "an older saved collection keeps unrelated work and skips one-time links on restore" {
+    let link = "https://app.test/magic-link?token=expired"
+    let docs = "https://docs.test/guide?page=1"
+    let old = restore([])
+    assert old.session.update(1,link,"Link")
+    let id = old.session.open(false)
+    assert old.session.update(id,docs,"Guide")
+    let entry = NamedSession { name:"Work",pages:old.session.clone() }
+    let w = restore([])
+    w.sessions.items.push(move entry)
+    assert w.sessions.valid() && w.restore_named(1)
+    assert w.session.tabs.len() == 1 && w.session.tabs[0].url == docs && w.session.valid()
+    assert w.sessions.items[0].pages.tabs.len() == 2 && w.sessions.items[0].markdown().is_empty()
+    let saved = ReadingEntry { url:link.clone(),title:"Before update",note:"Keep this note" }
+    assert saved.valid() && !reading_url(link)
+}

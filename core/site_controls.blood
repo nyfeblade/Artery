@@ -5,8 +5,22 @@ namespace artery
 @derive(Copy,Eq)
 pub enum HostBlocking { Off, Starting, Failed, On, Excepted, Unsupported }
 
+// This is a transport observation, never an endorsement of the site.
+@derive(Copy,Eq)
+pub enum PageTransport { Unknown, Plain, Mixed, Encrypted }
+
+fn PageTransport.summary(value:PageTransport) -> str {
+    match value {
+        .Plain => "HTTP · Avoid entering passwords"
+        .Mixed => "HTTPS · Insecure content"
+        .Unknown => "Connection details unavailable"
+        .Encrypted => "HTTPS"
+    }
+}
+
 @derive(Copy,Eq)
 pub struct SiteSettings {
+    transport:PageTransport = .Unknown
     zoom:u64 = 100
     blocking:HostBlocking = .Off
     devices:u64 = 0
@@ -28,7 +42,6 @@ pub struct SiteControls {
     person:u64 = 0
     private_mode:bool = false
     authority:str = ""
-    https:bool = false
     left:f32 = 0.0
     settings:SiteSettings = SiteSettings {}
     data:Option<SiteSummary> = .None

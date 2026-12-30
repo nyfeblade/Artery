@@ -10,7 +10,8 @@ fn site_button(mut v:ui.View<Intent>,s:Chrome,t:Look) {
     }
     v.on_click(.Action { name:"siteControls",id:s.address_epoch })
     let host = s.site.clone()
-    v.describe_click_label("Site controls for $host")
+    v.describe_click_label(if s.url.starts_with("http://") { "Not secure. Site controls for $host" }
+        else { "Site controls for $host" })
 }
 
 priv fn site_event(p:Palette,move event:ControlEvent) -> Intent {
@@ -96,7 +97,7 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
         else { c.authority.clone() }
     let scope = if c.private_mode { "Private window" }
         else if c.person != 0 && c.person <= s.profiles.len() { s.profiles[c.person-1].clone() } else { "This profile" }
-    let protocol = if c.https { "HTTPS" } else { "HTTP" }
+    let protocol = c.settings.transport.summary()
     let status = if c.design {
         let host = if c.settings.reading { "All articles" } else { c.authority.clone() }
         "$host · $scope"

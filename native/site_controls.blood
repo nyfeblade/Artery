@@ -11,6 +11,15 @@ struct SiteTarget {
     epoch:u64
 }
 
+fn Surface.transport(page:Surface) -> PageTransport needs { Apple } {
+    if !page.committed || page.provisional || page.failed { return .Unknown }
+    let .Some(url) = Apple.url(page.view) else { return .Unknown }
+    if read_string(Apple.address(url),65536) != page.address { return .Unknown }
+    if page.address.starts_with("http://") { return .Plain }
+    if !page.address.starts_with("https://") || Apple.server_trust(page.view).is_none() { return .Unknown }
+    if Apple.secure_content(page.view) { .Encrypted } else { .Mixed }
+}
+
 fn NativeWindow.control_settings(b:NativeWindow,i:u64) -> SiteSettings needs { Apple } {
     let page = b.pages[i]
     let capture = page.capture
@@ -24,7 +33,7 @@ fn NativeWindow.control_settings(b:NativeWindow,i:u64) -> SiteSettings needs { A
             else { .On }
         }
     let look = std.hot.with_box<Window,ReaderLook>(b.handle) { w => w.reader_look }
-    SiteSettings { look,reading:page.reader_active,style:page.site_style,zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
+    SiteSettings { look,transport:page.transport(),reading:page.reader_active,style:page.site_style,zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
         devices:capture.devices,muted:capture.muted,granted:capture.granted,blocked:capture.blocked,
         stopping:capture.stopping,suspended:page.media_suspended }
 }
@@ -48,8 +57,7 @@ fn NativeWindow.prepare_site_controls(mut b:NativeWindow,epoch:u64) -> bool need
     let x = if d.scene.rect_of(d.state.site_button_id()) is .Some(rect) { rect.x }
         else { d.state.content_left(d.scene.vp().w)+16.0 }
     let card = SiteControls { ticket:std.sync.next_unique_id(),tab:b.active,person:b.person,
-        epoch:expected,private_mode:b.temporary,authority:authority(page.address),settings,left:x,
-        https:page.address.starts_with("https://") }
+        epoch:expected,private_mode:b.temporary,authority:authority(page.address),settings,left:x }
     let opened = d.state.url == page.address && d.state.location_space == space && d.state.show_site_controls(move card)
     if opened {
         ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)

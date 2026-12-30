@@ -23,6 +23,7 @@ done
 cp core/retired_tools_tests.blood "$root/app/legacy_core.blood"
 cp native/retired_tools_tests.blood "$root/app/legacy_host.blood"
 cp tests/detached_webkit.blood.in "$root/app/main.blood"
+cp tests/daily_login.blood.in "$root/app/daily_login.blood"
 cp tests/detached_popup.blood.in "$root/app/popup.blood"
 cp tests/detached_startup.blood.in "$root/app/startup.blood"
 cp tests/detached_provider.blood.in "$root/app/provider.blood"
@@ -47,6 +48,12 @@ sed '/"@indirect"/a\
     cd "$root"
     blood build artery.main --frozen -o "$root/check"
 )
+# Repeat only the isolated account and recovery tests. Public sites are
+# opt-in and never part of this loop or the regular packaging checks.
+if [[ "${1:-}" == "--daily-use" ]]; then
+    python3 tests/detached_webkit.py "$root/check" "$root/rules" --daily-use
+    exit 0
+fi
 # Run the synthetic Keychain and WebKit login in its own sandbox. This
 # entry point never creates a window or reads the user's browser profile.
 login="$root/ArteryLoginCheck.app"
@@ -65,6 +72,10 @@ scripts/pack-art.sh "$login/Contents/Resources/Art"
 cp native/Artery.icns "$login/Contents/Resources/"
 python3 scripts/pack-resources.py "$login/Contents/Resources"
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
+if [[ "${1:-}" == "--public-pages" ]]; then
+    "$login/Contents/MacOS/ArteryLoginCheck" --public-pages
+    exit 0
+fi
 if [[ "${1:-}" == "--practice-logins" ]]; then
     "$login/Contents/MacOS/ArteryLoginCheck" --practice-logins
     exit 0

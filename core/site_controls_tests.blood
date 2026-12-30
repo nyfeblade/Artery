@@ -12,7 +12,7 @@ priv fn panel_example() -> Chrome {
 
 priv fn example_controls(s:Chrome) -> SiteControls {
     SiteControls { ticket:51,person:s.person,private_mode:s.private_mode,authority:s.site.clone(),
-        https:true,tab:s.session.active,epoch:s.address_epoch,settings:SiteSettings { blocking:.On } }
+        tab:s.session.active,epoch:s.address_epoch,settings:SiteSettings { blocking:.On,transport:.Encrypted } }
 }
 
 test "site controls fit all layouts and both panes without moving web content" {
@@ -198,4 +198,24 @@ test "Site Styles are exact-host, reversible, validated and included in Forget S
     assert a.adjust("larger",0).size == 16 && a.adjust("resetDesign",0) == (ReaderLook {})
     let pair = HostStyle { host:"example.test",style:s }
     assert !valid_site_styles([pair.clone(),pair.clone()])
+}
+
+test "HTTP warning is independent of titles and clears on HTTPS navigation" {
+    let s = panel_example()
+    s.url = "http://docs.example.test/login"
+    s.page_title = "HTTPS"
+    let scene = ui.Scene.open<Intent>(1024,1080.0,660.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let row = toolbar_id(s.look.layout).child("locationStrip").child("url")
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("transportWarning")).is_some()
+    assert scene.rect_of(row.child("caption")).is_none() && scene.rect_of(row.child("addressLabel")).is_some()
+    s.url = "https://docs.example.test/login"
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(row.child("transportWarning")).is_none() && scene.rect_of(row.child("addressLabel")).is_some()
+    scene.close()
+    assert PageTransport.Mixed.summary() != PageTransport.Encrypted.summary()
+    assert PageTransport.Unknown.summary() != PageTransport.Encrypted.summary()
 }

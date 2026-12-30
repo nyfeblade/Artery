@@ -2034,7 +2034,18 @@ priv fn probe_reader_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,scri
 
 priv fn probe_isolated_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str,world:str) -> u64
     needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let result = detached_dom_result(app,loop_ref,view,observer,script,world)
+    result ?? 0
+}
+
+// Distinguish an explicit zero from a missing result. Never resubmit a
+// form or reexecute a mutating script to recover from an asynchronous error.
+priv fn detached_dom_result(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str,world:str) -> Option<u64>
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
     let key = Apple.selector(c"arteryTestReaderProbe")
+    let request = Apple.selector(c"arteryTestReaderRequest")
+    let stamp = std.sync.next_unique_id()
+    set_associated_number(observer,request,stamp)
     Apple.associate(observer,key,.None,1)
     let body = apple_string(script)
     let name = apple_string(world)
@@ -2046,10 +2057,12 @@ priv fn probe_isolated_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,sc
     defer Apple.release(body)
     let args = Apple.script_argument(Apple.dict_class(),arg_v,arg_k)
     let reply = Apple.object_error_handler({ value,error =>
-        let out = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
-            Apple.value(Cocoa { raw:value })
-        } else { 0u64 }
-        set_associated_number(observer,key,out+1)
+        if associated_number(observer,request) == stamp {
+            let result = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+                Apple.value(Cocoa { raw:value })+1
+            } else { 0u64 }
+            set_associated_number(observer,key,result)
+        }
     })
     Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
     objc.block_release(move reply)
@@ -2058,8 +2071,9 @@ priv fn probe_isolated_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,sc
         tick(loop_ref,app)
     }
     let raw = associated_number(observer,key)
+    Apple.associate(observer,request,.None,1)
     Apple.associate(observer,key,.None,1)
-    if raw == 0 { 0u64 } else { raw - 1 }
+    if raw == 0 { .None } else { .Some(raw - 1) }
 }
 
 // Distraction-Free Reader View must mount a closed Shadow DOM overlay in the
@@ -2722,8 +2736,12 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
         } else { assert associated_number(app,key) == 0 }
         let verify = if scenario == 5 { "return +(document.forms[0].elements[0].value==='existing@example.invalid' && !document.forms[0].elements[1].value)" }
             else { "return +(!document.forms[0].elements[0].value && !document.forms[0].elements[1].value)" }
-        let verified = probe_reader_dom(app,loop_ref,preview.web,app,verify)
-        if verified != 1 { std.sys.Stdio.eprintln("Offline login field check failed in scenario $scenario") }
+        let .Some(verified) = detached_dom_result(app,loop_ref,preview.web,app,verify,"dev.artery.login-preview") else {
+            std.sys.Stdio.eprintln("Offline login field probe timed out or returned no number in scenario $scenario")
+            assert false
+            return
+        }
+        if verified != 1 { std.sys.Stdio.eprintln("Offline login field values did not match in scenario $scenario") }
         assert verified == 1
         preview.retire()
     }
@@ -2760,7 +2778,27 @@ priv fn check_bundled_art() needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sy
 
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
-    if root == "--login-preview" || root == "--practice-logins" {
+    if root == "--daily-recovery" {
+        let mode = std.sys.Env.arg(1) ?? ""
+        provide { std.Unsafe } {
+            provide { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
+                check_daily_recovery(mode)
+            }
+        }
+        return
+    }
+    if root == "--daily-login" {
+        let port = std.num.parse_u64(std.sys.Env.arg(1) ?? "") ?? 0
+        let store = std.sys.Env.arg(2) ?? ""
+        let phase = std.sys.Env.arg(3) ?? ""
+        provide { std.Unsafe } {
+            provide { Apple,LoadCheck,objc.BlockSys,objc.DarwinBlockRuntime } {
+                check_daily_login(port,store,phase)
+            }
+        }
+        return
+    }
+    if root == "--login-preview" || root == "--practice-logins" || root == "--public-pages" {
         provide { std.Unsafe } {
             provide { Apple,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
                 let pool = Apple.pool()
@@ -2768,7 +2806,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let app = Apple.app(Apple.application_class())
                 check_background(app)
                 let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
-                if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
+                if root == "--public-pages" { check_public_pages(app,loop_ref) }
+                else if root == "--practice-logins" { check_practice_sites(app,loop_ref) }
                 else {
                     let keys = login_keys()
                     assert login_identity() is .Temporary && keys.yes_value.raw != keys.no_value.raw
@@ -3274,6 +3313,8 @@ priv fn check_site_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
         assert b.prepare_site_controls(epoch)
         b.covered = true
         assert b.current_controls(true) && b.sites.phase is .Controls
+        assert b.pages[0].transport() is .Plain
+        assert std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.palette.controls.settings.transport is .Plain }
         assert associated_number(b.window,Apple.selector(c"arterySiteTicket")) == 0
         std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.palette.open_design() }
         let toggle = control_action(b,"roomy")

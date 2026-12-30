@@ -2,6 +2,16 @@
 
 **Use test sites and synthetic accounts only.** The [0.80 checks](blood-host.md#080-verification) covered two HTTPS practice sites and an offline retry after a failed lookup or rejected test password. The [offline demo](blood-host.md#artery-logins-preview) lets you save, update, remove and restore the two samples independently in each regular window. The Studio account uses a simulated second factor. Personal password storage, saving, recovery, real MFA and passkey sign-in are still unverified. Keep your existing manager for sensitive sign-ins.
 
+## Daily use testing
+
+Two different checks cover session persistence and browser-managed credentials. The first exercises a site that keeps you signed in. Artery Logins still handles only fixed samples. Keep existing vaults and recovery factors in their original managers.
+
+Run `scripts/check-webkit.sh --daily-use` to repeat two local tests ten times in isolated directories. The first terminates a test process after the two autosave files are complete, then checks the 101 tabs across two windows, a pin, a bookmark, a damaged primary copy and a profile from the older format. The second submits fixed sample fields to a dedicated loopback server. The server confirms the exact request order, two redirects, a simulated approval, a persistent HttpOnly cookie, cache clearing, private browsing and logout across three WebKit processes. Each packaging run also executes both tests once. The extension fixture continues to reject every POST.
+
+Run `scripts/check-webkit.sh --public-pages` only when you want to contact the ten named public sites. A separate temporary store loads each page. The check reads layout and API availability without entering any data or invoking an authenticator. Results are observations and never count toward the offline suite. In [this run](results/blood-host/0.160/public-pages.log), Microsoft, YouTube and Figma had short document bodies with controls in the viewport. Slack, Discord and iCloud did not expose a server trust object to the detached view. Recheck those results in an interactive test profile. Leave the login trust checks enabled.
+
+Before moving accounts, independently review isolation, storage, recovery and updates. With authorization for visible tests, complete sign-in, lock, sign-out and recovery with disposable accounts on the intended services. Check multiple accounts, denied MFA, permission prompts, redirects, stale tabs, extensions, profile changes, a failed update and rollback. A public login page loading by itself proves none of these.
+
 ## Two sessions on one site
 
 For an existing test session, choose **⌘K → [Open Site in Profile…](blood-host.md#open-site-in-profile)**. The other profile uses its own cookies and site storage. It may still need a sign-in. The picker shows only local profile names and the site root. It has no access to saved account details.

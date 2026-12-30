@@ -53,6 +53,12 @@ pub struct SavedWindow {
 // restore. Revalidate splits after a transient child or URL disappears.
 priv fn SavedWindow.protect_handoffs(mut saved:SavedWindow,parents:Map<u64,u64>) -> bool {
     let changed = saved.session.protect_handoffs(parents,mut saved.pairs)
+    // Windows normally prepare their own copies with their own opener maps.
+    // Recheck cached snapshots at the final boundary as well. A primary
+    // window's tab IDs can be identical to a sibling's unrelated IDs.
+    for i in 0..saved.peers.len() {
+        if saved.peers[i].sanitize(Map.new<u64,u64>()) { changed = true }
+    }
     for i in 0..saved.spaces.len() {
         if saved.spaces[i].session.protect_handoffs(parents,mut saved.spaces[i].pairs) {
             saved.spaces[i].pairs = saved.spaces[i].session.restorable_pairs(saved.spaces[i].pairs)
@@ -84,8 +90,8 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
     }
     if saved.peers.len() > 15 { return .None }
     for i in 0..saved.peers.len() {
+        if saved.peers[i].drop_expired_logins() { dirty = true }
         if !saved.peers[i].valid() { return .None }
-        if saved.peers[i].sanitize(Map.new<u64,u64>()) { dirty = true }
     }
     // A bad reminder should not prevent recovery of unrelated open tabs.
     if saved.snoozed.len() > 64 { saved.snoozed.clear();dirty = true }
@@ -115,6 +121,17 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
     if !saved.home_page.is_empty() && (!valid_home_page(saved.home_page) || page_request(saved.home_page).is_none()) {
         saved.home_page = ""
         dirty = true
+    }
+    // A single obsolete one-time link must not retire unrelated shortcuts.
+    if saved.quick.items.len() <= 8 {
+        let left = saved.quick.items.len()
+        while left > 0 {
+            left -= 1
+            if login_handoff(saved.quick.items[left].url) {
+                let _ = saved.quick.items.try_remove(left)
+                dirty = true
+            }
+        }
     }
     if !saved.quick.valid() || (for link in saved.quick.items {
         if page_request(link.url).is_none() { break true }

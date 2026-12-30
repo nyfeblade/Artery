@@ -568,8 +568,15 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                     v.system_symbol("glyph",glyph,16.0,12.0,0,.Color(t.ink()))
                 }
                 let label = if s.site.is_empty() { "Open location" } else { s.site.clone() }
+                // The site cannot supply the warning or push the host aside
+                // with a long title. Preserve the icon alone in tight layouts.
+                let plain = s.page && s.url.starts_with("http://")
+                if plain && v.width() >= 860.0 && label.len() <= 44 {
+                    let warning = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,2) })
+                    v.text("transportWarning","Not secure",warning)
+                }
                 // A separate, clipped title must never displace the actual host.
-                let caption = t.layout == 0 && s.page && !s.loading && !s.page_title.is_empty() &&
+                let caption = t.layout == 0 && s.page && !plain && !s.loading && !s.page_title.is_empty() &&
                     s.page_title != label && label.len() < 48 && v.width() > 880.0
                 if caption {
                     v.text("addressLabel",label,text)

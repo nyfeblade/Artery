@@ -42,9 +42,33 @@ priv fn callback_path(path:str) -> bool {
     false
 }
 
+// Generic fields like token, key and ticket have other uses. Match a
+// complete authentication path segment, never a hostname or query value.
+priv fn account_route(path:str,offset:u64) -> bool {
+    let parts = path.split("/")
+    for i in offset..parts.len() {
+        let name = handoff_key(parts[i])
+        match name {
+            "login" | "signin" | "sign-in" | "auth" | "sso" | "callback" | "oauth" | "oauth2" |
+            "magic" | "magic-link" | "magiclink" | "email-link" | "password" | "passwords" |
+            "reset" | "password-reset" | "reset-password" | "reset_password" | "resetpassword" |
+            "verify" | "verify-email" | "verify_email" | "confirmation" | "confirm" |
+            "activate" | "activation" | "recover" | "recovery" | "two-factor" | "mfa" => { return true }
+            _ => { if name.ends_with("-callback") { return true } }
+        }
+    }
+    false
+}
+
 // Recognize OAuth/OIDC and SAML handoffs in both the query and fragment,
 // including fragment routers. Do not treat every code or state as a login.
-pub fn login_handoff(url:str) -> bool {
+pub fn login_handoff(url:str) -> bool { handoff_fields(url,true) }
+
+// Previously valid, explicitly saved collections should remain readable
+// when a new type of one-time URL stops qualifying for capture or replay.
+fn archived_handoff(url:str) -> bool { handoff_fields(url,false) }
+
+priv fn handoff_fields(url:str,extended:bool) -> bool {
     if !url.contains("=") { return false }
     let start = for i in 0..url.len() {
         if url.byte(i) == 63 || url.byte(i) == 35 { break i }
@@ -56,11 +80,18 @@ pub fn login_handoff(url:str) -> bool {
     let failure = false
     let key = start+1
     let value = false
+    let credential = false
     let fragment = url.byte(start) == 35
+    let route = if fragment { start+1 } else { 0u64 }
+    let account = false
     for i in start+1..url.len() {
         let b = url.byte(i)
         if b == 38 || b == 35 || (b == 63 && fragment && !value) {
-            if b == 35 { fragment = true }
+            if b == 35 { fragment = true; route = i+1 }
+            else if extended && b == 63 && route != 0 && route < i {
+                account = account || account_route(url[route..i],0)
+                route = 0
+            } else { route = 0 }
             key = i+1
             value = false
         } else if b == 61 && !value {
@@ -69,6 +100,12 @@ pub fn login_handoff(url:str) -> bool {
             match handoff_key(url[key..i].clone()) {
                 "access_token" | "id_token" | "refresh_token" | "oauth_token" |
                 "oauth_verifier" | "samlresponse" | "samlrequest" => { return true }
+                "reset_password_token" | "password_reset_token" | "reset_token" | "magic_link_token" |
+                "magic_token" | "login_token" | "signin_token" | "verification_token" | "confirmation_token" |
+                "oobcode" | "one_time_password" | "session_token" | "auth_token" | "client_secret" => {
+                    if extended { return true }
+                }
+                "token" | "key" | "ticket" | "otp" | "token_hash" | "passcode" => { credential = true }
                 "code" => { code = true }
                 "state" | "iss" | "session_state" => { context = true }
                 "client_id" => { client = true }
@@ -78,7 +115,8 @@ pub fn login_handoff(url:str) -> bool {
             }
         }
     }
-    (client && flow) || (failure && context) || (code && (context || client || callback_path(url[0..start])))
+    (client && flow) || (failure && context) || (code && (context || client || callback_path(url[0..start]))) ||
+        (extended && (credential || code) && (account || account_route(url[0..start],3)))
 }
 
 // Operate exclusively on copies destined for replay. A live login needs

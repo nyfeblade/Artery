@@ -14,6 +14,7 @@ import sys
 import threading
 
 from fixture_provider import package
+from daily_login import check_daily_login, check_daily_recovery
 
 PIXEL = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg==")
 ICON_PNG = Path("native/Art/Icon/Split 32.png").read_bytes()
@@ -923,6 +924,8 @@ def main():
         print(f"{stage}: {len(received)} / {len(ITEMS)} resources from the listed host", *received)
     proc.check_returncode()
     check_profile(root)
+    check_daily_login(binary, home)
+    check_daily_recovery(binary, home)
     if hits != expected:
         raise AssertionError(f"Missing {expected - hits}, unexpected {hits - expected}")
     print("PASS blocking, direct visit, first-party controls and removal on the same detached WebKit view")
@@ -947,5 +950,23 @@ def main():
         print("PASS synthetic provider made no form submissions and retired its archive")
 
 
+def daily_use():
+    from tempfile import TemporaryDirectory
+
+    base = Path(sys.argv[2]).resolve().parent
+    for index in range(10):
+        with TemporaryDirectory(dir=base) as folder:
+            root = Path(folder)
+            home = root / "home"
+            home.mkdir(mode=0o700)
+            binary = helper(Path(sys.argv[1]).resolve(), root, 49271)
+            check_daily_recovery(binary, home)
+            check_daily_login(binary, home)
+            print(f"Round {index+1} complete", flush=True)
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[3:] == ["--daily-use"]:
+        daily_use()
+    else:
+        main()

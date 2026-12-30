@@ -31,7 +31,8 @@ fn NamedSession.valid(item:NamedSession) -> bool {
         !item.pages.valid() || item.pages.restorable_pairs(item.pairs).len() != item.pairs.len() { return false }
     for i in 0..n {
         let page = item.pages.tabs[i]
-        if page.id != i+1 || !restorable_page(page) { return false }
+        if page.id != i+1 || page.url.is_empty() || !restorable_address(page.url) || archived_handoff(page.url) ||
+            (!page.home_url.is_empty() && (!restorable_address(page.home_url) || archived_handoff(page.home_url))) { return false }
     }
     true
 }
@@ -117,8 +118,14 @@ pub fn Window.restore_named(mut w:Window,slot:u64) -> bool {
 
 fn Window.restore_set(mut w:Window,move item:NamedSession) -> bool {
     if w.parked_spaces.len() >= 7 { return false }
+    if !item.valid() { return false }
+    if (for tab in item.pages.tabs { if !restorable_page(tab) { break true } } else { false }) {
+        let captured = capture_pages(item.pages,item.pairs,Set.new<u64>(),Set.new<u64>())
+        item.pages = move captured.item.pages
+        item.pairs = move captured.item.pairs
+    }
     let n = item.pages.tabs.len()
-    if w.total_tabs()+n > 20000 || !item.valid() { return false }
+    if n == 0 || w.total_tabs()+n > 20000 { return false }
     w.sync_next_id()
     let offset = w.session.next-1
     if offset+n+1 > std.u64.MAX/2 { return false }
@@ -140,6 +147,7 @@ fn Window.restore_set(mut w:Window,move item:NamedSession) -> bool {
 fn NamedSession.markdown(item:NamedSession) -> str {
     let text = ""
     for tab in item.pages.tabs {
+        if !restorable_page(tab) { return "" }
         let title = if tab.title == tab.url && tab.nickname.is_empty() { visit_host(tab.url) } else { tab.row_title() }
         let link = markdown_link(title,tab.url)
         if link.is_empty() { return "" }

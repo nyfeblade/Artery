@@ -32,7 +32,12 @@ fn reading_url(url:str) -> bool {
 }
 
 fn ReadingEntry.valid(entry:ReadingEntry) -> bool {
-    if !reading_url(entry.url) || entry.title.trim().is_empty() || !reading_text(entry.title,512) ||
+    // Retain explicitly saved notes from the earlier schema. New saves
+    // still go through reading_url and the current one-time link policy.
+    if entry.url.len() > 4096 || !reading_text(entry.url,4096) || !web_link(entry.url,true) ||
+        !restorable_address(entry.url) || !(entry.url.starts_with("https://") || entry.url.starts_with("http://")) ||
+        visit_host(entry.url).is_empty() || archived_handoff(entry.url) ||
+        entry.title.trim().is_empty() || !reading_text(entry.title,512) ||
         !reading_text(entry.note,512) || entry.quotes.len() > 8 { return false }
     let bytes = 0u64
     let seen = Set.new<str>()

@@ -117,6 +117,24 @@ fn peer_session_valid(s:Session) -> bool needs { Apple } {
     true
 }
 
+// Older releases could snooze a magic link. A single such row should
+// neither wake the link nor invalidate any window in a multi-window file.
+fn SavedPeer.drop_expired_logins(mut row:SavedPeer) -> bool {
+    let changed = false
+    if row.snoozed.len() > 64 || row.archived.len() > 512 { return false }
+    let n = row.snoozed.len()
+    while n > 0 {
+        n -= 1
+        if login_handoff(row.snoozed[n].tab.url) { let _ = row.snoozed.try_remove(n); changed = true }
+    }
+    n = row.archived.len()
+    while n > 0 {
+        n -= 1
+        if login_handoff(row.archived[n].tab.url) { let _ = row.archived.try_remove(n); changed = true }
+    }
+    changed
+}
+
 fn SavedPeer.valid(row:SavedPeer) -> bool needs { Apple } {
     if !peer_session_valid(row.session) || !valid_saved_spaces(row.session,row.name,row.domains,row.spaces) ||
         row.snoozed.len() > 64 || row.archived.len() > 512 { return false }
