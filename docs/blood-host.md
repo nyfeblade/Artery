@@ -1,4 +1,4 @@
-# Artery Blood 0.164.0 for macOS
+# Artery Blood 0.165.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -764,7 +764,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 ## Saved test logins
 
-For a new dummy account, use **Strong Password** beside the address, verify the site and enter a username. **Save & Fill** saves before filling. The site still needs you to submit the form. See [supported sign-up forms and cleanup](sign-in.md#strong-passwords).
+For a new dummy account, type a username, focus the empty password field and click **Use Strong Password**. Check the site and prefilled name. The toolbar still offers **Strong Password**. **Save & Fill** saves before filling. The site still needs you to submit the form. See [supported sign-up forms and cleanup](sign-in.md#strong-passwords).
 
 In a regular window, choose **⌘K → Save Login** on an HTTPS site. Enter a disposable account in the masked Mac sheet. Choose **Saved login** or the key icon to submit a compatible empty sign-in form. To [test a new account across launches](sign-in.md#sign-in-after-relaunch), reopen the same profile. If the form appeared late, use **Check Login Form**. Choose **Manage Logins** to update or delete a test entry. See [recognition, Keychain storage and limitations](sign-in.md#saved-test-logins).
 
@@ -3168,3 +3168,12 @@ Artery Blood 0.164.0 (build 149) supports [registration and saved sign-in after 
 - An earlier registration succeeded but login recognition failed. The site loads an unrelated zero-size helper outside its form. The form check now distinguishes that exact frame on these practice pages. Tests still reject a frame in the form, challenge markers, different submit controls and changed actions. The second registration completed the full round trip.
 - [Both core runners](results/blood-host/0.164/core.log) passed 513 tests each, including separate saved and demo actions at two widths in all three layouts. The 17 helpers and [763 detached checks and page loads](results/blood-host/0.164/detached.log) passed. Four existing lint advisories remain.
 - [Both published demo logins](results/blood-host/0.164/practice.log) passed sign-in, authenticated reload and sign-out. The Internet also exercised the saved-login command. These checks used isolated stores. The signed desktop app, native sheet interaction and default Mac Keychain still need separate foreground verification with dummy accounts.
+
+## 0.165 verification
+
+Artery Blood 0.165.0 (build 150) adds a [native strong password suggestion](sign-in.md#strong-passwords) at the focused field. Click it to confirm the site and prefilled username. Saving and filling still require a separate confirmation. Artery leaves submission to the user.
+
+- [Expand Testing](results/blood-host/0.165/relaunch.log) accepted a new dummy account through the inline flow. After process exit, a fresh signed-out process used one saved-login click, reached the protected page, reloaded and signed out. The disposable test Keychain was deleted.
+- The initial registration succeeded but the first login check after relaunch missed the form. A later read found the same form. A page with password inputs now gets two bounded discovery retries if needed. Neither a Keychain operation nor a submission is retried. The full rerun passed.
+- [Both core runners](results/blood-host/0.165/core.log) passed 513 tests each. The 17 helpers and [764 windowless checks and page loads](results/blood-host/0.165/detached.log) passed, including a late form, focused field geometry, Escape, blur, typing, stale clicks and the confirmation field. Four existing lint advisories remain.
+- These checks used an unattached button and an unpresented confirmation sheet. The visible Mac window, system prompts and default Keychain still need verification with dummy accounts.

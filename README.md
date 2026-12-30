@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.164.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.165.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -18,7 +18,7 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 
 ## Using the Blood browser
 
-[Version 0.164](docs/blood-host.md#0164-verification) connects registration and saved sign-in across launches. [Try it with a disposable account](docs/sign-in.md#sign-in-after-relaunch). On the test site, use **Strong Password → Save & Fill**, submit registration yourself, then quit Artery. Reopen the same profile, visit the login page and choose **Saved login** or the key icon. The separate **Demo login** uses the site’s published example account.
+[Version 0.165](docs/blood-host.md#0165-verification) suggests a strong password at the field. [Try it with a disposable account](docs/sign-in.md#sign-in-after-relaunch). Type a dummy username and focus the empty password field. Choose **Use Strong Password**, check the site and username and choose **Save & Fill**. Submit registration yourself, then quit Artery. Reopen the same profile, visit the login page and choose **Saved login** or the key icon. The separate **Demo login** uses the site’s published example account.
 
 For [saved test logins](docs/sign-in.md#saved-test-logins), use a regular window. On an HTTPS test site choose **⌘K → Save Login**, then choose **Saved login** on a supported empty sign-in form. Use **Manage Logins** to update or remove an entry. Use disposable accounts only. For a demo without saving anything, use the separate shortcut. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
 

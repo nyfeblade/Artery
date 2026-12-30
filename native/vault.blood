@@ -2,7 +2,7 @@ namespace artery
 
 @derive(Copy,Eq)
 pub enum VaultPhase {
-    Idle, Probe, Unavailable, Ready, Reserve, Matching, Read, Send,
+    Idle, Probe, Unavailable, Ready, Suggest, Reserve, Matching, Read, Send,
     Manage, Picker, Choose, Add, Change, Confirm, Writing, Generate, Creating
 }
 
@@ -11,6 +11,7 @@ pub struct LoginVault {
     target:VaultPage = VaultPage {}
     ticket:u64 = 0
     signup:bool = false
+    revision:u64 = 0
     explicit_check:bool = false
     deadline:u64 = 0
     scope:str = ""
@@ -42,6 +43,13 @@ fn NativeWindow.vault_button(b:NativeWindow,ticket:u64) {
 
 fn NativeWindow.reset_vault(mut b:NativeWindow) needs { Apple } {
     if b.vault.job is .Some(job) { Apple.release(job) }
+    dismiss_signup(b.window)
+    if b.index(b.vault.target.tab) is .Some(i) && b.pages[i].view.raw == b.vault.target.view {
+        let view = b.pages[i].view
+        Apple.associate(view,Apple.selector(c"arterySignupAttempt"),.None,1)
+        Apple.associate(view,Apple.selector(c"arterySignupRect"),.None,1)
+    }
+    Apple.associate(b.window,Apple.selector(c"arterySignupUser"),.None,1)
     b.drop_vault_sheet()
     set_associated_number(b.window,Apple.selector(c"arteryVaultCallback"),0)
     set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
@@ -86,6 +94,7 @@ fn NativeWindow.vault_action(mut b:NativeWindow,r:Request) needs { Apple,objc.Bl
     if r.name == "useVault" || r.name == "strongPassword" {
         if b.vault.signup != (r.name == "strongPassword") || b.vault.phase != .Ready || r.id == 0 || b.vault.ticket != r.id || !r.value.is_empty() ||
             b.vault.target != b.vault_page() || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { return }
+        dismiss_signup(b.window)
         b.vault_button(0)
         if b.vault.signup { b.show_vault_sheet(.Generate); return }
         b.vault.deadline = Apple.clock(8)+10000000000
@@ -196,6 +205,17 @@ fn NativeWindow.poll_vault(mut b:NativeWindow) needs { Apple,objc.BlockRuntime }
             b.notify(if b.vault.signup { "Choose Strong Password beside the address" }
                 else if response == 1 { "Click the key beside the address to sign in" } else { "No supported login or sign-up form found" })
         }
+    } else if phase == .Suggest {
+        let key = Apple.selector(c"arterySignupUser")
+        let .Some(name) = Apple.attached(b.window,key) else { b.stop_vault("Form changed · Try again"); return }
+        let username = read_string(name,254)
+        Apple.associate(b.window,key,.None,1)
+        b.vault.account = vault_account(b.vault.origin,username)
+        if response != 1 || (!username.is_empty() && b.vault.account.is_empty()) {
+            b.stop_vault("Check your username and try again")
+            return
+        }
+        b.show_vault_sheet(.Generate)
     } else if b.vault.signup {
         if phase == .Send {
             b.stop_vault(if response == 1 { "Password saved · Review and submit" } else { "Password saved · Couldn’t fill this form" })

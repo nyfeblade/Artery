@@ -208,16 +208,29 @@ fn NativeWindow.vault_run(mut b:NativeWindow,phase:VaultPhase,secret:Option<Coco
         if pair[0] != b.vault.origin { return false }
         vault_argument(args,"account",pair[1])
     }
-    let body = apple_string(vault_flow(phase,b.vault.signup))
-    defer Apple.release(body)
     let world = login_world(view,Apple.selector(c"arteryVaultWorld"),"dev.artery.vault")
+    if phase == .Probe { watch_signup(view,world,ticket) }
+    if phase == .Suggest {
+        let revision = b.vault.revision
+        if !b.vault.signup || revision == 0 { return false }
+        vault_argument(args,"revision","$revision")
+    }
+    let body = apple_string(if phase == .Probe { signup_probe() } else if phase == .Suggest { signup_choose() }
+        else { vault_flow(phase,b.vault.signup) })
+    defer Apple.release(body)
     let callback = std.sync.next_unique_id()
     set_associated_number(b.window,Apple.selector(c"arteryVaultCallback"),callback)
     set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
     let reply = Apple.object_error_handler({ value,error =>
         if practice_window_for_reply(number) is .Some(owner) &&
             associated_number(owner,Apple.selector(c"arteryVaultCallback")) == callback {
-            let marker = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+            let marker = if phase == .Suggest {
+                if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.string_class()) &&
+                    Apple.length(Cocoa { raw:value },4) <= 254 {
+                    Apple.attach(owner,Apple.selector(c"arterySignupUser"),Cocoa { raw:value },1)
+                    1u64
+                } else { 0u64 }
+            } else if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
                 Apple.value(Cocoa { raw:value })
             } else { 0 }
             let response = if marker == 1 || (phase == .Probe && marker == 3) { marker } else { 2 }

@@ -97,8 +97,10 @@ fn check_vault_panel(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     b.vault.origin = "https://example.invalid"
     let clicked = login_button_click(143,"https://example.invalid/signup",b.vault.origin,true,true)
     assert clicked.name == "strongPassword" && clicked.id == 143 && clicked.value.is_empty()
+    b.vault.account = vault_account(b.vault.origin,"Fakeusername")
     let offer = b.vault_panel(.Generate)
-    assert Apple.attached(b.window,Apple.selector(c"arteryVaultUser")).is_some()
+    let .Some(user) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { assert false; return }
+    assert read_string(Apple.field_value(user),254) == "Fakeusername"
     assert Apple.attached(b.window,Apple.selector(c"arteryVaultSecret")).is_none()
     b.reset_vault()
     Apple.release(offer)
@@ -136,6 +138,54 @@ fn check_vault_forms(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,origin:s
     assert probe_reader_dom(app,loop_ref,view,observer,"$context $probe") == 1
 }
 
+fn check_signup_offer(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let world = "dev.artery.vault"
+    watch_signup(view,login_world(view,Apple.selector(c"arteryVaultWorld"),world),72)
+    let context = "const expected='https://example.invalid',attempt='72',f=document.forms[0],[a,b,c,d]=f.elements;"
+    let probe = signup_probe()
+    let choose = signup_choose()
+    let selector = Apple.selector(c"arterySignupRect")
+    let late = "d.hidden=true;setTimeout(()=>{d.hidden=false},40);"
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context $late $probe",world) == 3
+    assert Apple.attached(view,selector).is_none()
+    let focus = "a.value='new@example.invalid';b.focus();return +(document.activeElement===b);"
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context $focus") == 1
+    let end = Apple.clock(8)+3000000000
+    while Apple.attached(view,selector).is_none() && Apple.clock(8) < end { tick(loop_ref,app) }
+    let .Some(data) = Apple.attached(view,selector) else { assert false; return }
+    let root = Apple.make(Apple.view_class())
+    defer Apple.release(root)
+    let page = Rect { x:160.0,y:22.0,w:900.0,h:600.0 }
+    let .Some(rect) = signup_position(data,page,true) else { assert false; return }
+    let .Some(other) = signup_position(data,page,false) else { assert false; return }
+    assert rect.y > page.y && rect.x >= page.x && rect.y+other.y+rect.h == 644.0
+    let .Some(edge) = signup_rect(page,true,90000,92000,99000,99500) else { assert false; return }
+    assert edge.x+edge.w <= 1060.0 && edge.y+edge.h < 574.0
+    assert signup_rect(page,true,99000,0,100001,4000).is_none()
+    let serial = Apple.value(Apple.at_index(data,1))
+    let .Some(button) = signup_button(observer,root,rect,serial) else { assert false; return }
+    assert associated_number(button,Apple.selector(c"arteryOfferClick")) == 0
+    Apple.perform_click(button,.None)
+    assert associated_number(button,Apple.selector(c"arteryOfferClick")) == serial
+    dismiss_signup(observer)
+    assert Apple.attached(observer,Apple.selector(c"arterySignupButton")).is_none()
+    let click = "const revision='$serial';return +((()=>{ $choose })()==='new@example.invalid');"
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context $click",world) == 1
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context $click",world) == 0
+    let active = "return +(!!globalThis.__arterySignup && !b.value && !c.value);"
+    for change in ["b.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))","a.focus()",
+        "b.value='x';b.dispatchEvent(new Event('input',{bubbles:true}));b.value=''", "f.action='/reset';b.click();f.action='/register'"] {
+        assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.focus();b.focus();$change;$active",world) == 1
+        assert Apple.attached(view,selector).is_none()
+    }
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context c.focus();$active",world) == 1
+    assert Apple.attached(view,selector).is_some()
+    assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.value='';c.blur();globalThis.__arterySignup.stop();return 1;",world) == 1
+    assert Apple.attached(view,selector).is_none()
+    std.sys.Stdio.eprintln("PASS native strong password suggestion at field focus, positioning, username reuse, Escape, blur, input and stale click rejection")
+}
+
 fn check_generated_signup(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let config = Apple.make(Apple.config_class())
@@ -158,6 +208,7 @@ fn check_generated_signup(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     let observer = Apple.make(Apple.array())
     defer Apple.release(observer)
     let context = "const expected='https://example.invalid',attempt='1',f=document.forms[0],[a,b,c,d]=f.elements;"
+    check_signup_offer(app,loop_ref,view,observer)
     let name = "new@example.invalid"
     let user = "const account='$name';"
     let probe = vault_script(.Probe)

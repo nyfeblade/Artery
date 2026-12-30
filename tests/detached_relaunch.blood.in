@@ -83,22 +83,45 @@ priv fn account_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,creating:bool)
     }
     let before = b.pages[0].commits
     if !creating { std.sys.Stdio.eprintln("PASS fresh WebKit store redirected from the protected URL to an eligible sign-in form") }
-    let click = login_button_click(b.vault.ticket,address,origin,true,creating)
-    if click.id == 0 || click.id != b.vault.ticket { return false }
-    b.act(click)
     if creating {
-        if b.vault.phase != .Generate { return false }
-        let .Some(field) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { return false }
+        // Mirror the registration flow with a typed username and a focused
+        // empty password. The native button is mounted in an unattached view.
         let uuid = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
         if !valid_store_key(uuid) { return false }
         let tag = uuid.split("-")[0]
-        let username = apple_string("ArteryTest$tag")
-        defer Apple.release(username)
-        Apple.field_set(field,username)
+        let typed = "ArteryTest$tag"
+        let focus = "const [user,pass]=document.forms[0].elements;user.value='$typed';user.dispatchEvent(new Event('input',{bubbles:true}));pass.focus();return +(document.activeElement===pass);"
+        if probe_reader_dom(app,loop_ref,view,observer,focus) != 1 { return false }
+        let root = Apple.make(Apple.view_class())
+        defer Apple.release(root)
+        b.root = root
+        defer { b.root = b.window }
+        let key = Apple.selector(c"arterySignupButton")
+        while Apple.attached(b.window,key).is_none() && Apple.clock(8) < end {
+            tick(loop_ref,app)
+            b.sync_signup()
+        }
+        let .Some(button) = Apple.attached(b.window,key) else { std.sys.Stdio.eprintln("FAIL password suggestion beside field"); return false }
+        if Apple.event_window(button).is_some() || b.vault.phase != .Ready || b.vault.job.is_some() { return false }
+        Apple.perform_click(button,.None)
+        b.sync_signup()
+        if b.vault.phase != .Suggest { std.sys.Stdio.eprintln("FAIL native suggestion click"); return false }
+        while b.vault.phase == .Suggest && Apple.clock(8) < end {
+            tick(loop_ref,app)
+            b.poll_vault()
+        }
+        if b.vault.phase != .Generate { std.sys.Stdio.eprintln("FAIL username confirmation"); return false }
+        let .Some(field) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { return false }
+        if read_string(Apple.field_value(field),254) != typed || b.vault.job.is_some() { return false }
+        std.sys.Stdio.eprintln("PASS focused empty password, native Use Strong Password click and prefilled username before any Keychain write")
         set_associated_number(b.window,Apple.selector(c"arteryVaultChoice"),1)
         b.poll_vault()
+    } else {
+        let click = login_button_click(b.vault.ticket,address,origin,true,false)
+        if click.id == 0 || click.id != b.vault.ticket { return false }
+        b.act(click)
     }
-    if b.vault.phase != .Reserve { std.sys.Stdio.eprintln("FAIL toolbar dispatch"); return false }
+    if b.vault.phase != .Reserve { std.sys.Stdio.eprintln("FAIL sign-in or registration dispatch"); return false }
     let worker = false
     let sent = false
     while Apple.clock(8) < end {

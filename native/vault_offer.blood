@@ -1,0 +1,229 @@
+namespace artery
+
+// This listener lives only in the vault's isolated main-frame world. The
+// bridge can move or dismiss a native button. It cannot request a login,
+// access Keychain or transmit form values. Read the name only on click.
+fn signup_probe() -> str {
+    let form = vault_form()
+    let watch = r#"
+        const bridge = globalThis.webkit?.messageHandlers?.arterySignup;
+        globalThis.__arterySignup?.stop();
+        globalThis.__arterySignupProbe = attempt;
+        let initial = inspect();
+        // A page may report "complete" while a loading mask still covers
+        // its fields. Retry only discovery, never a fill or a submission.
+        if (!initial && document.querySelector('input[type=password i]')) {
+            for (const delay of [160,400]) {
+                await new Promise(resolve=>setTimeout(resolve,delay));
+                if (globalThis.__arterySignupProbe !== attempt) return false;
+                initial = inspect();
+                if (initial) break;
+            }
+        }
+        if (bridge && self === top && isSecureContext && location.origin === expected) {
+            const controller = new AbortController();
+            const options = {capture:true, passive:true, signal:controller.signal};
+            let current = null, serial = 0, pending = 0, watching = null;
+            function measure() {
+                const field = document.activeElement;
+                if (!(field instanceof HTMLInputElement) || field.type !== 'password' ||
+                    field.autocomplete !== 'new-password' || field.value) return null;
+                const item = inspect();
+                if (!item?.creating || !item.fields.includes(field)) return null;
+                const r = field.getBoundingClientRect(), v = visualViewport;
+                const left = r.left - v.offsetLeft, top = r.top - v.offsetTop;
+                if (left < 0 || top < 0 || left+r.width > v.width || top+r.height > v.height) return null;
+                const x = a => Math.round(100000*a/v.width), y = a => Math.round(100000*a/v.height);
+                const box = [x(left),y(top),x(left+r.width),y(top+r.height)];
+                return {field, user:item.user, form:item.form, action:item.action.href, href:location.href, box};
+            }
+            function same(a,b) {
+                return a && b && a.field === b.field && a.user === b.user && a.form === b.form &&
+                    a.action === b.action && a.href === b.href && a.box.every((x,i)=>x===b.box[i]);
+            }
+            function hide() {
+                if (pending) cancelAnimationFrame(pending);
+                pending = 0;
+                watching?.abort();
+                watching = null;
+                if (current) bridge.postMessage([attempt,0]);
+                current = null;
+            }
+            function refresh() {
+                pending = 0;
+                const next = measure();
+                if (!next) { hide(); return; }
+                if (same(next,current)) return;
+                if (!watching) {
+                    watching = new AbortController();
+                    const scrolling = {...options, signal:watching.signal};
+                    const schedule = () => { if (!pending) pending = requestAnimationFrame(refresh); };
+                    for (const target of [window,visualViewport]) {
+                        target.addEventListener('scroll',schedule,scrolling);
+                        target.addEventListener('resize',schedule,scrolling);
+                    }
+                    const resize = new ResizeObserver(schedule);
+                    resize.observe(next.field);
+                    resize.observe(next.form);
+                    const changes = new MutationObserver(schedule);
+                    changes.observe(next.form,{subtree:true,attributes:true,childList:true});
+                    watching.signal.addEventListener('abort',()=>{resize.disconnect();changes.disconnect()});
+                }
+                current = next;
+                bridge.postMessage([attempt,++serial,...next.box]);
+            }
+            function focus(e) {
+                if (e.target instanceof HTMLInputElement && e.target.type === 'password') refresh();
+            }
+            const stop = () => { hide(); controller.abort(); delete globalThis.__arterySignup; };
+            globalThis.__arterySignup = {attempt,stop,choose(id) {
+                if (!current || id !== serial || !same(current,measure())) return false;
+                const username = current.user.value;
+                hide();
+                return username.length <= 254 ? username : false;
+            }};
+            document.addEventListener('focusin',focus,options);
+            document.addEventListener('click',focus,options);
+            document.addEventListener('focusout',hide,options);
+            document.addEventListener('input',e=>{ if (current) refresh(); },options);
+            document.addEventListener('keydown',e=>{ if (current && e.key === 'Escape') hide(); },options);
+            window.addEventListener('pagehide',stop,options);
+            refresh();
+        }
+        return initial ? (initial.creating ? 3 : true) : false;"#
+    "const inspect=()=>{ $form\nreturn {creating,fields,user,form,action}; };\n$watch"
+}
+
+fn signup_choose() -> str {
+    r#"
+    const offer = globalThis.__arterySignup;
+    if (self !== top || location.origin !== expected || !isSecureContext || offer?.attempt !== attempt) return false;
+    return offer.choose(Number(revision));"#
+}
+
+fn watch_signup(view:Cocoa,world:Cocoa,ticket:u64) needs { Apple } {
+    let controller = Apple.contents(Apple.configuration(view))
+    let key = Apple.selector(c"arterySignupBridge")
+    if Apple.attached(controller,key).is_none() {
+        let target = Apple.make(Apple.class_named(c"ArteryBloodTarget"))
+        defer Apple.release(target)
+        let name = apple_string("arterySignup")
+        defer Apple.release(name)
+        Apple.add_offer_bridge(controller,target,world,name)
+        Apple.attach(controller,key,target,1)
+    }
+    let text = apple_string("$ticket")
+    defer Apple.release(text)
+    Apple.attach(view,Apple.selector(c"arterySignupAttempt"),text,1)
+    Apple.associate(view,Apple.selector(c"arterySignupRect"),.None,1)
+}
+
+@c_fn("artery_offer_message")
+pub fn offer_message(_target:u64,_sel:u64,_controller:u64,raw:u64) {
+    provide { Apple } {
+        let message = Cocoa { raw }
+        let data = Apple.message_body(message)
+        if !Apple.main_frame(Apple.message_frame(message)) || !Apple.kind(data,Apple.list_class()) { return }
+        let .Some(view) = Apple.frame_view(message) else { return }
+        let .Some(attempt) = Apple.attached(view,Apple.selector(c"arterySignupAttempt")) else { return }
+        let count = Apple.count(data)
+        if count != 2 && count != 6 { return }
+        let token = Apple.at_index(data,0)
+        if !Apple.kind(token,Apple.string_class()) || !Apple.equal(attempt,token) { return }
+        for i in 1..count {
+            let n = Apple.at_index(data,i)
+            if !Apple.kind(n,Apple.number_class()) || Apple.value(n) > (if i == 1 { 1000000000u64 } else { 100000u64 }) { return }
+        }
+        let key = Apple.selector(c"arterySignupRect")
+        if count == 2 { Apple.associate(view,key,.None,1) }
+        else if Apple.value(Apple.at_index(data,1)) != 0 { Apple.attach(view,key,data,1) }
+        wake_app()
+    }
+}
+
+@c_fn("artery_offer_click")
+pub fn offer_click(_target:u64,_sel:u64,raw:u64) {
+    provide { Apple } {
+        let button = Cocoa { raw }
+        set_associated_number(button,Apple.selector(c"arteryOfferClick"),Apple.tag(button))
+        wake_app()
+    }
+}
+
+// WebKit supplies viewport fractions in hundred-thousandths, independent
+// of page zoom, Retina scaling and the sidebar. Keep the control in the page.
+fn signup_rect(page:Rect,flipped:bool,left:u64,top:u64,right:u64,bottom:u64) -> Option<Rect> {
+    if page.w < 228.0 || page.h < 92.0 || right <= left || bottom <= top || right > 100000 || bottom > 100000 { return .None }
+    let w = std.num.min(page.w-12.0,std.num.min(300.0,std.num.max(216.0,(right-left).to_f64()*page.w/100000.0)))
+    let x = std.num.max(6.0,std.num.min(page.w-w-6.0,left.to_f64()*page.w/100000.0))
+    let below = bottom.to_f64()*page.h/100000.0+3.0
+    let y = if below+44.0 <= page.h { below } else { top.to_f64()*page.h/100000.0-43.0 }
+    if y < 4.0 { return .None }
+    .Some(Rect { x:page.x+x,y:page.y+(if flipped { y } else { page.h-y-40.0 }),w,h:40.0 })
+}
+
+fn dismiss_signup(window:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arterySignupButton")
+    if Apple.attached(window,key) is .Some(button) {
+        Apple.remove(button)
+        Apple.associate(window,key,.None,1)
+    }
+}
+
+priv fn signup_button(window:Cocoa,root:Cocoa,rect:Rect,serial:u64) -> Option<Cocoa> needs { Apple } {
+    let key = Apple.selector(c"arterySignupButton")
+    if Apple.attached(window,key) is .Some(button) {
+        if Apple.tag(button) == serial {
+            let old = Apple.frame(button)
+            if old.x != rect.x || old.y != rect.y || old.w != rect.w { Apple.set_frame(button,rect) }
+            return .Some(button)
+        }
+        dismiss_signup(window)
+    }
+    let symbol = apple_string("key.fill")
+    defer Apple.release(symbol)
+    let .Some(icon) = Apple.offer_image(Apple.image_class(),symbol,.None) else { return .None }
+    let target = Apple.make(Apple.class_named(c"ArteryBloodTarget"))
+    defer Apple.release(target)
+    let title = apple_string("Use Strong Password")
+    defer Apple.release(title)
+    let button = Apple.offer_button(Apple.button_class(),title,icon,target,Apple.selector(c"arteryChoosePassword:"))
+    Apple.attach(button,Apple.selector(c"arterySignupTarget"),target,1)
+    Apple.control_size(button,3)
+    Apple.preserve_focus(button,true)
+    Apple.label(button,title)
+    Apple.set_tag(button,serial)
+    Apple.set_frame(button,rect)
+    Apple.add(root,button)
+    Apple.attach(window,key,button,1)
+    .Some(button)
+}
+
+fn signup_position(data:Cocoa,page:Rect,flipped:bool) -> Option<Rect> needs { Apple } {
+    signup_rect(page,flipped,Apple.value(Apple.at_index(data,2)),Apple.value(Apple.at_index(data,3)),
+        Apple.value(Apple.at_index(data,4)),Apple.value(Apple.at_index(data,5)))
+}
+
+// A script message is never a gesture. Only an action from the currently
+// mounted button can request the username and open the confirmation sheet.
+fn NativeWindow.sync_signup(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    if b.vault.phase != .Ready && b.vault.phase != .Unavailable { dismiss_signup(b.window); return }
+    let .Some(i) = b.index(b.active) else { dismiss_signup(b.window); return }
+    let view = b.pages[i].view
+    let .Some(data) = Apple.attached(view,Apple.selector(c"arterySignupRect")) else { dismiss_signup(b.window); return }
+    let ticket = b.vault.ticket
+    if ticket == 0 || b.vault.target.tab == 0 || b.vault.target != b.vault_page() ||
+        b.vault.scope != b.vault_service() || b.has_commands() || !b.can_present_vault() ||
+        read_string(Apple.at_index(data,0),32) != "$ticket" ||
+        (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { dismiss_signup(b.window); return }
+    let .Some(rect) = signup_position(data,Apple.frame(view),Apple.flipped(b.root)) else { dismiss_signup(b.window); return }
+    let serial = Apple.value(Apple.at_index(data,1))
+    let .Some(button) = signup_button(b.window,b.root,rect,serial) else { return }
+    if associated_number(button,Apple.selector(c"arteryOfferClick")) != serial { return }
+    dismiss_signup(b.window)
+    b.vault_button(0)
+    b.vault.signup = true
+    b.vault.revision = serial
+    b.vault.deadline = Apple.clock(8)+10000000000
+    if !b.vault_run(.Suggest,.None) { b.stop_vault("") }
+}

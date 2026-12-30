@@ -324,3 +324,5 @@ Version 0.162.0 adds [saved test logins](sign-in.md#saved-test-logins). Independ
 Version 0.163.0 adds [browser-wide ad blocking](blood-host.md#ad-blocker) and [strong passwords for test sign-ups](sign-in.md#strong-passwords). Next verify macOS preference persistence after relaunch, registration rejection and recovery, new account sheets and saved sign-in after an app update in an isolated Mac account. Keep personal logins in the existing manager.
 
 Version 0.164.0 verifies [registration through one-click login in a new process](sign-in.md#sign-in-after-relaunch) with a temporary Keychain and a public test site. Next verify the foreground sheet, access after relaunch and upgrades, permission denial and multiple-account selection on a disposable Mac user. Keep existing personal logins in their current manager.
+
+Version 0.165.0 puts [Use Strong Password at the focused registration field](sign-in.md#strong-passwords). The isolated live test covered a typed username, confirmation, registration and saved sign-in after relaunch. Check placement, click focus, zoom and keyboard navigation in the installed Mac window with permission.

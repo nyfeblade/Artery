@@ -50,7 +50,7 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
         else { "Remove this login?" }
     let body = if phase == .Picker { "Test accounts saved in this profile’s Keychain." }
         else if phase == .Choose { "Choose a test account to sign in." }
-        else if phase == .Generate { "Test accounts only. Enter your username or email. Artery will save a random 24-character password in your Mac’s Keychain and fill the form. You submit it." }
+        else if phase == .Generate { "Test accounts only. Confirm your username or email. Artery will save a random 24-character password in your Mac’s Keychain and fill the form. You submit it." }
         else if phase == .Add { "Test accounts only. This preview stores the login in your Mac’s Keychain." }
         else { b.vault.account.clone() }
     let heading = apple_string(title)
@@ -78,6 +78,11 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
         defer Apple.release(view)
         Apple.set_frame(view,Rect { x:0.0,y:0.0,w:320.0,h:26.0 })
         let user = vault_field(b.window,view,false)
+        if vault_pair(b.vault.account) {
+            let text = apple_string(b.vault.account.split("\n")[1])
+            Apple.field_set(user,text)
+            Apple.release(text)
+        }
         Apple.set_frame(user,Rect { x:0.0,y:0.0,w:320.0,h:26.0 })
         Apple.accessory(alert,view)
         if Apple.event_window(alert) is .Some(sheet) { Apple.initial_field(sheet,user) }
