@@ -18,7 +18,7 @@ fn NativeWindow.ready_page(b:NativeWindow,target:ShowPage) -> bool needs { Apple
     read_string(Apple.address(url),65536) == target.url
 }
 
-priv fn NativeWindow.project_show(mut b:NativeWindow) needs { Apple } {
+fn NativeWindow.project_show(mut b:NativeWindow) needs { Apple } {
     // Blank synchronously, before the next display pass or resize.
     if !b.shows_view(b.active) && b.web() is .Some(view) { Apple.hide(view,true) }
     let p = b.show.display
@@ -31,28 +31,6 @@ priv fn NativeWindow.project_show(mut b:NativeWindow) needs { Apple } {
         d.scene.invalidate()
     }
     b.dirty = true
-}
-
-fn NativeWindow.prepare_show(mut b:NativeWindow,r:Request) -> bool needs { Apple } {
-    if b.presenting() || !b.running || b.covered || b.files.closing || b.little_only || b.little.is_some() ||
-        b.recovery != 0 || b.prompt.ticket != 0 || b.sleep.ticket != 0 || b.pending.ticket != 0 ||
-        b.accounts.ticket != 0 || b.settings.phase != 0 || b.open_editor || b.find_owner != 0 ||
-        b.split.left != 0 || b.quote.ticket != 0 || b.side.drag.grab != 0 ||
-        (r.name == "presentation" && b.web().is_none()) { return false }
-    let ready = std.hot.with_box<Desktop,bool>(b.slot) { d =>
-        !d.state.palette.visible() && !d.state.editing && d.state.session.active == b.active
-    }
-    if !ready { return false }
-    let plan = std.hot.with_box<Window,Option<TabShow>>(b.handle) { w => w.plan_show(r,b.person,b.temporary) }
-    let .Some(a) = move plan else { return false }
-    if a.origin != b.active { return false }
-    for target in a.pages { if !b.ready_page(target) { return false } }
-    b.show = move a
-    b.file_tray.unmount()
-    b.project_show()
-    b.arm_swipe()
-    b.project_trip()
-    true
 }
 
 fn NativeWindow.valid_show(b:NativeWindow) -> bool {

@@ -125,6 +125,11 @@ fn Chrome.drag_tab_at(mut s:Chrome,id:u64,ev:ui.DragEvent,width:f32) {
     }
     if !moved { return }
     s.revision += 1
+    if s.can_detach(id) && (ev.x < 0.0 || ev.x >= width || ev.y < 0.0 || ev.y >= s.sidebar_height) {
+        let point = TabRelease { x:ev.x.to_f64(),y:ev.y.to_f64() }
+        s.outbox.push(Request { name:"dropWindow",id,value:std.json.encode(point) })
+        return
+    }
     if destination {
         if space { s.outbox.push(Request { name:"moveWorkspace",id }) }
         return

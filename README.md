@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.157.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.158.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -22,9 +22,7 @@ Watch a tutorial while you follow along in another tab. Choose **⌘K → [Pictu
 
 Keep a chat beside your work. Right-click its pin and choose **[Open Pin in Window](docs/blood-host.md#pinned-windows)**. Click **Return to Tab** when you’re done. **⌘K → Pinned Windows** finds pins across workspaces in the same profile.
 
-Waiting for a better price? Open **⌘K → [Price Tracker](docs/blood-host.md#price-tracker)** on a product page. Check the listing, then choose **Track price**. Artery records price and stock changes when you revisit it. Your list stays on this Mac.
-
-Shopping for something? Open **⌘K → [Product Reviews](docs/blood-host.md#product-reviews)**, check the model name and choose where to search. Keep the listing in view while reading the results. To compare prices and return windows across stores, open **⌘K → [Compare Products](docs/blood-host.md#compare-products)**.
+Press **⌘N** to open a [second window](docs/blood-host.md#regular-windows). Drag a tab into it or drag the tab onto the desktop to give it a window of its own. In **⌘K**, choose **Move Tab to New Window** to do it from the keyboard.
 
 On a long article, press **⌥⌘R**. Jump between sections and adjust type, width or paragraph focus with **Aa**. Press the shortcut again to return to the source. For everyday pages, **⌘K → [Site Styles](docs/blood-host.md#site-styles)** remembers your choices for that site.
 
@@ -34,15 +32,13 @@ Need to share a receipt? Choose [Capture Full Page…](docs/blood-host.md#captur
 
 Taking directions or a recipe with you? Type **QR** in ⌘K, choose [Open on Phone](docs/blood-host.md#open-on-phone) and check the link before showing the code. You can also right-click a background tab or pin.
 
-Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history, Reading List and notebooks. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
+Forgot where you saw a concert, recipe or hotel? Press **⌃⌘K** to [search your Library](docs/blood-host.md#search-library) across bookmarks, history and Reading List. Preview results without loading websites. Press **Return** to open one or mark a few with **⌥Return** and queue them with **⇧⌘Return**.
 
 Drag the sidebar’s right edge to fit longer titles. Pull farther left for [icons only](docs/results/blood-host/0.140/sidebar-hover.png). Click the sidebar icon at the bottom to restore your width. Double-click the edge to reset it.
 
 Want to check a train time while you plan a trip? Right-click an open pin and choose **Turn On Pin Preview**. Switch to another tab and pause over that pin to see a [snapshot](docs/blood-host.md#pin-previews). Choose sites carefully. A preview can show personal information.
 
 Sharing a trip plan? **⌘-click** your tabs, click the count and choose [Share…](docs/blood-host.md#shared-tab-sets). Review the links and save a text file. Someone else can use **⌘K → Open Tab Set** to open their choices in a new workspace.
-
-Want to show someone a few pages? **⌘-click** the tabs, click the count and choose [Present…](docs/blood-host.md#presentation-mode). For just the current site, press **⌃⌘P**. Artery hides the rest of that window. Share the window when you see the ready screen. End your screen share before bringing the sidebar back.
 
 Sorting out a busy sidebar? **⌘-click** a few tabs or **⇧-click** a range. Drag the selection to a folder or click the count to [review the tabs](docs/blood-host.md#select-tabs-in-the-sidebar), save them together or close background tabs. **⌥⌘Z** undoes the whole move or close.
 
@@ -233,6 +229,7 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 | Save a Web Archive in Blood | ⌘S |
 | Save the visible part of the page as a PNG in Blood | ⇧⌘S |
 | Save page as PDF | ⇧⌘P |
+| New window | ⌘N |
 | New private window | ⇧⌘N |
 | Show the extension in its authorized tab | ⇧⌘E |
 | Pin or duplicate the current tab | Tabs menu or the sidebar’s ••• button |
@@ -241,11 +238,11 @@ Start typing in the new-tab field. Plain domains use HTTPS and ordinary queries 
 
 Click the sliders beside a loaded HTTPS address or choose **Browse → [Site Controls](docs/blood-host.md#site-controls)**. Adjust zoom, allow ads on a host, stop camera and microphone capture, suspend media or inspect the current site’s data. In Split View, focus the pane you want to change.
 
-Working on a draft? Shift-click a link, select a passage and press **⇧⌘B**. Use the books icon to collect it in [Research Notebooks](docs/blood-host.md#research-notebooks). Add your own notes, order the sources with **⌥↑** and **⌥↓**, then press **⌘Return** inside the notebook to copy a Markdown outline.
+Working on a draft? Shift-click a link, select a passage and press **⇧⌘B**. Copy the selection and source from the returning Side Trip.
 
 Remember a phrase but forgot which tab you read it in? Press **⇧⌘F** for [Find Across Tabs](docs/blood-host.md#find-across-tabs). Search the live pages in this window and jump straight into Find on Page.
 
-Waiting for a ticket price to drop? Select the price and choose **⌘K → Watch Selection**. Pick a limit and interval. [Page Watches](docs/blood-host.md#page-watches) shows the previous and current prices while that page stays open.
+Following a live score? Select the score and choose **⌘K → Watch Selection**. [Page Watches](docs/blood-host.md#page-watches) shows changes while the page stays open.
 
 Listening to music while you watch a tutorial? Open [Volume Mixer](docs/blood-host.md#volume-mixer) in **⌘K** and turn down the music tab. Click its percentage to restore the player’s own level.
 
@@ -371,7 +368,7 @@ The test app uses a distinct bundle ID, an ephemeral store and loopback fixtures
 
 ## Development limits
 
-The Mac app has a single regular window plus private windows. There is no password vault, verified third-party sign-in integration, permanent extension installation, cloud sync or second rendering engine. Authentication and protected content are unverified. The file tests use synthetic choices. Native file panels and real downloads outside the sandbox still need hands-on validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
+The standalone Blood app supports multiple regular windows and private windows. The Swift comparison app still has one regular window. There is no password vault, verified third-party sign-in integration, permanent extension installation, cloud sync or second rendering engine. Authentication and protected content are unverified. The file tests use synthetic choices. Native file panels and real downloads outside the sandbox still need hands-on validation. The local ad-hoc build uses App Sandbox. Hardened runtime, Developer ID signing, notarization and public distribution remain release work.
 
 ## Read the project
 

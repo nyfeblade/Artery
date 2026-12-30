@@ -1,0 +1,763 @@
+namespace artery
+
+// Loaded only by the detached suite to check legacy records and workflows.
+
+fn NotebookCapture.collecting(c:NotebookCapture) -> bool { c.quote != 0 || c.page.id != 0 || c.reading != 0 || c.library.is_some() }
+
+fn NativeWindow.offers_notebooks(b:NativeWindow) -> bool {
+    b.running && !b.temporary && !b.little_only && !b.files.closing && b.recovery == 0 &&
+        b.prompt.ticket == 0 && b.person != 0 && b.active != 0 &&
+        (std.hot.with_box<Desktop,bool>(b.slot) { d =>
+            d.state.can_notebook() && d.state.person == b.person && d.state.session.active == b.active
+        }) && (std.hot.with_box<Window,bool>(b.handle) { w =>
+            !w.notebooks.blocked && w.session.active == b.active
+        })
+}
+
+fn NativeWindow.notebook_source(b:NativeWindow,c:NotebookCapture) -> Vec<ResearchCard> needs { Apple } {
+    if !b.offers_notebooks() || c.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return [] }
+    if c.library is .Some(action) {
+        if action.operation != "collect" || action.origin != b.active { return [] }
+        return std.hot.with_box<Window,Vec<ResearchCard>>(b.handle) { w => w.library_cards(action,b.person) }
+    }
+    if c.quote != 0 {
+        if b.quote.ticket != c.quote || b.quote.away.id != 0 || !b.quote_current(true) { return [] }
+        return std.hot.with_box<Desktop,Vec<ResearchCard>>(b.slot) { d =>
+            let q = d.state.quote
+            if d.state.has_quote() && q.ticket == c.quote && research_source(Link { title:"",url:q.source.clone() },q.text,"") is .Some(card) {
+                return [move card]
+            }
+            []
+        }
+    }
+    if c.page.id != 0 {
+        if c.page.id != b.active || !c.page.matches(b,true) { return [] }
+        let .Some(i) = b.index(b.active) else { return [] }
+        if b.pages[i].opener != 0 || !b.pages[i].handoff_title.is_empty() { return [] }
+        if research_source(Link { title:b.pages[i].title.clone(),url:c.page.address.clone() },"","") is .Some(card) { return [move card] }
+        return []
+    }
+    if c.reading != 0 {
+        return std.hot.with_box<Window,Vec<ResearchCard>>(b.handle) { w =>
+            if w.reading.blocked || w.reading.revision != c.reading || c.slot == 0 ||
+                c.slot > w.reading.list.items.len() { return [] }
+            w.reading.list.items[c.slot-1].research_cards()
+        }
+    }
+    []
+}
+
+fn NativeWindow.prepare_notebooks(mut b:NativeWindow,move c:NotebookCapture) -> bool needs { Apple } {
+    if b.covered || !b.offers_notebooks() { return false }
+    c.selection = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    let label = ""
+    if c.collecting() {
+        let items = b.notebook_source(c)
+        if items.is_empty() { return false }
+        let n = items.len()
+        let site = visit_host(items[0].url)
+        label = if c.library.is_some() && n > 1 { "$n items · Library" } else if n > 1 { "$n passages · $site" } else if !items[0].passage.is_empty() { "Quote · $site" }
+            else { "Source · $site" }
+    }
+    let panel = std.hot.with_box<Window,NotebookPicker>(b.handle) { w => w.notebook_picker(b.person,label) }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ok = !d.state.palette.visible() && d.state.begin_notebooks(move panel)
+    if ok {
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+    if ok { b.notebook = move c }
+    ok
+}
+
+fn NativeWindow.show_notebooks(mut b:NativeWindow,move c:NotebookCapture) needs { Apple } {
+    if b.prepare_notebooks(move c) {
+        b.files.visible = false
+        b.overlay(true)
+    } else if !b.temporary { b.notify("Notebook or source unavailable") }
+}
+
+enum NotebookOutcome { Stay, Close, Open { url:str } }
+
+priv fn NativeWindow.notebook_problem(b:NativeWindow,message:str) -> NotebookOutcome {
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.palette.search.notebooks.feedback = message.clone()
+        d.scene.invalidate()
+    }
+    .Stay
+}
+
+priv fn NativeWindow.notebook_value(b:NativeWindow,r:NotebookAction) -> str {
+    std.hot.with_box<Window,str>(b.handle) { w =>
+        if !w.current_notebooks(r) || r.book == 0 || r.book > w.notebooks.shelf.books.len() { return "" }
+        let book = w.notebooks.shelf.books[r.book-1]
+        if r.op == "copyOutline" { return book.outline() }
+        if r.card == 0 || r.card > book.cards.len() { return "" }
+        let card = book.cards[r.card-1]
+        if r.op == "openCard" && card.valid() { return card.url.clone() }
+        if r.op == "copyCard" { return card.markdown() }
+        ""
+    }
+}
+
+fn NativeWindow.apply_notebook(mut b:NativeWindow,ticket:u64,board:Option<Cocoa>) -> NotebookOutcome needs { Apple } {
+    if ticket == 0 || !b.covered { return .Stay }
+    let .Some(r) = (std.hot.with_box_mut<Desktop,Option<NotebookAction>>(b.slot) { mut d =>
+        let p = d.state.palette
+        if !(p.panel is .Search) || !p.search.is_notebook() { return .None }
+        let q = p.search.notebooks
+        let .Some(action) = q.pending else { return .None }
+        if action.ticket != ticket || q.revision != action.revision || q.person != action.person ||
+            q.space != action.space || d.state.location_space != action.space || q.origin != action.origin { return .None }
+        std.mem.replace(mut d.state.palette.search.notebooks.pending,.None)
+    }) else { return .Stay }
+    if !b.offers_notebooks() || r.person != b.person || r.origin != b.active ||
+        b.notebook.selection != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) {
+        return b.notebook_problem("Window changed · Open again")
+    }
+    let op = r.op
+    if op == "copyOutline" || op == "copyCard" || op == "openCard" {
+        let value = b.notebook_value(r)
+        if value.is_empty() { return b.notebook_problem("Item changed · Open again") }
+        if op == "openCard" { return .Open { url:move value } }
+        let target = if board is .Some(provided) { provided } else { Apple.clipboard(Apple.clipboard_class()) }
+        if !copy_text(target,value) { return b.notebook_problem("Couldn’t copy text") }
+        b.notify(if op == "copyOutline" { "Outline copied" } else { "Item copied" })
+        return .Close
+    }
+    let collecting = b.notebook.collecting()
+    if collecting && op != "createNotebook" && op != "collectNotebook" { return .Stay }
+    let cards = b.notebook_source(b.notebook)
+    if collecting && cards.is_empty() { return b.notebook_problem("Source changed · Choose again") }
+    let result = std.hot.with_box_mut<Window,NotebookResult>(b.handle) { mut w => w.edit_notebook(r,cards) }
+    if !result.changed { return b.notebook_problem(result.message) }
+    b.dirty = true
+    if collecting {
+        if b.notebook.quote != 0 { b.clear_quote() }
+        let name = std.hot.with_box<Window,str>(b.handle) { w => w.notebooks.shelf.books[result.book-1].name.clone() }
+        b.notify("Added to $name")
+        return .Close
+    }
+    let next = std.hot.with_box<Window,NotebookPicker>(b.handle) { w => w.notebook_picker(b.person,"") }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    d.state.refresh_notebook(move next,result)
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    .Stay
+}
+
+fn NativeWindow.notebook_action(mut b:NativeWindow,ticket:u64) needs { Apple } {
+    let outcome = b.apply_notebook(ticket,.None)
+    if outcome is .Stay { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    b.overlay(false)
+    if outcome is .Open { url } { b.open_saved_source(b.active,url) }
+}
+
+priv fn ProductJob.current(job:ProductJob,b:NativeWindow) -> bool needs { Apple } {
+    !job.stale && job.live.matches_source(b,job.address,b.products.person,b.products.temporary)
+}
+
+priv fn ProductDesk.collect(mut desk:ProductDesk,b:NativeWindow,w:Window,id:u64,ticket:u64,epoch:u64,
+    mut panel:ProductPanel) -> bool needs { Apple } {
+    let .Some(i) = b.index(id) else { return false }
+    let .Some(pos) = w.session.index(id) else { return false }
+    let page = b.pages[i]
+    let tab = w.session.tabs[pos]
+    let address = page.address
+    if !restorable_address(address) || login_handoff(address) || address != tab.url ||
+        (ticket != 0 && page.live.ticket != ticket) || (epoch != 0 && !page.address_matches(epoch,address)) { return false }
+    let live = page.live_document()
+    if !live.matches_source(b,address,b.person,b.temporary) { return false }
+    let host = visit_host(address)
+    let title = if valid_tab_name(tab.title) && !tab.title.is_empty() && !tab.title.contains("://") &&
+        tab.title != address { tab.title.clone() } else { host.clone() }
+    if id == desk.origin { panel.cursor = panel.listings.len() }
+    panel.listings.push(Listing { id,host:move host,title:move title,paired:w.pair_index(id).is_some() })
+    desk.jobs.push(ProductJob { live,address:address.clone() })
+    true
+}
+
+priv fn ProductDesk.start(mut desk:ProductDesk,mut panel:ProductPanel,now:u64) needs { Apple,objc.BlockRuntime } {
+    desk.deadline = 0
+    for i in 0..desk.jobs.len() {
+        if desk.jobs[i].stale { continue }
+        desk.jobs[i].release_box()
+        let box = Apple.make(Apple.base())
+        desk.jobs[i].box = .Some(box)
+        desk.deadline = now+2000000000
+        panel.listings[i].state = .Reading
+        panel.listings[i].facts = ProductFacts {}
+        read_product(Cocoa { raw:desk.jobs[i].live.view },desk.jobs[i].address,box)
+    }
+}
+
+fn NativeWindow.begin_products(mut b:NativeWindow,r:Request,now:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    let direct = r.name == "productReviews"
+    if r.id == 0 || (!direct && r.name != "compareSelected") || b.covered == direct || !b.running ||
+        b.little_only || b.presenting() || b.prompt.ticket != 0 || b.files.closing ||
+        b.active == 0 || b.recovery != 0 || b.accounts.ticket != 0 { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let w = std.hot.box_take<Window>(b.handle)
+    let o = d.state.palette.overview
+    let desk = ProductDesk { ticket:std.sync.next_unique_id(),origin:b.active,person:b.person,temporary:b.temporary,
+        space:w.space_id,epoch:associated_number(b.window,Apple.selector(c"arteryFileEpoch")) }
+    let panel = ProductPanel { ticket:desk.ticket,engine:d.state.search_engine ?? 0,reviews:direct }
+    let ok = d.state.session.active == b.active && w.session.active == b.active && d.state.location_space == w.space_id &&
+        !d.state.sign_in && !d.state.little && d.state.person == b.person && d.state.private_mode == b.temporary
+    if direct {
+        ok = ok && !d.state.palette.visible() && desk.collect(b,w,b.active,0,r.id,mut panel)
+    } else {
+        ok = ok && d.state.palette.panel is .Overview && d.state.overview_valid() &&
+            r.id == o.ticket && o.revision == w.tabs_revision && o.can_compare()
+        if ok {
+            for card in o.cards {
+                if !card.marked { continue }
+                if card.space != w.space_id || card.live.ticket == 0 ||
+                    !desk.collect(b,w,card.id,card.live.ticket,0,mut panel) { ok = false;break }
+            }
+            ok = ok && desk.jobs.len() == o.marked
+        }
+    }
+    std.hot.box_put(b.handle,move w)
+    if ok {
+        b.products.clear()
+        if direct { d.state.close_palette() }
+        desk.start(mut panel,now)
+        b.products = move desk
+        d.state.palette.panel = .Products
+        d.state.palette.products = move panel
+        ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+        d.scene.invalidate()
+        b.dirty = true
+    }
+    std.hot.box_put(b.slot,move d)
+    ok
+}
+
+priv fn NativeWindow.product_owner(b:NativeWindow,s:Chrome) -> bool needs { Apple } {
+    let desk = b.products
+    b.covered && b.running && !b.files.closing && !b.presenting() && !b.little_only && b.prompt.ticket == 0 &&
+        b.recovery == 0 && !s.sign_in && !s.little && b.active == desk.origin && s.session.active == desk.origin &&
+        b.person == desk.person && b.temporary == desk.temporary && s.person == desk.person &&
+        s.private_mode == desk.temporary && s.location_space == desk.space &&
+        desk.epoch == associated_number(b.window,Apple.selector(c"arteryFileEpoch")) &&
+        std.hot.with_box<Window,bool>(b.handle) { w => w.space_id == desk.space && w.session.active == desk.origin }
+}
+
+fn NativeWindow.poll_products(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.products.ticket == 0 { return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let ours = d.state.palette.panel is .Products && d.state.palette.products.ticket == b.products.ticket
+    if !ours || !b.product_owner(d.state) || d.state.palette.products.listings.len() != b.products.jobs.len() {
+        if ours { d.state.close_palette();d.scene.invalidate() }
+        std.hot.box_put(b.slot,move d)
+        b.products.clear()
+        if ours { b.overlay(false) }
+        return
+    }
+    let waiting = false
+    let changed = false
+    let focus = false
+    for i in 0..b.products.jobs.len() {
+        if b.products.jobs[i].stale { continue }
+        let state = ListingState.Changed
+        let facts = ProductFacts {}
+        if !b.products.jobs[i].current(b) { b.products.jobs[i].stale = true }
+        else if b.products.jobs[i].box is .Some(box) {
+            if now < b.products.deadline && associated_number(box,Apple.selector(c"arteryProductReady")) != 1 {
+                waiting = true
+                continue
+            }
+            state = .Unavailable
+            if now < b.products.deadline && product_result(box) is .Some(data) { facts = move data;state = .Ready }
+        } else { continue }
+        b.products.jobs[i].release_box()
+        d.state.palette.products.listings[i].state = state
+        d.state.palette.products.listings[i].facts = move facts
+        changed = true
+        if d.state.palette.products.reviews && d.state.palette.products.cursor == i {
+            if state is .Changed { d.state.palette.products.field = ui.TextField {} }
+            else { d.state.palette.products.start_reviews(i);focus = true }
+        }
+    }
+    if !waiting { b.products.deadline = 0 }
+    if focus { ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusReview,draw_chrome,on_intent) }
+    if changed { d.scene.invalidate();b.dirty = true }
+    std.hot.box_put(b.slot,move d)
+}
+
+fn NativeWindow.take_product_action(mut b:NativeWindow,token:u64) -> Option<ProductAction> needs { Apple } {
+    if token == 0 || b.products.ticket == 0 { return .None }
+    std.hot.with_box_mut<Desktop,Option<ProductAction>>(b.slot) { mut d =>
+        if !(d.state.palette.panel is .Products) || d.state.palette.products.ticket != b.products.ticket { return .None }
+        let .Some(action) = d.state.palette.products.pending.clone() else { return .None }
+        if action.ticket != token { return .None }
+        d.state.palette.products.pending = .None
+        let p = d.state.palette.products
+        if !b.product_owner(d.state) || p.cursor >= b.products.jobs.len() || p.cursor >= p.listings.len() { return .None }
+        if action.op is .Refresh { return if p.reviews { .None } else { .Some(move action) } }
+        let job = b.products.jobs[p.cursor]
+        if job.live.id != action.id || !job.current(b) || !p.listings[p.cursor].available() { return .None }
+        if action.op is .Search && (action.url.is_empty() || action.url != p.review_url()) { return .None }
+        if !(std.hot.with_box<Window,bool>(b.handle) { w => w.session.index(action.id).is_some() &&
+            w.pair_index(action.id).is_some() == p.listings[p.cursor].paired }) { return .None }
+        .Some(move action)
+    }
+}
+
+fn NativeWindow.product_action(mut b:NativeWindow,token:u64,now:u64) needs { Apple,objc.BlockRuntime } {
+    b.poll_products(now)
+    let .Some(action) = b.take_product_action(token) else { return }
+    if Apple.sheet(b.window).is_some() { return }
+    if action.op is .Refresh {
+        let d = std.hot.box_take<Desktop>(b.slot)
+        b.products.start(mut d.state.palette.products,now)
+        d.scene.invalidate()
+        std.hot.box_put(b.slot,move d)
+        b.dirty = true
+        return
+    }
+    if action.op is .Prices && b.temporary { return }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+    if b.active != action.id { tab_change(mut b,"select",action.id) }
+    b.overlay(false)
+    if action.op is .Visit || b.active != action.id { return }
+    if action.op is .Prices {
+        b.project_address()
+        // The normal chrome projection runs later in this event loop.
+        // A comparison may have taken us to a different column's tab.
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => let _ = d.state.session.select(b.active) }
+        if b.prepare_prices(now) { b.overlay(true) }
+        return
+    }
+    if b.split.left != 0 {
+        if b.prepare_submission(action.url,true) is .Some(request) { b.navigate(request) }
+        else { b.notify("Couldn’t open reviews") }
+        return
+    }
+    b.project_address()
+    let .Some(index) = b.index(b.active) else { return }
+    let epoch = b.pages[index].address_epoch
+    if !b.palette_trip(epoch,action.url) { b.notify("Couldn’t open reviews beside this page") }
+}
+
+priv fn NativeWindow.price_context(b:NativeWindow) -> bool {
+    !b.temporary && !b.little_only && b.person != 0 && b.active != 0 && b.running && !b.files.closing &&
+        !b.presenting() && b.recovery == 0 && b.prompt.ticket == 0 && b.accounts.ticket == 0
+}
+
+priv fn NativeWindow.price_source(b:NativeWindow) -> Option<PageIdentity> needs { Apple } {
+    if b.pause_history || !b.price_context() { return .None }
+    let .Some(i) = b.index(b.active) else { return .None }
+    let page = b.pages[i]
+    if page.opener != 0 || page.reader_active || !page.handoff_title.is_empty() ||
+        page.address.len() > 4096 || page.capture.devices != 0 || page.capture.granted != 0 { return .None }
+    b.bind_page(b.active)
+}
+
+priv fn PriceDesk.valid_source(desk:PriceDesk,b:NativeWindow) -> bool needs { Apple } {
+    let .Some(id) = desk.source else { return false }
+    if b.pause_history || id.id != b.active || !id.matches(b,true) { return false }
+    let .Some(i) = b.index(id.id) else { return false }
+    let page = b.pages[i]
+    page.opener == 0 && !page.reader_active && page.handoff_title.is_empty() &&
+        page.capture.devices == 0 && page.capture.granted == 0
+}
+
+priv fn PriceDesk.start(mut desk:PriceDesk,kind:PriceRead,now:u64) needs { Apple,objc.BlockRuntime } {
+    let .Some(id) = desk.source else { return }
+    let box = Apple.make(Apple.base())
+    desk.box = .Some(box)
+    desk.deadline = now+2000000000
+    desk.kind = kind
+    read_product(Cocoa { raw:id.view },id.address,box)
+}
+
+priv fn PriceDesk.result(mut desk:PriceDesk,now:u64) -> Option<PriceTrack> needs { Apple } {
+    let .Some(box) = desk.box else { return .None }
+    desk.box = .None
+    defer Apple.release(box)
+    let late = now >= desk.deadline
+    desk.deadline = 0
+    if late { return .None }
+    let .Some(facts) = product_result(box) else { return .None }
+    price_offer(desk.link,facts,wall_seconds())
+}
+
+priv fn PriceDesk.waiting(desk:PriceDesk,now:u64) -> bool needs { Apple } {
+    if desk.box is .Some(box) {
+        return now < desk.deadline && associated_number(box,Apple.selector(c"arteryProductReady")) == 0
+    }
+    false
+}
+
+// Called on navigation finish, never by a timer. An empty list skips URL
+// processing and WebKit entirely, including on Macs with hundreds of tabs.
+fn NativeWindow.visit_prices(mut b:NativeWindow,now:u64) needs { Apple,objc.BlockRuntime } {
+    if b.covered || b.pause_history || !b.price_context() || b.handle == 0 { return }
+    let any = std.hot.with_box<Window,bool>(b.handle) { w => !w.price_tracks.is_empty() }
+    if !any { return }
+    let .Some(i) = b.index(b.active) else { return }
+    let link = price_link(b.pages[i].address)
+    if link.is_empty() { return }
+    let desk = PriceDesk { person:b.person,origin:b.active,link:move link }
+    let saved = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if w.session.active != b.active { return false }
+        desk.space = w.space_id
+        desk.revision = w.price_revision
+        for a in w.price_tracks { if a.url == desk.link { return true } }
+        false
+    }
+    if !saved { return }
+    desk.source = b.price_source()
+    if desk.source.is_none() { return }
+    b.prices.clear()
+    desk.start(.Visit,now)
+    desk.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.prices = move desk
+}
+
+priv fn PricePanel.stamp(mut p:PricePanel) needs { Apple } {
+    if p.cursor >= p.items.len() || !p.dates.is_empty() || p.reading { return }
+    for sample in p.items[p.cursor].points { p.dates.push(download_date(sample.at)) }
+}
+
+fn NativeWindow.prepare_prices(mut b:NativeWindow,now:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    if b.covered || !b.price_context() { return false }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    if !d.state.can_prices() || d.state.palette.visible() || b.person != d.state.person ||
+        d.state.session.active != b.active {
+        std.hot.box_put(b.slot,move d)
+        return false
+    }
+    let desk = PriceDesk { person:b.person,origin:b.active,kind:.Preview,source:b.price_source() }
+    if desk.source is .Some(page) { desk.link = price_link(page.address) }
+    let panel = PricePanel { person:b.person,origin:b.active,space:d.state.location_space }
+    let ok = std.hot.with_box<Window,bool>(b.handle) { w =>
+        if w.session.active != b.active || w.space_id != panel.space { return false }
+        if desk.link.is_empty() { panel.populate(w,.None) }
+        else {
+            panel.ticket = std.sync.next_unique_id()
+            panel.revision = w.price_revision
+        }
+        true
+    }
+    if !ok { std.hot.box_put(b.slot,move d);return false }
+    desk.space = panel.space
+    desk.ticket = panel.ticket
+    desk.revision = panel.revision
+    if b.pause_history { panel.message = "History paused · Price tracking paused" }
+    else if !desk.link.is_empty() {
+        panel.reading = true
+        desk.start(.Preview,now)
+    } else if desk.source.is_some() {
+        panel.message = "Use an HTTPS listing without account or extra link details."
+    }
+    panel.stamp()
+    b.prices.clear()
+    desk.epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.prices = move desk
+    d.state.close_palette()
+    d.state.palette = Palette { panel:.Prices,prices:move panel }
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPanel,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+    true
+}
+
+priv fn NativeWindow.price_owner(b:NativeWindow) -> bool needs { Apple } {
+    let a = b.prices
+    if !b.price_context() || b.person != a.person || b.active != a.origin ||
+        a.epoch != associated_number(b.window,Apple.selector(c"arteryFileEpoch")) { return false }
+    std.hot.with_box<Window,bool>(b.handle) { w =>
+        a.origin == w.session.active && a.space == w.space_id && a.revision == w.price_revision
+    }
+}
+
+priv fn NativeWindow.price_panel(b:NativeWindow,s:Chrome) -> bool needs { Apple } {
+    let p = s.palette.prices
+    b.covered && b.price_owner() && s.can_prices() && s.palette.panel is .Prices &&
+        s.session.active == b.active && s.person == b.person && s.location_space == b.prices.space &&
+        p.ticket != 0 && p.ticket == b.prices.ticket && p.revision == b.prices.revision &&
+        p.space == b.prices.space && p.origin == b.active && p.person == b.person
+}
+
+priv fn NativeWindow.finish_price_visit(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.covered || !b.price_owner() || !b.prices.valid_source(b) { b.prices.clear();return }
+    if b.prices.waiting(now) { return }
+    let revision = b.prices.revision
+    let result = b.prices.result(now)
+    b.prices.clear()
+    let .Some(a) = result else { return }
+    let change = std.hot.with_box_mut<Window,PriceChange>(b.handle) { mut w => w.observe_price(a,revision) }
+    if change is .None { return }
+    b.dirty = true
+    if change is .Lower { b.notify("Price dropped to ${price_money(a.currency,a.latest().cents)} · Price Tracker") }
+    if change is .Restocked { b.notify("Back in stock · Price Tracker") }
+}
+
+priv fn NativeWindow.show_price(mut b:NativeWindow,mut p:PricePanel,offer:Option<PriceTrack>) {
+    let adding = b.prices.kind is .Confirm
+    let revision = b.prices.revision
+    p.message = ""
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+        if offer is .Some(a) {
+            if adding {
+                if !p.candidate() || p.items.is_empty() || !a.same_item(p.items[0]) ||
+                    !a.latest().same_offer(p.items[0].latest()) { p.message = "The offer changed · Review the latest price." }
+                else if w.track_price(a.clone(),revision) { p.message = "Tracking on this Mac" }
+                else { p.message = "Couldn’t save this product." }
+            } else {
+                let _ = w.observe_price(a,revision)
+            }
+        } else { p.message = "No single price found on this page." }
+        p.populate(w,offer)
+    }
+    b.prices.kind = .Preview
+    b.prices.ticket = p.ticket
+    b.prices.revision = p.revision
+}
+
+fn NativeWindow.poll_prices(mut b:NativeWindow,now:u64) needs { Apple } {
+    if b.prices.origin == 0 { return }
+    if b.prices.kind is .Visit { b.finish_price_visit(now);return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    if !b.price_panel(d.state) {
+        let close = d.state.palette.panel is .Prices
+        if close { d.state.close_palette();d.scene.invalidate() }
+        std.hot.box_put(b.slot,move d)
+        b.prices.clear()
+        if close { b.overlay(false) }
+        return
+    }
+    if b.prices.box.is_some() && !b.prices.waiting(now) {
+        let valid = b.prices.valid_source(b)
+        let result = b.prices.result(now)
+        b.show_price(mut d.state.palette.prices,if valid { move result } else { .None })
+        if !valid { d.state.palette.prices.message = "Page changed · Reopen Price Tracker." }
+        d.scene.invalidate()
+        b.dirty = true
+    }
+    if d.state.palette.prices.dates.is_empty() && !d.state.palette.prices.items.is_empty() &&
+        !d.state.palette.prices.reading {
+        d.state.palette.prices.stamp()
+        d.scene.invalidate()
+    }
+    std.hot.box_put(b.slot,move d)
+}
+
+fn NativeWindow.price_action(mut b:NativeWindow,token:u64,now:u64) needs { Apple,objc.BlockRuntime } {
+    if token == 0 || b.prices.ticket == 0 { return }
+    let d = std.hot.box_take<Desktop>(b.slot)
+    let p = d.state.palette.prices
+    if !b.price_panel(d.state) || p.pending != token || p.reading || p.cursor >= p.items.len() {
+        std.hot.box_put(b.slot,move d)
+        return
+    }
+    let item = p.items[p.cursor].clone()
+    let op = p.action
+    let adding = p.candidate()
+    let confirmed = p.confirm
+    let here = p.here && p.cursor == 0
+    let revision = p.revision
+    d.state.palette.prices.pending = 0
+    let open = false
+    if (op is .Track && adding) || (op is .Open && here && !confirmed && !adding) {
+        if b.prices.valid_source(b) && item.url == b.prices.link {
+            d.state.palette.prices.reading = true
+            b.prices.start(if adding { .Confirm } else { .Preview },now)
+        } else {
+            b.show_price(mut d.state.palette.prices,.None)
+            d.state.palette.prices.message = "Page changed · Reopen Price Tracker."
+        }
+    } else if op is .Stop && confirmed && !adding {
+        std.hot.with_box_mut<Window,()>(b.handle) { mut w =>
+            if w.stop_price(item,revision) {
+                d.state.palette.prices.populate(w,.None)
+                d.state.palette.prices.message = "Product and price history removed"
+            }
+        }
+        b.prices.ticket = d.state.palette.prices.ticket
+        b.prices.revision = d.state.palette.prices.revision
+    } else if op is .Open && !adding && !confirmed {
+        open = std.hot.with_box<Window,bool>(b.handle) { w => w.price_index(item).is_some() }
+        if open { d.state.close_palette() }
+    }
+    d.scene.invalidate()
+    std.hot.box_put(b.slot,move d)
+    b.dirty = true
+    if open {
+        b.overlay(false)
+        if b.prepare_submission(item.url,true) is .Some(request) { b.navigate(request) }
+        else { b.notify("Couldn’t open listing") }
+    }
+}
+
+// Inspect inert product metadata only, in an isolated main-frame world.
+// No page scripts, form values, subresources, store API or external lookup.
+fn read_product(view:Cocoa,address:str,box:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let body = apple_string(r#"
+        if (location.href !== expected || window !== top || document.contentType !== 'text/html' ||
+            document.designMode === 'on' || !document.body ||
+            document.querySelector('input[type=password i],input[autocomplete~=one-time-code i],input[autocomplete*="cc-" i]')) return null;
+        const text = v => {
+            if (typeof v !== 'string' && typeof v !== 'number') return '';
+            const s = String(v).normalize('NFC').replace(/\s+/gu,' ').trim();
+            return s.length <= 192 && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(s) &&
+                new TextEncoder().encode(s).length <= 192 ? s : '';
+        };
+        const list = x => Array.isArray(x) ? x : x == null ? [] : [x];
+        const one = x => list(x).length === 1 ? list(x)[0] : null;
+        const type = (x,t) => list(x?.['@type']).some(s => s === t || s === 'https://schema.org/'+t);
+        const here = x => {
+            if (typeof x?.url !== 'string' || !x.url.trim()) return false;
+            try {
+                const url = new URL(x.url,document.baseURI).href;
+                return url === expected || url === listing;
+            } catch { return false; }
+        };
+        const choose = xs => xs.length === 1 ? xs[0] : one(xs.filter(here));
+        const meta = key => text(document.head?.querySelector('meta[property="'+key+'"]')?.content);
+        const products = [];
+        const scripts = document.querySelectorAll('script[type="application/ld+json" i]');
+        if (scripts.length > 32) return null;
+        let bytes = 0, nodes = 0;
+        for (const script of scripts) {
+            const raw = script.textContent;
+            if ((bytes += raw.length) > 524288) return null;
+            let roots;
+            try { roots = list(JSON.parse(raw)); } catch { continue; }
+            for (const root of roots) {
+                for (const item of [root,...list(root?.['@graph'])]) {
+                    if (++nodes > 256) return null;
+                    if (type(item,'Product')) products.push(item);
+                    if (type(item,'ProductGroup')) {
+                        for (const v of list(item.hasVariant)) {
+                            if (++nodes > 256) return null;
+                            if (type(v,'Product')) products.push(v);
+                        }
+                    }
+                }
+            }
+        }
+        // Stores can identify each variant by its offer URL instead of
+        // the product URL. Require a unique product and a unique offer.
+        let product = products.length === 1 ? products[0] : one(products.filter(p =>
+            here(p) || list(p.offers).some(here)));
+        if (products.length && !product) return null;
+        if (!product) {
+            if (meta('og:type') !== 'product' && !meta('product:price:amount')) return null;
+            product = {name:meta('og:title'),offers:{price:meta('product:price:amount'),
+                priceCurrency:meta('product:price:currency'),availability:meta('product:availability')}};
+        }
+        const offers = list(product.offers);
+        const candidate = choose(offers);
+        const offer = candidate && !type(candidate,'AggregateOffer') && !candidate.lowPrice && !candidate.highPrice ? candidate : {};
+        const money = x => /^\d{1,12}(\.\d{1,2})?$/.test(text(x)) ? text(x) : '';
+        const iso = x => /^[A-Za-z]{3}$/.test(text(x)) ? text(x).toUpperCase() : '';
+        const name = text(product.name);
+        const parts = [text(product.color),text(product.size)].filter(Boolean);
+        const variant = text(parts.join(' · ')) || text(product.sku);
+        const price = money(offer.price);
+        const currency = iso(offer.priceCurrency);
+        const term = x => text(x).replace(/^https?:\/\/schema\.org\//i,'').replace(/ /g,'').toLowerCase();
+        const availability = new Map([['instock','In stock'],['outofstock','Out of stock'],['soldout','Sold out'],
+            ['preorder','Preorder'],['backorder','Backorder'],['discontinued','Discontinued'],
+            ['limitedavailability','Limited stock']]).get(term(offer.availability)) || '';
+        const shipping = one(offer.shippingDetails);
+        const rate = one(shipping?.shippingRate);
+        const amount = money(rate?.value), code = iso(rate?.currency);
+        const dest = one(shipping?.shippingDestination);
+        const country = text(dest?.addressCountry);
+        let delivery = '';
+        if (amount && code && !shipping.doesNotShip && !rate.eligibleTransactionVolume && !shipping.eligibleTransactionVolume &&
+            (!shipping.shippingDestination || (/^[A-Z]{2}$/.test(country) && !dest.addressRegion && !dest.postalCode))) {
+            delivery = (Number(amount) === 0 ? 'Free' : code+' '+amount)+(country ? ' · '+country : '');
+        }
+        const policy = one(offer.hasMerchantReturnPolicy ?? product.hasMerchantReturnPolicy);
+        const days = text(policy?.merchantReturnDays);
+        const kind = term(policy?.returnPolicyCategory);
+        let returns = kind === 'merchantreturnnotpermitted' ? 'No returns' :
+            kind === 'merchantreturnunlimitedwindow' ? 'Unlimited' :
+            kind === 'merchantreturnfinitereturnwindow' && /^[1-9]\d{0,3}$/.test(days) ? days+' days' : '';
+        if (policy?.applicableCountry) {
+            const country = text(one(policy.applicableCountry));
+            returns = returns && /^[A-Z]{2}$/.test(country) ? returns+' · '+country : '';
+        }
+        const agg = one(product.aggregateRating);
+        const score = money(agg?.ratingValue), topScore = money(agg?.bestRating ?? 5);
+        const count = text(agg?.ratingCount ?? agg?.reviewCount);
+        const rating = score && topScore && +topScore > 0 && +score <= +topScore && +score >= +(agg.worstRating ?? 1)
+            ? score+'/'+topScore+(/^[1-9]\d{0,9}$/.test(count) ? ' ('+count+')' : '') : '';
+        if (!name && !(price && currency) && !rating && !availability && !variant && !delivery && !returns) return null;
+        const sku = text(product.sku);
+        const merchant = one(offer.seller);
+        const seller = text(merchant?.name ?? merchant);
+        const trackable = !!(name && price && currency && (!offer.seller || seller) &&
+            [product.sku,product.color,product.size].every(x => x == null || text(x)) &&
+            (!parts.length || text(parts.join(' · '))));
+        return JSON.stringify({name,variant,price,currency,availability,delivery,returns,rating,sku,seller,trackable});
+    "#)
+    let world = apple_string("dev.artery.products")
+    let expected = apple_string("expected")
+    let target = apple_string("listing")
+    let canonical = apple_string(price_link(address))
+    defer Apple.release(target)
+    defer Apple.release(canonical)
+    let url = apple_string(address)
+    let args = Apple.make(Apple.argument_class())
+    defer Apple.release(world)
+    defer Apple.release(expected)
+    defer Apple.release(url)
+    defer Apple.release(args)
+    defer Apple.release(body)
+    Apple.argument(args,url,expected)
+    Apple.argument(args,canonical,target)
+    let mailbox = Apple.retain(box)
+    let done = Apple.object_error_handler({ raw,error =>
+        if error == 0 && raw != 0 {
+            let value = Cocoa { raw }
+            if Apple.kind(value,Apple.string_class()) && Apple.length(value,4) <= 4096 {
+                Apple.attach(mailbox,Apple.selector(c"arteryProductData"),value,1)
+            }
+        }
+        set_associated_number(mailbox,Apple.selector(c"arteryProductReady"),1)
+        Apple.release(mailbox)
+        wake_app()
+    })
+    Apple.call_script(view,body,args,.None,Apple.world(Apple.world_class(),world),done)
+    objc.block_release(move done)
+}
+
+fn product_result(box:Cocoa) -> Option<ProductFacts> needs { Apple } {
+    let .Some(raw) = Apple.attached(box,Apple.selector(c"arteryProductData")) else { return .None }
+    let data = std.json.decode_bytes<ProductFacts>(std.bytes.of_str(read_string(raw,4096))) catch { std.json.Bad { .. } => { return .None } }
+    if !data.valid() { return .None }
+    .Some(move data)
+}
+
+fn NativeWindow.prepare_show(mut b:NativeWindow,r:Request) -> bool needs { Apple } {
+    if b.presenting() || !b.running || b.covered || b.files.closing || b.little_only || b.little.is_some() ||
+        b.recovery != 0 || b.prompt.ticket != 0 || b.sleep.ticket != 0 || b.pending.ticket != 0 ||
+        b.accounts.ticket != 0 || b.settings.phase != 0 || b.open_editor || b.find_owner != 0 ||
+        b.split.left != 0 || b.quote.ticket != 0 || b.side.drag.grab != 0 ||
+        (r.name == "presentation" && b.web().is_none()) { return false }
+    let ready = std.hot.with_box<Desktop,bool>(b.slot) { d =>
+        !d.state.palette.visible() && !d.state.editing && d.state.session.active == b.active
+    }
+    if !ready { return false }
+    let plan = std.hot.with_box<Window,Option<TabShow>>(b.handle) { w => w.plan_show(r,b.person,b.temporary) }
+    let .Some(a) = move plan else { return false }
+    if a.origin != b.active { return false }
+    for target in a.pages { if !b.ready_page(target) { return false } }
+    b.show = move a
+    b.file_tray.unmount()
+    b.project_show()
+    b.arm_swipe()
+    b.project_trip()
+    true
+}

@@ -1,0 +1,182 @@
+namespace artery
+
+// Profile tables live in the first regular window between passes. The app
+// polls windows serially. Lend them to a sibling for its pass, then return
+// them before saving or pumping any other window. No library copies.
+fn exchange_profile(first:u64,second:u64) {
+    if first == second { return }
+    let a = std.hot.box_take<Window>(first)
+    let b = std.hot.box_take<Window>(second)
+    a.quick = std.mem.replace(mut b.quick,move a.quick)
+    a.quick_art = std.mem.replace(mut b.quick_art,move a.quick_art)
+    a.quick_version = std.mem.replace(mut b.quick_version,move a.quick_version)
+    a.library = std.mem.replace(mut b.library,move a.library)
+    a.sessions = std.mem.replace(mut b.sessions,move a.sessions)
+    a.reading = std.mem.replace(mut b.reading,move a.reading)
+    a.notebooks = std.mem.replace(mut b.notebooks,move a.notebooks)
+    a.downloads = std.mem.replace(mut b.downloads,move a.downloads)
+    a.sessions_revision = std.mem.replace(mut b.sessions_revision,move a.sessions_revision)
+    a.sessions_blocked = std.mem.replace(mut b.sessions_blocked,move a.sessions_blocked)
+    a.saved_index = std.mem.replace(mut b.saved_index,move a.saved_index)
+    a.saved_revision = std.mem.replace(mut b.saved_revision,move a.saved_revision)
+    a.bookmark_ticket = std.mem.replace(mut b.bookmark_ticket,move a.bookmark_ticket)
+    a.removed_bookmarks = std.mem.replace(mut b.removed_bookmarks,move a.removed_bookmarks)
+    a.site_zooms = std.mem.replace(mut b.site_zooms,move a.site_zooms)
+    a.site_styles = std.mem.replace(mut b.site_styles,move a.site_styles)
+    a.price_tracks = std.mem.replace(mut b.price_tracks,move a.price_tracks)
+    a.price_revision = std.mem.replace(mut b.price_revision,move a.price_revision)
+    a.video_sites = std.mem.replace(mut b.video_sites,move a.video_sites)
+    a.video_revision = std.mem.replace(mut b.video_revision,move a.video_revision)
+    a.reader_look = std.mem.replace(mut b.reader_look,move a.reader_look)
+    a.custom_engines = std.mem.replace(mut b.custom_engines,move a.custom_engines)
+    a.custom_ad_domains = std.mem.replace(mut b.custom_ad_domains,move a.custom_ad_domains)
+    std.hot.box_put(first,move a)
+    std.hot.box_put(second,move b)
+}
+
+// Values also projected into native chrome. Only apply a changed setting.
+struct WindowPreferences {
+    look:Look
+    saver:bool
+    clean:bool
+    pause:bool
+    suggestions:u64
+    engine:u64
+    home:str
+    ads:bool
+    domains:Vec<str>
+    bindings:Vec<KeyBinding>
+    serial:u64
+    little:bool
+}
+
+fn NativeWindow.preferences(b:NativeWindow) -> WindowPreferences {
+    WindowPreferences { look:b.look,saver:b.memory_saver,clean:b.clean_links,pause:b.pause_history,
+        suggestions:b.suggestion_mode,engine:b.search_engine,home:b.home_page.clone(),ads:b.ads.wanted(),
+        domains:b.ad_custom.clone(),bindings:b.bindings.clone(),serial:b.files.serial,little:b.little_links }
+}
+
+fn NativeWindow.follow(mut b:NativeWindow,v:WindowPreferences) needs { Apple,objc.BlockRuntime } {
+    if b.look.mode != v.look.mode || b.look.layout != v.look.layout || b.look.backdrop != v.look.backdrop ||
+        b.clean_links != v.clean || b.pause_history != v.pause || b.suggestion_mode != v.suggestions ||
+        b.home_page != v.home || b.little_links != v.little {
+        b.look = v.look
+        b.clean_links = v.clean
+        b.pause_history = v.pause
+        b.suggestion_mode = v.suggestions
+        b.home_page = v.home.clone()
+        b.little_links = v.little
+        b.dirty = true
+    }
+    b.files.serial = std.num.max(b.files.serial,v.serial)
+    b.set_bindings(v.bindings)
+    b.set_saver(v.saver)
+    if b.search_engine != v.engine { b.set_search_engine(v.engine) }
+    if b.ads.wanted() == v.ads && b.ad_custom != v.domains {
+        b.apply_custom_ads(v.domains,"",true)
+    } else if b.ads.wanted() != v.ads {
+        b.ad_custom = v.domains.clone()
+        b.set_ads(v.ads,.Restore)
+    }
+}
+
+// Tab IDs, splits and workspace IDs are relative to each window. Keep
+// them nested in one atomic profile checkpoint, never as competing saves.
+@derive(std.Json)
+pub struct SavedPeer {
+    session:Session
+    pairs:Vec<TabSplit> = []
+    name:str = ""
+    space:u64 = 1
+    domains:Vec<str> = []
+    options:SpaceOptions = SpaceOptions {}
+    spaces:Vec<SavedSpace> = []
+    snoozed:Vec<SnoozedTab> = []
+    archived:Vec<ArchivedTab> = []
+    pins:Vec<PinArtwork> = []
+    previews:Vec<PreviewPin> = []
+}
+
+fn SavedPeer.sanitize(mut row:SavedPeer,parents:Map<u64,u64>) -> bool {
+    let changed = row.session.protect_handoffs(parents,mut row.pairs)
+    row.pairs = row.session.restorable_pairs(row.pairs)
+    for i in 0..row.spaces.len() {
+        if row.spaces[i].session.protect_handoffs(parents,mut row.spaces[i].pairs) { changed = true }
+        row.spaces[i].pairs = row.spaces[i].session.restorable_pairs(row.spaces[i].pairs)
+    }
+    changed
+}
+
+fn peer_session_valid(s:Session) -> bool needs { Apple } {
+    if !s.valid() { return false }
+    for tab in s.tabs {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        if !tab.url.is_empty() && page_request(tab.url).is_none() { return false }
+    }
+    true
+}
+
+fn SavedPeer.valid(row:SavedPeer) -> bool needs { Apple } {
+    if !peer_session_valid(row.session) || !valid_saved_spaces(row.session,row.name,row.domains,row.spaces) ||
+        row.snoozed.len() > 64 || row.archived.len() > 512 { return false }
+    for sp in row.spaces { if !peer_session_valid(sp.session) { return false } }
+    for item in row.snoozed { if !item.tab.can_snooze() || page_request(item.tab.url).is_none() { return false } }
+    for item in row.archived { if !item.tab.can_snooze() || page_request(item.tab.url).is_none() { return false } }
+    true
+}
+
+fn NativeWindow.saved_peer(b:NativeWindow) -> SavedPeer {
+    let row = std.hot.with_box_mut<Window,SavedPeer>(b.handle) { mut w =>
+        w.trim_images()
+        w.trim_previews()
+        SavedPeer { session:w.session.clone(),pairs:w.pairs.clone(),name:w.space_name.clone(),space:w.space_id,
+            domains:w.space_domains.clone(),options:w.space_options.clone(),spaces:w.export_spaces(),
+            snoozed:w.snoozed.clone(),archived:w.archived.clone(),pins:w.pin_art.clone(),previews:w.preview_pins.clone() }
+    }
+    let parents = Map.new<u64,u64>()
+    for page in b.pages { if page.opener != 0 { parents.insert(page.id,page.opener) } }
+    let _ = row.sanitize(parents)
+    move row
+}
+
+fn SavedPeer.restore_peer(move row:SavedPeer,recover:bool) -> Window {
+    let w = restore([])
+    if !recover { w.pairs = row.session.restorable_pairs(row.pairs) }
+    w.session = move row.session
+    w.restore_space_order(row.name,row.domains,row.spaces,recover,row.space)
+    w.restore_styles(move row.options)
+    w.restore_snoozes(move row.snoozed)
+    w.restore_archive(move row.archived)
+    w.pin_art = move row.pins
+    w.trim_images()
+    if !recover { w.preview_pins = move row.previews;w.trim_previews() }
+    move w
+}
+
+fn Profile.forget_peer(mut p:Profile,slot:u64) {
+    for i in 0..p.peer_slots.len() {
+        if p.peer_slots[i] == slot {
+            let _ = p.peer_slots.try_remove(i)
+            let _ = p.peers.try_remove(i)
+            p.tabs.dirty = true
+            return
+        }
+    }
+}
+
+fn Profile.record_peer(mut p:Profile,mut b:NativeWindow) -> bool {
+    let revision = std.hot.with_box<Window,u64>(b.handle) { w => w.tabs_revision }
+    if revision == b.peer_revision && b.active == b.peer_active && !b.pair_dirty && !b.pin_art_dirty { return false }
+    b.peer_revision = revision
+    b.peer_active = b.active
+    b.pair_dirty = false
+    b.pin_art_dirty = false
+    for i in 0..p.peer_slots.len() {
+        if p.peer_slots[i] == b.slot {
+            p.peers[i] = b.saved_peer()
+            return true
+        }
+    }
+    false
+}

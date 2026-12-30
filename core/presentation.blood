@@ -52,34 +52,6 @@ fn show_address(url:str) -> bool {
     url.len() <= 16384 && can_share_link(url)
 }
 
-fn Chrome.can_present(s:Chrome) -> bool {
-    !s.presentation.active() && !s.editing && !s.little && !s.sign_in && s.recovery == 0 && s.session.active != 0 &&
-        s.split.left == 0 && s.page && show_address(s.url)
-}
-
-// Use the live session order even when the overview was sorted by a search.
-// Never fall back to the whole window for an empty or outdated selection.
-fn Window.plan_show(w:Window,r:Request,person:u64,temporary:bool) -> Option<TabShow> {
-    if person == 0 || w.session.active == 0 || w.visible_split().left != 0 ||
-        (r.name != "presentSelected" && r.name != "presentation") { return .None }
-    let .Some(selection) = w.chosen_tabs(r,"presentSelected") else { return .None }
-    let a = TabShow { person,temporary,space:w.space_id,origin:w.session.active }
-    for tab in w.session.tabs {
-        if r.name == "presentation" {
-            if tab.id != w.session.active { continue }
-        } else {
-            if !selection.contains(tab.id) { continue }
-            if tab.pinned { return .None }
-        }
-        if !show_address(tab.url) || w.pair_index(tab.id).is_some() || a.pages.len() >= 100 { return .None }
-        a.pages.push(ShowPage { id:tab.id,url:tab.url.clone() })
-    }
-    if a.pages.is_empty() { return .None }
-    a.display.total = a.pages.len()
-    a.display.transition(.Ready)
-    .Some(move a)
-}
-
 fn TabShow.matches(a:TabShow,w:Window,person:u64,temporary:bool) -> bool {
     a.display.active() && a.person == person && a.temporary == temporary && w.space_id == a.space &&
         w.session.active == a.current() && w.visible_split().left == 0

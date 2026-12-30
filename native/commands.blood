@@ -500,14 +500,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
             b.presentation_action(r)
             return
         }
-    } else if cmd == "presentation" || cmd == "presentSelected" {
-        if b.covered || Apple.sheet(b.window).is_some() { return }
-        b.end_find(false)
-        if b.prepare_show(r) { b.present() }
-        else { b.notify("Choose loaded web pages or sleeping tabs outside Split View") }
-        return
-    } else if cmd == "endPresentation" || cmd == "presentNext" || cmd == "presentPrevious" ||
-        cmd == "presentShow" || cmd == "presentBlank" || cmd == "presentStopDevices" { return }
+    }
     if cmd == "picture" {
         if Apple.sheet(b.window).is_none() && b.prepare_picture() {
             b.end_find(false)
@@ -589,30 +582,9 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if b.look.layout != 0 { b.notify("Workspace · $label") }
         return
     }
-    if cmd == "prices" {
-        if Apple.sheet(b.window).is_none() && b.prepare_prices(Apple.clock(8)) {
-            b.end_find(false)
-            b.files.visible = false
-            b.overlay(true)
-        }
-        return
-    }
-    if cmd == "priceAction" {
-        if Apple.sheet(b.window).is_none() { b.price_action(r.id,Apple.clock(8)) }
-        return
-    }
-    if cmd == "productAction" { b.product_action(r.id,Apple.clock(8));return }
-    if cmd == "compareSelected" || cmd == "productReviews" {
-        if Apple.sheet(b.window).is_none() && b.begin_products(r,Apple.clock(8)) {
-            b.end_find(false)
-            b.files.visible = false
-            b.overlay(true)
-        } else { b.notify("Check that the selected pages are still loaded") }
-        return
-    }
-    if cmd == "tabOverview" || cmd == "reviewPicks" || cmd == "groupPicks" || cmd == "compareProducts" {
+    if cmd == "tabOverview" || cmd == "reviewPicks" || cmd == "groupPicks" {
         if Apple.sheet(b.window).is_none() && (if cmd == "tabOverview" { b.prepare_overview() }
-            else if cmd == "compareProducts" { b.prepare_products() } else { b.prepare_picks(r) }) {
+            else { b.prepare_picks(r) }) {
             b.end_find(false)
             b.files.visible = false
             b.overlay(true)
@@ -782,18 +754,6 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         else if background { b.notify("Reopened in background") }
         return
     }
-    if cmd == "notebookAction" { b.notebook_action(r.id);return }
-    if cmd == "notebooks" { b.show_notebooks(NotebookCapture {});return }
-    if cmd == "notebookQuote" {
-        if r.id != 0 && foreground_window(b.window) { b.show_notebooks(NotebookCapture { quote:r.id }) }
-        return
-    }
-    if cmd == "notebookPage" {
-        if r.id == b.active && b.bind_page(r.id) is .Some(page) && page.address == r.value {
-            b.show_notebooks(NotebookCapture { page:move page })
-        } else { b.notify("Page changed · Choose again") }
-        return
-    }
     if cmd == "readingList" {
         if b.prepare_reading() { b.files.visible = false; b.overlay(true) }
         else if !b.temporary { b.notify("Reading List unavailable") }
@@ -954,6 +914,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         if foreground_window(b.window) {
             b.quote_action(r.id,if cmd == "copyQuote" { .Some(Apple.clipboard(Apple.clipboard_class())) } else { .None })
         }
+        return
+    }
+    if b.shared_profile && (cmd == "importBookmarks" || cmd == "undoBookmarks") {
+        b.notify("Close other windows in this profile before importing bookmarks")
         return
     }
     if cmd == "importBookmarks" || cmd == "exportBookmarks" || cmd == "undoBookmarks" {
@@ -1152,6 +1116,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
     } else if cmd == "resume" {
         if b.recovery != 0 { b.resume_page() }
+    } else if cmd == "newWindow" || cmd == "detachTab" || cmd == "dropWindow" {
+        if !b.temporary && !b.little_only && b.recovery == 0 && b.window_request.is_none() {
+            b.window_request = .Some(Request { name:cmd.clone(),id:if cmd == "newWindow" { 0 } else { id },value:r.value.clone() })
+        }
     } else if cmd == "private" {
         b.new_private = .Some("")
     } else if cmd == "anotherAccount" || cmd == "anotherAccountHere" {

@@ -232,7 +232,7 @@ Version 0.131.0 adds [Media Center](blood-host.md#media-center) with live status
 
 Version 0.132.0 adds [Find Across Tabs](blood-host.md#find-across-tabs). Search the text of live pages across this window’s workspaces and continue with Find on Page. [Offscreen checks](blood-host.md#0132-verification) cover the shortcut, a 100-result list, private models, stale results and a WebKit Find match.
 
-Version 0.133.0 adds [Research Notebooks](blood-host.md#research-notebooks). Collect passages across Side Trips, add notes, reorder sources and copy a Markdown outline. Check the [offscreen evidence](blood-host.md#0133-verification) separately from foreground use in real writing apps.
+Version 0.133.0 adds [Research Notebooks](blood-host.md#0133-verification). Collect passages across Side Trips, add notes, reorder sources and copy a Markdown outline. Check the [offscreen evidence](blood-host.md#0133-verification) separately from foreground use in real writing apps.
 
 Version 0.134.0 adds a [searchable Downloads library](blood-host.md#downloads-and-uploads). Filter current transfers, remember up to 200 completed locations by choice and retry eligible interruptions. [Offscreen coverage](blood-host.md#0134-verification) includes a real local WebKit transfer, an interrupted response and profile recovery.
 
@@ -285,7 +285,7 @@ Version 0.143.0 adds [direct sidebar selection](blood-host.md#select-tabs-in-the
 
 Version 0.144.0 adds [shared tab sets](blood-host.md#shared-tab-sets) to selection review and ⌘K. The File Shelf floats on New Tab. [Windowless checks](blood-host.md#0144-verification) cover file exchange, workspace separation and file drag targets during sidebar resizing. Native file dialogs and cross-app dragging still need a foreground trial.
 
-Version 0.145.0 gives ordinary sidebar tabs one close target at the default width and adds [Presentation Mode](blood-host.md#presentation-mode) for a page or selected tabs. [Offscreen checks](blood-host.md#0145-verification) cover both layouts and detached WebKit views. A real screen share remains unverified.
+Version 0.145.0 gives ordinary sidebar tabs one close target at the default width and adds [Presentation Mode](blood-host.md#0145-verification) for a page or selected tabs. [Offscreen checks](blood-host.md#0145-verification) cover both layouts and detached WebKit views. A real screen share remains unverified.
 
 Version 0.146.0 adds [Open on Phone](blood-host.md#open-on-phone) through existing menus and ⌘K. [Offscreen checks](blood-host.md#0146-verification) cover decoded links and stale documents. Check a real camera on screens with different scale factors, particularly for long URLs.
 
@@ -297,7 +297,7 @@ Version 0.149.0 adds [Page Watches](blood-host.md#page-watches) for prices and s
 
 Version 0.150.0 adds [Reader settings and Site Styles](blood-host.md#reading-an-article), with per-profile preferences and private-window isolation. The production app excludes the foreground test harness. The [verification record](blood-host.md#0150-verification) identifies the remaining interaction checks.
 
-Version 0.151.0 adds [Product Reviews](blood-host.md#product-reviews) as a source search beside a listing and [Compare Products](blood-host.md#compare-products) for up to six loaded pages. [Windowless checks](blood-host.md#0151-verification) use local storefronts.
+Version 0.151.0 adds [Product Reviews](blood-host.md#0151-verification) as a source search beside a listing and [Compare Products](blood-host.md#0151-verification) for up to six loaded pages. [Windowless checks](blood-host.md#0151-verification) use local storefronts.
 
 Version 0.152.0 adds [Link Rules](blood-host.md#link-rules) for links from Mac apps. [Windowless checks](blood-host.md#0152-verification) cover profile routing followed by per-link workspace selection. Check cold launch, foreground window order and return to the sending app with permission.
 
@@ -309,4 +309,6 @@ Version 0.155.0 adds [Pinned Windows](blood-host.md#pinned-windows). Move a live
 
 Version 0.156.0 adds [Picture in Picture](blood-host.md#picture-in-picture) with manual use, per-site automatic requests and a way back to the original tab. [Windowless checks](blood-host.md#0156-verification) cover cancellation, site rules and simulated player behavior. Verify the real system player separately.
 
-Version 0.157.0 adds [Price Tracker](blood-host.md#price-tracker) to the command palette, comparison and review tools. Keep chosen price histories in the current profile. [Offscreen checks](blood-host.md#0157-verification) cover metadata changes, alerts, confirmation, restart and deletion. Test real store coverage separately.
+Version 0.157.0 adds [Price Tracker](blood-host.md#0157-verification) to the command palette, comparison and review tools. Keep chosen price histories in the current profile. [Offscreen checks](blood-host.md#0157-verification) cover metadata changes, alerts, confirmation, restart and deletion. Test real store coverage separately.
+
+Version 0.158.0 prioritizes [regular windows](blood-host.md#regular-windows), moving tabs and saving windows together. Shopping tools, Research Notebooks and Presentation Mode have left the active interface. Keep existing records intact. Verify native dragging, focus and relaunch by hand with a disposable profile after permission for a foreground run.

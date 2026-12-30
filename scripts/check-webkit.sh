@@ -18,6 +18,10 @@ done
 for f in native/*.blood; do
     if [[ "$f" != native/main.blood && "$f" != native/driver_checks.blood ]]; then cp "$f" "$root/app/"; fi
 done
+# Historical commands are fixtures only. This executable uses a
+# standalone entry point, so explicitly include their test helpers here.
+cp core/retired_tools_tests.blood "$root/app/legacy_core.blood"
+cp native/retired_tools_tests.blood "$root/app/legacy_host.blood"
 cp tests/detached_webkit.blood.in "$root/app/main.blood"
 cp tests/detached_popup.blood.in "$root/app/popup.blood"
 cp tests/detached_startup.blood.in "$root/app/startup.blood"

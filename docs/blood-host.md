@@ -1,4 +1,4 @@
-# Artery Blood 0.157.0 for macOS
+# Artery Blood 0.158.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -8,16 +8,15 @@ Press **⌘K**, enter a URL and press Return. Press **⌘T** to open another tab
 
 Click the bookmark icon beside the address or press **⌘D** to save or remove the current page. Click the **Bookmarks** shortcut beside **New tab** or press **⌥⌘B** to search bookmarks. Use **⌘Y** for history. Search either in ⌘K. Use ⌘K again with a result selected for actions on that item. ⇧⌘N opens a private window. Each private window starts with its own temporary WebKit data store, one blank tab and no access to the regular library. Launch with `--private` to start directly in a temporary window. Websites can still see requests. A search submitted from the location field goes to DuckDuckGo. Filtering in ⌘K runs locally.
 
-## Research Notebooks
+## Regular windows
 
-Start a draft and Shift-click a link. Select a passage on the right and press **⇧⌘B**. Back in the draft, click the books icon on the quote or choose **Add Quote to Notebook** in ⌘K. Type a project name and choose **Create**. Repeat with another source and choose the same notebook. The draft stays under your control.
+Press **⌘N** or choose **New Window** in ⌘K. Each window has its own tabs, pins and workspaces. Windows in a regular profile use the same WebKit website data, library and settings. Use a separate profile to keep accounts apart.
 
-- **Collect a page** with ⌘K → Add Page to Notebook. In Reading List, choose a saved page and **Add to Notebook** to copy its excerpts and attach its note to the first item. An entry without excerpts becomes a link. Changing either copy leaves the other alone.
-- **Organize** in Library → Research Notebooks, Settings → Library or ⌘K. Search for a notebook or text in any item. Open a notebook and choose **Add note** to write a thought of your own. Open an item to annotate it, read it offline, reopen the source in a new tab or remove it. Use **⌥↑** and **⌥↓** to change the order. Assign a shortcut to Research Notebooks under Settings → Shortcuts.
-- **Write** with Read Outline to review the sequence. Choose Copy Item as Markdown for one item or **⌘Return** inside a notebook to copy the entire numbered outline, even when filtered. The outline includes annotations, block quotes and source links. Paste it where you want it.
-- **Recover** the latest edit or deletion with Undo Last Notebook Change before another change or window close. Notebook creation starts a fresh undo history. A second local copy protects the saved notebooks if the primary file is unreadable.
+- Drag a tab from the sidebar or top strip onto another regular window in the same profile. Drop it next to a tab to set its position, or onto the page to append it.
+- Drag it clear of the window onto the desktop, or choose **Move Tab to New Window** from the tab menu or ⌘K. Moving the last tab leaves a blank tab behind.
+- Use the red window control to close one window. Quit the app to save the remaining regular windows together. Artery restores their tabs, without promising to preserve unsaved page content across a restart.
 
-These are local to each regular profile. Notebook search runs inside the notebook picker. Pages are never archived by this feature. Links omit the query and fragment, so check links that depend on them. Text you save, including page titles and notes, may contain private details. Names allow 96 UTF-8 bytes, single-line notes 1,024 and quotes 4,096. Each profile supports 32 notebooks, 128 items per notebook and 512 total. A full notebook refuses new items and keeps your existing work.
+This preview supports up to 16 regular windows per profile. Move individual unpinned tabs. Finish a Side Trip, download, login flow or capture before moving a tab involved in it. Private windows stay separate. Close sibling windows before importing bookmarks. Moving a tab clears Rewind Window history on both sides so a rewind cannot duplicate the live page.
 
 ## Find Across Tabs
 
@@ -52,38 +51,6 @@ Open **Browse → Media Center…**, **Settings → Tabs → Media Center** or t
 
 The list refreshes about every two seconds. Click the refresh arrow to check sooner. A slow tab can be unavailable for one check. Each private window has its own list. Resuming lets the page play again. Some sites may require a click in the player.
 
-## Product Reviews
-
-On a listing, open **⌘K → [Product Reviews](results/blood-host/0.151/reviews.png)**. Check the model name and edit the query. Try adding “after six months” or “battery problems”. Press Tab to cycle sources and Return to search. Escape cancels.
-
-- Reddit, YouTube and TikTok open their search pages. Instagram uses your selected web search engine with the restriction `site:instagram.com`. The destination appears before you search. Results, sign-in prompts and regional availability depend on the provider.
-- The results open in a Side Trip beside the product. Escape returns to the listing. If the listing already belongs to a split, results open in a new tab.
-- Artery suggests terms from product metadata only. It leaves the field blank when it cannot identify a name. Opening the panel makes no review request. Once you search, the provider receives the query and the results page follows the usual history, cookie and session rules for the window.
-- The store supplies its own rating. Artery does not combine it with social posts, certify authors or detect paid or generated content.
-
-## Price Tracker
-
-1. Open **⌘K → Price Tracker** or the Browse menu on a product page. On supported listings you can also choose the chart icon in Product Reviews or Compare Products. From a comparison this selects the product’s original tab.
-2. [Check the item, price and saved address](results/blood-host/0.157/track.png). Choose **Track price** or press Return. If the offer changes during review, check the new details and choose again.
-3. Revisit the listing in the same profile. When the active page finishes loading, Artery reads the store’s product metadata. A brief notice flags a lower price or a return to stock. **Read again** checks the current page without reloading. Artery makes no background requests. For interval checks while a tab stays open, see [Page Watches](#page-watches).
-4. Open the [tracker](results/blood-host/0.157/overview.png) from any regular tab. Select a product with ↑ or ↓, then click a bar or use ← and → to [inspect a past price](results/blood-host/0.157/history.png). Each bar represents a recorded change. Dates can be unevenly spaced. **Open listing** opens the saved link in a new tab. **Stop tracking** or Delete asks before removing the product and its history.
-
-The list stays in the current profile on this Mac. Each of 32 products can keep the last 32 distinct price or stock observations, including the date. History starts when you add the product. Pause History pauses collection. Private windows cannot open the list. Clear History leaves saved products in place. **Forget Site** removes matching products, including subdomains.
-
-Use a short HTTPS product link. Artery drops recognized tracking fields and accepts simple identifiers such as variant, color and size. It skips fragments, other query fields, some account paths, and links longer than 144 ASCII bytes after cleanup. Review the path for private details. Artery matches the address, product name, variant, SKU, seller and currency where supplied. Changed identifiers can start a separate history if you choose to track them.
-
-Prices come from the store’s structured data, which can be missing, stale or different from checkout. Check the current listing for discounts, delivery, taxes and availability. Artery skips ambiguous offers and pages with sign-in or payment fields. It does not calculate a final total or convert currencies.
-
-## Compare products
-
-In **⌘K → Compare Products**, select two to six loaded tabs from this workspace, including pins. The current page starts selected when eligible. Click a card or press Return to toggle it. Clear a filter hiding selections before pressing **⌘Return**. Sleeping tabs stay asleep.
-
-In the [comparison](results/blood-host/0.151/compare.png), use the arrow keys or click a column. **Differences only** hides matching details. **Open listing** or Return switches tabs. **Product Reviews** or ⌘Return opens the review panel for that column. **Edit tabs** returns to your selection.
-
-The [local reader](../native/product_probe.blood) checks structured Product and Offer data and a limited Open Graph fallback. Stores can omit details or publish stale prices. Unknown means Artery could not read a value. The refresh button reads the current pages again without reloading. A navigation invalidates that column. Reopen the picker to include the changed page.
-
-“Lowest listed” requires a unique minimum among all selected offers, all explicitly in stock in one currency. Verify the variant, shipping, taxes and return terms at checkout. The comparison never calculates a delivered total or makes a purchase.
-
 ## Reading an article
 
 Press **⌥⌘R** on a [loaded article](results/blood-host/0.150/article.png). **Contents** jumps to headings when available. The bar shows progress and estimated minutes remaining. **Aa** or **⌘K → [Reader Settings](results/blood-host/0.150/reader.png)** changes the paper, font, size, width and line spacing for articles in this profile. Turn on **Focus paragraph** to dim surrounding text. With focus in the article, use **J** and **K** to move by paragraph. Press **⌥⌘R** again to return to the original page near your paragraph. If you never moved, Artery leaves the original position alone.
@@ -98,7 +65,7 @@ Changes follow the exact hostname in this profile, including other open tabs. Up
 
 ## Page Watches
 
-Select a short price or label on a loaded page. Open **⌘K → Watch Selection** and check the [value Artery found](results/blood-host/0.149/setup.png). Artery reads the whole element containing your selection. Use a visible label in the main page, outside forms and editors.
+Select a short value or label on a loaded page. Open **⌘K → Watch Selection** and check the [value Artery found](results/blood-host/0.149/setup.png). Artery reads the whole element containing your selection. Use a visible label in the main page, outside forms and editors.
 
 - Choose **Changes** for any text change, **Matches text** for an exact match such as “In stock” or **At or below** for a price. Text matching ignores ASCII letter case. Prices use a decimal point and optional comma groups. Artery compares amounts in the same currency. An alert fires when a value first crosses into the condition.
 - Pick 1, 5, 15 or 60 minutes. **Live tab** reads updates already on the page. It leaves the page in place and makes no extra requests. [Private windows](results/blood-host/0.149/private.png) only offer this option.
@@ -453,7 +420,7 @@ The list starts empty. Up to eight sites follow you across workspaces in the sam
 
 ## Search Library
 
-Press **⌃⌘K**, choose **Library → Search Library…** or find **Search Library** in ⌘K or Settings → Library. Search a regular profile’s bookmarks, history, Reading List and notebooks in one place. For example, type *Lisbon* to bring a transit page, a hotel bookmark and a restaurant note back together. Matching runs locally. The preview shows stored information without visiting sites.
+Press **⌃⌘K**, choose **Library → Search Library…** or find **Search Library** in ⌘K or Settings → Library. Search a regular profile’s bookmarks, history and Reading List in one place. For example, type *Lisbon* to bring a transit page, a hotel bookmark and a restaurant note back together. Matching runs locally. The preview shows stored information without visiting sites.
 
 | Action | Default |
 | --- | --- |
@@ -463,10 +430,9 @@ Press **⌃⌘K**, choose **Library → Search Library…** or find **Search Lib
 | Open beside the current page when available | ⇧⌥Return |
 | Select or deselect a result | Click its circle or press ⌥Return |
 | Queue links for later | ⇧⌘Return |
-| Add sources to a notebook | ⌥⌘Return |
 | Copy Markdown | ⌘Return |
 
-Select up to 32 results across searches. Choose **Selected** to review them in selection order. Queue, notebook and copy actions use the selected items, or the highlighted item when nothing is marked. Queuing skips duplicate addresses in the current workspace. Copied source addresses omit query strings and fragments. Notes without links can be copied. Clear the selection or deselect those notes to queue pages or collect links.
+Select up to 32 results across searches. Choose **Selected** to review them in selection order. Queue and copy actions use the selected items, or the highlighted item when nothing is marked. Queuing skips duplicate addresses in the current workspace. Copied source addresses omit query strings and fragments.
 
 The search stays out of private windows. A saved custom shortcut takes priority if it already uses ⌃⌘K. You can assign Search Library a different key in **Settings → Shortcuts**.
 
@@ -581,17 +547,6 @@ Check the preview on pages with embedded scrollers, lazy loading, video or inter
 Blood builds the review and uses the Mac’s Core Image QR generator locally. No account, remote QR service or link shortener is involved. The code contains only the selected address. Scanning opens it with the phone’s own browser session. The original page remains unchanged.
 
 Artery accepts serialized HTTP and HTTPS addresses up to 2,048 ASCII bytes. It excludes embedded credentials, known sign-in callbacks and addresses macOS would rewrite. Private windows can use their own tabs. Very dense codes may be harder to scan. Shorten the link if needed.
-
-## Presentation Mode
-
-1. Open a website and press **⌃⌘P** or choose **Present This Tab…** in **⌘K**. For several tabs, **⌘-click** unpinned tabs in this workspace, click the count and choose **Present…** under [Selected](results/blood-host/0.145/sidebar-review.png). Clear any filter that hides part of the selection.
-2. Wait for the [ready screen](results/blood-host/0.145/sidebar-ready.png), then share this window in your meeting app. Artery never starts screen sharing. Click **Start presenting** or press **⌃⌘P** again.
-3. The site stays interactive. The bar shows its host. Use the arrows or **⇧⌘]** and **⇧⌘[** to step through the chosen tabs in sidebar order. The ends stop there. Click **Blank** or press **⌃⌘P** to [hide the page](results/blood-host/0.145/sidebar-blank.png). Use **Resume** or the same shortcut to reveal it.
-4. **Stop sharing before you click End**. End restores the browser layout and returns to your starting tab if it is still there. The Browse menu also offers **End Presentation**.
-
-The sidebar, pins, suggestions, file shelf and ordinary browser notices stay hidden in this window. Site content, browser permission prompts, system dialogs, macOS alerts and other windows can still appear. Blanking hides the page visually. Audio, video and calls can continue. Use **Stop capture** to stop active camera and microphone capture in this window.
-
-Choose up to 100 HTTP or HTTPS pages outside Split View. A single pin can be presented on its own. Let loading pages finish first. Sleeping pages load when reached. Artery checks the tab identity and address again before revealing a page. If one has changed in the background, end the presentation and review the tabs again. Changes within a page at the same address can still appear.
 
 ## Shared tab sets
 
@@ -978,7 +933,7 @@ Press **⌘K**, type **site data**, and press Return. You can also choose **Mana
 | Clear Cache Only | Clears disk and memory caches. Keeps cookies, offline storage and visits. |
 | Clear Website Data | Clears the listed WebKit storage, cookies and caches. This can sign you out and erase offline work. |
 | Remove Visits | Removes matching history entries and recently closed tabs. Keeps WebKit storage. |
-| Forget Site | Clears website data, visits and matching Price Tracker entries. |
+| Forget Site | Clears website data, visits and matching legacy price records. |
 
 Only applicable actions appear. Review the domain and window in the sheet. A WebKit group can include several subdomains, schemes and ports. A host listed only in history is an exact match. Open tabs, their back lists, pins, bookmarks, saved files and separate extension storage stay. A private window has its own WebKit store and its own recently closed tabs. An open page can recreate data immediately.
 
@@ -2895,7 +2850,7 @@ Artery Blood 0.132.0 (build 117) adds [Find Across Tabs](#find-across-tabs).
 
 ## 0.133 verification
 
-Artery Blood 0.133.0 (build 118) adds [Research Notebooks](#research-notebooks).
+Artery Blood 0.133.0 (build 118) adds [Research Notebooks](#0133-verification).
 
 - Both [Blood 0.0.26 runners](results/blood-host/0.133/core.log) passed 382 tests each. All 17 helper tests and the public C interface check passed. [Notebook tests](../core/notebook_tests.blood) cover the 720 × 440 picker, reorder controls, limits, undo, Markdown output and stale clicks.
 - The [625 offscreen checks](results/blood-host/0.133/detached.log) include repeated page loads. The [writing fixture](../tests/detached_quotes.blood.in) collected three passages without changing the draft, selection, scroll position or isolated clipboard. It checked annotations, source resolution, reordering, copying, recovery and profile isolation. The [Reading List fixture](../tests/detached_webkit.blood.in) combined a live source and a saved note without waking the second page.
@@ -3008,7 +2963,7 @@ Artery Blood 0.144.0 (build 129) adds [shared tab sets](#shared-tab-sets) and fl
 
 ## 0.145 verification
 
-Artery Blood 0.145.0 (build 130) simplifies [sidebar hover](#sidebar) and adds [Presentation Mode](#presentation-mode). The [light](results/blood-host/0.145/sidebar-start.png), [dark](results/blood-host/0.145/sidebar-night.png) and [File Shelf](results/blood-host/0.145/sidebar-shelf.png) images are offscreen Blood UI renders with sample tabs.
+Artery Blood 0.145.0 (build 130) simplifies [sidebar hover](#sidebar) and adds [Presentation Mode](#0145-verification). The [light](results/blood-host/0.145/sidebar-start.png), [dark](results/blood-host/0.145/sidebar-night.png) and [File Shelf](results/blood-host/0.145/sidebar-shelf.png) images are offscreen Blood UI renders with sample tabs.
 
 - Both [Blood runners](results/blood-host/0.145/core.log) passed 446 tests each. All 17 helper tests passed. The C interface matched the fixture. The [arm64 executable](results/blood-host/0.145/linkage.txt) links system WebKit.
 - [690 windowless checks](results/blood-host/0.145/detached.log) include repeated loads. Three isolated WebKit pages exercised presentation order, the hidden native view, delayed controls, a background navigation and original tab and shelf restoration.
@@ -3071,7 +3026,7 @@ Artery Blood 0.150.0 (build 135) adds [Reader Settings](#reading-an-article) and
 
 ## 0.151 verification
 
-Artery Blood 0.151.0 (build 136) adds [Product Reviews](#product-reviews) and [Compare Products](#compare-products). [Light](results/blood-host/0.151/compare.png), [dark](results/blood-host/0.151/compare-dark.png) and [small-window](results/blood-host/0.151/reviews.png) examples use synthetic listings in offscreen Blood UI.
+Artery Blood 0.151.0 (build 136) adds [Product Reviews](#0151-verification) and [Compare Products](#0151-verification). [Light](results/blood-host/0.151/compare.png), [dark](results/blood-host/0.151/compare-dark.png) and [small-window](results/blood-host/0.151/reviews.png) examples use synthetic listings in offscreen Blood UI.
 
 - Both [Blood runners](results/blood-host/0.151/core.log) passed 466 tests each. All 17 helper tests passed and the public C interface matched. Four existing lint advisories remain.
 - The [714 detached checks and page loads](results/blood-host/0.151/detached.log) include two runs of four local listings, in regular and private windows. Artery read JSON-LD and Open Graph, declined ambiguous metadata and a password form, invalidated an edited route and ignored a late callback. The fixture checked the outgoing address without submitting it to a provider.
@@ -3121,9 +3076,18 @@ Artery Blood 0.156.0 (build 141) adds [Picture in Picture](#picture-in-picture).
 
 ## 0.157 verification
 
-Artery Blood 0.157.0 (build 142) adds [Price Tracker](#price-tracker).
+Artery Blood 0.157.0 (build 142) adds [Price Tracker](#0157-verification).
 
 - Both [Blood runners](results/blood-host/0.157/core.log) passed 501 tests each. The 17 helper tests and public C interface check passed. [Core tests](../core/price_tests.blood) cover amount parsing, product identity, retention limits, profile and site boundaries, keyboard actions and duplicate submissions.
 - The [740 offscreen checks and page loads](results/blood-host/0.157/detached.log) include [synthetic WebKit listings](../tests/detached_webkit.blood.in). A price change during confirmation required a new review. SKU, seller and currency changes did not trigger a drop. A restock triggered a notice and a route change invalidated an outstanding reading.
 - A second visit after restarting the profile reported a drop from USD 79.99 to USD 72.49. Removal survived another restart. Real store coverage, visible notification timing and VoiceOver need separate checks.
 - A separate offscreen WebKit check used saved product metadata from [Keychron](https://www.keychron.com/products/keychron-q1-pro-qmk-via-wireless-custom-mechanical-keyboard) and [Apple](https://www.apple.com/shop/buy-mac/macbook-air). Artery matched the price, currency and SKU for all 17 distinct Keychron variant links. It declined to record a single price for the group URL and the MacBook Air price range. The test excluded store scripts, shopping sessions and checkout. It measures those two snapshots only.
+
+## 0.158 verification
+
+Artery Blood 0.158.0 (build 143) adds [regular windows](#regular-windows) and tab transfers. Shopping commands, Research Notebooks and Presentation Mode were removed from the browser interface. Existing notebook and price records stay on disk. Side Trips, File Shelf and Reader remain available.
+
+- Both [Blood runners](results/blood-host/0.158/core.log) passed 505 tests each with Blood 0.0.26. The helper suites passed 17 tests and the public C declarations matched the baseline. Four existing lint advisories remain.
+- The [743 windowless checks and page loads](results/blood-host/0.158/detached.log) include same-profile transfers, owner handoff and a saved-session round trip. The moved WebKit view and observer kept unsaved text with a single navigation. Private, store-mismatched and cross-profile transfers were refused. Legacy fixtures exercise old data and internal routines directly, independent of command availability.
+- [Blood UI tests](../core/window_transfer_tests.blood) exercised pointer release outside both tab layouts. The [WebKit fixture](../tests/detached_keys.blood.in) ran detached. Verify real AppKit window targeting, focus, drag feel and relaunch with a disposable profile before making claims about desktop interaction. An offline demo-login probe failed once in scenario 1 and a synthetic extension route acknowledgement timed out during development. Both need further repeatability checks.
+- The [Apple Silicon executable](results/blood-host/0.158/linkage.txt) links system WebKit. The preview remains locally signed and unnotarized.

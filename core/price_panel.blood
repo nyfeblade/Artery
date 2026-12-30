@@ -45,37 +45,6 @@ fn PricePanel.choose(mut p:PricePanel,i:u64) {
     p.dates.clear()
 }
 
-// Keep this page first. A candidate is visible for review before the
-// user grants permission to remember its address and subsequent prices.
-fn PricePanel.populate(mut p:PricePanel,w:Window,offer:Option<PriceTrack>) {
-    p.ticket = std.sync.next_unique_id()
-    p.revision = w.price_revision
-    p.items.clear()
-    p.dates.clear()
-    p.pending = 0
-    p.reading = false
-    p.preview = false
-    p.here = false
-    p.confirm = false
-    p.cursor = 0
-    let skip = w.price_tracks.len()
-    if offer is .Some(a) {
-        if w.price_index(a) is .Some(i) {
-            p.items.push(w.price_tracks[i].clone())
-            skip = i
-            p.here = true
-        } else if w.price_tracks.len() < 32 {
-            p.items.push(a.clone())
-            p.preview = true
-        } else { p.message = "Remove an item to track another price." }
-    }
-    for i in 0..w.price_tracks.len() {
-        let j = w.price_tracks.len()-1-i
-        if j != skip { p.items.push(w.price_tracks[j].clone()) }
-    }
-    p.choose(0)
-}
-
 fn PricePanel.candidate(p:PricePanel) -> bool { p.preview && p.cursor == 0 }
 
 fn Chrome.price_event(mut s:Chrome,ticket:u64,event:PriceEvent,mut cmds:ui.Cmds<Intent>) {

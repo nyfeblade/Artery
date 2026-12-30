@@ -1,0 +1,178 @@
+namespace artery
+
+fn first_regular(windows:Vec<NativeWindow>,person:u64) -> u64 {
+    for i in 0..windows.len() {
+        if !windows[i].temporary && windows[i].person == person { return i }
+    }
+    windows.len()
+}
+
+fn enter_regular(mut windows:Vec<NativeWindow>,i:u64,first:u64) needs { Apple,objc.BlockRuntime } {
+    if first == i { return }
+    exchange_profile(windows[first].handle,windows[i].handle)
+    let settings = windows[first].preferences()
+    windows[i].follow(settings)
+}
+
+fn leave_regular(mut windows:Vec<NativeWindow>,i:u64,first:u64,mut profile:Profile) needs { Apple,objc.BlockRuntime } {
+    if first == i { return }
+    exchange_profile(windows[first].handle,windows[i].handle)
+    let prefs = windows[i].preferences()
+    windows[first].follow(prefs)
+    if windows[i].library_dirty {
+        windows[i].library_dirty = false
+        windows[first].library_dirty = true
+        windows[first].library_menu_dirty = true
+        windows[first].dirty = true
+    }
+    if profile.record_peer(mut windows[i]) { windows[first].pair_dirty = true }
+}
+
+// Closing the original window hands the profile and the pending save
+// reply to the oldest survivor. The folder lock stays held until the last
+// window closes. During app quit, keep every sibling in the final save.
+fn unlink_regular(mut windows:Vec<NativeWindow>,i:u64,first:u64,mut p:Profile,mut owners:ProfileWorkers,quitting:bool) -> bool {
+    if windows[i].temporary { return false }
+    if first != i {
+        if !quitting {
+            p.forget_peer(windows[i].slot)
+            windows[first].pair_dirty = true
+            windows[first].shared_profile = !p.peers.is_empty()
+        }
+        return false
+    }
+    let person = windows[i].person
+    for j in i+1..windows.len() {
+        if windows[j].temporary || windows[j].person != person { continue }
+        let slot = windows[j].slot
+        exchange_profile(windows[i].handle,windows[j].handle)
+        p.forget_peer(slot)
+        windows[j].shared_profile = !p.peers.is_empty()
+        windows[j].pair_dirty = true
+        windows[j].library_dirty = true
+        windows[j].library_menu_dirty = true
+        windows[j].dirty = true
+        if p.pending {
+            assert owners.saves.active == windows[i].slot
+            owners.saves.active = slot
+        }
+        return false
+    }
+    true
+}
+
+fn make_regular(parent:NativeWindow,directory:ProfileDirectory,move model:Window,recovery:u64,point:Option<Point>)
+    -> Option<NativeWindow> needs { Apple,Mac,ui.WindowHost,std.Unsafe,objc.BlockRuntime } {
+    let slot = open_desktop(false,.Hidden)
+    if slot == 0 { return .None }
+    let handle = std.hot.box_new(move model)
+    let win = Cocoa { raw:nswindow(slot) }
+    let child = start_native(slot,handle,win,false,parent.target,parent.menus)
+    watch_window_focus(Apple.default_center(Apple.notification_center()),win,parent.target,Apple.resign_key_name().read())
+    Apple.use_store(child.config,Apple.store(parent.config))
+    child.person = parent.person
+    child.session_folder = parent.session_folder.clone()
+    child.extension_supported = parent.extension_supported
+    child.demo_store.keys = .Some(login_keys())
+    child.show_profiles(directory)
+    child.shared_profile = true
+    child.warning = parent.warning.clone()
+    child.recovery = recovery
+    child.follow(parent.preferences())
+    let rect = Apple.frame(parent.window)
+    let top = if point is .Some(pos) { Point { x:pos.x-100.0,y:pos.y+20.0 } }
+        else { Point { x:rect.x+24.0,y:rect.y+rect.h-24.0 } }
+    let _ = Apple.cascade(win,top)
+    .Some(move child)
+}
+
+fn reveal_regular(mut windows:Vec<NativeWindow>,i:u64,first:u64,mut p:Profile,focus:bool)
+    needs { Apple,objc.BlockRuntime,ui.WindowHost,Policy,FileReply } {
+    windows[first].shared_profile = true
+    windows[first].pair_dirty = true
+    enter_regular(mut windows,i,first)
+    if windows[i].recovery == 0 { windows[i].resume_page() }
+    windows[i].refresh()
+    render_desktop(windows[i].slot)
+    leave_regular(mut windows,i,first,mut p)
+    Apple.front(windows[i].window,.None)
+    if focus { windows[i].focus_page() }
+}
+
+fn restore_regular(mut windows:Vec<NativeWindow>,mut profiles:Vec<Profile>,directory:ProfileDirectory)
+    needs { Apple,Mac,ui.WindowHost,std.Unsafe,objc.BlockRuntime,Policy,FileReply } {
+    for k in 0..profiles.len() {
+        if profiles[k].fd < 0 || profiles[k].peers.len() <= profiles[k].peer_slots.len() { continue }
+        let first = first_regular(windows,k+1)
+        if first == windows.len() || !windows[first].running || windows[first].little_only { continue }
+        let count = profiles[k].peers.len()
+        while profiles[k].peer_slots.len() < count {
+            let index = profiles[k].peer_slots.len()
+            let row = profiles[k].peers[index].clone()
+            let recovery = profiles[k].recovery
+            let parent = if index == 0 { first } else { windows.len()-1 }
+            let .Some(child) = make_regular(windows[parent],directory,row.restore_peer(recovery != 0),recovery,.None) else {
+                windows[first].notify("Couldn’t reopen another window")
+                profiles[k].peer_slots.push(0)
+                continue
+            }
+            profiles[k].peer_slots.push(child.slot)
+            let i = windows.len()
+            windows.push(move child)
+            reveal_regular(mut windows,i,first,mut profiles[k],false)
+        }
+        Apple.front(windows[first].window,.None)
+    }
+}
+
+fn request_regular(mut windows:Vec<NativeWindow>,i:u64,mut p:Profile,directory:ProfileDirectory,request:Request)
+    needs { Apple,Mac,ui.WindowHost,std.Unsafe,objc.BlockRuntime,std.sys.Stdio,Policy,FileReply } {
+    if !windows[i].window_ready() || p.fd < 0 || p.tabs.blocked { windows[i].notify("Window unavailable");return }
+    let first = first_regular(windows,windows[i].person)
+    if first >= windows.len() || !(windows[first].books.phase is .Idle) { return }
+    let id = request.id
+    let point:Option<Point> = .None
+    if id != 0 && !windows[i].can_move_view(id) { windows[i].notify("This tab can’t move right now");return }
+    if request.name == "dropWindow" {
+        let release = std.json.decode_bytes<TabRelease>(std.bytes.of_str(request.value)) catch { std.json.Bad { .. } => { return } }
+        let pos = windows[i].screen_release(release)
+        let number = Apple.window_at(Apple.class_named(c"NSWindow"),pos,0)
+        if number == Apple.window_number(windows[i].window) { return }
+        for j in 0..windows.len() {
+            if j == i || Apple.window_number(windows[j].window) != number { continue }
+            let edge = windows[j].drop_edge(pos)
+            if windows[j].temporary || windows[i].person != windows[j].person {
+                windows[i].notify("Move tabs within the same profile")
+            } else if transfer_between(mut windows,i,j,id,edge) {
+                Apple.front(windows[j].window,.None)
+                windows[j].focus_page()
+            } else { windows[i].notify("This tab can’t move right now") }
+            return
+        }
+        if number != 0 && Apple.numbered(Apple.app(Apple.application_class()),number).is_some() { return }
+        point = .Some(pos)
+    }
+    if p.peers.len() >= 15 { windows[i].notify("Close a window before opening another");return }
+    let model = restore([])
+    let .Some(child) = make_regular(windows[i],directory,move model,0,point) else {
+        windows[i].notify("Couldn’t open window")
+        return
+    }
+    let next = windows.len()
+    windows.push(move child)
+    if id != 0 {
+        if !transfer_between(mut windows,i,next,id,DropEdge {}) {
+            if windows.try_remove(next) is .Some(unused) { unused.finish() }
+            windows[i].notify("Couldn’t move tab")
+            return
+        }
+        // A tear-off starts with just the dragged tab, never a spare blank.
+        std.hot.with_box_mut<Window,()>(windows[next].handle) { mut w =>
+            let _ = w.remove_tab(1,false)
+            w.tabs_revision += 1
+        }
+    }
+    p.peers.push(windows[next].saved_peer())
+    p.peer_slots.push(windows[next].slot)
+    reveal_regular(mut windows,next,first,mut p,true)
+}

@@ -1,0 +1,113 @@
+namespace artery
+
+// Only regular windows in the same live profile can exchange tabs. Never
+// send a URL to a different profile, the pasteboard or another process.
+fn NativeWindow.window_ready(b:NativeWindow) -> bool needs { Apple } {
+    b.running && !b.temporary && !b.little_only && !b.covered && !b.presenting() &&
+        b.recovery == 0 && !b.files.closing && b.prompt.ticket == 0 &&
+        Apple.sheet(b.window).is_none() && b.books.phase is .Idle
+}
+
+fn NativeWindow.can_move_view(b:NativeWindow,id:u64) -> bool needs { Apple } {
+    if b.pin_open(id) || b.files.downloading() || b.pending.ticket != 0 ||
+        (b.picture.ticket != 0 && b.picture.source.id == id) { return false }
+    for page in b.pages {
+        if page.opener == id || page.opener_peer == id { return false }
+        if page.id == id && (page.opener != 0 || page.open_child || page.close_child ||
+            page.addon.is_some() || page.leaving || page.capture.granted != 0 ||
+            page.capture.devices != 0 || !page.handoff_title.is_empty() || login_handoff(page.address)) { return false }
+    }
+    for item in b.watches.items { if item.source.live.id == id { return false } }
+    std.hot.with_box<Window,bool>(b.handle) { w => w.movable(id) }
+}
+
+fn NativeWindow.transfer_to(mut b:NativeWindow,mut to:NativeWindow,id:u64,edge:DropEdge) -> bool
+    needs { Apple,objc.BlockRuntime } {
+    if b.handle == to.handle || b.person != to.person || !b.window_ready() || !to.window_ready() ||
+        !b.can_move_view(id) || Apple.store(b.config).raw != Apple.store(to.config).raw { return false }
+    let src = std.hot.box_take<Window>(b.handle)
+    let dst = std.hot.box_take<Window>(to.handle)
+    let next = src.move_to_window(id,mut dst,edge.id,edge.after)
+    let active = src.session.active
+    std.hot.box_put(b.handle,move src)
+    std.hot.box_put(to.handle,move dst)
+    if next == 0 { return false }
+
+    let draft = std.hot.with_box_mut<Desktop,Option<TabDraft>>(b.slot) { mut d => d.take_moving_draft(id,next) }
+    if draft is .Some(text) {
+        let target = std.hot.box_take<Desktop>(to.slot)
+        target.drafts.push(move text)
+        std.hot.box_put(to.slot,move target)
+    }
+    if b.find_owner == id { b.end_find(false) }
+    if to.find_owner != 0 { to.end_find(false) }
+    b.clear_sleep()
+    to.clear_sleep()
+    b.warm.forget(id)
+    if b.mounted_left == id { b.mounted_left = 0 }
+    if b.mounted_right == id { b.mounted_right = 0 }
+    if b.quick_tab == id { b.quick_tab = 0 }
+    if b.index(id) is .Some(i) && b.pages.try_remove(i) is .Some(page) {
+        // Keep the retained view and its observer together. The icon upload,
+        // unlike the document, belongs to the source window's Metal scene.
+        Apple.remove(page.view)
+        invalidate_icon(page.observer)
+        page.icon = .Ready
+        page.icon_ticket = 0
+        page.saved_icon_ticket = 0
+        page.id = next
+        page.stored = false
+        page.update = .Immediate
+        to.pages.push(move page)
+    } else if b.dormant.take(id,to.saved_link(next)) is .Some(record) {
+        record.id = next
+        to.dormant.bytes += record.bytes
+        to.dormant.rows.push(move record)
+    }
+    b.active = active
+    to.active = next
+    b.live_changed = true
+    to.live_changed = true
+    b.dirty = true
+    to.dirty = true
+    b.resume_page()
+    to.resume_page()
+    true
+}
+
+fn NativeWindow.screen_release(b:NativeWindow,drop:TabRelease) -> Point needs { Apple } {
+    let y = if Apple.flipped(b.root) { drop.y } else { Apple.bounds(b.root).h-drop.y }
+    Apple.to_screen(b.window,Apple.absolute(b.root,Point { x:drop.x,y },.None))
+}
+
+fn NativeWindow.drop_edge(b:NativeWindow,screen:Point) -> DropEdge needs { Apple } {
+    let local = Apple.relative(b.root,Apple.from_screen(b.window,screen),.None)
+    let y = if Apple.flipped(b.root) { local.y } else { Apple.bounds(b.root).h-local.y }
+    let x = local.x.to_f32()
+    std.hot.with_box<Desktop,DropEdge>(b.slot) { d =>
+        let s = d.state
+        if s.look.layout == 2 { return DropEdge {} }
+        for i in 0..s.session.tabs.len() {
+            let tab = s.session.tabs[i]
+            if tab.pinned { continue }
+            if d.scene.rect_of(s.tab_key(i)) is .Some(r) && r.contains(x,y.to_f32()) {
+                return DropEdge { id:tab.id,after:if s.look.layout == 0 { y.to_f32() > r.y+r.h*0.5 } else { x > r.x+r.w*0.5 } }
+            }
+        }
+        DropEdge {}
+    }
+}
+
+// Take the target out of the vector for the duration of the move. Preserve
+// order so that the profile's first window keeps its single writer.
+fn transfer_between(mut windows:Vec<NativeWindow>,src:u64,dst:u64,id:u64,edge:DropEdge) -> bool
+    needs { Apple,objc.BlockRuntime } {
+    if src >= windows.len() || dst >= windows.len() || src == dst { return false }
+    let .Some(other) = windows.try_remove(dst) else { return false }
+    let i = if src > dst { src-1 } else { src }
+    let ok = windows[i].transfer_to(mut other,id,edge)
+    windows.push(move other)
+    let tail = windows.len()-1
+    while tail > dst { windows.swap(tail,tail-1);tail -= 1 }
+    ok
+}

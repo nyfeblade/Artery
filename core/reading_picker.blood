@@ -14,7 +14,6 @@ pub struct ReadingPicker {
     mode:u64 = 0
     undo:bool = false
     feedback:str = ""
-    notebooks:bool = false
 }
 
 fn Chrome.can_read_later(s:Chrome) -> bool {
@@ -46,7 +45,6 @@ fn Chrome.begin_reading(mut s:Chrome,move panel:ReadingPicker) -> bool {
         panel.origin != s.session.active || panel.revision == 0 { return false }
     if s.page && !s.loading && s.split.left == 0 && !login_handoff(s.url) { panel.epoch = s.address_epoch }
     s.close_palette()
-    panel.notebooks = s.can_notebook()
     s.palette = Palette { panel:.Search,search:Search { scope:40,reading:move panel } }
     s.palette.search.filter("")
     true
@@ -126,10 +124,6 @@ fn Search.reading_rows(mut q:Search,input:str) {
     }
     q.reading_option(query,Choice { command:"editReadingNote",title:if item.note.is_empty() { "Add Note…" } else { "Edit Note…" },
         symbol:"square.and.pencil",detail:item.note.clone() })
-    if q.reading.notebooks {
-        q.reading_option(query,Choice { command:"collectReading",title:"Add to Notebook…",symbol:"books.vertical",
-            detail:"Copy saved text and source without the query or fragment" })
-    }
     q.reading_option(query,Choice { command:"queueReading",title:"Open in Background Tab",symbol:"clock",hint:"⇧⌘↵" })
     q.reading_option(query,Choice { command:"copyReadingLink",title:"Copy Markdown Link",symbol:"link" })
     q.reading_option(query,Choice { command:"removeReading",title:"Remove from Reading List",symbol:"trash" })
@@ -171,7 +165,7 @@ fn Chrome.choose_reading(mut s:Chrome,selected:Choice,shortcut:str,mut cmds:ui.C
     if name == "tripReading" && p.epoch == 0 { return }
     let edit = name == "saveReadingNote" || name == "toggleReading" || name == "removeReading" || name == "undoReading"
     if !edit && name != "openReading" && name != "queueReading" && name != "tripReading" &&
-        name != "collectReading" && name != "copyReadingLink" && name != "copyReadingText" { return }
+        name != "copyReadingLink" && name != "copyReadingText" { return }
     let ticket = std.sync.next_unique_id()
     let change = ReadingAction { ticket,person:p.person,space:p.space,origin:p.origin,revision:p.revision,operation:name.clone(),slot,epoch:p.epoch,
         note:if name == "saveReadingNote" { s.palette.query.value.trim().clone() } else { "" } }
@@ -182,7 +176,6 @@ fn Chrome.choose_reading(mut s:Chrome,selected:Choice,shortcut:str,mut cmds:ui.C
 
 fn Chrome.refresh_reading(mut s:Chrome,move next:ReadingPicker,r:ReadingAction) {
     if s.palette.search.scope < 40 || s.palette.search.scope > 42 || s.palette.search.reading.revision != r.revision { return }
-    next.notebooks = s.can_notebook()
     next.mode = s.palette.search.reading.mode
     next.epoch = s.palette.search.reading.epoch
     s.palette.search.reading = move next

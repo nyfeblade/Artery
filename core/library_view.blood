@@ -47,15 +47,14 @@ priv fn library_head(mut v:ui.View<Intent>,s:Chrome,h:f32) {
         v.on_key(.Enter,ui.Mods { shift:true,opt:true },lib_click(p,"trip",pos))
         v.on_key(.Enter,ui.Mods { cmd:true },lib_click(p,"copy",pos))
         v.on_key(.Enter,ui.Mods { shift:true,cmd:true },lib_click(p,"queue",pos))
-        v.on_key(.Enter,ui.Mods { opt:true,cmd:true },lib_click(p,"collect",pos))
         v.on_key(.Tab,ui.Mods {},lib_key(.Step { next:true }))
         v.on_key(.Tab,ui.Mods { shift:true },lib_key(.Step { next:false }))
         v.on_key(.Down,ui.Mods {},lib_key(.Step { next:true }))
         v.on_key(.Up,ui.Mods {},lib_key(.Step { next:false }))
         v.on_key(.PageDown,ui.Mods {},lib_key(.Step { next:true,amount:page }))
         v.on_key(.PageUp,ui.Mods {},lib_key(.Step { next:false,amount:page }))
-        v.on_key(.Left,ui.Mods { opt:true },lib_click(p,"filter",(mode+5)%6))
-        v.on_key(.Right,ui.Mods { opt:true },lib_click(p,"filter",(mode+1)%6))
+        v.on_key(.Left,ui.Mods { opt:true },lib_click(p,"filter",if mode == 4 { 2 } else { (mode+5)%6 }))
+        v.on_key(.Right,ui.Mods { opt:true },lib_click(p,"filter",if mode == 2 { 4 } else { (mode+1)%6 }))
         v.text("count",if n == 1 { "1 result" } else { "$n results" },detail)
         v.describe_live_polite()
         v.system_symbol("close","xmark",24.0,12.5,1,.Color(t.tone(0.73)))
@@ -63,7 +62,7 @@ priv fn library_head(mut v:ui.View<Intent>,s:Chrome,h:f32) {
         v.describe_click_label("Close Library")
     }
     v.row("filters",ui.Box { h:.Fixed(28.0),align:.Center,gap:5.0 }) { mut v =>
-        for i in 0..6 {
+        for i in [0u64,1u64,2u64,4u64,5u64] {
             let label = library_kind(i)
             let count = p.search.library.picked.len()
             if i == 5 {
@@ -181,9 +180,6 @@ priv fn library_footer(mut v:ui.View<Intent>,s:Chrome) {
             let links = if n != 0 { info.linkless == 0 } else { !p.search.result(pos).url.is_empty() }
             if links {
                 overview_button(mut v,t,"queue","Queue  ⇧⌘↵","Queue pages without loading them",false,lib_click(p,"queue",pos))
-                if s.can_notebook() {
-                    overview_button(mut v,t,"save","Notebook…  ⌥⌘↵","Add sources to a notebook",false,lib_click(p,"collect",pos))
-                }
             }
             overview_button(mut v,t,"copy","Copy Markdown  ⌘↵","Copy notes and sources as Markdown",false,lib_click(p,"copy",pos))
         }

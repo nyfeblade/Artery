@@ -97,7 +97,7 @@ test "a preexisting shortcut wins over the presentation default on upgrade" {
     let edits:Vec<KeyBinding> = [KeyBinding { command:"saved",letter:"p",mods:1310720 }]
     preserve_search_bindings(mut edits)
     preserve_search_bindings(mut edits)
-    assert edits.len() == 2 && valid_bindings(edits) && binding_hint(edits,"presentation","⌃⌘P").is_empty()
+    assert edits.len() == 1 && valid_bindings(edits)
 }
 
 test "presentation replaces the entire browser scene and restores the shelf at every layout" {
@@ -130,18 +130,19 @@ test "presentation replaces the entire browser scene and restores the shelf at e
     }
 }
 
-test "the palette offers presentation for an eligible current page and dispatches after dismissal" {
+test "the palette offers New Window instead of the retired presentation command" {
     let w = show_sample(1)
     let s = Chrome { session:w.session.clone(),page:true,url:"https://sample.test/1" }
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     defer scene.close()
     let q = build_search(s,Library {},false,0)
-    q.filter("Present This Tab")
-    assert !q.order.is_empty() && q.result(0).command == "presentation"
+    for row in q.rows { assert row.command != "presentation" }
+    q.filter("new window")
+    assert !q.order.is_empty() && q.result(0).command == "newWindow"
     s.palette = Palette { panel:.Search,search:move q }
     ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
     assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
-    assert s.outbox[1].name == "presentation"
+    assert s.outbox[1].name == "newWindow"
     s.url = ""
     assert !s.can_present()
 }

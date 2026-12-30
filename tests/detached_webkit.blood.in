@@ -4270,16 +4270,7 @@ priv fn check_library_search(app:Cocoa,loop_ref:Cocoa,base:str)
     Apple.set_frame(view,Rect { x:0.0,y:0.0,w:420.0,h:480.0 })
     await_title(app,loop_ref,view,"narrow")
     project_session_test(b)
-    let collect = select_library_pair(b,ui.Mods { cmd:true,opt:true })
-    let .Some(action) = std.hot.with_box_mut<Desktop,Option<LibraryAction>>(b.slot) { mut d =>
-        std.mem.replace(mut d.state.source_action,.None)
-    } else { assert false;return }
-    assert action.ticket == collect && b.prepare_notebooks(NotebookCapture { library:.Some(move action) })
-    b.covered = true
-    let create = notebook_pick(b,"Concerts","createNotebook")
-    assert b.apply_notebook(create,.Some(board)) is .Close
-    notebook_close(mut b)
-    assert std.hot.with_box<Window,bool>(b.handle) { model => model.notebooks.shelf.books[0].cards.len() == 2 }
+    assert std.hot.with_box<Window,bool>(b.handle) { model => model.notebooks.shelf.books.is_empty() }
     assert b.prepare_quick(Request { name:"quickLinks" })
     let d = std.hot.box_take<Desktop>(b.slot)
     let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
@@ -4300,7 +4291,7 @@ priv fn check_library_search(app:Cocoa,loop_ref:Cocoa,base:str)
     Apple.set_frame(view,frame)
     await_title(app,loop_ref,view,"back")
     assert b.pages.len() == 1 && b.pages[0].view.raw == view.raw && b.pages[0].commits == 1 && read_test_board(board) == text
-    std.sys.Stdio.eprintln("PASS collecting a mixed Library selection and adding a Quick Link kept the original draft and scroll intact")
+    std.sys.Stdio.eprintln("PASS narrowing after Search Library and adding a Quick Link kept the original draft and scroll intact")
     close_model(move b)
 }
 

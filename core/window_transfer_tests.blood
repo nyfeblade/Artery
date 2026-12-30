@@ -1,0 +1,71 @@
+namespace artery
+
+test "a live transfer preserves title, URL and name and cannot duplicate a tab on rewind" {
+    let w = restore([])
+    let target = restore([])
+    assert w.session.update(1,"https://example.org/work","Article")
+    w.session.tabs[0].nickname = "Draft"
+    w.record_rewind("earlier action")
+    let id = w.session.open(true)
+    assert w.pair_with(id)
+    assert w.move_to_window(1,mut target,1,false) == 2
+    assert w.session.active == id && w.pairs.is_empty() && w.closed.is_empty() && w.rewind_stack.is_empty()
+    assert target.session.tabs[0].id == 2 && target.session.tabs[0].nickname == "Draft"
+    assert target.session.tabs[0].url == "https://example.org/work" && target.session.active == 2
+    assert w.session.valid() && target.session.valid() && w.move_to_window(1,mut target,0,false) == 0
+    assert target.move_to_window(2,mut w,0,false) == 3
+    assert w.session.tabs.len() == 2 && w.session.active == 3 && target.session.tabs.len() == 1
+}
+
+test "transfer rejects stale slots, pins and active side trips before touching either session" {
+    let w = restore([])
+    let dest = restore([])
+    assert w.move_to_window(1,mut dest,900,false) == 0
+    assert w.session.update(1,"https://test.example/","Home")
+    w.session.pin(1)
+    assert w.move_to_window(1,mut dest,0,false) == 0
+    w.session.pin(1)
+    let trip = w.start_trip(1)
+    assert trip != 0 && w.move_to_window(trip,mut dest,0,false) == 0
+    assert w.move_to_window(1,mut dest,0,false) == 0 && dest.session.tabs.len() == 1
+    assert w.session.tabs.len() == 2 && w.session.active == trip
+}
+
+test "a real Blood UI drag beyond the window works in vertical and horizontal layouts only on release" {
+    for layout in [0u64,1u64] {
+        let w = restore([])
+        let other = w.session.open(true)
+        let state = Chrome { session:w.session.clone(),tab_folders:true,look:Look { layout },sidebar_height:640.0 }
+        let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+        defer scene.close()
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        let _ = scene.step_with(state,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(row) = scene.rect_of(state.tab_key(1)) else { assert false;return }
+        let x = row.x+row.w/2.0
+        let y = row.y+row.h/2.0
+        scene.input_with(mut state,.Down { x,y },draw_chrome,on_intent)
+        scene.input_with(mut state,.Move { x:x+25.0,y },draw_chrome,on_intent)
+        scene.input_with(mut state,.Move { x:1060.0,y },draw_chrome,on_intent)
+        assert state.outbox.is_empty() && state.drag_tab == other
+        scene.input_with(mut state,.Up { x:1060.0,y },draw_chrome,on_intent)
+        assert state.outbox.len() == 1 && state.outbox[0].name == "dropWindow" && state.outbox[0].id == other
+        let point = std.json.decode_bytes<TabRelease>(std.bytes.of_str(state.outbox[0].value)) catch { std.json.Bad { .. } => { assert false;return } }
+        assert point.x == 1060.0 && state.drag_tab == 0
+        state.private_mode = true
+        assert !state.can_detach(other)
+    }
+}
+
+test "new window shortcuts survive upgrades and do not expose retired commands" {
+    let changes:Vec<KeyBinding> = [KeyBinding { command:"presentation" },KeyBinding { command:"prices" },
+        KeyBinding { command:"pinCurrent",letter:"n",mods:1048576 },KeyBinding { command:"history",letter:"y",mods:1179648 }]
+    preserve_search_bindings(mut changes)
+    assert changes.len() == 1 && changes[0].command == "history"
+    let found = false
+    for key in shortcuts() {
+        if key.command == "newWindow" { found = key.key == "n" && key.mods == 1048576 }
+        assert key.command != "notebooks" && key.command != "prices" && key.command != "presentation"
+    }
+    assert found
+}

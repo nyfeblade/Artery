@@ -1,7 +1,7 @@
 namespace artery
 
 // One application menu. Each window owns its own UI scene, event queue,
-// session and WebKit store. The main thread is their only owner.
+// session and live pages. Regular siblings share the profile and WebKit store.
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     provide { std.Unsafe } {
         provide { Apple, MemoryEvents, PaletteInput, SystemSessions, Mac, Archive, BookmarkValues, BookmarkHTML, ui.WindowHost, std.tasks.PoolTasks, objc.BlockSys, objc.DarwinBlockRuntime, FileReply, Policy, LoginFixture, CaptureFixture } {
@@ -82,6 +82,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 while !windows.is_empty() || sys.has_work() || driver.waiting() {
                     let frame = Apple.pool()
                     defer Apple.drain(frame)
+                    if !exiting && !temporary { restore_regular(mut windows,mut profiles,directory) }
                     let quit = false
                     let add_private:Option<Look> = .None
                     let private_site = ""
@@ -147,6 +148,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                         i -= 1
                         let current = windows[i].slot
                         let index = windows[i].person-1
+                        let first = if windows[i].temporary || !windows[i].shared_profile { i } else { first_regular(windows,index+1) }
+                        enter_regular(mut windows,i,first)
                         if windows[i].running {
                             let before = windows[i].active
                             if windows[i].poll_chrome(wait) {
@@ -193,15 +196,21 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             }
                             if windows[i].settings.phase != 0 { windows[i].poll_settings() }
                             if windows[i].export.phase != 0 { windows[i].poll_export() }
-                            if owners.save_window(mut profiles[index],mut windows[i],Apple.clock(8),false,input,output) {
+                            if windows[i].shared_profile && windows[i].library_dirty {
+                                for j in 0..windows.len() {
+                                    if j != i && !windows[j].temporary && windows[j].person == windows[i].person {
+                                        windows[j].dirty = true
+                                        windows[j].library_menu_dirty = true
+                                    }
+                                }
+                            }
+                            if first == i && owners.save_window(mut profiles[index],mut windows[i],Apple.clock(8),false,input,output) {
                                 windows[i].warning = profiles[index].warning.clone()
                                 windows[i].dirty = true
                                 windows[i].refresh()
                             }
                             windows[i].poll_sites(mut profiles[index])
                             if windows[i].across.active != 0 { windows[i].poll_across(Apple.clock(8)) }
-                            if windows[i].prices.origin != 0 { windows[i].poll_prices(Apple.clock(8)) }
-                            if windows[i].products.ticket != 0 { windows[i].poll_products(Apple.clock(8)) }
                             if !windows[i].watches.items.is_empty() || windows[i].watches.setup.live.id != 0 {
                                 windows[i].poll_watches(Apple.clock(8),Apple.key(windows[i].window))
                             }
@@ -240,12 +249,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let count = windows.len()
                             driver.step(mut windows[i],mut profiles[index],count)
                         }
+                        leave_regular(mut windows,i,first,mut profiles[index])
                         if !windows[i].running {
+                            let last = unlink_regular(mut windows,i,first,mut profiles[index],mut owners,exiting)
                             driver.closed(windows[i])
                             if windows.try_remove(i) is .Some(old) {
                                 if old.pending.ticket != 0 { old.poll_import(copies,copied,true) }
                                 if !(old.books.phase is .Idle) { old.poll_books(books_in,books_out,true) }
-                                let _ = owners.save_window(mut profiles[index],mut old,Apple.clock(8),true,input,output)
+                                if last { let _ = owners.save_window(mut profiles[index],mut old,Apple.clock(8),true,input,output) }
                                 owners.release_window(current)
                                 old.finish()
                             }
@@ -264,6 +275,14 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     }
                     if !quit && !exiting && !coordinated {
                         for n in 0..windows.len() {
+                            if windows[n].window_request.is_some() {
+                                let request = std.mem.replace(mut windows[n].window_request,.None)
+                                let index = windows[n].person-1
+                                if request is .Some(item) {
+                                    request_regular(mut windows,n,mut profiles[index],directory,item)
+                                }
+                                break
+                            }
                             if windows[n].profile_request.is_none() { continue }
                             let pending = windows[n].profile_request.clone()
                             windows[n].profile_request = .None
@@ -410,7 +429,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
 }
 
 // Resolve requests after polling so adding a window cannot invalidate the
-// current window borrow. A profile always has at most one regular window.
+// current window borrow. Profile switching raises its existing primary window.
 priv fn handle_profile(mut windows:Vec<NativeWindow>,from_index:u64,request:Request,mut profiles:Vec<Profile>,
     mut directory:ProfileDirectory,target:ObjcClass,menu:NativeMenus,supported:bool)
     needs { Apple,Mac,SystemSessions,Archive,FileReply,Policy,objc.BlockRuntime,ui.WindowHost,std.Unsafe } {

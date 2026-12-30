@@ -127,12 +127,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 }
                 if b.keys[i].library {
                     let item = Apple.menu_entry(b.menus.library,position)
-                    let unavailable = (cmd == "snoozedTabs" || cmd == "archiveIdle" || cmd == "tabArchive" || cmd == "searchLibrary" || cmd == "readingList" || cmd == "readLater" || cmd == "notebooks") &&
+                    let unavailable = (cmd == "snoozedTabs" || cmd == "archiveIdle" || cmd == "tabArchive" || cmd == "searchLibrary" || cmd == "readingList" || cmd == "readLater") &&
                         (b.covered || b.temporary || b.recovery != 0 || b.little_only ||
                          (std.hot.with_box<Desktop,bool>(b.slot) { d =>
                              if cmd == "snoozedTabs" || cmd == "archiveIdle" || cmd == "tabArchive" { !d.state.can_schedule() }
                              else if cmd == "searchLibrary" { !d.state.can_search_library() }
-                             else if cmd == "notebooks" { !d.state.can_notebook() }
                              else if cmd == "readLater" { !d.state.can_save_reading() } else { !d.state.can_read_later() }
                          }))
                     let hide = b.temporary || unavailable || (cmd == "restoreBookmark" && b.menu_bookmark_ticket == 0) || (cmd == "exportBookmarks" && !b.has_saved) || (cmd == "undoBookmarks" && !b.has_import)
@@ -145,11 +144,7 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     continue
                 }
                 let needs_page = cmd == "toggleSplit" || cmd == "copyCleanCurrent" || cmd == "copyMarkdownCurrent" || cmd == "exportPDF" || cmd == "exportWebArchive" || cmd == "pageTools" || cmd == "print" || cmd == "exportPNG" || cmd == "copyPNG" || cmd == "share" || cmd == "reloadOrigin" || is_find(cmd)
-                if cmd == "prices" {
-                    let item = Apple.menu_entry(b.menu,i)
-                    let hide = !b.library_ready() || !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_prices() }
-                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
-                } else if cmd == "picture" {
+                if cmd == "picture" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = b.covered || !b.picture_available() || !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_video() }
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
@@ -162,11 +157,6 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                     let hide = b.covered || !std.hot.with_box<Desktop,bool>(b.slot) { d =>
                         if cmd == "fullPage" { d.state.can_markup() } else { d.state.page && !d.state.sign_in && !d.state.little && phone_url(d.state.url) }
                     }
-                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
-                } else if cmd == "presentation" || cmd == "endPresentation" {
-                    let item = Apple.menu_entry(b.menu,i)
-                    let hide = cmd == "endPresentation" || b.covered ||
-                        !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_present() }
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "openHomePage" {
                     let item = Apple.menu_entry(b.menu,i)
@@ -227,6 +217,11 @@ pub fn NativeWindow.update_menu(mut b:NativeWindow) needs { Apple } {
                 } else if cmd == "snoozeTab" {
                     let item = Apple.menu_entry(b.menu,i)
                     let hide = !b.library_ready() || !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offer_snooze(b.active) })
+                    if Apple.hidden(item) != hide { Apple.hide(item,hide) }
+                } else if cmd == "newWindow" || cmd == "detachTab" {
+                    let item = Apple.menu_entry(b.menu,i)
+                    let hide = b.temporary || b.little_only || b.recovery != 0 ||
+                        (cmd == "detachTab" && !std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.can_detach(b.active) })
                     if Apple.hidden(item) != hide { Apple.hide(item,hide) }
                 } else if cmd == "sleepInactive" {
                     let item = Apple.menu_entry(b.menu,i)

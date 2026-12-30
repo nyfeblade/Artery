@@ -1,0 +1,277 @@
+namespace artery
+
+// Fixture helpers for records and actions from earlier previews.
+
+// Rebuild the snapshot only after a successful change. Keep the selected
+// item under the cursor so repeated move commands follow the same passage.
+fn Chrome.refresh_notebook(mut s:Chrome,move next:NotebookPicker,result:NotebookResult) {
+    if !s.begin_notebooks(move next) { return }
+    if result.book != 0 {
+        for i in 0..s.palette.count() {
+            if s.palette.row(i).id == result.book { s.palette.select(i);break }
+        }
+        s.palette.search.notebooks.book = result.book
+        s.palette.descend(46,"")
+        if result.card != 0 {
+            for i in 0..s.palette.count() {
+                if s.palette.row(i).id == result.card { s.palette.select(i);break }
+            }
+        }
+    }
+    s.palette.search.notebooks.feedback = result.message.clone()
+    s.palette.reveal = true
+}
+
+fn Window.current_notebooks(w:Window,r:NotebookAction) -> bool {
+    !w.notebooks.blocked && r.person != 0 && r.revision == w.notebooks.revision &&
+        r.origin != 0 && w.session.active == r.origin && w.space_id == r.space
+}
+
+priv fn Notebook.contains_source(book:Notebook,clip:ResearchCard) -> bool {
+    for card in book.cards {
+        if card.url == clip.url && card.passage == clip.passage && (clip.note.is_empty() || card.note == clip.note) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn NotebookState.undo_notebook(mut state:NotebookState) -> NotebookResult {
+    let .Some(old) = std.mem.replace(mut state.undo,.None) else { return NotebookResult {} }
+    let index = old.book-1
+    if old.deleted {
+        state.shelf.books.push(move old.previous)
+        let pos = state.shelf.books.len()-1
+        while pos > index { state.shelf.books.swap(pos,pos-1); pos -= 1 }
+    } else { state.shelf.books[index] = move old.previous }
+    state.revision += 1
+    NotebookResult { changed:true,book:old.book,card:old.card,message:"Restored" }
+}
+
+fn Window.edit_notebook(mut w:Window,r:NotebookAction,incoming:Vec<ResearchCard>) -> NotebookResult {
+    if !w.current_notebooks(r) { return NotebookResult {} }
+    let op = r.op
+    let n = w.notebooks.shelf.books.len()
+    if op == "undoNotebook" { return w.notebooks.undo_notebook() }
+    let create = op == "createNotebook"
+    if create && n >= 32 { return NotebookResult { message:"32 notebooks · Remove one first" } }
+    if !create && (r.book == 0 || r.book > n) { return NotebookResult {} }
+    let pos = if create { n } else { r.book-1 }
+    let title = r.value.trim()
+    if (create || op == "renameNotebook") && !w.notebooks.shelf.available(title,if create { 0 } else { r.book }) {
+        return NotebookResult { message:"Choose a unique name up to 96 bytes" }
+    }
+    let book = if create { Notebook { name:title.clone() } } else { w.notebooks.shelf.books[pos].clone() }
+    let before = book.cards.len()
+    let selected = r.card
+    let message = ""
+    if create || op == "collectNotebook" {
+        if incoming.is_empty() && !create { return NotebookResult { message:"Source unavailable" } }
+        for clip in incoming {
+            if clip.url.is_empty() || !clip.valid() { return NotebookResult { message:"Source unavailable" } }
+            if !book.contains_source(clip) { book.cards.push(clip.clone()) }
+        }
+        if !create && before == book.cards.len() { return NotebookResult { message:"Already in this notebook" } }
+        selected = book.cards.len()
+        message = if incoming.is_empty() { "Notebook created" } else { "Added to notebook" }
+    } else if op == "renameNotebook" {
+        if title == book.name { return NotebookResult { message:"Name unchanged" } }
+        book.name = title.clone()
+        message = "Renamed"
+    } else if op == "deleteNotebook" {
+        let .Some(previous) = w.notebooks.shelf.books.try_remove(pos) else { return NotebookResult {} }
+        w.notebooks.undo = .Some(NotebookUndo { book:r.book,card:0,previous:move previous,deleted:true })
+        w.notebooks.revision += 1
+        return NotebookResult { changed:true,message:"Notebook removed" }
+    } else if op == "newCard" {
+        let note = ResearchCard { note:title.clone() }
+        if !note.valid() { return NotebookResult { message:"Write a note up to 1,024 bytes" } }
+        book.cards.push(move note)
+        selected = book.cards.len()
+        message = "Note added"
+    } else {
+        if r.card == 0 || r.card > before { return NotebookResult {} }
+        let index = r.card-1
+        if op == "saveCardNote" {
+            book.cards[index].note = title.clone()
+            if !book.cards[index].valid() { return NotebookResult { message:"Check the note" } }
+            message = if title.is_empty() { "Note cleared" } else { "Note saved" }
+        } else if op == "removeCard" {
+            let _ = book.cards.try_remove(index)
+            selected = std.num.min(before-1,r.card)
+            message = "Removed"
+        } else if (op == "cardUp" && index > 0) || (op == "cardDown" && r.card < before) {
+            selected = if op == "cardUp" { r.card-1 } else { r.card+1 }
+            book.cards.swap(index,selected-1)
+            message = "Moved to $selected"
+        } else { return NotebookResult {} }
+    }
+    if book.cards.len() > 128 { return NotebookResult { message:"128 items · This notebook is full" } }
+    if w.notebooks.shelf.count_cards()-before+book.cards.len() > 512 {
+        return NotebookResult { message:"512 items · Remove an item first" }
+    }
+    if create {
+        w.notebooks.shelf.books.push(move book)
+        w.notebooks.undo = .None
+    } else {
+        let old = std.mem.replace(mut w.notebooks.shelf.books[pos],move book)
+        w.notebooks.undo = .Some(NotebookUndo { book:r.book,card:std.num.min(r.card,before),previous:move old })
+    }
+    w.notebooks.revision += 1
+    NotebookResult { changed:true,book:pos+1,card:selected,message:move message }
+}
+
+fn Window.notebook_picker(w:Window,person:u64,label:str) -> NotebookPicker {
+    let state = w.notebooks
+    let picker = NotebookPicker { shelf:state.shelf.clone(),person,origin:w.session.active,space:w.space_id,
+        revision:state.revision,collecting:label.clone() }
+    if state.undo is .Some(record) {
+        picker.undo_name = record.previous.name.clone()
+        if !record.deleted { picker.undo_book = record.book }
+    }
+    for book in picker.shelf.books { picker.terms.push(search_key(book.name)) }
+    move picker
+}
+
+fn Chrome.begin_notebooks(mut s:Chrome,move picker:NotebookPicker) -> bool {
+    if !s.can_notebook() || picker.person != s.person || picker.revision == 0 ||
+        picker.space != s.location_space || picker.origin != s.session.active { return false }
+    s.close_palette()
+    s.palette = Palette { panel:.Search,search:Search { scope:45,notebooks:move picker } }
+    s.palette.search.filter("")
+    true
+}
+
+fn Notebook.outline(book:Notebook) -> str {
+    if !notebook_name(book.name) || book.cards.is_empty() { return "" }
+    let title = outline_text(book.name)
+    let out = std.text.Builder.new()
+    out.push_str("# $title")
+    for i in 0..book.cards.len() {
+        let text = book.cards[i].markdown()
+        if text.is_empty() { return "" }
+        let number = i+1
+        let pad = if number < 10 { "   " } else if number < 100 { "    " } else { "     " }
+        out.push_str("\n\n$number. ")
+        out.push_str(text.replace("\n\n","\n\n$pad"))
+    }
+    out.finish()
+}
+
+fn Chrome.can_present(s:Chrome) -> bool {
+    !s.presentation.active() && !s.editing && !s.little && !s.sign_in && s.recovery == 0 && s.session.active != 0 &&
+        s.split.left == 0 && s.page && show_address(s.url)
+}
+
+// Use the live session order even when the overview was sorted by a search.
+// Never fall back to the whole window for an empty or outdated selection.
+fn Window.plan_show(w:Window,r:Request,person:u64,temporary:bool) -> Option<TabShow> {
+    if person == 0 || w.session.active == 0 || w.visible_split().left != 0 ||
+        (r.name != "presentSelected" && r.name != "presentation") { return .None }
+    let .Some(selection) = w.chosen_tabs(r,"presentSelected") else { return .None }
+    let a = TabShow { person,temporary,space:w.space_id,origin:w.session.active }
+    for tab in w.session.tabs {
+        if r.name == "presentation" {
+            if tab.id != w.session.active { continue }
+        } else {
+            if !selection.contains(tab.id) { continue }
+            if tab.pinned { return .None }
+        }
+        if !show_address(tab.url) || w.pair_index(tab.id).is_some() || a.pages.len() >= 100 { return .None }
+        a.pages.push(ShowPage { id:tab.id,url:tab.url.clone() })
+    }
+    if a.pages.is_empty() { return .None }
+    a.display.total = a.pages.len()
+    a.display.transition(.Ready)
+    .Some(move a)
+}
+
+// Keep this page first. A candidate is visible for review before the
+// user grants permission to remember its address and subsequent prices.
+fn PricePanel.populate(mut p:PricePanel,w:Window,offer:Option<PriceTrack>) {
+    p.ticket = std.sync.next_unique_id()
+    p.revision = w.price_revision
+    p.items.clear()
+    p.dates.clear()
+    p.pending = 0
+    p.reading = false
+    p.preview = false
+    p.here = false
+    p.confirm = false
+    p.cursor = 0
+    let skip = w.price_tracks.len()
+    if offer is .Some(a) {
+        if w.price_index(a) is .Some(i) {
+            p.items.push(w.price_tracks[i].clone())
+            skip = i
+            p.here = true
+        } else if w.price_tracks.len() < 32 {
+            p.items.push(a.clone())
+            p.preview = true
+        } else { p.message = "Remove an item to track another price." }
+    }
+    for i in 0..w.price_tracks.len() {
+        let j = w.price_tracks.len()-1-i
+        if j != skip { p.items.push(w.price_tracks[j].clone()) }
+    }
+    p.choose(0)
+}
+
+fn price_offer(link:str,f:ProductFacts,at:u64) -> Option<PriceTrack> {
+    if !f.valid() || !f.trackable || link.is_empty() { return .None }
+    let .Some(cents) = f.amount() else { return .None }
+    let a = PriceTrack { url:link.clone(),name:f.name.clone(),currency:f.currency.clone(),
+        variant:f.variant.clone(),sku:f.sku.clone(),seller:f.seller.clone(),
+        points:[PricePoint { at,cents,stock:f.availability.clone() }] }
+    if a.valid_track() { .Some(move a) } else { .None }
+}
+
+fn Window.price_index(w:Window,a:PriceTrack) -> Option<u64> {
+    for i in 0..w.price_tracks.len() { if w.price_tracks[i].same_item(a) { return .Some(i) } }
+    .None
+}
+
+fn Window.track_price(mut w:Window,move a:PriceTrack,revision:u64) -> bool {
+    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() ||
+        w.price_tracks.len() >= 32 || w.price_index(a).is_some() { return false }
+    w.price_tracks.push(move a)
+    w.prices_changed()
+    true
+}
+
+fn Window.stop_price(mut w:Window,a:PriceTrack,revision:u64) -> bool {
+    if revision != w.price_revision { return false }
+    let .Some(i) = w.price_index(a) else { return false }
+    let _ = w.price_tracks.try_remove(i)
+    w.prices_changed()
+    true
+}
+
+// Older callbacks cannot create records, replace deleted offers or mix
+// currencies. Keep only changes, in observation order, with integer amounts.
+fn Window.observe_price(mut w:Window,a:PriceTrack,revision:u64) -> PriceChange {
+    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() { return .None }
+    let .Some(i) = w.price_index(a) else { return .None }
+    let n = w.price_tracks[i].points.len()
+    let old = w.price_tracks[i].points[n-1]
+    let next = a.points[0]
+    if next.at < old.at || old.same_offer(next) { return .None }
+    let lower = next.cents < old.cents
+    let restocked = (old.stock == "Out of stock" || old.stock == "Sold out" || old.stock == "Backorder") &&
+        (next.stock == "In stock" || next.stock == "Limited stock")
+    if n == 32 { let _ = w.price_tracks[i].points.try_remove(0) }
+    w.price_tracks[i].points.push(next.clone())
+    w.prices_changed()
+    if restocked { .Restocked } else if lower && (next.stock.is_empty() || next.stock == "In stock" ||
+        next.stock == "Limited stock") { .Lower } else { .Recorded }
+}
+
+fn ProductFacts.valid(f:ProductFacts) -> bool {
+    valid_tab_name(f.name) && valid_tab_name(f.variant) && valid_tab_name(f.price) &&
+        valid_tab_name(f.sku) && valid_tab_name(f.seller) &&
+        valid_tab_name(f.availability) && valid_tab_name(f.delivery) && valid_tab_name(f.returns) &&
+        valid_tab_name(f.rating) && valid_tab_name(f.currency) &&
+        (f.currency.is_empty() || (f.currency.len() == 3 && for c in f.currency.chars() {
+            if c < 65 || c > 90 { break false }
+        } else { true }))
+}

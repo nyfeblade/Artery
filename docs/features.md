@@ -1,16 +1,17 @@
 # Artery Blood · Feature guide
 
-**0.157.0 · Build 142 · Apple Silicon · macOS 15+**
+**0.158.0 · Build 143 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
 **Try this first** — Open your favorite site, press ⌘K and choose Add to New Tab. Press ⌘T to see your shortcut. Press ⌃⌘K to find a place you visited or saved, even if you forgot where you filed it.
 
-## Tabs, pins and folders
+## Windows, tabs, pins and folders
 
+- **New window** — Press ⌘N. Regular windows in a profile share site data, bookmarks and history. Each has its own tabs and workspaces.
+- **Move a tab** — Drag an ordinary tab between windows in the same profile or onto the desktop. You can also right-click the tab and choose Move Tab to New Window.
 - **Tab Overview** — Press ⇧⌘\ for a searchable grid across workspaces. Filter by state, then use Tab and Return to switch. ⌥Return selects unpinned tabs here. ⌘Return groups them and ⇧⌘Return reviews a session.
 - **Sidebar selection** — ⌘-click tabs or ⇧-click a range. Drag to a folder or click the count to review, save or close background tabs. Esc clears the selection. ⌥⌘Z undoes a move or close.
-- **Presentation Mode** — Press ⌃⌘P on a webpage, or choose Present in the Selected view. Start, blank or resume with ⌃⌘P. Stop sharing before pressing End. Website content and macOS alerts can appear.
 - **Tab basics** — ⌘T creates a tab, ⌘W closes it and ⇧⌘T reopens the last closed tab. Duplicate tabs and move them up or down.
 - **Tab menu** — Right-click a sidebar tab, pin or top tab for actions on that tab. Copy its URL, duplicate it, pair it, file it, pin it or close it where available. Right-click a folder for its options.
 - **Custom names** — Choose Rename Tab from the tab menu, Browse or ⌘K. The label stays with the tab through page changes. Search open tabs by your name or the website title. Clear the field and press Return to follow the website title again.
@@ -75,21 +76,18 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Search engines** — DuckDuckGo is the initial default. Choose Google or Startpage instead, or type ? followed by a search and press Tab to choose once.
 - **Search shortcuts** — Use ?ddg, ?g or ?sp in ⌘K, ⌘L or New Tab. Add GitHub, MDN, Wikipedia and YouTube shortcuts. Portable settings support up to 16 custom HTTPS engines.
 - **Picture in Picture** — In ⌘K, float a playing video or enable Float When Switching Tabs for one HTTPS site. Return to Video brings back its tab and workspace. Private windows support manual use only.
-- **Product Reviews** — In ⌘K, edit the product name and choose Reddit, YouTube, TikTok or Instagram. Search opens beside the item. Instagram uses your search engine.
-- **Price Tracker** — Open ⌘K on a product page and review the link before tracking. Revisit it to see price drops and restocks. Use ← and → for past prices. Private windows skip tracking.
-- **Compare Products** — Choose two to six loaded tabs in ⌘K. Compare listed prices, variants, stock, delivery, returns and store ratings. Missing details show as Unknown.
 - **Open in the background** — ⇧⌘Return queues an address, search, bookmark or history result while you keep reading.
 - **Resume unfinished input** — ⌘L selects the address. Switch tabs mid-edit and return via the pencil or Resume Address Draft. New Tab has its own draft. Escape from ⌘K can restore the previous edit and selection.
 
 ## Bookmarks and history
 
-- **Search Library** — Press ⌃⌘K to search bookmarks, history, Reading List and notebooks together. Preview saved text, filter with ⌥← or ⌥→ and press Return to open a page. ⇧⌥Return opens a Side Trip when available.
-- **Select sources** — Mark up to 32 results across searches with ⌥Return. ⇧⌘Return queues links, ⌥⌘Return collects sources in a notebook and ⌘Return copies Markdown. Notes without links support copying only.
+- **Search Library** — Press ⌃⌘K to search bookmarks, history and Reading List together. Preview saved text, filter with ⌥← or ⌥→ and press Return to open a page. ⇧⌥Return opens a Side Trip when available.
+- **Select sources** — Mark up to 32 results across searches with ⌥Return. ⇧⌘Return queues links and ⌘Return copies Markdown.
 - **Bookmarks** — ⌘D saves or removes the current page. ⌥⌘B opens the searchable library. Store up to 10,000 bookmarks, rename entries and move them between nested folders.
 - **Queue Folder** — ⇧⌘Return on a bookmark folder queues up to 100 pages including subfolders. Pages load on selection.
 - **Undo removals** — Restore up to 25 consecutive bookmark removals while the window stays open. Additional library edits can reset this sequence.
 - **Import and export** — Review an HTML bookmark file before importing. Check folders, duplicates and unsupported links. Export to HTML. Undo the last import even after restarting.
-- **Page Watches** — Select a price or label and choose Watch Selection in ⌘K. Set a trigger and interval. Reloading, leaving or closing the page ends the watch.
+- **Page Watches** — Select a value or label and choose Watch Selection in ⌘K. Set a trigger and interval. Reloading, leaving or closing the page ends the watch.
 - **History** — ⌘Y opens up to 512 recent addresses. Search, pause recording, remove visits for a site or clear history. Visits omit queries and fragments. Saved tabs and bookmarks can contain full URLs.
 
 ## Performance and recovery
@@ -100,7 +98,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Keep Tab Live** — Protect an individual live tab from sleep and bulk cleanup. The bolt marks protected tabs. Allow Tab Cleanup releases one. Still save important work before closing or quitting.
 - **Load on demand** — A normal restart loads the selected page or active pair first. Other tabs wait. Rapid sequences of navigation shortcuts can skip loading intermediate tabs.
 - **Session restore** — Background saves preserve regular tabs, pins, folder state, workspaces, pair layouts, divider positions, appearance and preferences. This restores locations and layout. Unsaved page edits can be lost.
-- **Crash recovery** — Separate recovery copies protect the window, library, Saved Sessions, Reading List and Research Notebooks. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
+- **Crash recovery** — Separate recovery copies protect the window, library, Saved Sessions and Reading List. After an interrupted session, Artery pauses before reopening a page. Open the recovered page, choose another one or start fresh. Show Session Folder in Finder locates the files.
 
 ## Research and writing
 
@@ -108,9 +106,6 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Start from search** — In ⌘K, press ⇧⌥Return on an address, web search, bookmark or visit to open a Side Trip.
 - **Read in Place** — Shift-click more links on the original page to queue up to 32 sources on a reading shelf. Unread pages wait to load. Step through with ⌥⌘[ and ⌥⌘], or discard a source without visiting it.
 - **Bring Back** — ⇧⌘B returns with a short selection and the final source link stripped of its query and fragment. Preview, copy, save or discard the quote. Main-page text only, up to 4,096 UTF-8 bytes.
-- **Research Notebooks** — Open Library → Research Notebooks or use ⌘K. Create a named notebook for a project. Search by name, site, passage or annotation. Read your saved text offline. Each regular profile can hold 32 notebooks with up to 128 items each and 512 total.
-- **Collect sources** — Choose Add Page to Notebook in ⌘K, click the books icon on a returned quote, or choose Add to Notebook on a saved reading entry. Select a notebook or type a new name and choose Create. Source links omit queries and fragments, so some links can reopen on a different page.
-- **Markdown outlines** — Write a note or annotate a passage. Reorder items with ⌥↑ and ⌥↓. Read Outline previews the result. Copy a single item or press ⌘Return inside the notebook for the full numbered outline with sources. Undo Last Notebook Change can restore the latest edit or deletion in this window.
 - **Reading List** — Use Read Later from ⌘K, the Library menu, Page Tools or a tab’s context menu. Add its sidebar shortcut and hover to see the unread count. Keep up to 500 pages in each regular profile.
 - **Reading notes** — Add a note or save a returned quote with its source. Search titles, sites, notes and quotes inside Reading List. Read Saved Text works offline for your notes and excerpts. Full pages still need to load.
 - **Reading progress** — Tab cycles through All, Unread, Finished and Notes. Mark a page finished or unread, remove it or restore the last removal in this window.
@@ -175,4 +170,4 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 - **Unavailable** — No general-purpose personal vault, direct Aside Vault import, full Chrome extension compatibility, profile deletion, cross-device sync or notarized public installer.
 - **Engine and scope** — The standard app uses system WebKit. Crimson is a separate experiment. The app has no built-in AI.
 
-[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.157/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)
+[Browser guide](blood-host.md) · [Build evidence](results/blood-host/0.158/detached.log) · [MIT source](https://github.com/nyfeblade/Artery)

@@ -33,27 +33,6 @@ fn ResearchCard.matches_text(card:ResearchCard,key:str) -> bool {
         search_key(card.url).contains(key) || search_key(card.passage).contains(key)
 }
 
-fn Window.notebook_picker(w:Window,person:u64,label:str) -> NotebookPicker {
-    let state = w.notebooks
-    let picker = NotebookPicker { shelf:state.shelf.clone(),person,origin:w.session.active,space:w.space_id,
-        revision:state.revision,collecting:label.clone() }
-    if state.undo is .Some(record) {
-        picker.undo_name = record.previous.name.clone()
-        if !record.deleted { picker.undo_book = record.book }
-    }
-    for book in picker.shelf.books { picker.terms.push(search_key(book.name)) }
-    move picker
-}
-
-fn Chrome.begin_notebooks(mut s:Chrome,move picker:NotebookPicker) -> bool {
-    if !s.can_notebook() || picker.person != s.person || picker.revision == 0 ||
-        picker.space != s.location_space || picker.origin != s.session.active { return false }
-    s.close_palette()
-    s.palette = Palette { panel:.Search,search:Search { scope:45,notebooks:move picker } }
-    s.palette.search.filter("")
-    true
-}
-
 fn Search.is_notebook(q:Search) -> bool { q.scope >= 45 && q.scope <= 52 }
 
 priv fn Search.book_row(mut q:Search,needle:str,move item:Choice) {

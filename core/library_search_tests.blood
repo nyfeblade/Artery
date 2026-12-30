@@ -13,7 +13,7 @@ test "Library searches mixed sources but keeps excerpts and sensitive URL parts 
     w.reading.list.items.push(ReadingEntry { title:"Festival",url:"https://shows.test/day",note:"Pack lunch",quotes:["Portão 4"] })
     w.notebooks.shelf.books.push(Notebook { name:"Weekends",cards:[ResearchCard { note:"Meet backstage" }] })
     let s = finder_test_state(w)
-    assert w.begin_library(mut s) && s.palette.count() == 4
+    assert w.begin_library(mut s) && s.palette.count() == 3
     s.palette.search.filter("summer dates")
     assert s.palette.count() == 1 && s.palette.row(0).title == "Concert dates"
     s.palette.search.filter("hiddenquery")
@@ -23,9 +23,11 @@ test "Library searches mixed sources but keeps excerpts and sensitive URL parts 
     let index = s.palette.search.index(0)
     s.palette.toggle_source(index)
     s.palette.search.filter("weekends backstage")
+    assert s.palette.count() == 0 && w.notebooks.shelf.books.len() == 1
+    s.palette.search.filter("live reviews")
     let other = s.palette.search.index(0)
     s.palette.toggle_source(other)
-    assert s.palette.search.library.active_count == 1 && s.palette.search.library.linkless == 1
+    assert s.palette.search.library.active_count == 1 && s.palette.search.library.linkless == 0
     s.palette.search.library.mode = 5
     s.palette.search.filter("")
     assert s.palette.count() == 2 && s.palette.search.index(0) == index && s.palette.search.index(1) == other

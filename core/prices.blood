@@ -94,39 +94,9 @@ fn valid_prices(items:Vec<PriceTrack>) -> bool {
     true
 }
 
-fn price_offer(link:str,f:ProductFacts,at:u64) -> Option<PriceTrack> {
-    if !f.valid() || !f.trackable || link.is_empty() { return .None }
-    let .Some(cents) = f.amount() else { return .None }
-    let a = PriceTrack { url:link.clone(),name:f.name.clone(),currency:f.currency.clone(),
-        variant:f.variant.clone(),sku:f.sku.clone(),seller:f.seller.clone(),
-        points:[PricePoint { at,cents,stock:f.availability.clone() }] }
-    if a.valid_track() { .Some(move a) } else { .None }
-}
-
-fn Window.price_index(w:Window,a:PriceTrack) -> Option<u64> {
-    for i in 0..w.price_tracks.len() { if w.price_tracks[i].same_item(a) { return .Some(i) } }
-    .None
-}
-
 fn Window.prices_changed(mut w:Window) {
     w.price_revision += 1
     w.tabs_revision += 1
-}
-
-fn Window.track_price(mut w:Window,move a:PriceTrack,revision:u64) -> bool {
-    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() ||
-        w.price_tracks.len() >= 32 || w.price_index(a).is_some() { return false }
-    w.price_tracks.push(move a)
-    w.prices_changed()
-    true
-}
-
-fn Window.stop_price(mut w:Window,a:PriceTrack,revision:u64) -> bool {
-    if revision != w.price_revision { return false }
-    let .Some(i) = w.price_index(a) else { return false }
-    let _ = w.price_tracks.try_remove(i)
-    w.prices_changed()
-    true
 }
 
 fn Window.forget_prices(mut w:Window,hosts:Vec<str>) -> bool {
@@ -149,25 +119,6 @@ fn Window.forget_prices(mut w:Window,hosts:Vec<str>) -> bool {
 
 @derive(Copy,Eq)
 pub enum PriceChange { None, Recorded, Lower, Restocked }
-
-// Older callbacks cannot create records, replace deleted offers or mix
-// currencies. Keep only changes, in observation order, with integer amounts.
-fn Window.observe_price(mut w:Window,a:PriceTrack,revision:u64) -> PriceChange {
-    if revision != w.price_revision || a.points.len() != 1 || !a.valid_track() { return .None }
-    let .Some(i) = w.price_index(a) else { return .None }
-    let n = w.price_tracks[i].points.len()
-    let old = w.price_tracks[i].points[n-1]
-    let next = a.points[0]
-    if next.at < old.at || old.same_offer(next) { return .None }
-    let lower = next.cents < old.cents
-    let restocked = (old.stock == "Out of stock" || old.stock == "Sold out" || old.stock == "Backorder") &&
-        (next.stock == "In stock" || next.stock == "Limited stock")
-    if n == 32 { let _ = w.price_tracks[i].points.try_remove(0) }
-    w.price_tracks[i].points.push(next.clone())
-    w.prices_changed()
-    if restocked { .Restocked } else if lower && (next.stock.is_empty() || next.stock == "In stock" ||
-        next.stock == "Limited stock") { .Lower } else { .Recorded }
-}
 
 fn PriceTrack.latest(a:PriceTrack) -> view PricePoint from { a } { a.points[a.points.len()-1] }
 

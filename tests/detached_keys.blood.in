@@ -656,8 +656,9 @@ priv fn check_filing_keys(cls:ObjcClass)
     std.sys.Stdio.eprintln("PASS keyboard filing kept the selected address draft, moved one and eleven background tabs and woke none")
 }
 
-priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+priv fn check_keys(app:Cocoa,loop_ref:Cocoa,base:str,root:str) needs { Apple,Archive,InputCheck,ImeCheck,FileReply,Policy,PaletteInput,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
     let cls = key_fixture()
+    check_window_transfer(app,loop_ref,cls,root)
     check_personal_keys(cls)
     let menu = key_menu(shortcuts())
     let nav = Apple.selector(c"arteryNavigationItems")
@@ -2181,4 +2182,102 @@ priv fn check_snooze(app:Cocoa,loop_ref:Cocoa,base:str,cls:ObjcClass)
     Apple.release(b.root)
     b.root = owner
     close_keyboard(move b)
+}
+
+priv fn transfer_fixture(cls:ObjcClass) -> NativeWindow needs { Apple,ui.WindowHost } {
+    let b = keyboard_model(cls,1)
+    Apple.release(b.root)
+    b.root = Apple.make(Apple.view_class())
+    Apple.set_frame(b.root,Rect { x:0.0,y:0.0,w:1024.0,h:640.0 })
+    b.temporary = false
+    b.shared_profile = true
+    std.hot.with_box_mut<Window,()>(b.handle) { mut w => w.session.tabs[0] = Tab { id:1 } }
+    move b
+}
+
+priv fn check_window_transfer(app:Cocoa,loop_ref:Cocoa,cls:ObjcClass,dir:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let left = transfer_fixture(cls)
+    let right = transfer_fixture(cls)
+    let primary = std.hot.box_take<Window>(left.handle)
+    let p = open_profile("$dir/siblings",mut primary)
+    assert p.fd >= 0
+    assert primary.session.update(1,"https://notes.test/","Draft")
+    assert primary.library.bookmark(Link { title:"Notes",url:"https://notes.test/" })
+    std.hot.box_put(left.handle,move primary)
+    left.library_dirty = true
+    let _ = left.make_view(1,left.frame())
+    let view = left.pages[0].view
+    let observer = left.pages[0].observer
+    let raw = apple_string("https://notes.test/")
+    defer Apple.release(raw)
+    let .Some(base) = Apple.parse(Apple.url_class(),raw) else { assert false;return }
+    let html = apple_string("<title>ready-move</title><textarea></textarea><div style='height:3000px'></div>")
+    defer Apple.release(html)
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"move")
+    left.pages[0].read_events()
+    let _ = left.pages[0].refresh(left.handle)
+    left.arrange()
+    assert probe_reader_dom(app,loop_ref,view,observer,"document.querySelector('textarea').value='still here';return 1") == 1
+    let commits = left.pages[0].commits
+    assert commits == 1 && !left.transfer_to(mut right,1,DropEdge {})
+    Apple.use_store(right.config,Apple.store(left.config))
+    right.temporary = true
+    assert !left.transfer_to(mut right,1,DropEdge {})
+    right.temporary = false
+    right.person = 2
+    assert !left.transfer_to(mut right,1,DropEdge {})
+    right.person = 1
+    assert !left.transfer_to(mut right,1,DropEdge { id:99 })
+    assert left.index(1).is_some() && right.pages.is_empty()
+    assert left.transfer_to(mut right,1,DropEdge { id:1 })
+    assert left.active != 1 && left.pages.is_empty() && right.active == 2
+    assert right.pages[0].view.raw == view.raw && right.pages[0].observer.raw == observer.raw
+    assert Apple.parent(view) is .Some(owner) && owner.raw == right.root.raw
+    assert probe_reader_dom(app,loop_ref,view,observer,"return +(document.querySelector('textarea').value === 'still here')") == 1
+    right.pages[0].read_events()
+    assert right.pages[0].commits == commits && !Apple.loading(view)
+    std.sys.Stdio.eprintln("PASS window move kept the WebKit view, observer and unsaved text with one commit, rejected a stale row, private window, store and profile mismatch")
+    let views:Vec<NativeWindow> = [move left,move right]
+    let a = views[0].handle
+    let b = views[1].handle
+    p.peers.push(views[1].saved_peer())
+    p.peer_slots.push(views[1].slot)
+    enter_regular(mut views,1,0)
+    std.hot.with_box_mut<Window,()>(b) { mut w =>
+        assert w.library.saved.len() == 1 && w.session.tabs.len() == 2
+        assert w.library.bookmark(Link { title:"Other",url:"https://other.test/" })
+    }
+    views[1].library_dirty = true
+    leave_regular(mut views,1,0,mut p)
+    assert std.hot.with_box<Window,bool>(a) { w => w.library.saved.len() == 2 && w.session.tabs.len() == 1 }
+    let input = std.sync.Channel.new<SaveJob>(1)
+    let output = std.sync.Channel.new<SaveJob>(1)
+    std.sync.Channel.close(input)
+    std.sync.Channel.close(output)
+    let owners = ProfileWorkers {}
+    let _ = owners.save_window(mut p,mut views[0],Apple.clock(8),true,input,output)
+    let w = restore([])
+    p = open_profile("$dir/siblings",mut w)
+    assert p.fd >= 0 && p.peers.len() == 1 && w.library.saved.len() == 2 && w.session.tabs.len() == 1
+    let restored = p.peers[0].clone().restore_peer(false)
+    assert restored.session.active == 2 && restored.session.tabs[0].url == "https://notes.test/"
+    p.peer_slots.push(views[1].slot)
+    assert transfer_between(mut views,1,0,2,DropEdge {})
+    assert views[0].pages[0].view.raw == view.raw && views[1].pages.is_empty()
+    assert probe_reader_dom(app,loop_ref,view,observer,"return +(document.querySelector('textarea').value === 'still here')") == 1
+    assert transfer_between(mut views,0,1,views[0].active,DropEdge {})
+    assert !unlink_regular(mut views,0,0,mut p,mut owners,false)
+    assert p.fd >= 0 && p.peers.is_empty() && !views[1].shared_profile
+    assert std.hot.with_box<Window,bool>(b) { w => w.library.saved.len() == 2 }
+    let _ = owners.save_window(mut p,mut views[1],Apple.clock(8),true,input,output)
+    let again = restore([])
+    p = open_profile("$dir/siblings",mut again)
+    assert p.peers.is_empty() && again.library.saved.len() == 2 && again.session.active == views[1].active
+    let _ = Archive.release(p.fd)
+    std.sync.Channel.release(move input)
+    std.sync.Channel.release(move output)
+    for win in move views { close_keyboard(move win) }
+    std.sys.Stdio.eprintln("PASS two windows shared bookmarks, survived profile restart, moved a live page back and handed off the writer on primary close")
 }

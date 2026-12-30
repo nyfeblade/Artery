@@ -49,6 +49,13 @@ priv fn quote_command(b:NativeWindow,query:str,command:str,id:u64) needs { Apple
     let d = std.hot.box_take<Desktop>(b.slot)
     let _ = d.scene.step_with(d.state,mut d.shell,ui.OutlineText {},draw_chrome)
     d.scene.input_with(mut d.state,.Commit { text:query.clone() },draw_chrome,on_intent)
+    if command.is_empty() {
+        for row in d.state.palette.search.rows { assert row.command != "notebookQuote" }
+        assert d.state.outbox.is_empty()
+        d.state.close_palette()
+        std.hot.box_put(b.slot,move d)
+        return
+    }
     d.scene.input_with(mut d.state,.Key { key:.Enter },draw_chrome,on_intent)
     assert !d.state.palette.visible() && d.state.outbox.len() == 2
     assert d.state.outbox[0].name == "restoreFocus"
@@ -331,7 +338,7 @@ priv fn check_quotes(app:Cocoa,loop_ref:Cocoa,base:str,root:str)
     check_three_sources(app,loop_ref,base,board,true,"")
     check_three_sources(app,loop_ref,base,board,false,root)
     check_notebook_files(root)
-    std.sys.Stdio.eprintln("PASS three Side Trips collected three distinct final links in a notebook without touching the draft, selection, scroll position or clipboard")
+    std.sys.Stdio.eprintln("PASS notebook action absent from Side Trips, legacy fixture kept three distinct links without touching the draft, selection, scroll or clipboard")
     std.sys.Stdio.eprintln("PASS notebook annotations, source choice, ordering and Markdown copy to an isolated pasteboard, with route and duplicate action rejection")
     std.sys.Stdio.eprintln("PASS notebook mirror restored the annotated order, separate profile stayed empty and two damaged copies disabled only notebooks")
     std.sys.Stdio.eprintln("PASS explicit Save kept the returned quote and source without copying, private and stale tickets saved nothing")
@@ -369,7 +376,8 @@ priv fn notebook_close(mut b:NativeWindow) {
 
 priv fn collect_test_quote(mut b:NativeWindow,n:u64,ticket:u64,board:Cocoa) needs { Apple,LoadCheck,ui.WindowHost } {
     b.project_reading()
-    quote_command(b,"add quote to notebook","notebookQuote",ticket)
+    // Keep testing the legacy format without making it reachable in the browser.
+    quote_command(b,"add quote to notebook","",ticket)
     assert !b.prepare_notebooks(NotebookCapture { quote:ticket+1 })
     assert b.prepare_notebooks(NotebookCapture { quote:ticket })
     b.covered = true

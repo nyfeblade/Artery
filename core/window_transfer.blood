@@ -1,0 +1,87 @@
+namespace artery
+
+// A drop is addressed to the source tab, never the selected tab or
+// the row currently under the pointer. IDs are local to one window.
+@derive(std.Json,Copy)
+pub struct TabRelease {
+    x:f64
+    y:f64
+}
+
+fn Chrome.can_detach(s:Chrome,id:u64) -> bool {
+    if s.private_mode || s.little || s.sign_in || s.recovery != 0 { return false }
+    let .Some(i) = s.session.index(id) else { return false }
+    !s.session.tabs[i].pinned && !login_handoff(s.session.tabs[i].url)
+}
+
+fn new_window_choice() -> Choice {
+    Choice { title:"New Window",symbol:"macwindow.badge.plus",command:"newWindow",hint:"⌘N" }
+}
+
+fn detach_choice(id:u64) -> Choice {
+    Choice { title:"Move Tab to New Window",symbol:"macwindow",command:"detachTab",id }
+}
+
+fn Window.movable(w:Window,id:u64) -> bool {
+    let .Some(i) = w.session.index(id) else { return false }
+    let t = w.session.tabs[i]
+    if t.pinned || login_handoff(t.url) || (w.session.tabs.len() == 1 && w.total_tabs() >= 20000) { return false }
+    for trip in w.trips { if trip.home == id || trip.away == id { return false } }
+    for shelf in w.shelves {
+        if shelf.home == id { return false }
+        for item in shelf.items { if item == id { return false } }
+    }
+    true
+}
+
+// Check both ends before changing either. A fresh ID prevents queued
+// actions in the destination from matching the moved document.
+fn Window.move_to_window(mut w:Window,id:u64,mut dest:Window,anchor:u64,after:bool) -> u64 {
+    if !w.movable(id) || dest.total_tabs() >= 20000 { return 0 }
+    let .Some(i) = w.session.index(id) else { return 0 }
+    let position = dest.session.tabs.len()
+    let folder = ""
+    let folded = false
+    if anchor != 0 {
+        let .Some(j) = dest.session.index(anchor) else { return 0 }
+        let row = dest.session.tabs[j]
+        if row.pinned { return 0 }
+        position = j+(if after { 1 } else { 0 })
+        folder = row.tab_folder.clone()
+        folded = row.folded
+    }
+    dest.sync_next_id()
+    if dest.session.next >= std.u64.MAX/2 { return 0 }
+    let tab = w.session.tabs[i].clone()
+    let next = dest.session.next
+    tab.id = next
+    tab.tab_folder = move folder
+    tab.folded = folded
+    tab.idle_since = 0
+    dest.session.next += 1
+    dest.session.tabs.push(move tab)
+    dest.session.slide(dest.session.tabs.len()-1,position)
+    dest.session.active = next
+    dest.sync_next_id()
+    w.sync_next_id()
+    let _ = w.remove_tab(id,false)
+    w.forget_image(id)
+    // Replaying an old window snapshot must not duplicate a transferred
+    // tab or retire the live document in its new owner.
+    w.rewind_stack.clear()
+    dest.rewind_stack.clear()
+    w.tabs_revision += 1
+    dest.tabs_revision += 1
+    next
+}
+
+fn Desktop.take_moving_draft(mut d:Desktop,id:u64,next:u64) -> Option<TabDraft> {
+    if d.state.session.active == id { d.park_draft() }
+    for i in 0..d.drafts.len() {
+        if d.drafts[i].id == id && d.drafts.try_remove(i) is .Some(draft) {
+            draft.id = next
+            return .Some(move draft)
+        }
+    }
+    .None
+}

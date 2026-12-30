@@ -630,16 +630,10 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     search.group.end = search.rows.len()
     if !s.private_mode && !s.sign_in { add_workspace_tabs(mut search,parked) }
     search.command(Choice { title:"New Tab",command:"new",symbol:"plus",hint:"⌘T" },"create blank nt")
-    if s.can_notebook() {
-        search.command(Choice { title:"Research Notebooks",command:"notebooks",symbol:"books.vertical",
-            detail:"Collect notes and sources, then copy a Markdown outline" },"research notebooks clippings citations writing")
-        if s.has_quote() {
-            search.command(Choice { title:"Add Quote to Notebook…",command:"notebookQuote",id:s.quote.ticket,
-                symbol:"text.quote" },"collect passage with source")
-        }
-        if s.can_collect_page() {
-            search.command(Choice { title:"Add Page to Notebook…",command:"notebookPage",id:s.session.active,url:s.url.clone(),
-                symbol:"plus.square",detail:"Save a link without the query or fragment" },"collect source for research")
+    if !s.private_mode && !s.little && !s.sign_in && s.recovery == 0 {
+        search.command(new_window_choice(),"open another browser window")
+        if s.can_detach(s.session.active) {
+            search.command(detach_choice(s.session.active),"separate detach tear off")
         }
     }
     if s.can_quick() {
@@ -649,7 +643,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
     }
     if s.can_search_library() {
         search.command(Choice { title:"Search Library",command:"searchLibrary",symbol:"books.vertical",hint:"⌃⌘K",
-            detail:"Bookmarks, reading, notebooks and history" },"library search notes passages sources research")
+            detail:"Bookmarks, reading and history" },"library search notes passages sources research")
     }
     search.offer_reading = s.can_read_later()
     if search.offer_reading {
@@ -1026,10 +1020,6 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             detail:if n == 1 { "1 background tab" } else { "$n background tabs" } },
             "mute pause audio video background media silence")
     }
-    if s.can_present() {
-        search.command(Choice { title:"Present This Tab…",command:"presentation",symbol:"rectangle.on.rectangle",
-            hint:binding_hint(s.bindings,"presentation","⌃⌘P"),detail:"Hide other tabs and browser controls" },"presentation mode screen sharing focus")
-    }
     search.command(Choice { title:if s.look.layout == 2 { "Leave Compact Mode" } else { "Enter Compact Mode" },command:"compact",symbol:"rectangle.compress.vertical",hint:"⌃⌘S" },"minimal focus hide sidebar")
     if s.can_edit_sidebar() {
         if s.look.layout == 0 {
@@ -1068,11 +1058,6 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
             search.command(Choice { title:"Tab Overview",command:"tabOverview",symbol:"square.grid.2x2",
                 hint:"⇧⌘\\",detail:"See tabs across this window’s workspaces" },"grid organize open tabs overview sleeping pinned")
         }
-        if s.can_prices() {
-            search.command(Choice { title:"Price Tracker",command:"prices",symbol:"chart.xyaxis.line",
-                detail:"Track a product or see saved prices",hint:binding_hint(s.bindings,"prices","") },
-                "shopping price history track price drops deals changes back in stock restock")
-        }
         if s.can_video() {
             search.command(Choice { title:"Picture in Picture",command:"picture",symbol:"pip",
                 detail:"Float a video or manage automatic playback" },"pip video float pop out player return automatic switching tabs")
@@ -1082,14 +1067,6 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
         if s.page && phone_url(s.url) && s.session.active != 0 {
             search.command(Choice { title:"Watch Selection…",command:"watchSelection",id:s.session.active,url:s.url.clone(),
                 symbol:"bell.badge",detail:"Get an alert when a price or label changes" },"watch page monitor selection stock restock track price")
-        }
-        if s.tab_folders && s.session.tabs.len() > 1 {
-            search.command(Choice { title:"Compare Products…",command:"compareProducts",symbol:"rectangle.split.2x1",
-                detail:"Choose shopping tabs in this workspace" },"shop prices deals return shipping reviews")
-        }
-        if s.page && s.address_epoch != 0 && restorable_address(s.url) && !login_handoff(s.url) {
-            search.command(Choice { title:"Product Reviews…",command:"productReviews",id:s.address_epoch,symbol:"star",
-                detail:"Find reviews on Reddit, YouTube and more" },"shop opinions products reddit youtube tiktok instagram")
         }
         search.command(Choice { title:"Page Watches",command:"pageWatches",symbol:"bell",
             detail:"Review changes, pause or stop alerts" },"watch alerts price monitor changes")

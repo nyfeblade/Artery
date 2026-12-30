@@ -15,6 +15,7 @@ pub fn support_folder() -> str needs { Apple } {
 pub struct SavedWindow {
     version:u64 = 1
     session:Session
+    peers:Vec<SavedPeer> = []
     mode:u64
     layout:u64
     backdrop:u64 = 0
@@ -80,6 +81,11 @@ priv fn window_from(bytes:[u8],mut dirty:bool) -> Option<SavedWindow> needs { Ap
             defer Apple.drain(pool)
             if !tab.url.is_empty() && page_request(tab.url).is_none() { return .None }
         }
+    }
+    if saved.peers.len() > 15 { return .None }
+    for i in 0..saved.peers.len() {
+        if !saved.peers[i].valid() { return .None }
+        if saved.peers[i].sanitize(Map.new<u64,u64>()) { dirty = true }
     }
     // A bad reminder should not prevent recovery of unrelated open tabs.
     if saved.snoozed.len() > 64 { saved.snoozed.clear();dirty = true }
@@ -264,6 +270,8 @@ priv fn Copies.reconcile(mut pair:Copies) needs { Archive } {
 
 pub struct Profile {
     fd:i32 = -1
+    peers:Vec<SavedPeer> = []
+    peer_slots:Vec<u64> = []
     folder:str = ""
     tabs:Copies = Copies {}
     links:Copies = Copies {}
@@ -333,6 +341,7 @@ pub fn open_profile(folder:str,mut w:Window) -> Profile needs { Apple,Archive } 
     let chosen = if main.is_some() { move main } else { move alt }
     if chosen is .Some(saved) {
         p.look = Look { mode:saved.mode,layout:saved.layout,backdrop:if saved.backdrop < 6 { saved.backdrop } else { 0 } }
+        p.peers = move saved.peers
         p.memory_saver = saved.memory_saver
         p.ad_block = saved.ad_block
         p.little_links = saved.little_links
@@ -618,7 +627,7 @@ priv fn Profile.capture(mut p:Profile,handle:u64,move approved:Option<Library>) 
         let site_zooms = std.hot.with_box<Window,Vec<SiteZoom>>(handle) { w => w.site_zooms.clone() }
         let custom_engines = std.hot.with_box<Window,Vec<SearchEngine>>(handle) { w => w.custom_engines.clone() }
         let custom_ad_domains = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
-        job.window = .Some(SavedWindow { session:move session,mode:p.look.mode,layout:p.look.layout,
+        job.window = .Some(SavedWindow { session:move session,peers:p.peers.clone(),mode:p.look.mode,layout:p.look.layout,
             bindings:p.bindings.clone(),
             backdrop:p.look.backdrop,memory_saver:p.memory_saver,ad_block:p.ad_block,clean_links:p.clean_links,little_links:p.little_links,pause_history:p.pause_history,suggestion_mode:p.suggestion_mode,search_engine:p.search_engine,
             home_page:p.home_page.clone(),
