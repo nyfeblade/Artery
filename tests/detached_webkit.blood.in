@@ -3,6 +3,9 @@ namespace artery
 // This is the only entry point in the test program. There is no Artery
 // window, personal profile, activation, event monitor or external service.
 extern service LoadCheck {
+    fn open_test_chain(@ptr path:[u8],mut result:KeychainRef) -> i32 = "SecKeychainOpen"
+    fn unlock_test_chain(chain:Cocoa,length:u32,@ptr key:[u8],use_password:bool) -> i32 = "SecKeychainUnlock"
+    fn interaction(allowed:bool) -> i32 = "SecKeychainSetUserInteractionAllowed"
     @objc_class("CIDetector") fn decoder_class() -> ObjcClass
     @objc_class("CIImage") fn ci_image_class() -> ObjcClass
     @objc("detectorOfType:context:options:") fn detector(cls:ObjcClass,kind:Cocoa,ctx:Option<Cocoa>,options:Option<Cocoa>) -> Option<Cocoa>
@@ -2896,7 +2899,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         }
         return
     }
-    if root == "--vault" || root == "--login-preview" || root == "--login-fields" || root == "--practice-logins" || root == "--public-pages" {
+    if root == "--account-relaunch" || root == "--vault" || root == "--login-preview" || root == "--login-fields" || root == "--practice-logins" || root == "--public-pages" {
         provide { std.Unsafe } {
             provide { Apple,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
                 let pool = Apple.pool()
@@ -2904,7 +2907,11 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                 let app = Apple.app(Apple.application_class())
                 check_background(app)
                 let loop_ref = LoadCheck.current(Apple.class_named(c"NSRunLoop"))
-                if root == "--vault" { check_test_chain(login_keys()); check_vault_panel(app,loop_ref,login_keys()) }
+                if root == "--account-relaunch" {
+                    provide { Archive } {
+                        assert account_relaunch(app,loop_ref,std.sys.Env.arg(1) ?? "",std.sys.Env.arg(2) ?? "",login_keys())
+                    }
+                } else if root == "--vault" { check_test_chain(login_keys()); check_vault_panel(app,loop_ref,login_keys()) }
                 else if root == "--public-pages" { check_public_pages(app,loop_ref) }
                 else if root == "--practice-logins" { check_practice_sites(app,loop_ref,login_keys()) }
                 else {

@@ -108,7 +108,7 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
 
 fn NativeWindow.show_vault_sheet(mut b:NativeWindow,phase:VaultPhase) needs { Apple,objc.BlockRuntime } {
     b.drop_vault_sheet()
-    if !foreground_window(b.window) || Apple.sheet(b.window).is_some() || b.vault.scope != b.vault_service() {
+    if !b.can_present_vault() || b.vault.scope != b.vault_service() {
         b.stop_vault("")
         return
     }
@@ -116,20 +116,10 @@ fn NativeWindow.show_vault_sheet(mut b:NativeWindow,phase:VaultPhase) needs { Ap
     defer Apple.release(alert)
     b.vault.phase = phase
     b.vault.deadline = 0
-    let number = Apple.window_number(b.window)
     let ticket = std.sync.next_unique_id()
     Apple.attach(b.window,Apple.selector(c"arteryVaultSheet"),alert,1)
     set_associated_number(b.window,Apple.selector(c"arteryVaultSheetID"),ticket)
-    let reply = Apple.sheet_handler({ code =>
-        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
-            associated_number(w,Apple.selector(c"arteryVaultSheetID")) == ticket {
-            let choice = if code == 1000 { 1u64 } else if code == 1001 { 2u64 } else if code == 1002 { 3u64 } else { 4u64 }
-            set_associated_number(w,Apple.selector(c"arteryVaultChoice"),choice)
-            wake_app()
-        }
-    })
-    Apple.present_sheet(alert,b.window,reply)
-    objc.block_release(move reply)
+    b.present_vault_panel(alert,ticket)
 }
 
 fn NativeWindow.accept_vault_fields(mut b:NativeWindow,add:bool) needs { Apple,objc.BlockRuntime } {
@@ -149,7 +139,7 @@ fn NativeWindow.accept_vault_fields(mut b:NativeWindow,add:bool) needs { Apple,o
 
 fn NativeWindow.vault_sheet_reply(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
     let choice = associated_number(b.window,Apple.selector(c"arteryVaultChoice"))
-    if choice == 0 || Apple.sheet(b.window).is_some() { return }
+    if choice == 0 || b.vault_sheet_visible() { return }
     let phase = b.vault.phase
     if b.vault.scope != b.vault_service() || b.files.closing || !b.running ||
         (choice != 1 && !(choice == 2 && phase == .Confirm) && !(choice == 3 && phase == .Picker)) {

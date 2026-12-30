@@ -1,4 +1,4 @@
-# Artery Blood 0.163.0 for macOS
+# Artery Blood 0.164.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -766,7 +766,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 For a new dummy account, use **Strong Password** beside the address, verify the site and enter a username. **Save & Fill** saves before filling. The site still needs you to submit the form. See [supported sign-up forms and cleanup](sign-in.md#strong-passwords).
 
-In a regular window, choose **⌘K → Save Login** on an HTTPS site. Enter a disposable account in the masked Mac sheet. Click the key beside the address to submit a compatible empty sign-in form. If the form appeared late, use **Check Login Form**. Choose **Manage Logins** to update or delete a test entry. See [recognition, Keychain storage and limitations](sign-in.md#saved-test-logins).
+In a regular window, choose **⌘K → Save Login** on an HTTPS site. Enter a disposable account in the masked Mac sheet. Choose **Saved login** or the key icon to submit a compatible empty sign-in form. To [test a new account across launches](sign-in.md#sign-in-after-relaunch), reopen the same profile. If the form appeared late, use **Check Login Form**. Choose **Manage Logins** to update or delete a test entry. See [recognition, Keychain storage and limitations](sign-in.md#saved-test-logins).
 
 ## One-click demo login
 
@@ -3159,3 +3159,12 @@ Artery Blood 0.163.0 (build 148) adds [Ad Blocker Everywhere](#ad-blocker) and [
 - The synthetic registration page accepted the same generated password in both fields without a submission. The disposable Keychain returned that value after a duplicate attempt. The test also checked mismatched usernames, changed controls, replay and the toolbar command.
 - [Both HTTPS practice sites](results/blood-host/0.163/practice.log) passed sign-in, authenticated reload and logout. The Internet also passed saved login with a disposable Keychain. No external account was created.
 - A separate development run timed out during a simulated extension retry. That step passed in the full windowless run. No foreground test, default Keychain access or cross-launch check was performed.
+
+## 0.164 verification
+
+Artery Blood 0.164.0 (build 149) supports [registration and saved sign-in after relaunch](sign-in.md#sign-in-after-relaunch) on Expand Testing. The saved-login key gets a text label when space permits.
+
+- The [live registration check](results/blood-host/0.164/relaunch.log) created a unique dummy account with a generated password and exited. A second process started signed out with fresh WebKit storage, reopened the disposable Keychain and reached the protected page after one Blood toolbar click. Reload, sign-out and local Keychain cleanup passed.
+- An earlier registration succeeded but login recognition failed. The site loads an unrelated zero-size helper outside its form. The form check now distinguishes that exact frame on these practice pages. Tests still reject a frame in the form, challenge markers, different submit controls and changed actions. The second registration completed the full round trip.
+- [Both core runners](results/blood-host/0.164/core.log) passed 513 tests each, including separate saved and demo actions at two widths in all three layouts. The 17 helpers and [763 detached checks and page loads](results/blood-host/0.164/detached.log) passed. Four existing lint advisories remain.
+- [Both published demo logins](results/blood-host/0.164/practice.log) passed sign-in, authenticated reload and sign-out. The Internet also exercised the saved-login command. These checks used isolated stores. The signed desktop app, native sheet interaction and default Mac Keychain still need separate foreground verification with dummy accounts.

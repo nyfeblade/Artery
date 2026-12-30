@@ -20,3 +20,25 @@ fn vault_chain() -> Option<Cocoa> needs { Apple } {
     if Apple.default_chain(mut out) != 0 || out.raw == 0 { return .None }
     .Some(Cocoa { raw:out.raw })
 }
+
+fn NativeWindow.vault_sheet_visible(b:NativeWindow) -> bool needs { Apple } {
+    Apple.sheet(b.window).is_some()
+}
+
+fn NativeWindow.can_present_vault(b:NativeWindow) -> bool needs { Apple } {
+    foreground_window(b.window) && !b.vault_sheet_visible()
+}
+
+fn NativeWindow.present_vault_panel(b:NativeWindow,alert:Cocoa,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    let number = Apple.window_number(b.window)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
+            associated_number(w,Apple.selector(c"arteryVaultSheetID")) == ticket {
+            let choice = if code == 1000 { 1u64 } else if code == 1001 { 2u64 } else if code == 1002 { 3u64 } else { 4u64 }
+            set_associated_number(w,Apple.selector(c"arteryVaultChoice"),choice)
+            wake_app()
+        }
+    })
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}

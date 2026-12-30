@@ -1,0 +1,158 @@
+namespace artery
+
+// This code is compiled only into the detached test binary. Each launch
+// gets a new WebKit store and a fresh host. Never open a default Keychain.
+fn account_relaunch(app:Cocoa,loop_ref:Cocoa,phase:str,run:str,keys:LoginKeys) -> bool
+    needs { Apple,LoadCheck,Archive,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let .Some(identifier) = Apple.identity(Apple.bundle(Apple.bundle_class())) else { return false }
+    if read_string(identifier,128) != "dev.artery.login-check" || !valid_store_key(run) ||
+        (phase != "register" && phase != "login" && phase != "cleanup") || LoadCheck.interaction(false) != 0 { return false }
+    let .Some(folder) = Apple.path(Apple.temporary_dir(Apple.manager(Apple.files_class()))) else { return false }
+    let base = read_string(folder,2048)
+    if !base.starts_with("/") { return false }
+    let path = "$base/ArteryRestart-$run.keychain\0"
+    let key = Vec.filled<u8>(64,0)
+    if Archive.read_all(0,mut key.slice_mut(0,64)) != 64 { return false }
+    let out = KeychainRef {}
+    let creating = phase == "register"
+    let status = if creating { Apple.create_keychain(std.bytes.of_str(path),64,key,false,0,mut out) }
+        else { LoadCheck.open_test_chain(std.bytes.of_str(path),mut out) }
+    if status != 0 || out.raw == 0 { std.sys.Stdio.eprintln("FAIL isolated Keychain $phase ($status)"); return false }
+    let chain = Cocoa { raw:out.raw }
+    defer Apple.dispose(chain)
+    let ok = LoadCheck.unlock_test_chain(chain,64,key,true) == 0
+    for i in 0..64 { key[i] = 0 }
+    if !ok { return false }
+    if phase == "cleanup" {
+        if Apple.delete_keychain(chain) != 0 { return false }
+        std.sys.Stdio.eprintln("PASS disposable registration Keychain deleted")
+        return true
+    }
+    let owner = Cocoa { raw:Apple.application_class().raw }
+    let slot = Apple.selector(c"arteryDetachedChain")
+    set_associated_number(owner,slot,chain.raw)
+    let _ = native_class()
+    let b = detached_model(std.hot.box_new(restore([])),false)
+    configure_browser_config(b.config,true)
+    b.demo_store.keys = .Some(keys)
+    let result = account_visit(app,loop_ref,mut b,creating)
+    b.reset_vault()
+    close_model(move b)
+    if Apple.attached(app,Apple.selector(c"arteryVaultWorker")) is .Some(queue) { Apple.drain_operations(queue) }
+    set_associated_number(owner,slot,0)
+    check_background(app)
+    result
+}
+
+priv fn account_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,creating:bool) -> bool
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let origin = "https://practice.expandtesting.com"
+    let login = "$origin/login"
+    let address = if creating { "$origin/register" } else { login.clone() }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:1340.0,h:1100.0 },b.config)
+    assert Apple.event_window(view).is_none() && !Apple.persistent(Apple.store(Apple.configuration(view)))
+    let observer = listener(b.target)
+    configure_page(view,observer)
+    let page = Surface { id:1,view,observer }
+    page.watch(true)
+    b.pages.push(move page)
+    let owner = Apple.selector(c"arteryPracticeOwner")
+    let number = std.sync.next_unique_id()
+    assert number != 0 && Apple.attached(app,owner).is_none()
+    set_associated_number(b.window,Apple.selector(c"arteryPracticeView"),view.raw)
+    set_associated_number(b.window,Apple.selector(c"arteryPracticeNumber"),number)
+    Apple.attach(app,owner,b.window,1)
+    defer Apple.associate(app,owner,.None,1)
+    let secure = "$origin/secure"
+    let .Some(request) = page_request(if creating { address.clone() } else { secure.clone() }) else { return false }
+    if Apple.navigate(view,request).is_none() || !practice_wait(app,loop_ref,mut b,0) ||
+        b.pages[0].address != address || b.vault_page().tab == 0 {
+        std.sys.Stdio.eprintln("FAIL exact HTTPS destination or signed-out redirect")
+        return false
+    }
+    b.dirty = true
+    b.poll_vault()
+    let end = Apple.clock(8)+12000000000
+    while b.vault.phase == .Probe && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.poll_vault()
+    }
+    if b.vault.phase != .Ready || b.vault.signup != creating {
+        std.sys.Stdio.eprintln("FAIL registration or login recognition")
+        return false
+    }
+    let before = b.pages[0].commits
+    if !creating { std.sys.Stdio.eprintln("PASS fresh WebKit store redirected from the protected URL to an eligible sign-in form") }
+    let click = login_button_click(b.vault.ticket,address,origin,true,creating)
+    if click.id == 0 || click.id != b.vault.ticket { return false }
+    b.act(click)
+    if creating {
+        if b.vault.phase != .Generate { return false }
+        let .Some(field) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { return false }
+        let uuid = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
+        if !valid_store_key(uuid) { return false }
+        let tag = uuid.split("-")[0]
+        let username = apple_string("ArteryTest$tag")
+        defer Apple.release(username)
+        Apple.field_set(field,username)
+        set_associated_number(b.window,Apple.selector(c"arteryVaultChoice"),1)
+        b.poll_vault()
+    }
+    if b.vault.phase != .Reserve { std.sys.Stdio.eprintln("FAIL toolbar dispatch"); return false }
+    let worker = false
+    let sent = false
+    while Apple.clock(8) < end {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        tick(loop_ref,app)
+        b.pages[0].read_events()
+        b.poll_vault()
+        if creating && b.vault.phase == .Creating { worker = true }
+        if !creating && b.vault.phase == .Read {
+            if !b.vault.account.starts_with("$origin\nArteryTest") { return false }
+            worker = true
+        }
+        if b.vault.phase == .Send {
+            sent = true
+            if !creating { break }
+        }
+        if b.vault.phase == .Idle { break }
+    }
+    if !worker || !sent { std.sys.Stdio.eprintln("FAIL one-click Keychain operation"); return false }
+    if creating {
+        if b.notice != "Password saved · Review and submit" || b.pages[0].commits != before || b.pages[0].address != address { return false }
+        // This one explicit test action stands in for the user submitting.
+        // Never read the generated value back from the site.
+        let submit = r#"
+            const f=document.forms[0];
+            if (!isSecureContext || location.href!=='https://practice.expandtesting.com/register' ||
+                document.forms.length!==1 || f.id!=='register' || f.method!=='post' || f.action!==location.href ||
+                f.elements.length!==4 || f.elements[3].type!=='submit' || !f.checkValidity()) return 0;
+            HTMLFormElement.prototype.requestSubmit.call(f,f.elements[3]);
+            return 1;"#
+        if probe_reader_dom(app,loop_ref,view,observer,submit) != 1 || !practice_wait(app,loop_ref,mut b,before) ||
+            b.pages[0].address != login || b.pages[0].practice_document() == 0 ||
+            probe_reader_dom(app,loop_ref,view,observer,"return +(/successfully registered/i.test(document.body.innerText))") != 1 {
+            std.sys.Stdio.eprintln("FAIL site registration confirmation")
+            return false
+        }
+        std.sys.Stdio.eprintln("PASS Expand Testing accepted a generated dummy account and redirected to login")
+        return true
+    }
+    std.sys.Stdio.eprintln("PASS saved dummy account matched in the reopened Keychain after one toolbar click")
+    if !practice_proof(app,loop_ref,mut b,before,secure) {
+        if b.pages[0].address == login &&
+            probe_reader_dom(app,loop_ref,view,observer,"return +(/invalid|incorrect/i.test(document.body.innerText))") == 1 {
+            std.sys.Stdio.eprintln("FAIL site refused the new account")
+        }
+        std.sys.Stdio.eprintln("FAIL authenticated redirect after relaunch")
+        return false
+    }
+    let authenticated = b.pages[0].commits
+    if Apple.reload_origin(view).is_none() || !practice_proof(app,loop_ref,mut b,authenticated,secure) { return false }
+    let .Some(logout) = page_request("$origin/logout") else { return false }
+    let reloaded = b.pages[0].commits
+    if Apple.navigate(view,logout).is_none() || !practice_wait(app,loop_ref,mut b,reloaded) || b.pages[0].address != login { return false }
+    std.sys.Stdio.eprintln("PASS signed-out fresh process, one saved-login click, protected page, authenticated reload and logout")
+    true
+}

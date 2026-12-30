@@ -346,7 +346,19 @@ priv fn check_practice_guards(app:Cocoa,loop_ref:Cocoa)
         if site is .Internet { check_vault_forms(app,loop_ref,view,observer,origin) }
         else {
             let probe = vault_script(.Probe)
-            assert probe_reader_dom(app,loop_ref,view,observer,"const expected='$origin';return +((()=>{ $probe })()===false)") == 1
+            let prefix = "const expected='$origin',f=document.forms[0],[a,b,c]=f.elements;"
+            assert probe_reader_dom(app,loop_ref,view,observer,"$prefix return +((()=>{ $probe })()===false)") == 1
+            let login = "c.textContent='Login';"
+            assert probe_reader_dom(app,loop_ref,view,observer,"$prefix $login $probe") == 1
+            let frame = "const frame=document.createElement('iframe');frame.src='https://www.google.com/recaptcha/api2/aframe';frame.hidden=true;document.body.append(frame);"
+            let confirm = "$prefix $frame const allowed=(()=>{ $probe })()===true;f.append(frame);const refused=(()=>{ $probe })()===false;frame.remove();return +(allowed && refused);"
+            assert probe_reader_dom(app,loop_ref,view,observer,confirm) == 1
+            for edit in ["f.action='/register'","c.name='register'","c.textContent='Create account'",
+                "f.setAttribute('data-sitekey','test')","f.className='h-captcha'","f.className='cf-turnstile'",
+                "c.textContent='Reset password'","a.autocomplete='email'","f.append(b.cloneNode())"] {
+                let js = "$prefix const copy=f.cloneNode(true);$edit;const denied=(()=>{ $probe })()===false;f.replaceWith(copy);return +denied;"
+                assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
+            }
         }
         let guard = practice_guard()
         let probe = "const expected = '$origin'; $guard return 1;"

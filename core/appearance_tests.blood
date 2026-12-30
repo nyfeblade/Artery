@@ -289,6 +289,42 @@ test "Appearance, another wallpaper and location editing keep the center query a
     scene.close()
 }
 
+test "saved login and demo use distinct current tickets and keep the address visible" {
+    for width in [720.0f32,1280.0f32] {
+        let s = Chrome { page:true,site:"practice.expandtesting.com",url:"https://practice.expandtesting.com/login",
+            vault_enabled:true,practice_ticket:987 }
+        let _ = s.session.open(false)
+        let scene = ui.Scene.open<Intent>(512,width,540.0)
+        scene.prefer(.Instant)
+        let shell = ui.FakeShell {}
+        for layout in [0u64,1u64,2u64] {
+            s.look = Look { layout,dark:layout == 1 }
+            s.vault_ticket = 450 + layout
+            let strip = toolbar_id(layout).child("locationStrip")
+            let button = strip.child("useVault")
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(saved) = scene.rect_of(button) else { assert false; return }
+            let .Some(demo) = scene.rect_of(strip.child("practiceLogin")) else { assert false; return }
+            let .Some(address) = scene.rect_of(strip.child("url")) else { assert false; return }
+            assert address.w > 80.0 && address.x+address.w <= saved.x && saved.x+saved.w <= demo.x
+            assert demo.x+demo.w <= width && (width < 1000.0 || saved.w > 70.0)
+            let x = saved.x+saved.w/2.0
+            let y = saved.y+saved.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+            assert s.outbox.len() == 1 && s.outbox[0].name == "useVault"
+            assert s.outbox[0].id == s.vault_ticket && s.outbox[0].value.is_empty()
+            s.outbox.clear()
+            s.vault_ticket = 0
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            assert scene.rect_of(button).is_none()
+        }
+        scene.close()
+    }
+}
+
 test "one click on Demo login sends only the current ticket in every layout" {
     let s = Chrome { page:true,site:"the-internet.herokuapp.com",url:"https://the-internet.herokuapp.com/login" }
     let _ = s.session.open(false)

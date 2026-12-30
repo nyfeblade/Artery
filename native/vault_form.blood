@@ -3,19 +3,33 @@ namespace artery
 // A probe returns a form type only. No values, labels or page-supplied
 // origins are sent to the host. Use the DOM getters even for named forms.
 fn vault_form() -> str {
-    r#"
+    let start = r#"
     if (self !== top || !isSecureContext || location.origin !== expected ||
         document.readyState !== 'complete' || document.querySelector('base')) return false;
     const passwords = document.querySelectorAll('input[type=password i]');
     if (passwords.length < 1 || passwords.length > 2 || document.querySelector(
-        'input[autocomplete~=one-time-code i],iframe[src*="captcha" i],.g-recaptcha,.h-captcha,.cf-turnstile')) return false;
+        'input[autocomplete~=one-time-code i],.g-recaptcha,.h-captcha,.cf-turnstile,[data-sitekey],input[name*="captcha" i],textarea[name*="captcha" i]')) return false;
+    // The practice site inserts a zero-size helper as a direct child of
+    // body after load. It belongs to neither form. Never interact with it.
+    for (const frame of document.querySelectorAll('iframe[src*="captcha" i]')) {
+        const box = frame.getBoundingClientRect();
+        if (expected !== 'https://practice.expandtesting.com' ||
+            !['/register','/login'].includes(location.pathname) || frame.parentElement !== document.body ||
+            frame.src !== 'https://www.google.com/recaptcha/api2/aframe' || box.width || box.height) return false;
+    }
     const pass = passwords[0], form = pass.form;
-    const creating = pass.autocomplete === 'new-password';
+    const markedNew = pass.autocomplete === 'new-password';"#
+    // This practice site labels its login field new-password. Only its
+    // exact login URL and independently verified, empty login form qualify.
+    // Registration, changes and ambiguous forms still cannot receive a login.
+    let exception = practice_guard()
+    let rest = r#"
+    const creating = markedNew && !knownLogin;
     if (!(form instanceof HTMLFormElement) || !pass.name) return false;
     if (creating) {
         if (Array.from(passwords).some(p => !p.name || p.autocomplete !== 'new-password' ||
             p.value || p.minLength > 24 || (p.maxLength >= 0 && p.maxLength < 24))) return false;
-    } else if (passwords.length !== 1 || !['','off','on','current-password'].includes(pass.autocomplete)) return false;
+    } else if (passwords.length !== 1 || (!knownLogin && !['','off','on','current-password'].includes(pass.autocomplete))) return false;
     const get = name => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,name).get.call(form);
     const action = new URL(get('action'));
     if (get('method') !== 'post' || action.origin !== expected || action.username || action.password ||
@@ -30,7 +44,7 @@ fn vault_form() -> str {
     const buttons = elements.filter(el => el.type === 'submit' || el.type === 'image');
     if (users.length !== 1 || buttons.length !== 1 ||
         elements.some(el => /one-time-code/.test(el.autocomplete) ||
-            (creating ? /current-password/.test(el.autocomplete) : /new-password/.test(el.autocomplete)) ||
+            (creating ? /current-password/.test(el.autocomplete) : /new-password/.test(el.autocomplete) && !(knownLogin && el === pass)) ||
             /captcha|(?:^|[_-])(otp|totp|mfa)(?:$|[_-])/i.test(el.name))) return false;
     const user = users[0], send = buttons[0];
     if (!user.name || user.name === pass.name || elements.indexOf(user) > elements.indexOf(pass) ||
@@ -39,6 +53,7 @@ fn vault_form() -> str {
         send.type !== 'submit' || send.formNoValidate ||
         ['formaction','formmethod','formtarget','formenctype'].some(a => send.hasAttribute(a))) return false;
     const label = send.textContent+' '+send.value;
+    if (knownLogin && !/^log\s*in$/i.test(label.trim())) return false;
     if (creating) {
         if (!/register|sign[-_ ]?up|create[-_ ]?(an[-_ ]?)?(account|user)|join\b/i.test(route+' '+label) ||
             /log[-_ ]?in|sign[-_ ]?in|forgot|reset|recover|change|update/i.test(label) ||
@@ -56,6 +71,7 @@ fn vault_form() -> str {
         }
     }
     "#
+    "$start\nconst knownLogin = markedNew && expected === 'https://practice.expandtesting.com' && (()=>{ $exception return true; })();\n$rest"
 }
 
 fn vault_script(phase:VaultPhase) -> str { vault_flow(phase,false) }

@@ -15,3 +15,17 @@ fn vault_chain() -> Option<Cocoa> needs { Apple } {
     if raw == 0 { return .None }
     .Some(Apple.retain(Cocoa { raw }))
 }
+
+// Only the isolated registration test drives the unpresented username
+// control. All decisions and the sheet reply still belong to the host.
+fn NativeWindow.vault_sheet_visible(b:NativeWindow) -> bool needs { Apple } { false }
+
+fn NativeWindow.can_present_vault(b:NativeWindow) -> bool needs { Apple } {
+    b.vault.signup && b.vault.target.tab != 0 && b.vault.target == b.vault_page()
+}
+
+fn NativeWindow.present_vault_panel(b:NativeWindow,alert:Cocoa,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    assert b.vault.phase == .Generate && ticket != 0
+    let .Some(panel) = Apple.attached(b.window,Apple.selector(c"arteryVaultSheet")) else { assert false; return }
+    assert panel.raw == alert.raw
+}
