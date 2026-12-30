@@ -760,7 +760,7 @@ The selected file must be a regular file with one link. Symlinks are rejected at
 
 ## One-click demo login
 
-1. In a regular window press **⌘K**, type `login demos` and choose a site. This opens a new tab and leaves the form untouched. You can also open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
+1. In a regular window press **⌘K**, type `test login` and press Return to open The Internet. For both options, type `login demos` and choose a site. This opens a new tab and leaves the form untouched. You can also open [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login) in a regular tab. Each site supplies a public account for practicing sign-in.
 2. Let the page finish loading. Keep the username and password empty. Scroll the whole form into view if necessary.
 3. Click **Demo login** beside the address. The keyboard equivalent is **⌘K**, type exactly `demo login`, then choose **Demo Login**. The normal extension key and **⇧⌘L** still use your approved extension.
 4. Check the site's `/secure` page for its logout control. Log out when done. A regular tab uses normal website storage, so the test site can keep a session cookie.
@@ -3122,3 +3122,12 @@ Artery Blood 0.160.0 (build 145) uses Blood 0.0.27 and system WebKit on Apple Si
 - The first multi-window experiment supplied an unfiltered sibling snapshot directly to the writer. The normal capture path already filters it. The final writer now rechecks each window independently, including parked workspaces, before encoding. The regression test checks both files for the synthetic marker.
 - The [public-page observations](results/blood-host/0.160/public-pages.log) cover ten anonymous HTTPS entry pages. No account was entered. These observations cannot verify pixels, provider acceptance, MFA or passkey sign-in. See the [test method](sign-in.md#daily-use-testing).
 - The earlier intermittent offline login field failure did not recur in these builds. A test reply now belongs to one request and reports missing results separately from wrong field values. The underlying cause remains unresolved. No tests resubmit credentials on timeout.
+
+## 0.161 verification
+
+Artery Blood 0.161.0 (build 146) uses Blood 0.0.27 on Apple Silicon. The [test login shortcut](#one-click-demo-login) opens the blank practice form. Submitting requires another deliberate action.
+
+- [Both runners](results/blood-host/0.161/core.log) passed 509 cases each, plus 17 helper tests and [752 windowless checks and page loads](results/blood-host/0.161/detached.log). Four existing lint advisories remain.
+- The offline samples now signal readiness at load. Each web view retains the isolated script context between steps. The field check uses one read-only expression and a dedicated reply object. It explicitly rejects a residual dummy password. [Ten cold runs](results/blood-host/0.161/fields.log) passed all 12 scenarios each. The earlier intermittent failure did not recur during 90 focused pre-change trials either. Its exact cause remains unknown.
+- [Both HTTPS practice sites](results/blood-host/0.161/practice.log) reached a protected page through the toolbar command, held the session on reload and returned to an empty login form after sign-out. The old action could not sign in again. Only the detached test substitutes the Mac window lookup.
+- [One native diagnostic run](results/blood-host/0.161/native-login.log) on The Internet passed the production foreground gate, reached the protected page and signed out after a local AppKit toolbar click. An earlier direct launch timed out before navigation. The successful retry used macOS Launch Services. Both ran under a separate test identity. Personal password storage, other providers, MFA and passkeys remain unverified.

@@ -6,12 +6,14 @@ priv fn practice_wait(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,before:u64) ->
     needs { Apple,LoadCheck,std.sys.Stdio } {
     // Third-party subresources can keep the finished event pending after
     // the main navigation commits. Preserve the full page readiness check.
+    let finishes = b.pages[0].finishes
     let end = Apple.clock(8)+65000000000
     while Apple.clock(8) < end {
         tick(loop_ref,app)
         b.pages[0].read_events()
         if b.pages[0].failed { std.sys.Stdio.eprintln("WebKit reported a navigation failure"); return false }
-        if b.pages[0].finishes > before && !Apple.loading(b.pages[0].view) {
+        if b.pages[0].commits > before && b.pages[0].finishes > finishes &&
+            !b.pages[0].provisional && !Apple.loading(b.pages[0].view) {
             let _ = b.pages[0].refresh(b.handle)
             return true
         }
@@ -53,9 +55,8 @@ priv fn practice_proof(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,before:u64,se
     false
 }
 
-// Drive the real Blood toolbar in a headless scene. The production window
-// check refuses detached views. Exercise the ticket and WebKit halves here.
-priv fn practice_click(ticket:u64,url:str,origin:str) -> u64 {
+// Forward the actual toolbar request. Do not reconstruct a command from its ID.
+priv fn practice_click(ticket:u64,url:str,origin:str) -> Request {
     let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:ticket }
     let _ = s.session.open(false)
     let scene = ui.Scene.open<Intent>(512,1340.0,1100.0)
@@ -64,7 +65,7 @@ priv fn practice_click(ticket:u64,url:str,origin:str) -> u64 {
     let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
     let .Some(rect) = scene.rect_of(toolbar_id(0).child("locationStrip").child("practiceLogin")) else {
         scene.close()
-        return 0
+        return Request { name:"missing" }
     }
     let x = rect.x+rect.w/2.0
     let y = rect.y+rect.h/2.0
@@ -72,7 +73,7 @@ priv fn practice_click(ticket:u64,url:str,origin:str) -> u64 {
     scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
     scene.close()
     assert s.outbox.len() == 1 && s.outbox[0].name == "practiceLogin" && s.outbox[0].value.is_empty()
-    s.outbox[0].id
+    s.outbox[0].clone()
 }
 
 priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:PracticeSite) -> bool
@@ -165,57 +166,65 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
     assert b.take_practice(returned).is_none()
     b.project_practice()
     assert b.practice.ticket != 0 && b.practice.ticket != returned && b.pages[0].practice_document() == doc
-    let clicked = practice_click(b.practice.ticket,login,origin)
-    let .Some(current) = b.take_practice(clicked) else { return false }
-    assert b.take_practice(clicked).is_none() && b.practice.ticket == 0
-    let stale = target
+    let owner = Apple.selector(c"arteryPracticeOwner")
+    let number = std.sync.next_unique_id()
+    assert number != 0 && Apple.attached(app,owner).is_none()
+    set_associated_number(b.window,Apple.selector(c"arteryPracticeView"),view.raw)
+    set_associated_number(b.window,Apple.selector(c"arteryPracticeNumber"),number)
+    Apple.attach(app,owner,b.window,1)
+    defer Apple.associate(app,owner,.None,1)
+    let current = b.practice
+    let stale = current
     stale.document += 1
-    assert !stale.matches(b.pages[0])
-    let wrong = target
+    let wrong = current
     wrong.site = if site is .Internet { .Expand } else { .Internet }
-    assert !wrong.matches(b.pages[0])
-    let callback = Apple.selector(c"arteryPracticeTest")
-    set_associated_number(app,callback,0)
-    let reply = Apple.object_error_handler({ value,error =>
-        let sent = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
-            Apple.value(Cocoa { raw:value }) == 1
-        set_associated_number(app,callback,if sent { 1 } else { 2 })
-    })
-    // The first WebKit call is read-only. Only use its successful reply
-    // to start the matching test lookup, and invalidate the old callback.
-    let probe_ticket = b.begin_account_action(.Checking)
-    b.accounts.target = current
-    b.accounts.deadline = probe_ticket+10000000000
-    assert !stale.reserve(b.pages[0],reply) && current.reserve(b.pages[0],reply)
-    let checked = Apple.clock(8)+8000000000
-    while associated_number(app,callback) == 0 && Apple.clock(8) < checked { tick(loop_ref,app) }
-    assert associated_number(app,callback) == 1
-    assert b.accounts.lookup.is_none() && accept_account_reply(b.window,probe_ticket,1)
-    b.practice_checked()
-    assert b.accounts.phase is .Reading && b.accounts.ticket != probe_ticket
-    assert !accept_account_reply(b.window,probe_ticket,1)
-    set_associated_number(app,callback,0)
-    let .Some(job) = move b.accounts.lookup else { assert false;return false }
-    b.accounts.lookup = .None
-    defer job.retire()
-    let wait = Apple.clock(8)+8000000000
-    while !job.ready() && Apple.clock(8) < wait { tick(loop_ref,app) }
-    assert job.ready() && !stale.submit(b.pages[0],job,reply)
-    assert job.take(wrong.site.demo_account()).is_none()
-    assert b.pages[0].practice_document() == doc && b.accounts.target.ticket == clicked
+    assert !stale.matches(b.pages[0]) && !wrong.matches(b.pages[0])
     let prior = b.pages[0].commits
-    let dispatched = current.submit(b.pages[0],job,reply)
-    if dispatched { b.accounts.phase = .Practice }
-    b.clear_accounts()
-    assert !current.submit(b.pages[0],job,reply)
-    objc.block_release(move reply)
-    if !dispatched { std.sys.Stdio.eprintln("FAIL $origin refused dispatch"); return false }
-    let end = Apple.clock(8)+8000000000
-    while associated_number(app,callback) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
-    if associated_number(app,callback) != 1 {
-        std.sys.Stdio.eprintln("FAIL $origin form declined")
+    let clicked = practice_click(current.ticket,login,origin)
+    assert clicked.id == current.ticket
+    // The event loop drains its pool on every frame, including the one
+    // that dispatches the command. Exercise this in the detached run too.
+    let frame = Apple.pool()
+    b.act(clicked)
+    Apple.drain(frame)
+    let probe_ticket = b.accounts.ticket
+    assert probe_ticket != 0 && b.accounts.phase is .Checking && b.accounts.lookup.is_none()
+    assert b.practice.ticket == 0 && b.take_practice(clicked.id).is_none()
+    b.act(clicked)
+    assert b.accounts.ticket == probe_ticket
+    let end = Apple.clock(8)+12000000000
+    let read = false
+    while b.accounts.ticket != 0 && Apple.clock(8) < end {
+        let turn = Apple.pool()
+        defer Apple.drain(turn)
+        tick(loop_ref,app)
+        b.pages[0].read_events()
+        if b.accounts.phase is .Reading && b.accounts.lookup is .Some(job) && !read {
+            assert job.take(wrong.site.demo_account()).is_none()
+            assert b.accounts.ticket != probe_ticket && !accept_account_reply(b.window,probe_ticket,1)
+            let denied = Apple.object_error_handler({ value,error => assert false })
+            assert !stale.reserve(b.pages[0],denied) && !stale.submit(b.pages[0],job,denied)
+            objc.block_release(move denied)
+            read = true
+        }
+        b.poll_accounts()
+        if b.accounts.phase is .Practice { break }
+    }
+    if !read || !(b.accounts.phase is .Practice) {
+        std.sys.Stdio.eprintln("FAIL $origin click did not dispatch")
+        b.clear_accounts()
         return false
     }
+    assert b.accounts.lookup.is_none() && b.accounts.target.ticket == clicked.id
+    assert b.pages[0].practice_used == doc && b.practice.ticket == 0
+    // A successful redirect can race the WebKit completion. The site,
+    // never a script return value or a notification, establishes success.
+    while b.accounts.ticket != 0 && Apple.clock(8) < end {
+        tick(loop_ref,app)
+        b.pages[0].read_events()
+        b.poll_accounts()
+    }
+    assert b.accounts.ticket == 0 && b.pages[0].practice_used == doc
     if !practice_proof(app,loop_ref,mut b,prior,secure) {
         std.sys.Stdio.eprintln("FAIL $origin no trusted signed-in document")
         return false
@@ -226,7 +235,40 @@ priv fn practice_visit(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,site:Practice
         std.sys.Stdio.eprintln("FAIL $origin session did not survive reload")
         return false
     }
-    std.sys.Stdio.eprintln("PASS $origin one Blood UI click, bound HTTPS form, protected redirect and logout control after reload")
+    b.project_practice()
+    assert b.practice.ticket == 0
+    // Use only the site's own same-origin sign-out control, once. A fresh
+    // navigation to the protected URL must return to an empty login page.
+    let logout = r#"
+        if (self !== top || !isSecureContext || location.href !== expected + '/secure' ||
+            document.querySelector('base')) return false;
+        const link = document.querySelector('a[href="/logout"]');
+        const form = document.querySelector('form[action="/logout"]');
+        if (link && !link.target && link.href === expected + '/logout') link.click();
+        else if (form && !form.target && form.action === expected + '/logout' && form.method === 'post')
+            form.requestSubmit();
+        else return false;
+        return true;"#
+    let last = b.pages[0].commits
+    if probe_reader_dom(app,loop_ref,view,observer,"const expected = '$origin'; $logout") != 1 ||
+        !practice_wait(app,loop_ref,mut b,last) || b.pages[0].practice_document() == 0 || b.pages[0].address != login {
+        std.sys.Stdio.eprintln("FAIL $origin logout was not confirmed")
+        return false
+    }
+    let logged_out = b.pages[0].commits
+    let .Some(again) = page_request(secure) else { return false }
+    if Apple.navigate(view,again).is_none() || !practice_wait(app,loop_ref,mut b,logged_out) ||
+        b.pages[0].address != login || b.pages[0].practice_document() == 0 ||
+        probe_reader_dom(app,loop_ref,view,observer,probe) != 1 {
+        std.sys.Stdio.eprintln("FAIL $origin protected page did not return to an empty login form")
+        return false
+    }
+    b.project_practice()
+    assert b.practice.ticket != 0 && b.practice.ticket != clicked.id && !current.matches(b.pages[0])
+    b.act(clicked)
+    assert b.accounts.ticket == 0 && b.practice.ticket != 0
+    std.sys.Stdio.eprintln("PASS $origin Blood toolbar click, command, form check, Keychain, protected redirect and authenticated reload")
+    std.sys.Stdio.eprintln("PASS $origin signed out, protected URL returned to an empty form, previous click refused")
     true
 }
 

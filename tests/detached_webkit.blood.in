@@ -2667,6 +2667,44 @@ priv fn check_account_callbacks() needs { Apple,objc.BlockRuntime,ui.WindowHost,
     std.sys.Stdio.eprintln("PASS account commands denied payloads, private and recovery contexts, cancellation, stale tabs and repeated callbacks")
 }
 
+// A field check reads only the fixed in-memory Personal form. Evaluate
+// one synchronous expression, with no arguments or promise. A fresh
+// mailbox outlives a timeout and cannot write into the next scenario.
+// Only status codes cross WebKit. This never returns or logs field values.
+priv fn preview_report(app:Cocoa,loop_ref:Cocoa,preview:LoginPreview) -> u64
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
+    if !preview.current() { return 6 }
+    let script = apple_string(r#"(() => {
+        if (window !== top || location.href !== 'https://login.artery.invalid/sign-in' ||
+            document.readyState !== 'complete' || document.title !== 'ready-login-preview') return 6;
+        const form = document.forms[0];
+        if (!form || !form.elements[0] || !form.elements[1]) return 7;
+        const [user, pass] = form.elements;
+        if (pass.value !== '') return 4;
+        if (form.dataset.rejected) return 5;
+        if (form.dataset.accepted === 'yes') return user.value === '' ? 2 : 5;
+        if (user.value === 'existing@example.invalid') return 3;
+        return user.value === '' ? 1 : 5;
+    })()"#)
+    defer Apple.release(script)
+    let mailbox = Apple.make(Apple.base())
+    defer Apple.release(mailbox)
+    let owner = Apple.retain(mailbox)
+    let key = Apple.selector(c"arteryPreviewReport")
+    let reply = Apple.object_error_handler({ value,error =>
+        let report = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+            Apple.value(Cocoa { raw:value })
+        } else { 8u64 }
+        set_associated_number(owner,key,report)
+        Apple.release(owner)
+    })
+    Apple.read_focus(preview.web,script,.None,preview_world(preview.web),reply)
+    objc.block_release(move reply)
+    let end = Apple.clock(8)+8000000000
+    while Apple.attached(mailbox,key).is_none() && Apple.clock(8) < end { tick(loop_ref,app) }
+    associated_number(mailbox,key)
+}
+
 priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let .Some(vault) = demo_vault() else { std.sys.Stdio.eprintln("FAIL demo keychain unavailable"); assert false; return }
@@ -2726,7 +2764,9 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
             set_associated_number(app,key,if ok { 1 } else { 2 })
         })
         assert !preview.submit(3,job,reply)
+        let turn = Apple.pool()
         let started = preview.submit(choice,job,reply)
+        Apple.drain(turn)
         if choice != 0 { assert !preview.submit(choice,job,reply) }
         objc.block_release(move reply)
         assert started == (choice == 1)
@@ -2734,17 +2774,22 @@ priv fn check_preview(app:Cocoa,loop_ref:Cocoa)
             while associated_number(app,key) == 0 && Apple.clock(8) < deadline { tick(loop_ref,app) }
             assert associated_number(app,key) == (if scenario > 2 { 2u64 } else { 1u64 })
         } else { assert associated_number(app,key) == 0 }
-        let verify = if scenario == 5 { "return +(document.forms[0].elements[0].value==='existing@example.invalid' && !document.forms[0].elements[1].value)" }
-            else { "return +(!document.forms[0].elements[0].value && !document.forms[0].elements[1].value)" }
-        let .Some(verified) = detached_dom_result(app,loop_ref,preview.web,app,verify,"dev.artery.login-preview") else {
-            std.sys.Stdio.eprintln("Offline login field probe timed out or returned no number in scenario $scenario")
-            assert false
-            return
+        let expected = if scenario == 1 { 2u64 } else if scenario == 5 { 3u64 } else { 1u64 }
+        let actual = preview_report(app,loop_ref,preview)
+        if actual != expected {
+            std.sys.Stdio.eprintln("Offline sign-in scenario $scenario expected report $expected, received $actual")
         }
-        if verified != 1 { std.sys.Stdio.eprintln("Offline login field values did not match in scenario $scenario") }
-        assert verified == 1
+        assert actual == expected
+        if scenario == 0 {
+            // Prove that the cancellation assertion rejects a nonempty
+            // password, even if no submit handler has ever run.
+            let edit = "document.forms[0].elements[1].value='test-only';return 1"
+            assert probe_reader_dom(app,loop_ref,preview.web,app,edit) == 1
+            assert preview_report(app,loop_ref,preview) == 4 && !preview.submitted
+        }
         preview.retire()
     }
+    std.sys.Stdio.eprintln("PASS isolated field report distinguished cancellation, acceptance, existing input and a residual dummy password")
     std.sys.Stdio.eprintln("PASS offline login cancellation, Personal only, one submission per attempt")
     std.sys.Stdio.eprintln("PASS demo refused changed action, wrong type, previous input, extra form, hidden and new-password fields")
 }
@@ -2798,7 +2843,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
         }
         return
     }
-    if root == "--login-preview" || root == "--practice-logins" || root == "--public-pages" {
+    if root == "--login-preview" || root == "--login-fields" || root == "--practice-logins" || root == "--public-pages" {
         provide { std.Unsafe } {
             provide { Apple,LoadCheck,ui.WindowHost,objc.BlockSys,objc.DarwinBlockRuntime } {
                 let pool = Apple.pool()
@@ -2814,6 +2859,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                     check_passkey_build(keys)
                     check_protected(app,loop_ref,keys)
                     check_preview(app,loop_ref)
+                    if root == "--login-fields" { return }
                     check_studio(app,loop_ref)
                     assert read_string(Apple.resign_key_name().read(),64) == "NSWindowDidResignKeyNotification"
                     check_demo_cards(app,loop_ref)

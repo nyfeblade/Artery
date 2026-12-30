@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.160.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.161.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -18,7 +18,7 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 
 ## Using the Blood browser
 
-[Version 0.160](docs/blood-host.md#0160-verification) keeps recognized email sign-in and password reset URLs out of automatic session recovery. Site Controls shows connection details. Continue to use disposable accounts. See the [sign-in checks and limitations](docs/sign-in.md#daily-use-testing).
+[Version 0.161](docs/blood-host.md#0161-verification) adds a shortcut to test one-click sign-in. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
 
 Watch a tutorial while you follow along in another tab. Choose **⌘K → [Picture in Picture](docs/blood-host.md#picture-in-picture) → Float Playing Video**. You can also turn on **Float When Switching Tabs** for just that site.
 
@@ -116,7 +116,7 @@ To try a second test account without signing out, press **⌘K** and choose [Use
 
 You can switch workspaces while a [sign-in popup](docs/blood-host.md#sign-in-popups) is open. Sleep Inactive Tabs and group cleanup keep the original page and the popup live. When the popup finishes and closes itself, you stay in your current workspace.
 
-Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Press **⌘K**, type `login demos` and choose a site. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. In ⌘K, an expired result can offer [Refresh Demo Login](docs/blood-host.md#0113-verification) on the same site. Refresh keeps your search open. Choose **Demo Login** separately to sign in. Use disposable data only.
+Try [one-click demo login](docs/blood-host.md#one-click-demo-login) in a regular window. Use **⌘K** and `login demos` to choose between both supported sites. You can also visit [The Internet](https://the-internet.herokuapp.com/login) or [Expand Testing](https://practice.expandtesting.com/login), leave the form empty and click **Demo login** beside the address. This signs in with that site's public practice account. In ⌘K, an expired result can offer [Refresh Demo Login](docs/blood-host.md#0113-verification) on the same site. Refresh keeps your search open. Choose **Demo Login** separately to sign in. Use disposable data only.
 
 Waiting for a [sign-in popup](docs/blood-host.md#sign-in-popups) from a source? Switch back to your draft or start editing the address and the popup opens in a background tab. Select it when you’re ready.
 

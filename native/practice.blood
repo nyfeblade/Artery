@@ -140,6 +140,10 @@ fn cancel_practice_script() -> str {
     return true;"#
 }
 
+fn practice_world(view:Cocoa) -> Cocoa needs { Apple } {
+    login_world(view,Apple.selector(c"arteryPracticeWorld"),"dev.artery.practice-login")
+}
+
 // Even after an in-place URL change the original document still owns
 // the old reservation. Cancel only its exact ticket without filling.
 fn PracticeTarget.cancel_check(target:PracticeTarget,page:Surface) needs { Apple } {
@@ -148,14 +152,12 @@ fn PracticeTarget.cancel_check(target:PracticeTarget,page:Surface) needs { Apple
     let ticket = target.ticket
     let key = apple_string("attempt")
     let value = apple_string("$ticket")
-    let name = apple_string("dev.artery.practice-login")
     let body = apple_string(cancel_practice_script())
     defer Apple.release(body)
-    defer Apple.release(name)
     defer Apple.release(value)
     defer Apple.release(key)
     let args = Apple.script_argument(Apple.dict_class(),value,key)
-    Apple.run_script(page.view,body,args,.None,Apple.world(Apple.world_class(),name),.None)
+    Apple.run_script(page.view,body,args,.None,practice_world(page.view),.None)
 }
 
 priv fn practice_script() -> str {
@@ -186,12 +188,10 @@ priv fn PracticeTarget.run(target:PracticeTarget,page:Surface,args:Cocoa,code:st
     defer Apple.release(origin)
     defer Apple.release(key)
     Apple.argument(args,origin,key)
-    let name = apple_string("dev.artery.practice-login")
     let body = apple_string(code)
-    defer Apple.release(name)
     defer Apple.release(body)
     if !target.matches(page) { return false }
-    Apple.call_script(page.view,body,args,.None,Apple.world(Apple.world_class(),name),reply)
+    Apple.call_script(page.view,body,args,.None,practice_world(page.view),reply)
     true
 }
 
@@ -301,15 +301,13 @@ fn NativeWindow.take_practice(mut b:NativeWindow,ticket:u64) -> Option<PracticeT
 }
 
 fn NativeWindow.request_practice(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
-    if ticket == 0 || ticket != b.practice.ticket || !foreground_window(b.window) { return }
+    if ticket == 0 || ticket != b.practice.ticket { return }
     let .Some(i) = b.index(b.active) else { return }
-    let .Some(owner) = Apple.event_window(b.pages[i].view) else { return }
-    if owner.raw != b.window.raw { return }
+    let .Some(number) = practice_window_number(b.window,b.pages[i].view) else { return }
     let .Some(target) = b.take_practice(ticket) else { return }
     let request = b.begin_account_action(.Checking)
     b.accounts.deadline = request+10000000000
     b.accounts.target = target
-    let number = Apple.window_number(b.window)
     let reply = Apple.object_error_handler({ value,error =>
         let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
             Apple.value(Cocoa { raw:value }) == 1
@@ -350,8 +348,8 @@ fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.Bloc
     let target = b.accounts.target
     let .Some(i) = b.index(b.active) else { b.clear_accounts(); return }
     let page = b.pages[i]
-    let .Some(owner) = Apple.event_window(page.view) else { b.clear_accounts(); return }
-    if target.focus != window_focus_epoch(b.window) || b.covered || b.has_commands() || b.prompt.ticket != 0 || owner.raw != b.window.raw || !foreground_window(b.window) ||
+    let .Some(number) = practice_window_number(b.window,page.view) else { b.clear_accounts(); return }
+    if target.focus != window_focus_epoch(b.window) || b.covered || b.has_commands() || b.prompt.ticket != 0 ||
         associated_number(b.window,Apple.selector(c"arteryFileEpoch")) != target.selection ||
         page.practice_used != target.document || !target.matches(page) { b.clear_accounts(); return }
     if b.accounts.phase is .Checking { b.practice_checked(); return }
@@ -360,7 +358,6 @@ fn NativeWindow.poll_practice_lookup(mut b:NativeWindow) needs { Apple,objc.Bloc
     if !job.ready() { b.accounts.lookup = .Some(move job); return }
     b.accounts.lookup = .None
     defer job.retire()
-    let number = Apple.window_number(b.window)
     let request = b.accounts.ticket
     let reply = Apple.object_error_handler({ value,error =>
         let status = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {

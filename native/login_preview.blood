@@ -1,5 +1,7 @@
 namespace artery
 
+// Signal readiness at load. The parser can install the form and report
+// a title before the complete document required by both submit scripts.
 // Our offline login documents are fixed. No address parameter, no network
 // subresources, no external form action and no shared website data store.
 priv fn offline_form() -> str {
@@ -21,8 +23,24 @@ priv fn offline_form() -> str {
         if (accepted) form.dataset.accepted = 'yes';
         else form.dataset.rejected = 'yes';
       }, {once:true});
-      document.title = 'ready-login-preview';
+      window.addEventListener('load', () => { document.title = 'ready-login-preview'; }, {once:true});
     </script>"#
+}
+
+// A reservation or a multi-step login crosses main-loop autorelease pools.
+// Keep the named WKContentWorld alive on its own view between calls. WebKit
+// still discards the document's JavaScript state when the page changes.
+fn login_world(view:Cocoa,key:Cocoa,label:str) -> Cocoa needs { Apple } {
+    if Apple.attached(view,key) is .Some(world) { return world }
+    let name = apple_string(label)
+    defer Apple.release(name)
+    let world = Apple.world(Apple.world_class(),name)
+    Apple.attach(view,key,world,1)
+    world
+}
+
+fn preview_world(view:Cocoa) -> Cocoa needs { Apple } {
+    login_world(view,Apple.selector(c"arteryPreviewWorld"),"dev.artery.login-preview")
 }
 
 pub struct LoginPreview {
@@ -117,11 +135,9 @@ fn LoginPreview.submit(mut preview:LoginPreview,choice:u64,job:DemoLookup,reply:
     preview.submitted = true
     let args = login_arguments(name,value)
     defer Apple.release(args)
-    let world = apple_string("dev.artery.login-preview")
-    defer Apple.release(world)
     let body = apple_string(submit_preview_script())
     defer Apple.release(body)
-    Apple.call_script(preview.web,body,args,.None,Apple.world(Apple.world_class(),world),reply)
+    Apple.call_script(preview.web,body,args,.None,preview_world(preview.web),reply)
     true
 }
 

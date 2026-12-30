@@ -90,10 +90,8 @@ priv fn login_choice_script() -> str {
     "$guard\n$watch"
 }
 
-priv fn choice_world() -> Cocoa needs { Apple } {
-    let name = apple_string("dev.artery.login-choice")
-    defer Apple.release(name)
-    Apple.world(Apple.world_class(),name)
+priv fn choice_world(view:Cocoa) -> Cocoa needs { Apple } {
+    login_world(view,Apple.selector(c"arteryChoiceWorld"),"dev.artery.login-choice")
 }
 
 fn choice_key(popup:bool) -> Cocoa needs { Apple } {
@@ -123,7 +121,7 @@ fn end_login_choice(obj:Cocoa,popup:bool) needs { Apple } {
     let .Some(view) = Apple.attached(obj,Apple.selector(c"arteryWebView")) else { return }
     let body = apple_string("if (globalThis.pendingChoice?.token === '$ticket') globalThis.pendingChoice.cancel()")
     defer Apple.release(body)
-    Apple.run_script(view,body,Apple.empty_dict(Apple.dict_class()),.None,choice_world(),.None)
+    Apple.run_script(view,body,Apple.empty_dict(Apple.dict_class()),.None,choice_world(view),.None)
 }
 
 fn Surface.watch_login_choice(page:Surface,popup:bool) needs { Apple,objc.BlockRuntime } {
@@ -156,7 +154,7 @@ fn Surface.watch_login_choice(page:Surface,popup:bool) needs { Apple,objc.BlockR
         let _ = finish_login_choice(target,key,ticket,document,changed)
         Apple.release(target)
     })
-    Apple.call_script(page.view,body,args,.None,choice_world(),reply)
+    Apple.call_script(page.view,body,args,.None,choice_world(page.view),reply)
     objc.block_release(move reply)
 }
 

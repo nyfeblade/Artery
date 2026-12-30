@@ -316,3 +316,5 @@ Version 0.158.0 prioritizes [regular windows](blood-host.md#regular-windows), mo
 Version 0.159.0 moves both Mac targets to [Blood 0.0.27](toolchain.md). The next desktop check should cover long lists and cross-window tab moves in a disposable profile.
 
 Version 0.160.0 adds [multi-process session tests](sign-in.md#daily-use-testing), HTTP warnings and one-time link filtering. Next, reproduce the unresolved offline form assertion, check provider redirects and WebKit connection information interactively with disposable accounts, and test upgrades and recovery over sustained daily use. Keep personal data out of test runs.
+
+Version 0.161.0 adds [one-click testing](sign-in.md#testing-one-click-login) with two live practice sites and one successful foreground trial. Keep real credentials out of the app. Review storage and origin matching independently, then validate a named service using an authorized disposable account, including sign-out, failed login, recovery and MFA. Continue monitoring the intermittent field report.

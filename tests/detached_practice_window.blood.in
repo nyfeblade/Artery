@@ -1,0 +1,19 @@
+namespace artery
+
+// Linked only by the isolated HTTPS test. The NSApplication owns the
+// fixture during this one attempt. Resolve callbacks by number, even if
+// another model has since been registered. Never reference a real window.
+fn practice_window_for_reply(number:u64) -> Option<Cocoa> needs { Apple } {
+    let app = Apple.app(Apple.application_class())
+    let .Some(owner) = Apple.attached(app,Apple.selector(c"arteryPracticeOwner")) else { return .None }
+    if number == 0 || associated_number(owner,Apple.selector(c"arteryPracticeNumber")) != number { return .None }
+    .Some(owner)
+}
+
+fn practice_window_number(window:Cocoa,view:Cocoa) -> Option<u64> needs { Apple } {
+    let number = associated_number(window,Apple.selector(c"arteryPracticeNumber"))
+    let .Some(owner) = practice_window_for_reply(number) else { return .None }
+    if owner.raw != window.raw || associated_number(owner,Apple.selector(c"arteryPracticeView")) != view.raw ||
+        Apple.event_window(view).is_some() || Apple.persistent(Apple.store(Apple.configuration(view))) { return .None }
+    .Some(number)
+}

@@ -35,6 +35,11 @@ cp tests/detached_logins.blood.in "$root/app/login_checks.blood"
 cp tests/detached_passkeys.blood.in "$root/app/passkey_checks.blood"
 cp tests/detached_protected.blood.in "$root/app/protected_checks.blood"
 cp tests/detached_practice.blood.in "$root/app/examples.blood"
+# The opt-in live run substitutes only the AppKit window ownership adapter.
+# All default tests and both browser builds use the real foreground gate.
+if [[ "${1:-}" == "--practice-logins" ]]; then
+    cp tests/detached_practice_window.blood.in "$root/app/practice_window.blood"
+fi
 cp tests/detached_ime.blood.in "$root/app/ime.blood"
 sed '/"@indirect"/a\
             "postNotificationName:object:", "urlForWebExtensionContext:", "artery_test_access_state", "artery_test_access_request", "artery_test_popup", "artery_test_ime_focus", "UiMetalView", "initWithFrame:", "setShellHandle:", "interpretKeyEvents:", "setMarkedText:selectedRange:replacementRange:", "insertText:replacementRange:", "unmarkText", "selectedRange", "markedRange",\
@@ -72,6 +77,14 @@ scripts/pack-art.sh "$login/Contents/Resources/Art"
 cp native/Artery.icns "$login/Contents/Resources/"
 python3 scripts/pack-resources.py "$login/Contents/Resources"
 codesign --force --sign - --entitlements native/Artery.entitlements "$login"
+if [[ "${1:-}" == "--login-fields" ]]; then
+    # Start a new sandboxed process for every first-document check.
+    for round in {1..10}; do
+        "$login/Contents/MacOS/ArteryLoginCheck" --login-fields
+        echo "Round $round complete"
+    done
+    exit 0
+fi
 if [[ "${1:-}" == "--public-pages" ]]; then
     "$login/Contents/MacOS/ArteryLoginCheck" --public-pages
     exit 0

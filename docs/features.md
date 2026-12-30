@@ -158,7 +158,7 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 ## Sign-in and extensions · limited preview
 
 - **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
-- **One-click demo login** — Search login demos in ⌘K. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
+- **One-click demo login** — Use ⌘K and `test login` for the simplest example, or `login demos` for both. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
 - **Artery Logins** — Try Artery Logins presents fictional accounts on a reserved test origin. Try sign-in, approval, save, update, removal and restore using a temporary macOS Keychain. Personal credentials are outside this preview.
 - **Site extensions** — On macOS 15.4 or later, review a trusted WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Grant temporary access to a test site in a new tab. Show the extension with ⇧⌘E, inspect permissions and close the extension tab to end access.
 - **Extension autofill** — On an approved test site, use the key icon or ⇧⌘L. Search logins in ⌘K to find approved tabs. Support depends on the package. Compatibility with everyday password managers remains unverified.

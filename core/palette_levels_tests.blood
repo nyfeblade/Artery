@@ -491,6 +491,27 @@ test "account commands reach the host once through the palette without credentia
     scene.close()
 }
 
+test "test login opens only the blank public example, even with a live demo button" {
+    let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = draft_window(1)
+    s.mac_passwords = true
+    s.page = true
+    s.practice_ticket = 887
+    s.palette = Palette { panel:.Search,search:build_search(s,Library {},false,0) }
+    ui.dispatch_with(mut scene,mut s,Intent.FocusPalette,draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    scene.input_with(mut s,.Commit { text:"test login" },draw_chrome,on_intent)
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert s.palette.row(0).detail == "the-internet.herokuapp.com"
+    scene.input_with(mut s,.Key { key:.Enter },draw_chrome,on_intent)
+    assert s.outbox.len() == 2 && s.outbox[0].name == "restoreFocus"
+    let cmd = s.outbox[1]
+    assert cmd.name == "openPractice" && cmd.id == 1 && cmd.value.is_empty()
+    scene.close()
+}
+
 test "login demos opens the selected website without a submission or page input" {
     let scene = ui.Scene.open<Intent>(512,1024.0,640.0)
     scene.prefer(.Instant)

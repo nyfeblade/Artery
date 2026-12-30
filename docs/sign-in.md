@@ -2,6 +2,16 @@
 
 **Use test sites and synthetic accounts only.** The [0.80 checks](blood-host.md#080-verification) covered two HTTPS practice sites and an offline retry after a failed lookup or rejected test password. The [offline demo](blood-host.md#artery-logins-preview) lets you save, update, remove and restore the two samples independently in each regular window. The Studio account uses a simulated second factor. Personal password storage, saving, recovery, real MFA and passkey sign-in are still unverified. Keep your existing manager for sensitive sign-ins.
 
+## Testing one-click login
+
+In a regular window, use **⌘K → test login → Return**. Wait for the blank form, then click **Demo login** next to the address. Look for **Logout** on the protected page. Click it when you finish. You never need to type or import a password. The shortcut only opens [The Internet](https://the-internet.herokuapp.com/login). The separate `login demos` query also offers [Expand Testing](https://practice.expandtesting.com/login).
+
+Both sites explicitly publish credentials for their practice forms. The [browser](../native/practice.blood) supports just these exact HTTPS forms and fixed sample pairs. It does not offer arbitrary password entry, vault import, or general autofill. A cookie keeping you signed in is separate from a browser storing your password.
+
+- `scripts/check-webkit.sh --login-fields` starts ten isolated processes for the offline form tests. The report distinguishes untouched, accepted and prefilled forms from a residual password. A missing result fails the check. No submission is retried.
+- `scripts/check-webkit.sh --practice-logins` contacts both public sites and signs in and out. Run it only when a live demo test is intended. It replaces the [window adapter](../native/practice_window.blood) in the detached test build with a [temporary owner](../tests/detached_practice_window.blood.in). The Blood button issues the command. The host checks the controls, looks up the test item, submits, and waits for a protected page. The test checks reload, logout and a second visit to the protected URL.
+- The [native run](results/blood-host/0.161/native-login.log) used a separate sandbox and one click on The Internet. It exercised real foreground checks. Always obtain permission before opening a test window. The separately compiled test driver is excluded from the distributed app.
+
 ## Daily use testing
 
 Two different checks cover session persistence and browser-managed credentials. The first exercises a site that keeps you signed in. Artery Logins still handles only fixed samples. Keep existing vaults and recovery factors in their original managers.

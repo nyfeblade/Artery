@@ -1,0 +1,13 @@
+namespace artery
+
+// Only an attached view in the actual foreground browser can start or
+// continue a lookup. Hand WebKit callbacks a number, never a borrowed window.
+fn practice_window_number(window:Cocoa,view:Cocoa) -> Option<u64> needs { Apple } {
+    let .Some(owner) = Apple.event_window(view) else { return .None }
+    if owner.raw != window.raw || !foreground_window(window) { return .None }
+    .Some(Apple.window_number(window))
+}
+
+fn practice_window_for_reply(number:u64) -> Option<Cocoa> needs { Apple } {
+    Apple.numbered(Apple.app(Apple.application_class()),number)
+}

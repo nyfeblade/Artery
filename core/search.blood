@@ -173,7 +173,7 @@ pub fn Search.result(search: Search, pos: u64) -> view Choice from { search } {
 // Only exact requests for these actions outrank a page with a matching
 // title. Keep the command order when several sites have approved actions.
 priv fn password_match(row:Choice,q:str) -> u64 {
-    if q == "login demos" && row.command == "openPractice" { return 630 }
+    if row.command == "openPractice" && (q == "login demos" || (q == "test login" && row.id == 1)) { return 630 }
     if q == "password manager" {
         return match row.command {
             "showExtension" => 640,
@@ -374,7 +374,8 @@ pub fn Search.filter(mut search: Search, value: str) {
         if search.scope == 2 && !prefix.is_empty() && row.folder != search.folder && !row.folder.starts_with(prefix) { continue }
         // Submitting a form requires the exact command, never a fuzzy match.
         if row.command == "practiceLogin" && literal != "demo login" { continue }
-        if row.command == "openPractice" && literal != "login demos" { continue }
+        if row.command == "openPractice" && literal != "login demos" &&
+            !(literal == "test login" && row.id == 1) { continue }
         let filling = row.command == "autofillExtension"
         if filling && !fill_query(literal,search.scope) { continue }
         let primary = if filling && !q.is_empty() { 640u64 } else { fuzzy(row.label,q) }
@@ -852,7 +853,7 @@ priv fn build_indexed_search(s: Chrome, lib: Library, can_reopen: bool, scope: u
                 "artery logins demo keychain one click two step approval verification")
             // Opening a practice page and submitting are separate actions.
             search.login_row(600)
-            search.command(Choice { title:"Open The Internet",command:"openPractice",symbol:"globe",id:1,
+            search.command(Choice { title:"Test Login · The Internet",command:"openPractice",symbol:"globe",id:1,
                 detail:"the-internet.herokuapp.com",hint:"Login demo" },"login demos")
             search.login_row(601)
             search.command(Choice { title:"Open Expand Testing",command:"openPractice",symbol:"globe",id:2,

@@ -20,7 +20,7 @@ tree=$(git write-tree)
 echo "Packaging Git tree $tree"
 git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock \
     native core scripts/blood-host.sh scripts/blood-icon.sh scripts/pack-art.sh scripts/pack-resources.py scripts/toolchain.sh scripts/check-ad-rules.sh tests/content_rules.blood.in \
-    scripts/check-webkit.sh scripts/check-passkeys.py scripts/unicode_tables.py tests/normalization.blood.in tests/detached_webkit.blood.in tests/detached_popup.blood.in tests/detached_startup.blood.in tests/detached_provider.blood.in tests/detached_background.blood.in tests/detached_links.blood.in tests/detached_keys.blood.in tests/detached_quotes.blood.in tests/detached_ime.blood.in tests/detached_practice.blood.in tests/detached_logins.blood.in tests/detached_passkeys.blood.in tests/detached_protected.blood.in tests/detached_webkit.py tests/fixture_provider.py tests/daily_login.py tests/daily_login.blood.in \
+    scripts/check-webkit.sh scripts/check-passkeys.py scripts/unicode_tables.py tests/normalization.blood.in tests/detached_webkit.blood.in tests/detached_popup.blood.in tests/detached_startup.blood.in tests/detached_provider.blood.in tests/detached_background.blood.in tests/detached_links.blood.in tests/detached_keys.blood.in tests/detached_quotes.blood.in tests/detached_ime.blood.in tests/detached_practice.blood.in tests/detached_practice_window.blood.in tests/detached_logins.blood.in tests/detached_passkeys.blood.in tests/detached_protected.blood.in tests/detached_webkit.py tests/fixture_provider.py tests/daily_login.py tests/daily_login.blood.in \
     tests/fixture_server.py tests/test_fixture_server.py tests/test_passkey_profile.py \
     tests/window_frames.py tests/test_window_frames.py tests/window_marker.m \
     tests/blood_host.py tests/family.py tests/blood_profile.py tests/blood_files.py tests/blood_media.py tests/blood_sites.py tests/blood_bookmarks.py \
@@ -80,7 +80,7 @@ if [[ "$checks" == "--no-windows" ]]; then
 fi
 app="Artery Blood.app"
 exe="$app/Contents/MacOS/ArteryBlood"
-if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit|Unexpected close in step|--verify-store|artery_fixture_property' "$exe"; then
+if LC_ALL=C grep -aEq 'artery_watch_marker|SCShareableContent|ScreenCaptureKit|Unexpected close in step|--verify-store|artery_fixture_property|arteryPracticeOwner|arteryPreviewReport|--login-fields' "$exe"; then
     echo "Unexpected diagnostic code in the release executable" >&2
     exit 1
 fi
