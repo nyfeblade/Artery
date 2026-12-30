@@ -13,6 +13,8 @@ struct SparkContext {
     form:bool = false
     product:bool = false
     reviews:bool = false
+    google:bool = false
+    blank:bool = false
     page:bool = false
     several:bool = false
     stale:bool = false
@@ -25,6 +27,7 @@ fn Chrome.spark_context(s:Chrome,tab:u64) -> SparkContext {
     let c = if page && !s.reader_active { s.spark_facts } else { SparkContext {} }
     if page && s.reader_active { c.prose = true }
     c.page = page || (!current && s.live_tab(tab).ticket != 0)
+    c.blank = current && !s.page && !s.loading && !s.editing && s.home_field.value.is_empty()
     c.several = s.session.tabs.len() > 1
     c.stale = s.sleepable_tabs > 0
     c.bookmarks = !s.private_mode && !s.bookmarks_bar.items.is_empty()
@@ -53,6 +56,10 @@ fn SparkContext.allows(c:SparkContext,id:u64) -> bool {
         26 => c.bookmarks
         27 => c.form
         30 | 36 => true
+        38 => c.blank
+        39 => c.code
+        40 => c.product
+        41 => c.google
         31 => c.article || c.prose || (c.selected && !c.code && !c.writing)
         32 => c.product || c.reviews
         33 => c.code
@@ -66,7 +73,7 @@ fn SparkContext.menu(c:SparkContext,group:u64) -> Vec<u64> {
     let rows:Vec<u64> = []
     if group == 30 {
         // One timely suggestion first. Keep the remaining categories small.
-        for id in [19u64,8,10,3,1,14,15,27,17,13,24,26] {
+        for id in [19u64,8,10,3,1,14,15,27,17,41,38,13,24,26] {
             if c.allows(id) { rows.push(id);break }
         }
     }
@@ -113,6 +120,7 @@ fn spark_document(address:str,title:str,input:SparkContext) -> SparkContext {
         }
     }
     if !name.is_empty() && !file.is_empty() && !editor {
+        c.google = (host == "www.google.com" || host == "google.com") && file == "search"
         c.article = ((host.ends_with(".wikipedia.org") && path.contains("/wiki/") && !file.contains(":") && file != "main_page") ||
             path.contains("/articles/") || path.contains("/article/") || path.contains("/blog/") || path.contains("/posts/") ||
             (host.ends_with(".substack.com") && path.contains("/p/"))) && !path.contains("/search/") && !path.contains("/tags/") &&

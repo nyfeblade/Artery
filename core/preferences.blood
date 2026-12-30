@@ -35,6 +35,9 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
     if section == 7 && s.can_edit_sidebar() {
         rows.push(Choice { title:"Artery Intelligence",symbol:"sparkles",command:"toggleIntelligence",hint:on_off(s.intelligence),
             id:if s.intelligence { 2 } else { 1 } })
+        if s.intelligence && !s.palette.spark_just_enabled && !s.palette.spark_help {
+            rows.push(Choice { title:"Yes",symbol:"sparkles",command:"sparkHelp" })
+        }
         return move rows
     }
     if section == 6 && s.can_edit_sidebar() { return s.sidebar_rows() }
@@ -153,6 +156,8 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
         .Close => palette_dismiss(mut s,mut cmds)
         .Section { index } => {
             if section == 5 || (index >= 5 && !((index == 6 || index == 7) && s.can_edit_sidebar())) { return }
+            s.palette.spark_just_enabled = false
+            s.palette.spark_help = false
             s.palette.section = index
             s.palette.control = 0
             s.palette.key_focus = true
@@ -171,6 +176,12 @@ pub fn preference_action(mut s:Chrome,move event:PreferenceEvent,mut cmds:ui.Cmd
         .Run { name } => {
             for i in 0..n {
                 if rows[i].command != name || rows[i].hint == "Full" { continue }
+                if name == "sparkHelp" {
+                    s.palette.spark_help = true
+                    s.palette.control = 0
+                    s.palette.key_focus = false
+                    return
+                }
                 if inline_preference(name) { s.palette.control = i }
                 else { palette_dismiss(mut s,mut cmds) }
                 s.outbox.push(Request { name:name.clone(),id:rows[i].id,value:rows[i].url.clone() })
@@ -302,12 +313,14 @@ pub fn draw_preferences(mut v:ui.View<Intent>,s:Chrome) {
                                     else { "Three shortcuts selected. Turn one off to swap it." },muted)
                             }
                         }
+                        if section == 7 && i != 0 { continue }
                         preference_row(mut v,t,rows[i],i,s.palette.key_focus && at == i,row_h)
                         if section == 7 {
                             let muted = v.style(ui.Style { color:.Some(t.tone(0.7)),font:ui.Font.sized(12.0,0) })
                             v.row("description",ui.Box { h:.Fixed(22.0),pad:ui.Insets.xy(10.0,0.0) }) { mut v =>
                                 v.text("subtitle","Enable on-device reasoning. Uses your brain. 0 MB download.",muted)
                             }
+                            if s.intelligence && !s.palette.spark_just_enabled { spark_disable_help(mut v,t,s.palette) }
                         }
                     }
                 }
@@ -334,4 +347,31 @@ pub fn Chrome.can_set_home_page(s:Chrome) -> bool {
 pub fn Chrome.home_page_choice(s:Chrome) -> Choice {
     Choice { title:"Use as home page",symbol:"house",command:"setHomePage",
         id:s.session.active,url:s.url.clone(),hint:visit_host(s.url) }
+}
+
+priv fn spark_disable_help(mut v:ui.View<Intent>,t:Look,p:Palette) {
+    let box = v.style(ui.Style { bg:.Some(t.tone(0.045)),radius:12.0,fade_enter:true,enter_dy:2.0 })
+    let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let faint = v.style(ui.Style { color:.Some(t.tone(0.75)),font:ui.Font.sized(12.0,0) })
+    v.spacer("gap",.Fill,.Fixed(20.0))
+    v.col("help",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets.all(14.0),gap:9.0,style:box }) { mut v =>
+        v.row("heading",ui.Box { h:.Fixed(18.0),gap:6.0,align:.Center }) { mut v =>
+            v.system_symbol("mark","sparkles",14.0,12.0,1,.Color(t.tone(0.75)))
+            v.text("name","Artery Intelligence",faint)
+        }
+        if p.spark_help {
+            v.text_box("answer","Of course! Navigate to Settings → Experimental → Artery Intelligence and turn it off.",.Fill,.Hug,text)
+            v.describe_live_polite()
+        } else {
+            v.text_box("question","It looks like you’re trying to disable Artery Intelligence.",.Fill,.Hug,text)
+            v.text("ask","Would you like me to help?",faint)
+            let button = v.style(ui.Style { bg:.Some(t.tone(if p.key_focus && p.control == 1 { 0.19 } else { 0.09 })),
+                hover_bg:.Some(t.tone(0.14)),radius:7.0 })
+            v.row("yes",ui.Box { w:.Fixed(54.0),h:.Fixed(28.0),style:button,justify:.Center,align:.Center }) { mut v =>
+                v.text("title","Yes",text)
+            }
+            v.on_click(pref(.Run { name:"sparkHelp" }))
+            v.describe_click_label("Yes, show how to turn off Artery Intelligence")
+        }
+    }
 }

@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.167.0 · Build 152 · Apple Silicon · macOS 15+**
+**0.168.0 · Build 153 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -12,9 +12,12 @@ Turn on **Settings → Experimental → Artery Intelligence** in a regular windo
 
 - A recognized article offers **Summarize this article**. It tries Reader. A source file can offer **Explain this code**. Product pages can offer **Compare prices**.
 - Selecting prose or editing text unlocks writing tools. **Rewrite** and **Draft a reply** can give the cursor back to the editor. **Ask Artery** opens Find on the page. **Deep research** and **Smart Shopping Agent** open blank tabs. **Catch me up** scrolls to the beginning.
-- For the whole joke, pick **Full AI experience** or enter `>ai full` in the address bar. Follow the replies with Return or →, go back with ←, or leave with Escape. **Regenerate** changes the punchline. Both feedback buttons dismiss silently. All nine scenes stay inside the popover. Only the explicit final switch in a regular window can change the setting.
+- In a regular window an occasional suggestion appears near the sparkle. Try a new tab, a source file on GitHub, a product page, a Google search, selecting prose or clicking in a mail editor. Click the suggestion to use it. Ignore it and it will disappear on its own. Try the × and give it a little time.
+- Expand **Thought for 0.1s** for the reasoning. **Regenerate** changes the answer. Escape and both feedback buttons dismiss it. Use the sparkle or enter `>ai pro` for the entirely fictional upgrade. It has no checkout. Revisit **Settings → Experimental** for help finding the off switch.
 
-The 27 original actions use local shortcuts and fixed text. Suggestions use the page address and title, selection and editing availability, and browser state. A generic URL can hide an article or an embedded code sample from these checks. A familiar URL can also lead to an unexpected kind of page. There’s no model, background scan, upload or download.
+Automatic suggestions leave the page in focus. They usually wait at least 75 seconds between appearances in a window. Private windows, narrow toolbars, split panes and active login controls suppress them. The manual menus still work. The memory joke uses a timer that resets when you close the window or turn the feature off.
+
+The feature uses local shortcuts and fixed text. Suggestions use the address and title, native selection and editing availability and browser state. It never reads selected words or field values. The four seconds saved, thinking and productivity statistics are jokes. Detection can miss code inside an article, misclassify a familiar URL or miss an editor. There’s no model, upload or download.
 
 ## Windows, tabs, pins and folders
 

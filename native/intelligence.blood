@@ -14,11 +14,13 @@ fn spark_enable(window:Cocoa,on:bool) needs { Apple } {
     if on { set_associated_number(window,key,std.sync.next_unique_id()) }
     else { Apple.associate(window,key,.None,1) }
     Apple.associate(window,Apple.selector(c"arterySparkSource"),.None,1)
+    Apple.associate(window,Apple.selector(c"arterySparkClick"),.None,1)
 }
 
 fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
     if !on && b.notice_kind == 7 { b.until = 0;b.notice = "" }
     b.reader.spark = false
+    b.spark_due = 0
     b.intelligence = on
     spark_enable(b.window,on)
     let close = std.hot.with_box_mut<Desktop,bool>(b.slot) { mut d =>
@@ -26,6 +28,12 @@ fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
         if close { d.state.close_palette() }
         d.state.intelligence = on
         d.state.spark_facts = SparkContext {}
+        d.state.sparks = SparkRhythm {}
+        d.state.palette.spark_help = false
+        if d.state.palette.panel is .Preferences && d.state.palette.section == 7 {
+            d.state.palette.control = 0
+            d.state.palette.spark_just_enabled = on
+        }
         d.state.location_changed()
         d.scene.invalidate()
         close
@@ -56,10 +64,11 @@ fn NativeWindow.spark_hud(mut b:NativeWindow,id:u64) needs { Apple } {
 fn NativeWindow.spark_notice(mut b:NativeWindow,id:u64) needs { Apple } {
     b.notify(spark_line(id).split("|")[1])
     b.notice_kind = 7
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.sparks.used() }
 }
 
 fn NativeWindow.run_spark(mut b:NativeWindow,id:u64,tab:u64) needs { Apple,objc.BlockRuntime } {
-    if !b.intelligence || id == 0 || id > 36 || b.covered || b.little_only || b.files.closing ||
+    if !b.intelligence || id == 0 || id > 41 || b.covered || b.little_only || b.files.closing ||
         b.recovery != 0 || b.prompt.ticket != 0 || Apple.sheet(b.window).is_some() ||
         !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offers_sparks() && d.state.spark_context(tab).allows(id) }) { return }
     if id == 12 || id == 28 {
@@ -102,7 +111,7 @@ fn spark_text(view:Cocoa,editing:bool) -> bool needs { Apple } {
     if result is .Some(owner) { owner.raw == view.raw } else { false }
 }
 
-// Read only when opening a command surface. The selection test asks
+// Read only for an eligible suggestion or command. The selection test asks
 // Services for eligibility, without touching the clipboard or the contents.
 fn spark_web_context(view:Cocoa) -> SparkContext needs { Apple } {
     if Apple.loading(view) { return SparkContext {} }
@@ -151,7 +160,7 @@ fn spark_submenu(menu:Cocoa,view:Cocoa,epoch:u64,group:u64,c:SparkContext) needs
         let item = Apple.item(menu,title,Apple.selector(c"arterySpark:"),blank)
         Apple.target(item,view)
         Apple.set_tag(item,32000+id)
-        if id >= 30 {
+        if id == 30 || id == 35 {
             let sub = Apple.init_menu(Apple.alloc(Apple.menu_class()),title)
             defer Apple.release(sub)
             spark_submenu(sub,view,epoch,id,c)
@@ -203,4 +212,69 @@ pub fn spark_selected(raw:u64,_sel:u64,sender:u64) {
         set_associated_number(window,Apple.selector(c"arterySparkSource"),raw)
         enqueue(window.raw,Apple.tag(item))
     }
+}
+
+// Only the existing window loop drives this. An idle window with no hint
+// has no deadline. Never poll a page for selections or add a listener.
+fn NativeWindow.spark_available(b:NativeWindow) -> bool {
+    b.running && !b.covered && !b.temporary && !b.little_only && !b.files.closing && b.recovery == 0 &&
+        b.prompt.ticket == 0 && b.accounts.ticket == 0 && b.find_owner == 0 && !b.presenting() &&
+        b.vault.resting() && (b.vault.target.tab != b.active || b.vault.phase == .Unavailable)
+}
+
+fn NativeWindow.live_spark(b:NativeWindow,s:Chrome) -> Option<SparkContext> needs { Apple } {
+    if !b.spark_available() || !s.can_hint() || !foreground_window(b.window) || s.session.active != b.active { return .None }
+    let c = SparkContext {}
+    if b.index(b.active) is .Some(i) {
+        let page = b.pages[i]
+        if !s.page || page.reader_active || Apple.hidden(page.view) || Apple.fullscreen_state(page.view) != 0 ||
+            !page.address_matches(s.address_epoch,s.url) || login_handoff(s.url) { return .None }
+        c = spark_web_context(page.view)
+        c.page = true
+    } else if !s.page && s.address_epoch == 0 { c.blank = true }
+    else { return .None }
+    c.several = s.session.tabs.len() > 1
+    .Some(c)
+}
+
+fn NativeWindow.tick_sparks(mut b:NativeWindow,now:u64) needs { Apple } {
+    let key = Apple.selector(c"arterySparkClick")
+    let click = associated_number(b.window,key)
+    if click != 0 { Apple.associate(b.window,key,.None,1) }
+    let pressed = click != 0 && (if b.web() is .Some(view) { view.raw == click } else { false })
+    let next = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        let thinking = d.state.palette.thought_due != 0
+        let due = d.state.palette.think(now)
+        if thinking && due == 0 { d.scene.invalidate() }
+        if b.temporary { return due }
+        let before = d.state.sparks.hint
+        let moment = d.state.spark_moment(pressed)
+        if !b.spark_available() || !d.state.hint_room(d.scene.vp().w) { moment.eligible = false }
+        d.state.sparks.schedule(now,moment)
+        if d.state.sparks.hint != 0 {
+            if !foreground_window(b.window) { d.state.sparks.clear_hint() }
+        } else if d.state.sparks.due != 0 && d.state.sparks.due <= now {
+            if b.live_spark(d.state) is .Some(context) { d.state.sparks.offer(context,now) }
+            else { d.state.sparks.clear_hint() }
+        }
+        if before != d.state.sparks.hint { d.scene.invalidate() }
+        if due != 0 { due } else { d.state.sparks.due }
+    }
+    b.spark_due = next
+}
+
+fn NativeWindow.accept_spark(mut b:NativeWindow,ticket:u64) needs { Apple,objc.BlockRuntime } {
+    let id = std.hot.with_box_mut<Desktop,u64>(b.slot) { mut d =>
+        if ticket == 0 || ticket != d.state.sparks.ticket || !d.state.hint_room(d.scene.vp().w) { return 0u64 }
+        let id = d.state.sparks.hint
+        if id == 0 || id >= 50 || Apple.clock(8) >= d.state.sparks.due || d.state.sparks.tab != b.active ||
+            d.state.sparks.epoch != d.state.address_epoch { return 0u64 }
+        d.state.sparks.clear_hint()
+        d.scene.invalidate()
+        let .Some(c) = b.live_spark(d.state) else { return 0u64 }
+        if !c.allows(id) || (id == 7 && !c.selected) || (id == 11 && !c.reply) { return 0u64 }
+        d.state.spark_facts = c
+        id
+    }
+    if id != 0 { b.run_spark(id,0) }
 }

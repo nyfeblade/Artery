@@ -330,3 +330,5 @@ Version 0.165.0 puts [Use Strong Password at the focused registration field](sig
 Version 0.166.0 adds [field-level saved test logins](sign-in.md#saved-test-logins), recent sidebar bookmarks and the optional [Artery Intelligence](features.md#artery-intelligence) joke. Verify installed field placement, menu tracking and accessibility with approval before claiming foreground coverage. Keep real credentials in their existing manager.
 
 Version 0.167.0 filters [Artery Intelligence](features.md#artery-intelligence) across menus, commands and the address bar. The optional nine-scene preview keeps every simulated interruption in one dismissible Blood popover. The feature stays off by default.
+
+Version 0.168.0 removes the nine-scene preview. [Artery Intelligence](features.md#artery-intelligence) now offers occasional contextual suggestions, expandable reasoning, a fictional Pro plan and help disabling itself. It remains off by default. Verify prompt timing with keyboard and pointer input in a foreground window when authorized.

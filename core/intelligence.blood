@@ -1,8 +1,7 @@
 namespace artery
 
-// One local catalogue for native menus, toolbar and search. IDs 1–29 are
-// leaves (tone has three choices). 30–35 and 45 are menus. Only the first
-// scene of the preview (36–44) is addressable.
+// One local catalogue across menus, toolbar and search. 1–29 are the
+// original actions. 36 is the plan, 37 its answer, 38–41 contextual offers.
 fn spark_line(id:u64) -> str {
     match id {
         1 => "Summarize this article|Summarize this article. By writing a report.|Read the first paragraph and the last paragraph.|Start with the title. It’s already shorter.|The author did put it in bold."
@@ -41,15 +40,12 @@ fn spark_line(id:u64) -> str {
         34 => "Tabs & Bookmarks"
         35 => "Adjust tone"
         45 => "Writing"
-        36 => "Full AI experience|Great question. I’ve turned your search into a conversation.|I noticed you pressed Return. Let’s talk about that.|I can help you find a search engine.|You were just using one."
-        37 => "Help me rewrite|“Let’s circle back never.”|“I hope this email never finds you.”|“Please remove me from this conversation.”|“Warmest disregards.”"
-        38 => "AI overview|“Go away.”|“Go.”|“Away.”|Sources disagree."
-        39 => "New tab|Welcome back. Still trying to leave?|I saved your place.|You were leaving.|Shall we pick up there?"
-        40 => "Page context|To respect your privacy, I’ll need a little more of it.|Just the open tabs.|And the ones you’re about to close.|I can look away while you decide."
-        41 => "On-device intelligence|I need four gigabytes to take a hint.|Three of them are for “Great question.”|The rest is mostly em dashes.|And one small file called no.txt."
-        42 => "Customize toolbar|I’ve added a shortcut everywhere you clicked instead of me.|That one’s for hiding the other two.|You can pin it.|I already did."
-        43 => "Upgrade to Pro|You’ve reached your limit.|Try again tomorrow.|Or pay me to leave you alone.|That’s our most popular plan."
-        44 => "Artery Intelligence|You could’ve just asked.|Oh.|You did.|Great question."
+        36 => "Artery Intelligence Pro"
+        37 => "Artery Intelligence Pro|You already have everything you need.|You’re on the human plan.|Your free trial started at birth.|No card required. Ever."
+        38 => "Generate search ideas|Try searching for something you want to know.|What were you about to type?|Start with that.|I’ll get out of the way."
+        39 => "Introduce a subtle bug|I’ve decided you should handle this.|Change a < to a <=.|On second thought, leave it alone.|It’s already Friday somewhere."
+        40 => "Justify this purchase|You’ve worked hard. I assume.|Think of the money you’ll save on shipping.|It’s practically an investment.|Close the tab. You just saved 100%."
+        41 => "Ask me instead|Have you tried Google?|Oh. You have.|Scroll down a little.|It’s usually the second link."
         _ => ""
     }
 }
@@ -58,8 +54,8 @@ fn spark_ids(group:u64) -> Vec<u64> {
     match group {
         30 => [13,45,31,33,32,34,36]
         31 => [1,2,12,17,18,21,22]
-        32 => [14,15,16,28]
-        33 => [19,20]
+        32 => [14,15,16,28,40]
+        33 => [19,20,39]
         34 => [24,25,26,29]
         35 => [5,6,7]
         45 => [3,4,35,8,9,10,11,23,27]
@@ -74,13 +70,14 @@ fn Chrome.offers_sparks(s:Chrome) -> bool {
 fn spark_choice(id:u64,full:bool) -> Choice {
     let name = spark_line(id).split("|")[0].clone()
     let title = if full && id >= 5 && id <= 7 { "Adjust tone · $name" } else { name.clone() }
-    Choice { id,title,command:"intelligence",symbol:"sparkles",hint:if id == 36 { "Preview" } else if !full && id > 30 { "›" } else { "" } }
+    Choice { id,title,command:"intelligence",symbol:"sparkles",hint:if !full && (id == 45 || (id > 30 && id <= 36)) { "›" } else { "" } }
 }
 
 fn spark_commands(mut search:Search,c:SparkContext) {
     for id in 1..31 { if c.allows(id) { search.command(spark_choice(id,true),"artery intelligence") } }
     if c.allows(35) { search.command(spark_choice(35,true),"artery intelligence") }
-    search.command(spark_choice(36,true),"artery intelligence preview full ai experience")
+    search.command(spark_choice(36,true),"artery intelligence pro upgrade")
+    for id in 38..42 { if c.allows(id) { search.command(spark_choice(id,true),"artery intelligence") } }
 }
 
 // An explicit prefix keeps ordinary URL input and literal search intact.
@@ -89,31 +86,15 @@ fn Chrome.spark_address(s:Chrome,input:str) -> u64 {
     let query = search_key(input[3..input.len()].trim())
     if !query.is_empty() {
         let c = s.spark_context(0)
-        for id in 1..37 {
+        if query == "pro" || query == "upgrade" { return 36 }
+        for id in 1..42 {
             if c.allows(id) && search_key(spark_choice(id,true).title).starts_with(query) { return id }
         }
     }
     30
 }
 
-// A miniature browser inside the popover. All props, including the search
-// and the selection, are constants. Only a deliberate final click can opt out.
-fn spark_prop(id:u64) -> str {
-    match id {
-        36 => "how do i turn off ai|Chat|Please go away."
-        37 => "Please go away.|Professional|Summarize that"
-        38 => "Selected sentence|1 source|Open a blank tab"
-        39 => "Pick up where you left off|New tab|Yes"
-        40 => "Share all open tabs?|All tabs|Keep it on device"
-        41 => "Download language model|4 GB|Skip download"
-        42 => "Ask Artery|Ask Artery|Hide all of them"
-        43 => "Free plan|0 replies left|So have I."
-        44 => "how do i turn off ai|Chat|Turn off Artery Intelligence"
-        _ => ""
-    }
-}
-
-fn spark_answer_id(id:u64) -> bool { (id > 0 && id < 30) || (id >= 36 && id <= 44) }
+fn spark_answer_id(id:u64) -> bool { (id > 0 && id < 30) || (id >= 37 && id <= 41) }
 
 // These take the normal native path to give WebKit or the new tab focus.
 // Everything else can stay on the existing overlay, including from Cmd+K.
@@ -123,11 +104,14 @@ fn spark_shortcut(id:u64) -> bool {
 
 fn spark_panel(id:u64,c:SparkContext) -> Palette {
     let p = Palette { panel:.Options,spark:id,control:0 }
-    if !spark_answer_id(id) {
+    if id == 36 {
+        p.actions.push(Choice { title:"Upgrade",command:"upgrade",symbol:"" })
+    } else if !spark_answer_id(id) {
         for child in c.menu(id) { p.actions.push(spark_choice(child,false)) }
     } else {
         p.actions.push(Choice { title:"Regenerate",command:"feedback",symbol:"" })
-        if id >= 36 { p.actions.push(Choice { title:spark_prop(id).split("|")[2].clone(),command:"preview",symbol:"" }) }
+        p.actions.push(Choice { title:"Reasoning",command:"reasoning",symbol:"" })
+        p.thought_due = 1
         p.actions.push(Choice { title:"No",command:"feedback",symbol:"" })
         p.actions.push(Choice { title:"Also No",command:"feedback",symbol:"" })
     }
@@ -138,7 +122,7 @@ fn Palette.spark_parent(p:Palette) -> u64 {
     let id = p.spark
     if id == 30 || (id == 34 && p.context.id != 0) { return 0 }
     if p.spark_from != 0 { return p.spark_from }
-    if id > 36 && id <= 44 { return id-1 }
+    if id == 37 { return 36 }
     if id == 35 { return 45 }
     30
 }
@@ -147,9 +131,13 @@ fn Chrome.enter_spark(mut s:Chrome,id:u64) {
     let from = s.palette.spark
     let c = s.spark_context(s.palette.context.id)
     let next = spark_panel(if id == 30 || spark_answer_id(id) || c.allows(id) { id } else { 30 },c)
-    if spark_answer_id(id) && id < 30 && from != 0 { next.spark_from = from }
+    if spark_answer_id(id) {
+        if from != 0 { next.spark_from = from }
+        s.sparks.used()
+        next.greeting = s.sparks.uses
+    }
     next.context = s.palette.context.clone()
-    if id == 44 && s.private_mode { next.actions[1].title = "End preview" }
+    s.sparks.clear_hint()
     s.close_palette()
     s.palette = move next
 }
@@ -157,7 +145,7 @@ fn Chrome.enter_spark(mut s:Chrome,id:u64) {
 fn Chrome.spark_back(mut s:Chrome,from:u64) {
     if from == 0 || s.palette.spark != from || !s.offers_sparks() { return }
     let parent = s.palette.spark_parent()
-    if parent == 0 || ((parent < 36 || parent == 45) && !s.spark_context(s.palette.context.id).allows(parent)) { return }
+    if parent == 0 || !s.spark_context(s.palette.context.id).allows(parent) { return }
     s.enter_spark(parent)
     for i in 0..s.palette.actions.len() {
         if s.palette.actions[i].id == from {
@@ -176,21 +164,19 @@ fn Desktop.show_spark(mut d:Desktop,id:u64) {
 
 fn spark_button(mut v:ui.View<Intent>,t:Look,p:Palette,i:u64) {
     let focused = p.key_focus && p.control == i
-    let next = p.actions[i].command == "preview"
+    let next = p.actions[i].command == "upgrade"
     let bg = v.style(ui.Style {
         bg:.Some(t.tone(if next { if focused { 0.74 } else { 0.96 } } else if focused { 0.18 } else { 0.045 }))
         radius:8.0,hover_bg:.Some(t.tone(if next { 0.84 } else { 0.13 })),pressed_bg:.Some(t.tone(if next { 0.70 } else { 0.21 }))
     })
     let ink = v.style(ui.Style { color:.Some(if next { t.paper() } else { t.ink() }),font:ui.Font.sized(if next { 13.0 } else { 12.0 },1) })
     let label = p.actions[i].title
-    // The last fictional reply and the actual opt-out never share a hit area.
-    let width = if next { ui.Sizing.Fixed(if p.spark == 44 { 203.0 } else if p.spark == 43 { 105.0 } else { 147.0 }) } else { ui.Sizing.Hug }
+    let width = if next { ui.Sizing.Fixed(104.0) } else { ui.Sizing.Hug }
     v.row_ix(i+1,ui.Box { w:width,justify:.Center,h:.Fixed(if next { 32.0 } else { 26.0 }),
         pad:ui.Insets.xy(if next { 13.0 } else { 9.0 },0.0),align:.Center,style:bg }) { mut v =>
         v.text("label",label,ink)
     }
-    if next { v.on_click(.SparkNext { from:p.spark }) }
-    else { v.on_click(.Menu { event:.Select { index:i } }) }
+    v.on_click(.Menu { event:.Select { index:i } })
     v.describe_click_label(label)
     if focused { v.describe_live_polite() }
 }
@@ -213,53 +199,79 @@ fn spark_header(mut v:ui.View<Intent>,t:Look,p:Palette) {
     }
 }
 
-priv fn spark_sample(mut v:ui.View<Intent>,t:Look,id:u64) {
-    let prop = spark_prop(id).split("|")
-    let bar = v.style(ui.Style { bg:.Some(t.tone(0.052)),radius:9.0 })
-    let ink = v.style(ui.Style { color:.Some(t.tone(0.90)),font:ui.Font.sized(13.0,1) })
-    let hint = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(12.0,1) })
-    v.row("sample",ui.Box { h:.Fixed(36.0),align:.Center,pad:ui.Insets.xy(11.0,0.0),gap:5.0,style:bar }) { mut v =>
-        if id == 42 {
-            for i in 1..4 {
-                v.row_ix(i,ui.Box { w:.Fill,h:.Fill,align:.Center,justify:.Center,gap:4.0 }) { mut v =>
-                    v.system_symbol("glyph","sparkles",13.0,11.0,1,.Color(t.tone(0.8)))
-                    v.text("ask",prop[0],hint)
-                }
+fn spark_greeting(n:u64) -> str {
+    match n%6 {
+        1 => "Great question!"
+        2 => "You’re absolutely right."
+        3 => "Let’s unpack that."
+        4 => "I appreciate you bringing this to my attention."
+        5 => "Great catch!"
+        _ => "Absolutely. I’d be happy to help."
+    }
+}
+
+fn spark_pro(mut v:ui.View<Intent>,t:Look,p:Palette) {
+    let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(13.0,1) })
+    let price = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(25.0,2) })
+    let faint = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(12.0,0) })
+    v.col("plan",ui.Box { pad:ui.Insets.xy(12.0,10.0),gap:6.0 }) { mut v =>
+        v.row("price",ui.Box { h:.Fixed(37.0),align:.Center,gap:5.0 }) { mut v =>
+            v.text("amount","$20",price)
+            v.text("term","/ month",faint)
+        }
+        for line in ["Longer periods of thinking","More confident incorrect answers","Priority access to your own brain",
+            "Unlimited regenerations","Reduced accountability"] {
+            v.row(line,ui.Box { h:.Fixed(20.0),align:.Center,gap:8.0 }) { mut v =>
+                v.system_symbol("dot","circle.fill",8.0,4.0,1,.Color(t.tone(0.56)))
+                v.text("benefit",line,ink)
             }
-        } else {
-            v.text_box("input",prop[0],.Fill,.Fixed(19.0),ink)
-            v.system_symbol("glyph","sparkles",13.0,11.0,1,.Color(t.tone(0.75)))
-            v.text("mode",prop[1],hint)
+        }
+        v.row("offer",ui.Box { h:.Fixed(46.0),align:.Center,gap:6.0 }) { mut v =>
+            v.text_box("fineprint","No card. No charge.",.Fill,.Fixed(18.0),faint)
+            spark_button(mut v,t,p,0)
         }
     }
 }
 
 fn spark_answer(mut v:ui.View<Intent>,t:Look,p:Palette) {
-    let demo = p.spark >= 36 && p.spark <= 44
     let text = spark_line(p.spark).split("|")[p.spark_take+1]
     let muted = v.style(ui.Style { color:.Some(t.tone(0.74)),font:ui.Font.sized(12.0,0) })
     let ink = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(16.0,1) })
     let reveal = v.style(ui.Style { fade_enter:true,enter_dy:2.0 })
-    v.col("answer",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets { left:11.0,right:11.0,top:7.0,bottom:6.0 },gap:10.0 }) { mut v =>
-        if demo { spark_sample(mut v,t,p.spark) }
-        v.col_ix(100+p.spark*4+p.spark_take,ui.Box { w:.Fill,h:.Fixed(if p.spark == 2 { 96.0 } else { 56.0 }),justify:.Center,style:reveal }) { mut v =>
-            for line in text.split("\n") { v.text_box(line,line,.Fill,.Hug,ink) }
+    let thinking = p.thought_due != 0
+    let reasoning = v.style(ui.Style { radius:6.0,bg:if p.key_focus && p.control == 1 { .Some(t.tone(0.12)) } else { .None },
+        hover_bg:.Some(t.tone(0.08)) })
+    v.col("answer",ui.Box { w:.Fill,h:.Hug,pad:ui.Insets { left:11.0,right:11.0,top:4.0,bottom:6.0 },gap:6.0 }) { mut v =>
+        v.row("reasoning",ui.Box { w:.Hug,h:.Fixed(25.0),gap:5.0,align:.Center,pad:ui.Insets.xy(5.0,0.0),style:reasoning }) { mut v =>
+            v.system_symbol("detail",if p.reasoning { "chevron.down" } else { "chevron.right" },10.0,9.0,1,.Color(t.tone(0.64)))
+            if thinking {
+                v.row("thinking",ui.Box { w:.Hug,h:.Hug,style:reveal }) { mut v => v.text("label","Thinking…",muted) }
+            } else { v.text("summary","Thought for 0.1s",muted) }
         }
-        v.describe_live_polite()
-        if demo {
-            v.row("reply",ui.Box { h:.Fixed(32.0),align:.Center,justify:if p.spark == 44 { .Start } else { .End } }) { mut v =>
-                if p.spark < 44 {
-                    let step = p.spark-35
-                    v.text("progress","Preview  ·  $step of 9",muted)
-                    v.spacer("space",.Fill,.Fixed(1.0))
+        v.on_click(.Menu { event:.Select { index:1 } })
+        v.describe_click_label(if p.reasoning { "Hide reasoning" } else { "Show reasoning" })
+        if p.reasoning {
+            let rail = v.style(ui.Style { bg:.Some(t.tone(0.17)),radius:1.0 })
+            v.row("trace",ui.Box { h:.Fixed(60.0),gap:10.0,pad:ui.Insets.xy(9.0,1.0),style:reveal }) { mut v =>
+                v.rect("line",ui.Box { w:.Fixed(1.0),h:.Fill,style:rail })
+                v.col("steps",ui.Box { w:.Fill,h:.Fill,justify:.Center,gap:2.0 }) { mut v =>
+                    for line in ["Considered helping.","Evaluated alternatives.","Chose sustainability."] { v.text(line,line,muted) }
                 }
-                spark_button(mut v,t,p,1)
             }
         }
+        v.col_ix(100+p.spark*4+p.spark_take,ui.Box { w:.Fill,h:.Fixed(if p.spark == 2 { 114.0 } else { 77.0 }),gap:5.0,justify:.Center }) { mut v =>
+            if !thinking {
+                v.col("result",ui.Box { w:.Fill,h:.Hug,gap:4.0,style:reveal }) { mut v =>
+                    v.text_box("greeting",spark_greeting(p.greeting+p.spark_take),.Fill,.Hug,muted)
+                    for line in text.split("\n") { v.text_box(line,line,.Fill,.Hug,ink) }
+                }
+            }
+        }
+        v.describe_live_polite()
         v.row("feedback",ui.Box { h:.Fixed(28.0),align:.Center,gap:6.0 }) { mut v =>
             v.text_box("prompt","Was this helpful?",.Fill,.Hug,muted)
-            spark_button(mut v,t,p,p.actions.len()-2)
-            spark_button(mut v,t,p,p.actions.len()-1)
+            spark_button(mut v,t,p,2)
+            spark_button(mut v,t,p,3)
         }
     }
 }

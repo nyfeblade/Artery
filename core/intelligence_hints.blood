@@ -1,0 +1,204 @@
+namespace artery
+
+// Per-window, volatile state. No page, text, event, or account is retained.
+// Only a new opportunity can start a hint. Expiring a cooldown never does.
+struct SparkRhythm {
+    tab:u64 = 0
+    epoch:u64 = 0
+    tabs:u64 = 0
+    settled:bool = false
+    after_click:bool = false
+    new_pair:bool = false
+    due:u64 = 0
+    quiet_until:u64 = 0
+    ticket:u64 = 0
+    hint:u64 = 0
+    last:u64 = 0
+    uses:u64 = 0
+    award:u64 = 0
+    memory:u64 = 0
+    dismissed:bool = false
+}
+
+fn SparkRhythm.used(mut r:SparkRhythm) {
+    r.uses += 1
+    if r.uses%3 == 0 { r.award = if r.uses%6 == 0 { 51 } else { 50 } }
+}
+
+fn SparkRhythm.clear_hint(mut r:SparkRhythm) {
+    r.hint = 0
+    r.due = 0
+    r.after_click = false
+    r.dismissed = false
+}
+
+fn SparkRhythm.show(mut r:SparkRhythm,id:u64,now:u64) {
+    r.clear_hint()
+    r.hint = id
+    r.ticket = std.sync.next_unique_id()
+    r.due = now+if id < 50 { 5800000000u64 } else { 4300000000u64 }
+    if id < 50 {
+        r.last = id
+        r.quiet_until = now+75000000000
+    }
+}
+
+fn SparkRhythm.hide(mut r:SparkRhythm) {
+    if r.hint == 0 { return }
+    let remember = r.hint < 50 && r.memory == 0
+    r.clear_hint()
+    r.dismissed = remember
+}
+
+fn spark_suggestion(c:SparkContext,click:bool) -> u64 {
+    if c.selected && !c.code { return 7 }
+    if c.reply { return 11 }
+    if c.writing || click { return 0 }
+    if c.code { return 39 }
+    if c.article { return 1 }
+    if c.product { return 40 }
+    if c.google { return 41 }
+    if c.several { return 24 }
+    if c.blank { return 38 }
+    0
+}
+
+fn Chrome.can_hint(s:Chrome) -> bool {
+    s.offers_sparks() && !s.private_mode && s.split.left == 0 && !s.loading && !s.editing && !s.palette.visible() &&
+        !s.suggesting() && s.status.is_empty() && s.find.owner == 0 && s.drag_tab == 0 && !s.picking() &&
+        s.vault_ticket == 0 && s.practice_ticket == 0 && !s.addon_active && !s.reader_active &&
+        !s.inspectable && !s.downloading && !s.media_suspended && !s.has_quote() &&
+        (if s.page { s.address_epoch != 0 && s.url.starts_with("https://") } else { s.home_field.value.is_empty() })
+}
+
+// Bound the label so even a long domain retains its own space. Narrow and
+// split layouts keep the regular sparkle alone.
+fn Chrome.hint_room(s:Chrome,width:f32) -> bool {
+    let room = width-s.content_left(width)
+    room >= (if s.look.layout == 0 { if s.page { 752.0f32 } else { 430.0 } } else { 1050.0 }) && s.site.len() <= 36
+}
+
+@derive(Copy)
+struct SparkMoment {
+    tab:u64
+    epoch:u64
+    tabs:u64
+    page:bool
+    loading:bool
+    eligible:bool
+    click:bool
+}
+
+fn Chrome.spark_moment(s:Chrome,click:bool) -> SparkMoment {
+    SparkMoment { tab:s.session.active,epoch:s.address_epoch,tabs:s.session.tabs.len(),page:s.page,
+        loading:s.loading,eligible:s.can_hint(),click }
+}
+
+fn SparkRhythm.schedule(mut r:SparkRhythm,now:u64,s:SparkMoment) {
+    let click = s.click
+    let changed = r.tab != s.tab || r.epoch != s.epoch || r.tabs != s.tabs
+    if changed {
+        r.clear_hint()
+        r.tab = s.tab
+        r.epoch = s.epoch
+        r.new_pair = s.tabs == 2 && r.tabs == 1
+        r.tabs = s.tabs
+        r.settled = false
+    }
+    if !s.eligible {
+        r.clear_hint()
+        if s.loading { r.settled = false }
+        return
+    }
+    if r.dismissed {
+        r.show(52,now)
+        r.memory = now+120000000000
+        return
+    }
+    if r.hint != 0 {
+        if now >= r.due || click { r.clear_hint() }
+        if !click { return }
+    }
+    if r.award != 0 {
+        r.show(r.award,now)
+        r.award = 0
+        r.settled = true
+        r.quiet_until = now+75000000000
+        return
+    }
+    if r.settled && !click { return }
+    r.settled = true
+    if now < r.quiet_until { return }
+    r.after_click = click
+    r.due = now+if click { 670000000u64 } else if s.page { 1800000000u64 } else { 1100000000u64 }
+}
+
+fn SparkRhythm.offer(mut r:SparkRhythm,c:SparkContext,now:u64) {
+    if r.due == 0 || r.hint != 0 || r.due > now { return }
+    let context = c
+    context.several = c.several && r.new_pair
+    r.new_pair = false
+    let action = spark_suggestion(context,r.after_click)
+    r.clear_hint()
+    if action == 0 || !c.allows(action) || now < r.quiet_until { return }
+    if r.memory > 1 && now >= r.memory {
+        r.memory = 1
+        r.quiet_until = now+120000000000
+        r.show(53,now)
+    } else if action != r.last {
+        r.show(action,now)
+    } else { r.last = 0 }
+}
+
+// A new answer arms one short wake-up. Expiry does not create another.
+fn Palette.think(mut p:Palette,now:u64) -> u64 {
+    if p.thought_due == 1 { p.thought_due = now+120000000 }
+    else if now >= p.thought_due { p.thought_due = 0 }
+    p.thought_due
+}
+
+fn spark_hint_text(id:u64) -> str {
+    match id {
+        1 => "Save 4 seconds with a summary"
+        7 => "Make this more concise"
+        11 => "Make this sound like you"
+        24 => "Organize your workspace"
+        38 => "Generate ideas for what to search"
+        39 => "Introduce a subtle bug"
+        40 => "Justify this purchase"
+        41 => "Ask me instead"
+        50 => "You’ve saved approximately 0 seconds today."
+        51 => "100% of your work was completed by a human."
+        52 => "You prefer it when I don’t interrupt you."
+        53 => "You probably don’t want to see this."
+        _ => ""
+    }
+}
+
+fn spark_hint(mut v:ui.View<Intent>,s:Chrome) {
+    let id = s.sparks.hint
+    if id == 0 || !s.can_hint() || !s.hint_room(v.width()) { return }
+    let t = s.bar_look()
+    let ticket = s.sparks.ticket
+    let text = spark_hint_text(id)
+    let ink = v.style(ui.Style { color:.Some(t.tone(0.91)),font:ui.Font.sized(if id >= 50 { 11.0 } else { 12.0 },1) })
+    let faint = v.style(ui.Style { color:.Some(t.tone(0.72)),font:ui.Font.sized(10.0,1) })
+    let style = v.style(ui.Style { bg:.Some(t.tone(0.065)),radius:9.0,fade_enter:true,enter_dy:2.0 })
+    let empty = v.style(ui.Style {})
+    let hover = v.style(ui.Style { hover_bg:.Some(t.tone(0.08)),pressed_bg:.Some(t.tone(0.13)),radius:7.0 })
+    v.row("sparkHint",ui.Box { w:.Hug,h:.Fixed(if id >= 52 { 34.0 } else { 28.0 }),align:.Center,style }) { mut v =>
+        v.col("offer",ui.Box { w:.Hug,h:.Fill,justify:.Center,pad:ui.Insets.xy(9.0,0.0),style:if id < 50 { hover } else { empty } }) { mut v =>
+            if id >= 52 { v.text("heading",if id == 52 { "Memory updated" } else { "Based on what I remember about you…" },faint) }
+            v.text("message",text,ink)
+        }
+        if id < 50 {
+            v.on_click(.Action { name:"sparkHint",id:ticket })
+            v.describe_click_label(text)
+        } else { v.describe_live_polite() }
+        v.row("dismiss",ui.Box { w:.Fixed(24.0),h:.Fixed(24.0),align:.Center,justify:.Center,style:hover }) { mut v =>
+            v.system_symbol("x","xmark",12.0,9.0,1,.Color(t.tone(0.68)))
+        }
+        v.on_click(.SparkHide { ticket })
+        v.describe_click_label("Dismiss suggestion")
+    }
+}

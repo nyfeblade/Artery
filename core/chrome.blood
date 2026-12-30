@@ -23,7 +23,7 @@ pub enum Intent {
     Preferences { event: PreferenceEvent }
     Menu { event: ControlEvent }
     SparkBack { from:u64 }
-    SparkNext { from:u64 }
+    SparkHide { ticket:u64 }
     LinkRules { ticket:u64,event:LinkEvent }
     Prices { ticket:u64,event:PriceEvent }
     Products { ticket:u64,event:ProductEvent }
@@ -67,6 +67,7 @@ pub struct TabHistoryEntry {
 pub struct Chrome {
     intelligence:bool = false
     spark_facts:SparkContext = SparkContext {}
+    sparks:SparkRhythm = SparkRhythm {}
     art: Art = Art {}
     session: Session = Session {}
     presentation:Presentation = Presentation {}
@@ -235,8 +236,8 @@ pub fn on_intent(mut s: Chrome, move msg: Intent, move cmds: ui.Cmds<Intent>) ->
         .Preferences { event } => preference_action(mut s,move event,mut cmds)
         .Menu { event } => option_action(mut s,move event,mut cmds)
         .SparkBack { from } => s.spark_back(from)
-        .SparkNext { from } => if from == s.palette.spark && from >= 36 && from <= 44 {
-            option_action(mut s,.Select { index:1 },mut cmds)
+        .SparkHide { ticket } => if s.offers_sparks() && s.sparks.ticket == ticket && s.sparks.hint != 0 {
+            s.sparks.hide()
         }
         .LinkRules { ticket,event } => s.link_event(ticket,move event,mut cmds)
         .Prices { ticket,event } => s.price_event(ticket,event,mut cmds)
@@ -616,6 +617,7 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 } else if !s.page { v.text("hint","⌘L",text) }
             }
             v.on_click(.Action { name:"location" })
+            if s.sparks.hint != 0 { spark_hint(mut v,s) }
             if s.offers_address_draft() { icon_button(mut v,t,"resumeAddressDraft","pencil",true,s.draft_ticket) }
             if s.page && !s.private_mode && s.recovery == 0 && !s.loading && restorable_address(s.url) && (s.bookmarked || !login_handoff(s.url)) {
                 icon_button(mut v,t,"bookmark",if s.bookmarked { "bookmark.fill" } else { "bookmark" },true,s.session.active)

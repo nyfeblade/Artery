@@ -1,4 +1,4 @@
-# Artery Blood 0.167.0 for macOS
+# Artery Blood 0.168.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -3194,3 +3194,13 @@ Artery Blood 0.167.0 (build 152) gives [Artery Intelligence](features.md#artery-
 - [774 detached checks and page loads](results/blood-host/0.167/detached.log) include four in-memory WebKit pages in the same view. The source actions disappeared on an article, a product page and a search for the source filename. A WebKit selection and two toggle cycles across three window models exercised native menu insertion and removal. Physical pointer and keyboard use in a foreground Mac window remain unverified.
 - [Context rules](../core/intelligence_context.blood) check the address, title, AppKit text selection and editing eligibility, and browser state on demand. These are hints. They can miss embedded code or articles on unfamiliar routes and can misclassify a page at a familiar address. The feature adds no page scripts, observers, network requests, dependencies or model files.
 - Compared with 0.166 on this Mac, a signed release build with the same resources and Blood 0.0.27 grew from 3,689,536 to 3,705,968 executable bytes (+16,432). Its level-nine app ZIP grew from 4,365,852 to 4,374,776 bytes (+8,924). The linked frameworks and undefined symbols matched. Four existing lint advisories remain.
+
+## 0.168 verification
+
+Artery Blood 0.168.0 (build 153) replaces the nine-scene tour with [occasional suggestions](features.md#artery-intelligence). The feature ships off. The [Blood scheduler](../core/intelligence_hints.blood) responds to navigation, a new tab or a page click. A normal opportunity waits 1.8 seconds on a page, 1.1 seconds on a blank tab or 670 milliseconds after a click. The suggestion leaves focus in place and disappears after 5.8 seconds. A 75-second cooldown never triggers a new suggestion on its own.
+
+A dismissal can set up a later callback in the same window. Disabling the feature clears pending actions and timers. The [window bridge](../native/intelligence.blood) checks the active tab, address epoch, foreground window and current context again before acting on a toolbar suggestion. The popover uses a single 120-millisecond deadline for its fictional thinking. No additional page script, service, listener, persistent memory, purchase or model is involved.
+
+- [Both core runners](results/blood-host/0.168/core.log) passed 526 tests each, plus 17 helper tests. The cases cover the cooldown, dismissal, stale events, private windows, login controls, reasoning disclosure, settings and the Pro button. Toolbar actions kept their positions in all three layouts. Light and dark offscreen Blood UI renders used sample data.
+- [775 detached checks and page loads](results/blood-host/0.168/detached.log) include an expired reply, disabling during a pending reply, and menu removal across three window models. Physical input in a foreground browser remains unverified. A selection can span more than one word. An editor or source file on an unfamiliar route can go unrecognized.
+- With the same art, signing mode and Blood 0.0.27, the executable changed from 3,705,968 to 3,722,480 bytes (+16,512). The local level-nine app ZIP changed from 4,374,776 to 4,385,718 bytes (+10,942). Four existing lint advisories remain.

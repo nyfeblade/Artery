@@ -47,7 +47,7 @@ test "local actions, tone choices, feedback and escape use the Blood panel" {
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
         assert s.palette.spark_take == 1 && s.palette.spark == i
-        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:1+i%2 } },draw_chrome,on_intent)
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:2+i%2 } },draw_chrome,on_intent)
         assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
         s.outbox.clear()
     }
@@ -124,11 +124,12 @@ test "Intelligence suggestions follow the task across the toolbar, address and p
         assert root[0] == first[i] && root[root.len()-1] == 36
         assert s.spark_address(">ai explain this code") == (if i == 2 { 19u64 } else { 30u64 })
         assert s.spark_address(">ai summarize this") == (if i == 1 { 1u64 } else { 30u64 })
-        assert s.spark_address(">ai full") == 36
+        assert s.spark_address(">ai full") == 30 && s.spark_address(">ai pro") == 36
         let search = build_search(s,Library {},false,0)
         for row in search.rows { if row.command == "intelligence" { assert c.allows(row.id) } }
         for id in root {
-            if !spark_answer_id(id) {
+            if id == 36 { assert spark_panel(id,c).actions[0].command == "upgrade" }
+            else if !spark_answer_id(id) {
                 let sub = c.menu(id)
                 assert !sub.is_empty()
                 for candidate in sub { assert c.allows(candidate) }
@@ -140,64 +141,6 @@ test "Intelligence suggestions follow the task across the toolbar, address and p
     assert !s.spark_context(0).allows(1) && !s.spark_context(0).allows(19)
     s.loading = true
     assert s.spark_context(0).menu(30).len() == 1
-}
-
-test "Intelligence preview stays local through regeneration, exit, back and an explicit opt-out" {
-    let scene = ui.Scene.open<Intent>(768,720.0,440.0)
-    defer scene.close()
-    scene.prefer(.Instant)
-    let shell = ui.FakeShell {}
-    for private_mode in [false,true] {
-        let s = Chrome { intelligence:true,private_mode }
-        let tab = s.session.open(false)
-        s.enter_spark(30)
-        assert s.palette.actions.len() == 1 && s.palette.actions[0].id == 36
-        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
-        for id in 36..45 {
-            assert s.palette.spark == id && s.outbox.is_empty() && s.session.active == tab && s.session.tabs.len() == 1
-            let lines = spark_line(id).split("|")
-            assert lines.len() == 5
-            for take in 0..4 {
-                scene.invalidate()
-                let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-                assert s.palette.spark_take == take && lines[take+1] != lines[(take+1)%4+1]
-                ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
-            }
-            if id == 44 { break }
-            ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:id },draw_chrome,on_intent)
-            ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:id },draw_chrome,on_intent)
-            assert s.palette.spark == id+1
-            ui.dispatch_with(mut scene,mut s,Intent.SparkBack { from:id+1 },draw_chrome,on_intent)
-            assert s.palette.spark == id
-            ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Apply },draw_chrome,on_intent)
-        }
-        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Apply },draw_chrome,on_intent)
-        assert s.palette.spark == 44 && s.outbox.is_empty()
-        ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:44 },draw_chrome,on_intent)
-        assert !s.palette.visible() && s.outbox[0].name == "restoreFocus"
-        if private_mode { assert s.outbox.len() == 1 }
-        else { assert s.outbox.len() == 2 && s.outbox[1].name == "toggleIntelligence" && s.outbox[1].id == 2 }
-    }
-}
-
-test "Intelligence left and right arrows support browsing and both feedback options are silent" {
-    let s = Chrome { intelligence:true,page:true,spark_facts:SparkContext { code:true } }
-    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
-    defer scene.close()
-    let shell = ui.FakeShell {}
-    for i in 2..4 {
-        s.enter_spark(36)
-        scene.invalidate()
-        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-        scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
-        assert s.palette.spark == 37
-        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-        scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
-        assert s.palette.spark == 36
-        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:i } },draw_chrome,on_intent)
-        assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
-        s.outbox.clear()
-    }
 }
 
 test "Intelligence uses document signals and ignores search terms, lookalikes and unavailable pages" {
@@ -217,35 +160,183 @@ test "Intelligence uses document signals and ignores search terms, lookalikes an
     assert !spark_document("https://mail.google.com/mail/","Mail",SparkContext {}).reply
 }
 
-test "Intelligence pointer stays on the joke and away from the real switch" {
-    let scene = ui.Scene.open<Intent>(768,720.0,440.0)
+test "Intelligence suggestions wait for an opportunity and never poll during the cooldown" {
+    let s = Chrome { intelligence:true,page:true,url:"https://example.test/articles/a",address_epoch:1 }
+    let _ = s.session.open(false)
+    let r = SparkRhythm {}
+    let article = SparkContext { article:true }
+    r.schedule(100,s.spark_moment(false))
+    let deadline = r.due
+    assert deadline == 1800000100 && r.hint == 0
+    r.offer(article,deadline-1)
+    assert r.hint == 0
+    r.offer(article,deadline)
+    assert r.hint == 1 && r.ticket != 0
+    let end = r.due
+    r.schedule(end,s.spark_moment(false))
+    assert r.hint == 0 && r.due == 0
+    s.address_epoch = 2
+    r.schedule(end+1,s.spark_moment(false))
+    assert r.due == 0
+    let later = r.quiet_until+1
+    r.schedule(later,s.spark_moment(false))
+    assert r.due == 0
+    r.schedule(later,s.spark_moment(true))
+    assert r.due == later+670000000
+    r.offer(SparkContext { selected:true },later+670000000)
+    assert r.hint == 7
+    s.loading = true
+    r.schedule(later+700000000,s.spark_moment(false))
+    assert r.hint == 0 && r.due == 0
+}
+
+test "Intelligence suggestions stay relevant, private and out of the way of credentials" {
+    assert spark_suggestion(SparkContext { blank:true },false) == 38
+    assert spark_suggestion(SparkContext { blank:true,several:true },false) == 24
+    assert spark_suggestion(SparkContext { selected:true },true) == 7
+    assert spark_suggestion(SparkContext { code:true },false) == 39
+    assert spark_suggestion(SparkContext { product:true },false) == 40
+    assert spark_suggestion(SparkContext { reply:true,writing:true },true) == 11
+    assert spark_suggestion(SparkContext { writing:true },true) == 0
+    let results = spark_document("https://www.google.com/search?q=article","Results",SparkContext {})
+    assert results.google && spark_suggestion(results,false) == 41
+    assert !spark_document("https://www.google.com.example.org/search?q=test","Results",SparkContext {}).google
+    let s = Chrome { intelligence:true }
+    assert s.can_hint()
+    s.private_mode = true
+    assert !s.can_hint()
+    s.private_mode = false
+    s.editing = true
+    assert !s.can_hint()
+    s.editing = false
+    s.vault_ticket = 3
+    assert !s.can_hint()
+    s.vault_ticket = 0
+    s.status = "Something important"
+    assert !s.can_hint()
+    s.status = ""
+    s.home_field.set("half written")
+    assert !s.can_hint()
+    s.home_field.set("")
+    s.intelligence = false
+    assert !s.can_hint()
+}
+
+test "Intelligence memory follows a deliberate dismissal and achievements follow real uses" {
+    let s = Chrome { intelligence:true }
+    let _ = s.session.open(false)
+    let scene = ui.Scene.open<Intent>(768,1024.0,440.0)
     defer scene.close()
-    scene.prefer(.Instant)
     let shell = ui.FakeShell {}
-    let panel = ui.key("window").child("options").child("anchor").child("panel")
-    let next = panel.child("answer").child("reply").index(2)
+    scene.prefer(.Instant)
+    let m = s.spark_moment(false)
+    s.sparks.schedule(1,m)
+    s.sparks.offer(SparkContext { blank:true },1100000002)
+    let id = s.sparks.ticket
+    assert s.sparks.hint == 38
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let button = toolbar_id(0).child("locationStrip").child("sparkHint").child("dismiss")
+    let .Some(area) = scene.rect_of(button) else { assert false;return }
+    scene.input_with(mut s,.Down { x:area.x+8.0,y:area.y+8.0 },draw_chrome,on_intent)
+    scene.input_with(mut s,.Up { x:area.x+8.0,y:area.y+8.0 },draw_chrome,on_intent)
+    assert s.sparks.dismissed && s.outbox.is_empty()
+    s.sparks.schedule(1200000000,m)
+    assert s.sparks.hint == 52 && s.sparks.memory > 1200000000
+    ui.dispatch_with(mut scene,mut s,Intent.SparkHide { ticket:id },draw_chrome,on_intent)
+    assert s.sparks.hint == 52
+    let _ = s.session.open(false)
+    let second = s.spark_moment(false)
+    s.sparks.schedule(150000000000,second)
+    s.sparks.offer(SparkContext { blank:true,several:true },152000000000)
+    assert s.sparks.hint == 53 && s.sparks.memory == 1
+    s.sparks.hide()
+    for i in 0..2 { s.sparks.used() }
+    assert s.sparks.award == 0
+    s.sparks.used()
+    s.sparks.schedule(154000000000,second)
+    assert s.sparks.hint == 50 && s.sparks.award == 0
+    s.sparks.hide()
+    for i in 0..3 { s.sparks.used() }
+    assert s.sparks.award == 51
+}
+
+test "Intelligence Pro is inert and reasoning expands without a second timer or external request" {
+    let scene = ui.Scene.open<Intent>(1024,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    scene.prefer(.Instant)
     for dark in [true,false] {
         let s = Chrome { intelligence:true,look:Look { dark } }
         s.enter_spark(36)
-        let previous = 0.0f32
-        for id in 36..45 {
-            scene.invalidate()
-            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
-            let .Some(button) = scene.rect_of(next) else { assert false;return }
-            let .Some(frame) = scene.rect_of(panel) else { assert false;return }
-            assert frame.y+frame.h <= 440.0 && frame.x+frame.w <= 720.0
-            assert s.palette.spark == id && s.outbox.is_empty()
-            if id == 44 {
-                assert button.x+button.w < previous
-                break
-            }
-            previous = button.x
-            let x = button.x+button.w-28.0
-            let y = button.y+button.h/2.0
-            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
-            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
-        }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let panel = ui.key("window").child("options").child("anchor").child("panel")
+        let .Some(area) = scene.rect_of(panel.child("plan").child("offer").index(1)) else { assert false;return }
+        scene.input_with(mut s,.Down { x:area.x+8.0,y:area.y+8.0 },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x:area.x+8.0,y:area.y+8.0 },draw_chrome,on_intent)
+        assert s.palette.spark == 37 && s.outbox.is_empty()
+        assert s.palette.think(500) == 120000500
+        assert s.palette.think(900) == 120000500
+        assert s.palette.think(120000500) == 0
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:1 } },draw_chrome,on_intent)
+        assert s.palette.reasoning && s.palette.thought_due == 0
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        assert scene.rect_of(panel.child("answer").child("trace")).is_some()
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
+        assert !s.palette.reasoning && s.palette.spark_take == 1
+        assert s.outbox.is_empty()
+        scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+        assert s.palette.spark == 36
         scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
         assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+    }
+}
+
+test "Intelligence settings help never delays or impersonates the switch" {
+    let scene = ui.Scene.open<Intent>(768,720.0,440.0)
+    defer scene.close()
+    let s = Chrome { palette:Palette { panel:.Preferences,section:7 } }
+    assert preference_rows(s,7).len() == 1
+    s.intelligence = true
+    assert preference_rows(s,7).len() == 2
+    ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Run { name:"sparkHelp" } },draw_chrome,on_intent)
+    assert s.palette.spark_help && s.palette.visible() && s.outbox.is_empty()
+    assert preference_rows(s,7).len() == 1
+    ui.dispatch_with(mut scene,mut s,Intent.Preferences { event:.Run { name:"toggleIntelligence" } },draw_chrome,on_intent)
+    assert s.outbox.len() == 1 && s.outbox[0].id == 2
+}
+
+test "Intelligence hint preserves toolbar action positions and rejects a new document" {
+    let scene = ui.Scene.open<Intent>(1024,1200.0,540.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { intelligence:true,page:true,url:"https://example.test/articles/story",site:"example.test",address_epoch:3 }
+    let _ = s.session.open(false)
+    for layout in 0..3 {
+        s.look.layout = layout
+        s.sparks = SparkRhythm {}
+        let bar = toolbar_id(layout).child("locationStrip")
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(before) = scene.rect_of(bar.child("pageTools")) else { assert false;return }
+        let moment = s.spark_moment(false)
+        s.sparks.schedule(1,moment)
+        s.sparks.offer(SparkContext { article:true },2000000000)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        let .Some(after) = scene.rect_of(bar.child("pageTools")) else { assert false;return }
+        assert before.x < after.x+0.01 && after.x < before.x+0.01 && before.y == after.y
+        let .Some(go) = scene.rect_of(bar.child("sparkHint").child("offer")) else { assert false;return }
+        assert go.x+go.w <= after.x
+        scene.input_with(mut s,.Down { x:go.x+5.0,y:go.y+5.0 },draw_chrome,on_intent)
+        scene.input_with(mut s,.Up { x:go.x+5.0,y:go.y+5.0 },draw_chrome,on_intent)
+        assert s.outbox.len() == 1 && s.outbox[0].name == "sparkHint" && s.outbox[0].id == s.sparks.ticket
+        s.outbox.clear()
+        s.address_epoch += 1
+        let changed = s.spark_moment(false)
+        s.sparks.schedule(2100000000,changed)
+        assert s.sparks.hint == 0 && s.sparks.due == 0
     }
 }

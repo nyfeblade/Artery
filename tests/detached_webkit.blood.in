@@ -2901,7 +2901,24 @@ priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,Load
             update_spark_menu(win.window,view,menu)
             assert Apple.tagged_item(menu,32030).is_some() == on
         }
+        if on {
+            std.hot.with_box_mut<Desktop,()>(windows[0].slot) { mut d => d.state.enter_spark(37) }
+            windows[0].tick_sparks(500)
+            assert windows[0].spark_due == 120000500
+            if step == 1 {
+                windows[0].tick_sparks(120000500)
+                assert windows[0].spark_due == 0
+            }
+            set_associated_number(windows[0].window,Apple.selector(c"arterySparkClick"),123)
+        } else {
+            assert windows[0].spark_due == 0
+            assert Apple.attached(windows[0].window,Apple.selector(c"arterySparkClick")).is_none()
+            assert std.hot.with_box<Desktop,bool>(windows[0].slot) { d =>
+                !d.state.palette.visible() && d.state.sparks.uses == 0 && d.state.sparks.hint == 0
+            }
+        }
     }
+    std.sys.Stdio.eprintln("PASS Intelligence reply deadline fired once, disabling canceled the pending second reply, click and per-window memory")
     assert Apple.attached(menu,Apple.selector(c"arterySparkMenu")).is_none()
     std.sys.Stdio.eprintln("PASS native selection menu and two opt-in cycles in three window models without observers")
     assert !ads_default(prefs)

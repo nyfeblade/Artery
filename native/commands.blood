@@ -1291,6 +1291,13 @@ priv fn switches_tab(cmd:str) -> bool {
 // Selection and a shortcut can arrive in one poll. Project any pending
 // change before the next command reads the active tab or opens a palette.
 priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,FileReply,Policy,objc.BlockRuntime,ui.WindowHost } {
+    if item.name == "sparkHint" {
+        if b.intelligence {
+            if b.dirty { b.refresh() }
+            b.accept_spark(item.id)
+        }
+        return
+    }
     // A queued command may change the page before the next layout pass.
     if b.sleep.shelf.trip.away != 0 || b.sleep.snooze.is_some() { b.clear_sleep() }
     if item.name == "allowDevices" || item.name == "denyDevices" {
@@ -1366,7 +1373,7 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
-        if code > 32000 && code < 32030 {
+        if (code > 32000 && code < 32030) || code == 32039 || code == 32040 {
             let key = Apple.selector(c"arterySparkSource")
             let view = associated_number(b.window,key)
             Apple.associate(b.window,key,.None,1)
