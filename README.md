@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.162.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.163.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -18,7 +18,9 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 
 ## Using the Blood browser
 
-[Version 0.162](docs/blood-host.md#0162-verification) adds [saved test logins](docs/sign-in.md#saved-test-logins). On an HTTPS test site choose **⌘K → Save Login**, then click the key on an empty supported sign-in form. Use **Manage Logins** to update or remove an entry. Use disposable accounts only. For a demo without saving anything, use the separate shortcut. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
+[Version 0.163](docs/blood-host.md#0163-verification) adds **Ad Blocker Everywhere** and [strong password suggestions](docs/sign-in.md#strong-passwords). On a supported test sign-up page choose **Strong Password → Save & Fill**. Artery saves the generated password in Keychain before filling. Review the form and submit it yourself.
+
+For [saved test logins](docs/sign-in.md#saved-test-logins), use a regular window. On an HTTPS test site choose **⌘K → Save Login**, then click the key on an empty supported sign-in form. Use **Manage Logins** to update or remove an entry. Use disposable accounts only. For a demo without saving anything, use the separate shortcut. Press **⌘K**, type `test login` and press Return. On the empty form, click **Demo login** next to the address. This uses a public practice account. [See sign-in limits](docs/sign-in.md#testing-one-click-login) before trying Artery with accounts.
 
 Watch a tutorial while you follow along in another tab. Choose **⌘K → [Picture in Picture](docs/blood-host.md#picture-in-picture) → Float Playing Video**. You can also turn on **Float When Switching Tabs** for just that site.
 
@@ -64,7 +66,7 @@ Right-click a tab or pin for [tab actions](docs/blood-host.md#organize-tabs). Gi
 
 Open the **share icon** beside the address to find [Page Tools](docs/blood-host.md#page-tools). Share a link, copy it as Markdown, copy or save a screenshot of the current pane, print, or keep an offline copy. Choose **Use as home page** to add a Home button for this profile. Press **⇧⌘H** to go there.
 
-Use **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
+For all profiles and private windows choose **Browse → Ad Blocker Everywhere**. Turn it off to restore your individual settings. For one profile choose **Browse → Ad Blocker** or search for `block ads` with **⌘K**. The [optional ad blocker](docs/blood-host.md#ad-blocker) uses an original Blood matcher for embedded frames and generates WebKit rules for third-party resources. It starts off. When enabled, fresh tabs wait for the rules before loading. If setup fails, choose **Retry** or **Turn off**. Need ads on one site? Use **Browse → Allow Ads on This Site** or search `allow ads` in **⌘K** for a [per-window site exception](docs/blood-host.md#057-verification), then reload the page.
 
 The [standalone Blood build](docs/blood-host.md) runs the Mac app, windows and WebKit integration in Blood. Regular windows retain tabs, pins, split pairs, [named workspaces](docs/blood-host.md#workspace-chooser), appearance, saved pages, recent visits and WebKit data. Use [Link Rules](docs/blood-host.md#link-rules) to send links from other apps to the right profile and workspace. Use ⇧⌘N for a private window.
 

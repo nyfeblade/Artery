@@ -94,11 +94,20 @@ fn check_vault_panel(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
     assert Apple.picker_index(picker) == 0
     b.reset_vault()
     Apple.release(panel)
+    b.vault.origin = "https://example.invalid"
+    let clicked = login_button_click(143,"https://example.invalid/signup",b.vault.origin,true,true)
+    assert clicked.name == "strongPassword" && clicked.id == 143 && clicked.value.is_empty()
+    let offer = b.vault_panel(.Generate)
+    assert Apple.attached(b.window,Apple.selector(c"arteryVaultUser")).is_some()
+    assert Apple.attached(b.window,Apple.selector(c"arteryVaultSecret")).is_none()
+    b.reset_vault()
+    Apple.release(offer)
     b.temporary = true
     assert b.vault_service().is_empty()
     b.act(Request { name:"manageLogins" })
     assert b.vault.phase == .Idle
     close_model(move b)
+    check_generated_signup(app,loop_ref,keys)
     check_practice_guards(app,loop_ref)
     check_background(app)
     std.sys.Stdio.eprintln("PASS masked fields, save, picker, private refusal and form guards without a window")
@@ -125,4 +134,72 @@ fn check_vault_forms(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,origin:s
         assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
     }
     assert probe_reader_dom(app,loop_ref,view,observer,"$context $probe") == 1
+}
+
+fn check_generated_signup(app:Cocoa,loop_ref:Cocoa,keys:LoginKeys)
+    needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    configure_browser_config(config,true)
+    let view = Apple.web(Apple.alloc(Apple.web_class()),Rect { x:0.0,y:0.0,w:900.0,h:600.0 },config)
+    defer Apple.release(view)
+    let text = apple_string("https://example.invalid/signup")
+    defer Apple.release(text)
+    let .Some(base) = Apple.parse(Apple.url_class(),text) else { assert false; return }
+    let html = apple_string(r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; form-action 'none'">
+        <title>ready-signup</title><form method="post" action="/register">
+        <input name="email" type="email" autocomplete="username">
+        <input name="password" type="password" autocomplete="new-password">
+        <input name="repeat" type="password" autocomplete="new-password">
+        <button type="submit">Create account</button></form>"#)
+    defer Apple.release(html)
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"signup")
+    let observer = Apple.make(Apple.array())
+    defer Apple.release(observer)
+    let context = "const expected='https://example.invalid',attempt='1',f=document.forms[0],[a,b,c,d]=f.elements;"
+    let name = "new@example.invalid"
+    let user = "const account='$name';"
+    let probe = vault_script(.Probe)
+    let login = vault_script(.Reserve)
+    let reserve = vault_flow(.Reserve,true)
+    let fill = vault_flow(.Send,true)
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context $probe") == 3
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context return +((()=>{ $login })()===false)") == 1
+    for edit in ["f.method='get'","f.action='https://elsewhere.invalid/'","c.readOnly=true","c.hidden=true",
+        "b.autocomplete='current-password'","a.value='other@example.invalid'","c.value='already typed'",
+        "c.maxLength=15","b.minLength=30","a.autocomplete='one-time-code'","d.textContent='Sign in'",
+        "d.formTarget='_blank'","f.append(c.cloneNode())","f.action='/reset-password'"] {
+        let js = "$context $user const copy=f.cloneNode(true);$edit;const denied=(()=>{ $reserve })()===false;f.replaceWith(copy);return +denied;"
+        assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
+    }
+    for change in ["f.reset()","c.replaceWith(c.cloneNode())","f.action='/changed'","a.value='other@example.invalid'"] {
+        let js = "$context $user if(!(()=>{ $reserve })()) return 0; $change; const failed=((secret)=>{ $fill })('test')===false;a.value='';return +(failed && !b.value && !c.value);"
+        assert probe_reader_dom(app,loop_ref,view,observer,js) == 1
+    }
+    let watch = "globalThis.submitted=false;f.addEventListener('submit',e=>{e.preventDefault();globalThis.submitted=true});"
+    assert probe_reader_dom(app,loop_ref,view,observer,"$context $user $watch $reserve") == 1
+    let scope = "dev.artery.bloodhost.test-logins.v1.detached"
+    let key = vault_account("https://example.invalid",name)
+    let job = vault_job(keys,.Create,scope,key,.None)
+    defer Apple.release(job)
+    let .Some(queue) = Apple.attached(app,Apple.selector(c"arteryVaultWorker")) else { assert false; return }
+    Apple.drain_operations(queue)
+    let .Some(password) = vault_result(job) else { assert false; return }
+    assert Apple.kind(password,Apple.string_class()) && Apple.length(password,4) == 24
+    let args = login_arguments(name,password)
+    defer Apple.release(args)
+    let check = r#"return +(!globalThis.submitted && a.value===account && b.value===secret && c.value===secret &&
+        /[A-Z]/.test(secret) && /[a-z]/.test(secret) && /[0-9]/.test(secret) && /[!@]/.test(secret));"#
+    let finish = "$context if (!(()=>{ $fill })()) return 0; $check"
+    assert detached_dom_with_args(app,loop_ref,view,observer,finish,"dev.artery.reader",args) == .Some(1)
+    assert detached_dom_with_args(app,loop_ref,view,observer,finish,"dev.artery.reader",args) == .Some(0)
+    assert !test_vault_operation(keys,.Create,"detached",key,"","")
+    let read = vault_job(keys,.Read,scope,key,.None)
+    defer Apple.release(read)
+    Apple.drain_operations(queue)
+    let .Some(stored) = vault_result(read) else { assert false; return }
+    assert Apple.kind(stored,Apple.string_class()) && Apple.equal(password,stored)
+    assert test_vault_operation(keys,.Forget,"detached",key,"","")
+    std.sys.Stdio.eprintln("PASS strong password, Keychain duplicate refusal, matching confirmation, no submission and stale form rejection")
 }

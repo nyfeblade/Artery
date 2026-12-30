@@ -45,10 +45,12 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
     let choosing = phase == .Picker || phase == .Choose
     let origin = b.vault.origin
     let title = if phase == .Picker { "Artery Logins" } else if phase == .Choose { "Sign in to $origin" }
+        else if phase == .Generate { "Use a strong password for $origin?" }
         else if phase == .Add { "Save login for $origin?" } else if phase == .Change { "Update saved password?" }
         else { "Remove this login?" }
     let body = if phase == .Picker { "Test accounts saved in this profile’s Keychain." }
         else if phase == .Choose { "Choose a test account to sign in." }
+        else if phase == .Generate { "Test accounts only. Enter your username or email. Artery will save a random 24-character password in your Mac’s Keychain and fill the form. You submit it." }
         else if phase == .Add { "Test accounts only. This preview stores the login in your Mac’s Keychain." }
         else { b.vault.account.clone() }
     let heading = apple_string(title)
@@ -71,6 +73,14 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
         }
         Apple.accessory(alert,picker)
         Apple.attach(b.window,Apple.selector(c"arteryVaultPicker"),picker,1)
+    } else if phase == .Generate {
+        let view = Apple.make(Apple.view_class())
+        defer Apple.release(view)
+        Apple.set_frame(view,Rect { x:0.0,y:0.0,w:320.0,h:26.0 })
+        let user = vault_field(b.window,view,false)
+        Apple.set_frame(user,Rect { x:0.0,y:0.0,w:320.0,h:26.0 })
+        Apple.accessory(alert,view)
+        if Apple.event_window(alert) is .Some(sheet) { Apple.initial_field(sheet,user) }
     } else if saving {
         let view = Apple.make(Apple.view_class())
         defer Apple.release(view)
@@ -89,7 +99,7 @@ fn NativeWindow.vault_panel(b:NativeWindow,phase:VaultPhase) -> Cocoa needs { Ap
         vault_button_title(alert,"Remove",true)
     } else {
         vault_button_title(alert,if phase == .Picker { "Update Password…" } else if phase == .Choose { "Sign In" }
-            else if phase == .Change { "Update" } else { "Save" },false)
+            else if phase == .Generate { "Save & Fill" } else if phase == .Change { "Update" } else { "Save" },false)
         vault_button_title(alert,"Cancel",false)
         if phase == .Picker { vault_button_title(alert,"Remove…",true) }
     }
@@ -152,12 +162,19 @@ fn NativeWindow.vault_sheet_reply(mut b:NativeWindow) needs { Apple,objc.BlockRu
         return
     }
     if phase == .Add || phase == .Change { b.accept_vault_fields(phase == .Add); return }
-    let .Some(picker) = Apple.attached(b.window,Apple.selector(c"arteryVaultPicker")) else { b.stop_vault(""); return }
-    let index = Apple.picker_index(picker)
-    if index < 0 || index.to_u64() >= b.vault.entries.len() { b.stop_vault(""); return }
-    b.vault.account = b.vault.entries[index.to_u64()].clone()
-    b.drop_vault_sheet()
-    if phase == .Picker { b.show_vault_sheet(if choice == 3 { .Confirm } else { .Change }); return }
+    if phase == .Generate {
+        let .Some(field) = Apple.attached(b.window,Apple.selector(c"arteryVaultUser")) else { b.stop_vault(""); return }
+        b.vault.account = vault_account(b.vault.origin,read_string(Apple.field_value(field),254))
+        b.drop_vault_sheet()
+        if !b.vault.signup || b.vault.account.is_empty() { b.stop_vault("Enter a valid username or email"); return }
+    } else {
+        let .Some(picker) = Apple.attached(b.window,Apple.selector(c"arteryVaultPicker")) else { b.stop_vault(""); return }
+        let index = Apple.picker_index(picker)
+        if index < 0 || index.to_u64() >= b.vault.entries.len() { b.stop_vault(""); return }
+        b.vault.account = b.vault.entries[index.to_u64()].clone()
+        b.drop_vault_sheet()
+        if phase == .Picker { b.show_vault_sheet(if choice == 3 { .Confirm } else { .Change }); return }
+    }
     // An account choice is a new gesture. Only the sheet's own focus
     // transition may differ. Reserve the current controls again.
     let target = b.vault_page()

@@ -1,39 +1,51 @@
 namespace artery
 
-// A probe returns a boolean only. No values, labels or page-supplied
+// A probe returns a form type only. No values, labels or page-supplied
 // origins are sent to the host. Use the DOM getters even for named forms.
 fn vault_form() -> str {
     r#"
     if (self !== top || !isSecureContext || location.origin !== expected ||
         document.readyState !== 'complete' || document.querySelector('base')) return false;
     const passwords = document.querySelectorAll('input[type=password i]');
-    if (passwords.length !== 1 || document.querySelector(
+    if (passwords.length < 1 || passwords.length > 2 || document.querySelector(
         'input[autocomplete~=one-time-code i],iframe[src*="captcha" i],.g-recaptcha,.h-captcha,.cf-turnstile')) return false;
     const pass = passwords[0], form = pass.form;
-    if (!(form instanceof HTMLFormElement) || !pass.name ||
-        !['','off','on','current-password'].includes(pass.autocomplete)) return false;
+    const creating = pass.autocomplete === 'new-password';
+    if (!(form instanceof HTMLFormElement) || !pass.name) return false;
+    if (creating) {
+        if (Array.from(passwords).some(p => !p.name || p.autocomplete !== 'new-password' ||
+            p.value || p.minLength > 24 || (p.maxLength >= 0 && p.maxLength < 24))) return false;
+    } else if (passwords.length !== 1 || !['','off','on','current-password'].includes(pass.autocomplete)) return false;
     const get = name => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,name).get.call(form);
     const action = new URL(get('action'));
     if (get('method') !== 'post' || action.origin !== expected || action.username || action.password ||
         !['','_self'].includes(get('target')) || get('noValidate') ||
-        get('enctype') !== 'application/x-www-form-urlencoded' ||
-        /register|sign[-_ ]?up|create[-_ ]?(account|user)|forgot|reset|change[-_ ]?password/i.test(
-            action.pathname+' '+form.id+' '+location.pathname)) return false;
+        get('enctype') !== 'application/x-www-form-urlencoded') return false;
+    const route = action.pathname+' '+form.id+' '+location.pathname;
+    if (/forgot|reset|recover|change[-_ ]?password/i.test(route) ||
+        (!creating && /register|sign[-_ ]?up|create[-_ ]?(account|user)/i.test(route))) return false;
     const elements = Array.from(get('elements'));
     const users = elements.filter(el => el instanceof HTMLInputElement &&
         ['text','email','tel'].includes(el.type));
     const buttons = elements.filter(el => el.type === 'submit' || el.type === 'image');
     if (users.length !== 1 || buttons.length !== 1 ||
-        elements.some(el => /one-time-code|new-password/.test(el.autocomplete) ||
+        elements.some(el => /one-time-code/.test(el.autocomplete) ||
+            (creating ? /current-password/.test(el.autocomplete) : /new-password/.test(el.autocomplete)) ||
             /captcha|(?:^|[_-])(otp|totp|mfa)(?:$|[_-])/i.test(el.name))) return false;
     const user = users[0], send = buttons[0];
     if (!user.name || user.name === pass.name || elements.indexOf(user) > elements.indexOf(pass) ||
         (!/username|email/.test(user.autocomplete) && !/user|mail|login|identifier|account|phone/i.test(user.id+' '+user.name)) ||
         !(send instanceof HTMLButtonElement || send instanceof HTMLInputElement) ||
         send.type !== 'submit' || send.formNoValidate ||
-        ['formaction','formmethod','formtarget','formenctype'].some(a => send.hasAttribute(a)) ||
-        /register|sign\s*up|create|reset|change password|join/i.test(send.textContent+' '+send.value)) return false;
-    for (const el of [user,pass,send]) {
+        ['formaction','formmethod','formtarget','formenctype'].some(a => send.hasAttribute(a))) return false;
+    const label = send.textContent+' '+send.value;
+    if (creating) {
+        if (!/register|sign[-_ ]?up|create[-_ ]?(an[-_ ]?)?(account|user)|join\b/i.test(route+' '+label) ||
+            /log[-_ ]?in|sign[-_ ]?in|forgot|reset|recover|change|update/i.test(label) ||
+            Array.from(passwords).some(p => p.name === user.name)) return false;
+    } else if (/register|sign\s*up|create|reset|change password|join/i.test(label)) return false;
+    const fields = [user,...passwords,send];
+    for (const el of fields) {
         if (el.form !== form || !Node.prototype.contains.call(form,el) || el.readOnly ||
             el.matches(':disabled') || el.closest('[inert],[hidden],[aria-hidden=true]')) return false;
         const r = el.getBoundingClientRect();
@@ -46,21 +58,31 @@ fn vault_form() -> str {
     "#
 }
 
-fn vault_script(phase:VaultPhase) -> str {
-    let check = vault_form()
-    if phase == .Probe { return "$check\nreturn true;" }
+fn vault_script(phase:VaultPhase) -> str { vault_flow(phase,false) }
+
+fn vault_flow(phase:VaultPhase,signup:bool) -> str {
+    let form = vault_form()
+    if phase == .Probe { return "$form\nreturn creating ? 3 : true;" }
+    let check = if signup { "$form\nif (!creating) return false;" } else { "$form\nif (creating) return false;" }
     if phase == .Reserve {
         let guard = login_control_guard()
         let reserve = r#"
-        if (user.value || pass.value || typeof secret !== 'undefined') return false;
+        if (typeof secret !== 'undefined' || pass.value) return false;
+        if (creating) {
+            if (typeof account !== 'string' || !account || (user.value && user.value !== account)) return false;
+            const sample = user.cloneNode();
+            sample.value = account;
+            if (!sample.validity.valid || sample.value !== account ||
+                (sample.maxLength >= 0 && account.length > sample.maxLength)) return false;
+        } else if (user.value) return false;
         globalThis.__arteryLogin?.consume();
         delete globalThis.__arteryLogin;
-        const controls = [form,user,pass,send];
+        const controls = [form,...fields];
         const consume = guardControls(controls, 10000, () => {
             if (globalThis.__arteryLogin?.attempt === attempt) delete globalThis.__arteryLogin;
         });
         if (!consume) return false;
-        globalThis.__arteryLogin = {attempt,consume,href:location.href,action:action.href,nodes:new WeakSet(controls)};
+        globalThis.__arteryLogin = {attempt,consume,href:location.href,action:action.href,creating,count:controls.length,nodes:new WeakSet(controls)};
         return true;"#
         return "$check\n$guard\n$reserve"
     }
@@ -70,8 +92,29 @@ fn vault_script(phase:VaultPhase) -> str {
         if (!state || state.attempt !== attempt) return false;
         delete globalThis.__arteryLogin;
         if (!state.consume() || state.href !== location.href) return false;"#
+    if signup {
+        let fill = r#"
+        if (!state.creating || state.action !== action.href || state.count !== 1 + fields.length ||
+            ![form,...fields].every(el => state.nodes.has(el)) ||
+            !account || !secret || (user.value && user.value !== account)) return false;
+        const inputs = [user,...passwords];
+        const matches = el => el.value === (el === user ? account : secret) && el.validity.valid;
+        for (const el of inputs) {
+            const sample = el.cloneNode();
+            sample.value = el === user ? account : secret;
+            if (sample.value !== (el === user ? account : secret) || !sample.validity.valid) return false;
+        }
+        user.value = account;
+        for (const p of passwords) p.value = secret;
+        for (const el of inputs) {
+            el.dispatchEvent(new Event('input',{bubbles:true}));
+            el.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+        return inputs.every(el => el.isConnected && el.form === form && matches(el));"#
+        return "$start\n$check\n$fill"
+    }
     let submit = r#"
-        if (state.action !== action.href || ![form,user,pass,send].every(el => state.nodes.has(el)) ||
+        if (state.creating || state.action !== action.href || ![form,user,pass,send].every(el => state.nodes.has(el)) ||
             user.value || pass.value || !account || !secret) return false;
         try {
             user.value = account;
@@ -143,7 +186,13 @@ fn NativeWindow.vault_run(mut b:NativeWindow,phase:VaultPhase,secret:Option<Coco
     defer Apple.release(args)
     vault_argument(args,"expected",b.vault.origin)
     vault_argument(args,"attempt","$ticket")
-    let body = apple_string(vault_script(phase))
+    if b.vault.signup && phase == .Reserve {
+        if !vault_pair(b.vault.account) { return false }
+        let pair = b.vault.account.split("\n")
+        if pair[0] != b.vault.origin { return false }
+        vault_argument(args,"account",pair[1])
+    }
+    let body = apple_string(vault_flow(phase,b.vault.signup))
     defer Apple.release(body)
     let world = login_world(view,Apple.selector(c"arteryVaultWorld"),"dev.artery.vault")
     let callback = std.sync.next_unique_id()
@@ -152,9 +201,11 @@ fn NativeWindow.vault_run(mut b:NativeWindow,phase:VaultPhase,secret:Option<Coco
     let reply = Apple.object_error_handler({ value,error =>
         if practice_window_for_reply(number) is .Some(owner) &&
             associated_number(owner,Apple.selector(c"arteryVaultCallback")) == callback {
-            let ok = error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) &&
-                Apple.value(Cocoa { raw:value }) == 1
-            set_associated_number(owner,Apple.selector(c"arteryVaultReply"),if ok { 1 } else { 2 })
+            let marker = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
+                Apple.value(Cocoa { raw:value })
+            } else { 0 }
+            let response = if marker == 1 || (phase == .Probe && marker == 3) { marker } else { 2 }
+            set_associated_number(owner,Apple.selector(c"arteryVaultReply"),response)
             wake_app()
         }
     })

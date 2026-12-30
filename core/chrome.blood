@@ -143,6 +143,7 @@ pub struct Chrome {
     addon_active: bool = false
     fill_ticket: u64 = 0
     vault_ticket: u64 = 0
+    vault_signup: bool = false
     vault_enabled: bool = false
     practice_ticket: u64 = 0
     access: Access = Access {}
@@ -154,6 +155,7 @@ pub struct Chrome {
     passkey_build: bool = false
     memory_saver: Option<bool> = .None
     ad_block: Option<bool> = .None
+    ads_everywhere: Option<bool> = .None
     ad_site_host: str = ""
     ad_site_allowed: bool = false
     tracker_preset: bool = false
@@ -542,16 +544,20 @@ pub fn Chrome.can_practice(s:Chrome) -> bool {
 }
 
 pub fn practice_button(mut v:ui.View<Intent>,s:Chrome,t:Look) {
+    let host = s.site.clone()
+    login_button(mut v,t,"practiceLogin",s.practice_ticket,"Demo login","Sign in to $host with the public demo account")
+}
+
+priv fn login_button(mut v:ui.View<Intent>,t:Look,name:str,ticket:u64,label:str,description:str) {
     let style = v.style(ui.Style { bg:.Some(t.tone(0.07)),hover_bg:.Some(t.tone(0.13)),
         pressed_bg:.Some(t.tone(0.18)),radius:8.0 })
     let text = v.style(ui.Style { color:.Some(t.ink()),font:ui.Font.sized(12.0,1) })
-    v.row("practiceLogin",ui.Box { w:.Hug,h:.Fixed(27.0),gap:5.0,align:.Center,pad:ui.Insets.xy(9.0,0.0),style }) { mut v =>
+    v.row(name,ui.Box { w:.Hug,h:.Fixed(27.0),gap:5.0,align:.Center,pad:ui.Insets.xy(9.0,0.0),style }) { mut v =>
         v.system_symbol("key","key.fill",14.0,11.0,1,.Color(t.ink()))
-        v.text("label","Demo login",text)
+        v.text("label",label,text)
     }
-    v.on_click(.Action { name:"practiceLogin",id:s.practice_ticket })
-    let host = s.site.clone()
-    v.describe_click_label("Sign in to $host with the public demo account")
+    v.on_click(.Action { name:name.clone(),id:ticket })
+    v.describe_click_label(description)
 }
 
 pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
@@ -608,7 +614,9 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
             if s.downloading { icon_button(mut v,t,"downloads","arrow.down.circle.fill",true,0) }
             if s.vault_enabled && s.vault_ticket != 0 && s.page && !s.loading && !s.private_mode && !s.sign_in &&
                 !s.editing && !s.addon_active && !s.inspectable && !s.reader_active && s.recovery == 0 {
-                icon_button(mut v,t,"useVault","key.fill",true,s.vault_ticket)
+                if s.vault_signup {
+                    login_button(mut v,t,"strongPassword",s.vault_ticket,"Strong Password","Generate a strong password for a test account")
+                } else { icon_button(mut v,t,"useVault","key.fill",true,s.vault_ticket) }
             }
             if s.can_practice() { practice_button(mut v,s,t) }
             if s.addon_active && !s.private_mode {

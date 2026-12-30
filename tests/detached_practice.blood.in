@@ -57,8 +57,13 @@ priv fn practice_proof(app:Cocoa,loop_ref:Cocoa,mut b:NativeWindow,before:u64,se
 
 // Forward the actual toolbar request. Do not reconstruct a command from its ID.
 priv fn practice_click(ticket:u64,url:str,origin:str,vault:bool) -> Request {
-    let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:ticket,vault_enabled:vault,vault_ticket:if vault { ticket } else { 0 } }
-    let action = if vault { "useVault" } else { "practiceLogin" }
+    login_button_click(ticket,url,origin,vault,false)
+}
+
+fn login_button_click(ticket:u64,url:str,origin:str,vault:bool,signup:bool) -> Request {
+    let s = Chrome { page:true,site:origin.clone(),url:url.clone(),practice_ticket:if signup { 0 } else { ticket },
+        vault_enabled:vault,vault_signup:signup,vault_ticket:if vault { ticket } else { 0 } }
+    let action = if signup { "strongPassword" } else if vault { "useVault" } else { "practiceLogin" }
     let _ = s.session.open(false)
     let scene = ui.Scene.open<Intent>(512,1340.0,1100.0)
     scene.prefer(.Instant)

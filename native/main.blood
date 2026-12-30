@@ -154,6 +154,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             let before = windows[i].active
                             if windows[i].poll_chrome(wait) {
                                 windows[i].commands()
+                                if windows[i].ads_request.is_some() {
+                                    apply_ad_switch(mut windows,i,Apple.user_defaults(Apple.defaults_class()))
+                                }
                                 if current == delivery && !quit && before == windows[i].active {
                                     let _ = windows[i].deliver_assigned(mut mail,sys.links,directory,profiles[index].fd >= 0,
                                         .Running,Apple.attached(sys.owner,returning))
@@ -239,7 +242,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 private_site = windows[i].take_private()
                                 add_private = .Some(windows[i].look)
                                 private_saver = windows[i].memory_saver
-                                private_ads = windows[i].ads.wanted()
+                                private_ads = windows[i].profile_ads()
                                 private_suggestions = std.num.max(1u64,windows[i].suggestion_mode)
                                 private_clean = windows[i].clean_links
                                 private_engine = windows[i].search_engine
@@ -299,7 +302,8 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                             view.look = look
                             view.set_saver(private_saver)
                             view.ad_custom = private_ad_custom.clone()
-                            view.set_ads(private_ads,.Restore)
+                            let everywhere = ads_default(Apple.user_defaults(Apple.defaults_class()))
+                            view.restore_ads(AdPreferences { local:private_ads,everywhere })
                             view.suggestion_mode = private_suggestions
                             view.clean_links = private_clean
                             view.set_search_engine(private_engine)
@@ -386,6 +390,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
     let browser = start_native(slot,handle,Cocoa { raw:nswindow(slot) },temporary,target,menu)
     watch_window_focus(Apple.default_center(Apple.notification_center()),browser.window,target,Apple.resign_key_name().read())
     browser.extension_supported = supported && !temporary
+    let everywhere = ads_default(Apple.user_defaults(Apple.defaults_class()))
     if !temporary {
         // Bind before resuming any tab, compiling rules or mounting a page.
         assert (person == 1) == store.is_none()
@@ -399,7 +404,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
         browser.look = profile.look
         browser.set_saver(profile.memory_saver)
         browser.ad_custom = std.hot.with_box<Window,Vec<str>>(handle) { w => w.custom_ad_domains.clone() }
-        browser.set_ads(profile.ad_block,.Restore)
+        browser.restore_ads(AdPreferences { local:profile.ad_block,everywhere })
         browser.little_links = person == 1 && profile.little_links
         browser.clean_links = profile.clean_links
         browser.pause_history = profile.pause_history
@@ -421,7 +426,7 @@ priv fn mount_browser(slot:u64,temporary:bool,target:ObjcClass,menu:NativeMenus,
             let incoming = mail.person == person && browser.deliver_assigned(mut mail,links,directory,profile.fd >= 0,.Launch,previous)
             if !incoming && mail.person != person && browser.recovery == 0 { browser.resume_page() }
         }
-    }
+    } else { browser.restore_ads(AdPreferences { local:false,everywhere }) }
     browser.update_menu()
     browser.refresh()
     render_desktop(slot)

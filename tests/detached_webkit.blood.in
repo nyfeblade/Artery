@@ -2042,6 +2042,16 @@ priv fn probe_isolated_dom(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,sc
 // form or reexecute a mutating script to recover from an asynchronous error.
 priv fn detached_dom_result(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str,world:str) -> Option<u64>
     needs { Apple,LoadCheck,objc.BlockRuntime } {
+    let arg_k = apple_string("unused")
+    let arg_v = apple_string("1")
+    defer Apple.release(arg_v)
+    defer Apple.release(arg_k)
+    let args = Apple.script_argument(Apple.dict_class(),arg_v,arg_k)
+    detached_dom_with_args(app,loop_ref,view,observer,script,world,args)
+}
+
+priv fn detached_dom_with_args(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,script:str,world:str,args:Cocoa) -> Option<u64>
+    needs { Apple,LoadCheck,objc.BlockRuntime } {
     let key = Apple.selector(c"arteryTestReaderProbe")
     let request = Apple.selector(c"arteryTestReaderRequest")
     let stamp = std.sync.next_unique_id()
@@ -2049,13 +2059,8 @@ priv fn detached_dom_result(app:Cocoa,loop_ref:Cocoa,view:Cocoa,observer:Cocoa,s
     Apple.associate(observer,key,.None,1)
     let body = apple_string(script)
     let name = apple_string(world)
-    let arg_k = apple_string("unused")
-    let arg_v = apple_string("1")
-    defer Apple.release(arg_v)
-    defer Apple.release(arg_k)
     defer Apple.release(name)
     defer Apple.release(body)
-    let args = Apple.script_argument(Apple.dict_class(),arg_v,arg_k)
     let reply = Apple.object_error_handler({ value,error =>
         if associated_number(observer,request) == stamp {
             let result = if error == 0 && value != 0 && Apple.kind(Cocoa { raw:value },Apple.number_class()) {
@@ -2821,6 +2826,54 @@ priv fn check_bundled_art() needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sy
     std.sys.Stdio.eprintln("PASS all eight offline wallpapers at original size, both wordmarks and every theme thumbnail decoded via ImageIO")
 }
 
+priv fn check_everywhere(app:Cocoa,list:Cocoa) needs { Apple,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
+    let prefs = Apple.make(Apple.argument_class())
+    defer Apple.release(prefs)
+    let cache = Apple.selector(c"arteryCompiledAds")
+    let original = Apple.attached(app,cache)
+    if original is .Some(old) { let _ = Apple.retain(old) }
+    Apple.attach(app,cache,list,1)
+    let windows:Vec<NativeWindow> = []
+    for i in 0..3 {
+        let b = detached_model(std.hot.box_new(restore([])),i == 2)
+        if i == 1 { b.person = 2 }
+        b.restore_ads(AdPreferences { local:i == 1,everywhere:false })
+        windows.push(move b)
+    }
+    assert !ads_default(prefs)
+    windows[2].act(Request { name:"adsEverywhere" })
+    assert windows[2].ads_request.is_none()
+    windows[0].act(Request { name:"adsEverywhere",id:1 })
+    apply_ad_switch(mut windows,0,prefs)
+    assert ads_default(prefs)
+    for i in 0..3 {
+        assert windows[i].ads_everywhere && installed_ads(windows[i].config).is_some()
+        assert windows[i].profile_ads() == (i == 1)
+        assert windows[i].capture_settings().ad_block == (i == 1)
+    }
+    let later = detached_model(std.hot.box_new(restore([])),false)
+    later.restore_ads(AdPreferences { local:false,everywhere:ads_default(prefs) })
+    assert installed_ads(later.config).is_some() && !later.preferences().ads
+    windows.push(move later)
+    windows[0].act(Request { name:"adBlock" })
+    assert installed_ads(windows[0].config).is_some() && !windows[0].profile_ads()
+    windows[2].act(Request { name:"adBlock" })
+    assert installed_ads(windows[2].config).is_none() && ads_default(prefs)
+    assert installed_ads(windows[1].config).is_some()
+    windows[0].act(Request { name:"adsEverywhere",id:1 })
+    assert windows[0].ads_request.is_none()
+    windows[1].act(Request { name:"adsEverywhere",id:2 })
+    apply_ad_switch(mut windows,1,prefs)
+    assert !ads_default(prefs)
+    for i in 0..4 {
+        assert !windows[i].ads_everywhere && installed_ads(windows[i].config).is_some() == (i == 1)
+    }
+    for win in move windows { close_model(move win) }
+    Apple.associate(app,cache,original,1)
+    if original is .Some(old) { Apple.release(old) }
+    std.sys.Stdio.eprintln("PASS ad blocker across profiles, a private window and a later window, retaining individual preferences")
+}
+
 pub fn main() needs { std.sys.Stdio,std.sys.Env } {
     let root = std.sys.Env.arg(0) ?? ""
     if root == "--daily-recovery" {
@@ -2937,6 +2990,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer Apple.release(web)
             assert Apple.event_window(web).is_none() && !Apple.persistent(Apple.store(Apple.configuration(web)))
             let observer = listener(native_class())
+            check_everywhere(app,list)
             defer Apple.release(observer)
             Apple.delegate(web,.Some(observer))
             defer Apple.delegate(web,.None)

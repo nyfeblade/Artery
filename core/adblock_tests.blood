@@ -61,6 +61,25 @@ test "rule timeouts preserve the preference and reject late success" {
     assert !a.wanted() && !a.waiting() && !a.expired(10000000000)
 }
 
+test "ad blocker everywhere restores profile control and is read only in private windows" {
+    for all in [false,true] {
+        let s = Chrome { ad_block:.Some(true),ads_everywhere:.Some(all) }
+        let search = build_search(s,Library {},false,0)
+        for term in ["adblock everywhere","all profiles","block ads globally"] {
+            search.filter(term)
+            assert search.result(0).command == "adsEverywhere"
+            assert search.result(0).id == (if all { 2 } else { 1 })
+        }
+        let rows = preference_rows(s,1)
+        assert rows[0].command == "adsEverywhere" && rows[0].hint == (if all { "On" } else { "Off" })
+        assert (rows[1].command == "adBlock") != all && inline_preference(rows[0].command)
+        s.private_mode = true
+        let private_search = build_search(s,Library {},false,0)
+        for row in private_search.rows { assert row.command != "adsEverywhere" }
+        for row in preference_rows(s,1) { assert row.command != "adsEverywhere" }
+    }
+}
+
 test "the native ad blocker command reflects the window and host" {
     for on in [false,true] {
         let search = build_search(Chrome { ad_block:.Some(on) },Library {},false,0)

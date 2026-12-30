@@ -1,7 +1,37 @@
 namespace artery
 
 @derive(Copy,Eq)
-pub enum VaultOp { List, Add, Change, Forget, Read }
+pub enum VaultOp { List, Add, Change, Forget, Read, Create }
+
+// Generate only on the worker, after native confirmation and a fresh form
+// reservation. A 64-character alphabet divides the byte range evenly.
+// Reject an entire candidate if it misses a class. Never use a fallback RNG.
+priv fn generate_password() -> Option<Cocoa> needs { Apple } {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@"
+    let bytes = Vec.filled<u8>(24,0)
+    let result:Option<Cocoa> = .None
+    for _ in 0..32 {
+        if Apple.random_data(0,24,mut bytes.slice_mut(0,24)) != 0 { break }
+        let upper = false
+        let lower = false
+        let digit = false
+        let symbol = false
+        for i in 0..24 {
+            let index = bytes[i].to_u64()%64
+            if index < 26 { upper = true }
+            else if index < 52 { lower = true }
+            else if index < 62 { digit = true }
+            else { symbol = true }
+            bytes[i] = alphabet.byte(index)
+        }
+        if upper && lower && digit && symbol {
+            result = .Some(Apple.text(Apple.alloc(Apple.string_class()),bytes,24,4))
+            break
+        }
+    }
+    for i in 0..24 { bytes[i] = 0 }
+    result
+}
 
 // Username and HTTPS origin are Keychain account metadata. Password bytes
 // travel only as Cocoa data, never as a command, log, profile or script.
@@ -38,9 +68,18 @@ fn vault_perform(keys:LoginKeys,op:VaultOp,service:Cocoa,account:Cocoa,password:
     Apple.argument(query,keys.generic_password,keys.item_class_key)
     Apple.argument(query,service,keys.service_key)
     if op != .List { Apple.argument(query,account,keys.account_key) }
-    if op == .Add { Apple.argument(query,chain,keys.use_chain) }
+    if op == .Add || op == .Create { Apple.argument(query,chain,keys.use_chain) }
     else { Apple.argument(query,Apple.single(Apple.list_class(),chain),keys.search_chain) }
     if op == .Forget { return .Some(vault_status(Apple.delete_sample(query) == 0)) }
+    if op == .Create {
+        let .Some(generated) = generate_password() else { return .None }
+        defer Apple.release(generated)
+        let .Some(data) = Apple.encoded_string(generated,4) else { return .None }
+        if Apple.byte_count(data) != 24 { return .None }
+        Apple.argument(query,data,keys.data_key)
+        if Apple.add_sample(query,0) != 0 { return .None }
+        return .Some(Apple.retain(generated))
+    }
     if password is .Some(text) {
         let .Some(data) = Apple.encoded_string(text,4) else { return .None }
         if Apple.byte_count(data) == 0 || Apple.byte_count(data) > 4096 { return .None }

@@ -52,7 +52,7 @@ struct WindowPreferences {
 
 fn NativeWindow.preferences(b:NativeWindow) -> WindowPreferences {
     WindowPreferences { look:b.look,saver:b.memory_saver,clean:b.clean_links,pause:b.pause_history,
-        suggestions:b.suggestion_mode,engine:b.search_engine,home:b.home_page.clone(),ads:b.ads.wanted(),
+        suggestions:b.suggestion_mode,engine:b.search_engine,home:b.home_page.clone(),ads:b.profile_ads(),
         domains:b.ad_custom.clone(),bindings:b.bindings.clone(),serial:b.files.serial,little:b.little_links }
 }
 
@@ -72,7 +72,10 @@ fn NativeWindow.follow(mut b:NativeWindow,v:WindowPreferences) needs { Apple,obj
     b.set_bindings(v.bindings)
     b.set_saver(v.saver)
     if b.search_engine != v.engine { b.set_search_engine(v.engine) }
-    if b.ads.wanted() == v.ads && b.ad_custom != v.domains {
+    if b.ads_everywhere {
+        b.saved_ads = v.ads
+        if b.ad_custom != v.domains { b.apply_custom_ads(v.domains,"",true) }
+    } else if b.ads.wanted() == v.ads && b.ad_custom != v.domains {
         b.apply_custom_ads(v.domains,"",true)
     } else if b.ads.wanted() != v.ads {
         b.ad_custom = v.domains.clone()

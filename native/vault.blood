@@ -3,13 +3,14 @@ namespace artery
 @derive(Copy,Eq)
 pub enum VaultPhase {
     Idle, Probe, Unavailable, Ready, Reserve, Matching, Read, Send,
-    Manage, Picker, Choose, Add, Change, Confirm, Writing
+    Manage, Picker, Choose, Add, Change, Confirm, Writing, Generate, Creating
 }
 
 pub struct LoginVault {
     phase:VaultPhase = .Idle
     target:VaultPage = VaultPage {}
     ticket:u64 = 0
+    signup:bool = false
     explicit_check:bool = false
     deadline:u64 = 0
     scope:str = ""
@@ -21,7 +22,7 @@ pub struct LoginVault {
 }
 
 fn LoginVault.sheet(v:LoginVault) -> bool {
-    v.phase == .Picker || v.phase == .Choose || v.phase == .Add || v.phase == .Change || v.phase == .Confirm
+    v.phase == .Generate || v.phase == .Picker || v.phase == .Choose || v.phase == .Add || v.phase == .Change || v.phase == .Confirm
 }
 
 fn LoginVault.resting(v:LoginVault) -> bool {
@@ -29,8 +30,10 @@ fn LoginVault.resting(v:LoginVault) -> bool {
 }
 
 fn NativeWindow.vault_button(b:NativeWindow,ticket:u64) {
+    let signup = ticket != 0 && b.vault.signup
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
-        if d.state.vault_ticket != ticket {
+        if d.state.vault_ticket != ticket || d.state.vault_signup != signup {
+            d.state.vault_signup = signup
             d.state.vault_ticket = ticket
             d.scene.invalidate()
         }
@@ -80,10 +83,11 @@ priv fn NativeWindow.begin_vault(mut b:NativeWindow,target:VaultPage) -> bool ne
 fn NativeWindow.vault_action(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRuntime } {
     if !b.vault.resting() || b.temporary || b.recovery != 0 || b.files.closing || !b.running ||
         b.accounts.ticket != 0 || b.prompt.ticket != 0 || b.covered || b.open_editor || b.little_only { return }
-    if r.name == "useVault" {
-        if b.vault.phase != .Ready || r.id == 0 || b.vault.ticket != r.id || !r.value.is_empty() ||
+    if r.name == "useVault" || r.name == "strongPassword" {
+        if b.vault.signup != (r.name == "strongPassword") || b.vault.phase != .Ready || r.id == 0 || b.vault.ticket != r.id || !r.value.is_empty() ||
             b.vault.target != b.vault_page() || (std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.editing }) { return }
         b.vault_button(0)
+        if b.vault.signup { b.show_vault_sheet(.Generate); return }
         b.vault.deadline = Apple.clock(8)+10000000000
         if !b.vault_run(.Reserve,.None) { b.stop_vault("") }
         return
@@ -134,7 +138,13 @@ priv fn NativeWindow.vault_delivery(mut b:NativeWindow,result:Cocoa) needs { App
         b.stop_vault(if ok && op == .Forget { "Login removed" } else if ok { "Login saved in Keychain" }
             else if op == .Add { "Couldn’t save · Check Manage Logins for an existing entry" } else { "Couldn’t change login" })
     } else if phase == .Manage || phase == .Matching { b.vault_list(result,phase == .Manage) }
-    else if phase == .Read {
+    else if phase == .Creating {
+        if !b.vault.signup || b.vault.op != .Create || !Apple.kind(result,Apple.string_class()) {
+            b.stop_vault("Couldn’t save · Check Manage Logins for an existing entry")
+        } else if !b.vault_run(.Send,.Some(result)) {
+            b.stop_vault("Password saved · Form changed before fill")
+        }
+    } else if phase == .Read {
         if !Apple.kind(result,Apple.string_class()) || !b.vault_run(.Send,.Some(result)) {
             b.stop_vault("Couldn’t sign in · Check Manage Logins")
         }
@@ -179,11 +189,19 @@ fn NativeWindow.poll_vault(mut b:NativeWindow) needs { Apple,objc.BlockRuntime }
     set_associated_number(b.window,Apple.selector(c"arteryVaultReply"),0)
     if phase == .Probe {
         b.vault.deadline = 0
-        b.vault.phase = if response == 1 { .Ready } else { .Unavailable }
-        if response == 1 { b.vault_button(b.vault.ticket) }
+        b.vault.signup = response == 3
+        b.vault.phase = if response == 1 || b.vault.signup { .Ready } else { .Unavailable }
+        if b.vault.phase == .Ready { b.vault_button(b.vault.ticket) }
         if b.vault.explicit_check {
-            b.notify(if response == 1 { "Click the key beside the address to sign in" } else { "No supported sign-in form found" })
+            b.notify(if b.vault.signup { "Choose Strong Password beside the address" }
+                else if response == 1 { "Click the key beside the address to sign in" } else { "No supported login or sign-up form found" })
         }
+    } else if b.vault.signup {
+        if phase == .Send {
+            b.stop_vault(if response == 1 { "Password saved · Review and submit" } else { "Password saved · Couldn’t fill this form" })
+        } else if response == 1 && phase == .Reserve && vault_pair(b.vault.account) {
+            b.start_vault_job(.Creating,.Create,.None)
+        } else { b.stop_vault("Check the username and leave the password fields empty") }
     } else if response != 1 { b.stop_vault("Show an empty sign-in form and try again") }
     else if phase == .Reserve {
         if b.vault.account.is_empty() { b.start_vault_job(.Matching,.List,.None) }

@@ -11,7 +11,7 @@ pub enum PreferenceEvent {
 
 pub fn inline_preference(cmd:str) -> bool {
     sidebar_preference(cmd) || cmd == "toggleSpaceSwipes" || cmd == "suggestions" || cmd == "toggleLittle" || cmd == "pauseHistory" || cmd == "memorySaver" ||
-        cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "toggleTrackerPreset"
+        cmd == "toggleCleanLinks" || cmd == "adBlock" || cmd == "adsEverywhere" || cmd == "toggleTrackerPreset"
 }
 
 priv fn pref(move event:PreferenceEvent) -> Intent { .Preferences { event:move event } }
@@ -48,7 +48,14 @@ pub fn preference_rows(s:Chrome,section:u64) -> Vec<Choice> {
         if s.has_home_page() { rows.push(Choice { title:"Remove home page",symbol:"house",command:"clearHomePage",hint:visit_host(s.home_page) }) }
     } else if section == 1 {
         if s.ad_block is .Some(on) {
-            rows.push(Choice { title:"Ad blocker",symbol:"shield",command:"adBlock",hint:on_off(on) })
+            if regular && !s.little && s.ads_everywhere is .Some(all) {
+                rows.push(Choice { title:"Ad blocker everywhere",symbol:"shield.fill",command:"adsEverywhere",
+                    id:if all { 2 } else { 1 },hint:on_off(all) })
+            }
+            if s.private_mode || !on || s.ads_everywhere != .Some(true) {
+                let title = if s.private_mode { "Ad blocker in this window" } else if s.ads_everywhere.is_some() { "Ad blocker in this profile" } else { "Ad blocker" }
+                rows.push(Choice { title,symbol:"shield",command:"adBlock",hint:on_off(on) })
+            }
             rows.push(Choice { title:"Block analytics trackers",symbol:"hand.raised",command:"toggleTrackerPreset",hint:on_off(s.tracker_preset) })
             rows.push(Choice { title:"Clean links",symbol:"link",command:"toggleCleanLinks",hint:on_off(s.clean_links) })
         }

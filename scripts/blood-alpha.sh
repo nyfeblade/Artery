@@ -54,7 +54,7 @@ See the [feature list](docs/features.md) and [build guide and test results](docs
 Use test pages and synthetic accounts only. Choose only trusted test apps or ZIP and XPI packages. A granted extension can read and change matching pages and transmit data.
 
 Regular windows save tabs, history, bookmarks and site data locally. Press ⇧⌘N for a private window.
-Use dummy accounts only. Save Login writes to your Mac’s Keychain. Manage Logins lists, updates and removes these test entries.
+Use dummy accounts only. Save Login and Strong Password write to your Mac’s Keychain. Manage Logins lists, updates and removes these test entries.
 
 Build and run the core checks without opening windows.
 

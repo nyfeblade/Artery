@@ -25,7 +25,7 @@ pub fn NativeWindow.capture_settings(b:NativeWindow) -> BrowserSettings {
         layout:b.look.layout,
         backdrop:b.look.backdrop,
         memory_saver:b.memory_saver,
-        ad_block:b.ads.wanted(),
+        ad_block:b.profile_ads(),
         little_links:b.little_links,
         clean_links:b.clean_links,
         pause_history:b.pause_history,
@@ -48,7 +48,10 @@ pub fn NativeWindow.apply_settings(mut b:NativeWindow,settings:BrowserSettings) 
     let custom_ads_changed = b.ad_custom.len() != settings.custom_ad_domains.len() ||
         for i in 0..b.ad_custom.len() { if b.ad_custom[i] != settings.custom_ad_domains[i] { break true } } else { false }
     let next_ads = settings.custom_ad_domains.clone()
-    if !settings.ad_block {
+    if b.ads_everywhere {
+        b.saved_ads = settings.ad_block
+        if custom_ads_changed { b.apply_custom_ads(next_ads,"",true) }
+    } else if !settings.ad_block {
         b.ad_custom = next_ads.clone()
         b.set_ads(false,.Restore)
     } else if !b.ads.wanted() {

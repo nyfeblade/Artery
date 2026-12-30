@@ -982,8 +982,13 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         }
     } else if cmd == "retryAds" || cmd == "disableAds" {
         if b.ads.unavailable { b.set_ads(cmd == "retryAds",.User) }
+    } else if cmd == "adsEverywhere" {
+        if !b.temporary && b.running && !b.files.closing && !b.little_only && b.recovery == 0 && r.value.is_empty() &&
+            (r.id == 0 || r.id == (if b.ads_everywhere { 2 } else { 1 })) {
+            b.ads_request = .Some(!b.ads_everywhere)
+        }
     } else if cmd == "adBlock" {
-        b.set_ads(!b.ads.wanted(),.User)
+        if b.temporary || !b.ads_everywhere || !b.ads.wanted() { b.set_ads(!b.ads.wanted(),.User) }
     } else if cmd == "toggleSiteAds" {
         b.toggle_site_ads()
     } else if cmd == "toggleTrackerPreset" {
@@ -1021,7 +1026,7 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         let origin = site.origin()
         tab_change(mut b,"new",0)
         b.load("$origin/login")
-    } else if cmd == "saveLogin" || cmd == "manageLogins" || cmd == "useVault" || cmd == "checkLogin" {
+    } else if cmd == "saveLogin" || cmd == "manageLogins" || cmd == "useVault" || cmd == "strongPassword" || cmd == "checkLogin" {
         b.vault_action(r)
     } else if cmd == "practiceLogin" {
         if r.value.is_empty() { b.request_practice(r.id) }
@@ -1284,7 +1289,7 @@ priv fn NativeWindow.dispatch(mut b:NativeWindow,item:Request) needs { Apple,Fil
     if b.prompt.ticket != 0 { b.finish_capture(false) }
     // Dispatch can refresh before the queued navigation has changed the
     // visible page. Drop an outstanding lookup before that refresh.
-    if item.name != "useVault" && (b.vault.phase == .Reserve || b.vault.phase == .Matching || b.vault.phase == .Read) {
+    if item.name != "useVault" && (b.vault.phase == .Reserve || b.vault.phase == .Matching || b.vault.phase == .Read || b.vault.phase == .Creating) {
         b.stop_vault("")
     }
     if b.accounts.offline() || (b.accounts.before_practice() && item.name != "practiceLogin") {

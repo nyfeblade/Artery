@@ -1,4 +1,4 @@
-# Artery Blood 0.162.0 for macOS
+# Artery Blood 0.163.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -102,7 +102,7 @@ On HTTP pages, the toolbar shows a warning triangle. A wide address bar also sho
 On a loaded web page, click the sliders next to the address. On plain HTTP the button is a warning triangle. You can also choose **Browse → Site Controls…**, type **Site Controls** in ⌘K or assign a shortcut in Settings. The panel names the host, connection scheme and profile or private window. In Split View, click the pane you want first. The panel stays out of new tabs, sign-in handoffs and Little Artery.
 
 - **Zoom** changes the page size for this host. Click the percentage to reset to 100%. Regular profiles remember supported hosts. Private changes last for the window.
-- **Ad Blocker** starts off. Turning it on applies to the profile or private window. When enabled, **Allow ads here** makes an exception for this host in this window. **Block ads here** removes the exception. Once rules are ready, use **Reload to apply changes** when you are ready to leave the current document.
+- **Ad Blocker** starts off. Use **Ad Blocker Everywhere** in a regular window to cover all profiles. The individual switch applies to the profile or private window. When enabled, **Allow ads here** makes an exception for this host in this window. **Block ads here** removes the exception. Once rules are ready, use **Reload to apply changes** when you are ready to leave the current document.
 - **Block camera and mic** applies to this page. During capture, **Stop capture and block** stops the devices. **Ask again** clears Artery’s page block. The site still needs permission. **Suspend media** and **Resume media** affect this tab.
 - **Site data and visits** looks up records on demand. Choose a matching action to review it. WebKit can group subdomains under a parent domain. Read the scope and confirm before clearing anything. Clearing website data can sign you out or erase offline work. **Remove visits** also removes matching Recently Closed entries and affected Rewind snapshots across workspaces. Bookmarks, Reading List items and open tabs stay. **Manage all sites** opens the full searchable list.
 
@@ -334,9 +334,13 @@ For a different tab, find it with **⌘K** and press **⌘K** again. Choose **Us
 
 ## Ad Blocker
 
-Choose **Browse → Ad Blocker** or press **⌘K**, type `adblock` and press Return. Use the same control to turn it off. A checkmark means the rules are active. A dash means you’ve requested blocking and the rules are still loading or unavailable. Artery never reloads an open page automatically. Reload manually to refetch content after changing the setting.
+For every profile, open **Settings → Privacy → Ad blocker everywhere** or **Browse → Ad Blocker Everywhere**. You can also type `adblock everywhere` in **⌘K**. This applies to current and future regular and private windows. Reload open pages to refetch their resources. Turn it off to restore each profile’s own preference. The app-wide setting lives in Mac preferences, outside profile files and portable settings exports.
 
-Blocking starts off. The switch applies to all sites in the current profile. Its regular windows share the setting and remember it after restart. Other profiles have their own switch. A new private window inherits the setting from its opener and can change it independently. Launching directly into a private window starts with blocking off. The separate system sign-in window does not use this setting. Artery reuses the compiled rules while the app stays open. Each window has its own content controller and temporary site exceptions.
+Private windows can still change blocking for that window. They cannot change the global setting. Site exceptions and custom rules keep their existing scope. A rule failure can still be retried or bypassed for that window.
+
+For a single profile with the global switch off, choose **Browse → Ad Blocker** or press **⌘K**, type `adblock` and press Return. Use the same control to turn it off. A checkmark means the rules are active. A dash means you’ve requested blocking and the rules are still loading or unavailable. Artery never reloads an open page automatically. Reload manually to refetch content after changing the setting.
+
+By default both switches are off. The individual switch applies to all sites in the current profile. Its regular windows share the setting and remember it after restart. Other profiles have their own switch. A new private window inherits the setting from its opener and can change it independently. Launching directly into a private window follows the global setting. The separate system sign-in window does not use this setting. Artery reuses the compiled rules while the app stays open. Each window has its own content controller and temporary site exceptions.
 
 When blocking is requested, a fresh web view can show the destination while it waits to send its first request. You can switch tabs, edit the address, stop the request or replace it. If WebKit rejects the rules or takes longer than eight seconds, choose **Retry** or **Turn off**. The first request stays paused until the rules are installed or you choose to continue without them. The preference survives errors and quitting. A tab left in the background waits for selection. Existing websites can still generate network requests while the blocker is starting or unavailable.
 
@@ -759,6 +763,8 @@ The [file worker](../native/bookmarks.blood) and [HTML reader](../native/bookmar
 The selected file must be a regular file with one link. Symlinks are rejected at the selected path. Limits include 16 MiB per input or output, 160,000 opening angle brackets, 20,000 candidate links, 32 folder levels and 16 MiB of combined accepted link text. Titles can use 512 UTF-8 bytes, addresses 4,096 and folder paths 1,024. Review counts pages beyond the 10,000-page library limit. A confirmation that would exceed 10 MiB of serialized saved pages fails to leave space for visits.
 
 ## Saved test logins
+
+For a new dummy account, use **Strong Password** beside the address, verify the site and enter a username. **Save & Fill** saves before filling. The site still needs you to submit the form. See [supported sign-up forms and cleanup](sign-in.md#strong-passwords).
 
 In a regular window, choose **⌘K → Save Login** on an HTTPS site. Enter a disposable account in the masked Mac sheet. Click the key beside the address to submit a compatible empty sign-in form. If the form appeared late, use **Check Login Form**. Choose **Manage Logins** to update or delete a test entry. See [recognition, Keychain storage and limitations](sign-in.md#saved-test-logins).
 
@@ -3144,3 +3150,12 @@ Artery Blood 0.162.0 (build 147) adds [saved test logins](sign-in.md#saved-test-
 - On [The Internet](results/blood-host/0.162/practice.log), a published dummy account passed through the save controls and a disposable Keychain. After a stale click was rejected, a fresh click reached the protected page. Reload preserved the session and logout returned to the login page.
 - Both fixed practice accounts also passed. An earlier Expand Testing check failed at the final empty form check. The rerun used the same bounded readiness wait on return as on first load. The test never retries a submission. Expand Testing marks its password field as a new password, so the general saved-login path intentionally declines that form.
 - The [detached run](../tests/detached_practice.blood.in) uses the real Blood toolbar and WebKit with a test window owner and no visible sheet. The default Keychain, native interaction, multiple-account sign-in, app updates, recovery and passkeys remain unverified. Use dummy accounts only.
+
+## 0.163 verification
+
+Artery Blood 0.163.0 (build 148) adds [Ad Blocker Everywhere](#ad-blocker) and [Strong Password](sign-in.md#strong-passwords) for disposable accounts.
+
+- [Both core runners](results/blood-host/0.163/core.log) passed 512 tests each. The 17 helpers and [763 windowless checks and page loads](results/blood-host/0.163/detached.log) include a global toggle with two profiles, an existing private window and a new window. An isolated preferences object stood in for Mac defaults. Four existing lint advisories remain.
+- The synthetic registration page accepted the same generated password in both fields without a submission. The disposable Keychain returned that value after a duplicate attempt. The test also checked mismatched usernames, changed controls, replay and the toolbar command.
+- [Both HTTPS practice sites](results/blood-host/0.163/practice.log) passed sign-in, authenticated reload and logout. The Internet also passed saved login with a disposable Keychain. No external account was created.
+- A separate development run timed out during a simulated extension retry. That step passed in the full windowless run. No foreground test, default Keychain access or cross-launch check was performed.

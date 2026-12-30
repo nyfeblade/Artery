@@ -1,5 +1,46 @@
 namespace artery
 
+// One app preference, independent of profile checkpoints and settings exports.
+// Private windows can read it without ever opening a regular profile.
+fn ads_default(store:Cocoa) -> bool needs { Apple } {
+    let key = apple_string("ArteryBlockAdsEverywhere")
+    defer Apple.release(key)
+    let .Some(value) = Apple.lookup(store,key) else { return false }
+    Apple.kind(value,Apple.number_class()) && Apple.value(value) == 1
+}
+
+fn NativeWindow.profile_ads(b:NativeWindow) -> bool {
+    if b.ads_everywhere { b.saved_ads } else { b.ads.wanted() }
+}
+
+@derive(Copy)
+struct AdPreferences {
+    local:bool
+    everywhere:bool
+}
+
+fn NativeWindow.restore_ads(mut b:NativeWindow,prefs:AdPreferences) needs { Apple,objc.BlockRuntime } {
+    b.saved_ads = prefs.local
+    b.ads_everywhere = prefs.everywhere
+    b.set_ads(prefs.local || prefs.everywhere,.Restore)
+    b.project_ads()
+}
+
+fn apply_ad_switch(mut windows:Vec<NativeWindow>,i:u64,store:Cocoa) needs { Apple,objc.BlockRuntime } {
+    let .Some(on) = std.mem.replace(mut windows[i].ads_request,.None) else { return }
+    if windows[i].temporary || !windows[i].running || windows[i].files.closing || windows[i].recovery != 0 ||
+        windows[i].little_only || windows[i].ads_everywhere == on { return }
+    let key = apple_string("ArteryBlockAdsEverywhere")
+    defer Apple.release(key)
+    Apple.argument(store,Apple.number(Apple.number_class(),if on { 1 } else { 0 }),key)
+    for j in 0..windows.len() {
+        if !windows[j].running || windows[j].files.closing { continue }
+        let local = windows[j].profile_ads()
+        windows[j].restore_ads(AdPreferences { local,everywhere:on })
+    }
+    windows[i].notify(if on { "Ad blocker everywhere on · Reload open pages" } else { "Profile settings restored · Reload open pages" })
+}
+
 // The completion handler can outlive either the setting or the window.
 // Keep its result on the original window until the next app poll.
 priv fn ad_reply(number:u64,ticket:u64,value:u64,error:u64) needs { Apple } {
@@ -46,6 +87,7 @@ pub fn NativeWindow.project_ad_site(b:NativeWindow) {
 
 priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
     let wanted = b.ads.wanted()
+    let everywhere = b.ads_everywhere
     let host = b.active_ad_host()
     let allowed = !host.is_empty() && ad_site_allowed(b.ad_allowed,host)
     let preset = tracker_preset_active(b.ad_custom)
@@ -53,6 +95,7 @@ priv fn NativeWindow.project_ads(mut b:NativeWindow) needs { Apple } {
     let custom_count = b.ad_custom.len()
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
         d.state.ad_block = .Some(wanted)
+        d.state.ads_everywhere = .Some(everywhere)
         d.state.ad_site_host = host.clone()
         d.state.ad_site_allowed = allowed
         d.state.tracker_preset = preset
