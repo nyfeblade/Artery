@@ -2829,6 +2829,32 @@ priv fn check_bundled_art() needs { Apple,ui.WindowHost,objc.BlockRuntime,std.sy
     std.sys.Stdio.eprintln("PASS all eight offline wallpapers at original size, both wordmarks and every theme thumbnail decoded via ImageIO")
 }
 
+// Use in-memory documents on the same detached view. A title or a query
+// containing a previous file name must never keep the code choices alive.
+priv fn check_spark_pages(app:Cocoa,loop_ref:Cocoa,view:Cocoa) needs { Apple,LoadCheck,std.sys.Stdio } {
+    let paths = ["https://github.com/sample/project/blob/main/site.blood",
+        "https://example.invalid/articles/story","https://example.invalid/products/shirt",
+        "https://example.invalid/search?q=/blob/main/site.blood"]
+    let labels = ["site.blood","story","shirt","search-site.blood"]
+    let bodies = ["<pre><code>fn main() {}</code></pre>","<article>A story.</article>","<p>A shirt.</p>","<p>Search</p>"]
+    for i in 0..paths.len() {
+        let address = apple_string(paths[i])
+        defer Apple.release(address)
+        let .Some(url) = Apple.parse(Apple.url_class(),address) else { assert false;return }
+        let label = labels[i]
+        let body = bodies[i]
+        let html = apple_string("<title>ready-$label</title>$body")
+        defer Apple.release(html)
+        assert Apple.load_form(view,html,url).is_some()
+        await_title(app,loop_ref,view,label)
+        let context = spark_web_context(view)
+        assert context.allows(19) == (i == 0) && context.allows(20) == (i == 0)
+        assert context.allows(1) == (i == 1) && context.allows(14) == (i == 2)
+        assert !context.writing && !context.selected
+    }
+    std.sys.Stdio.eprintln("PASS local Intelligence suggestions changed with source, article, product and plain search documents")
+}
+
 priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let prefs = Apple.make(Apple.argument_class())
     defer Apple.release(prefs)
@@ -2847,6 +2873,7 @@ priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,Load
     defer Apple.release(view)
     let menu = Apple.make(Apple.menu_class())
     defer Apple.release(menu)
+    check_spark_pages(app,loop_ref,view)
     let html = apple_string("<title>ready-spark</title><p>A short paragraph.</p>")
     defer Apple.release(html)
     let url = apple_string("https://example.invalid/")

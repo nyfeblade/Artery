@@ -21,7 +21,7 @@ test "Intelligence disappears from every command surface until explicitly enable
         let index = build_search(s,Library {},false,0)
         let hits = 0u64
         for row in index.rows { if row.command == "intelligence" { hits += 1 } }
-        assert hits == (if on { 31u64 } else { 0u64 })
+        assert hits == (if on { 4u64 } else { 0u64 })
         assert s.spark_address(">ai ask") == (if on { 13u64 } else { 0u64 })
         assert s.spark_address("https://example.test/") == 0
         assert s.begin_tab_menu(id,ui.Rect { x:4.0,y:180.0,w:220.0,h:30.0 })
@@ -40,23 +40,24 @@ test "local actions, tone choices, feedback and escape use the Blood panel" {
     let shell = ui.FakeShell {}
     for i in 1..30 {
         let text = spark_line(i).split("|")
-        assert text.len() == 3 && !text[1].is_empty() && text[1] != text[2]
-        s.palette = spark_panel(i)
+        assert text.len() == 5 && !text[1].is_empty() && text[1] != text[2]
+        s.palette = spark_panel(i,s.spark_context(0))
         s.look.dark = i%2 == 0
         scene.invalidate()
         let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
         ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
-        assert s.palette.alternate && s.palette.spark == i
+        assert s.palette.spark_take == 1 && s.palette.spark == i
         ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:1+i%2 } },draw_chrome,on_intent)
         assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
         s.outbox.clear()
     }
-    s.palette = spark_panel(31)
-    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:4 } },draw_chrome,on_intent)
+    s.spark_facts = SparkContext { writing:true }
+    s.enter_spark(45)
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:2 } },draw_chrome,on_intent)
     assert s.palette.spark == 35 && s.palette.actions.len() == 3
     ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:2 } },draw_chrome,on_intent)
-    assert s.outbox[1].name == "intelligence" && s.outbox[1].id == 7
-    s.palette = spark_panel(1)
+    assert s.outbox.is_empty() && s.palette.spark == 7
+    s.enter_spark(1)
     scene.invalidate()
     let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
     scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
@@ -69,6 +70,7 @@ test "Intelligence address prefix stays local and settings toggles in place" {
         intelligence:true,field:ui.TextField {},page:true }
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     defer scene.close()
+    s.spark_facts = SparkContext { writing:true }
     s.field.set(">ai fix grammar")
     w.suggest(mut s)
     assert s.location_list.rows.len() == 1 && s.location_list.rows[0].id == 4
@@ -88,17 +90,162 @@ test "the palette executes the local action and a tab menu remembers its backgro
     assert s.session.update(second,"https://example.test/b","Two")
     let scene = ui.Scene.open<Intent>(512,720.0,440.0)
     defer scene.close()
+    s.spark_facts = SparkContext { writing:true }
     let index = build_search(s,Library {},false,0)
     index.filter("Fix grammar")
     assert !index.order.is_empty() && index.result(0).command == "intelligence"
     s.palette = Palette { panel:.Search,search:move index }
     ui.dispatch_with(mut scene,mut s,Intent.Pick { event:.Choose },draw_chrome,on_intent)
-    assert s.outbox.len() == 2 && s.outbox[1].name == "intelligence" && s.outbox[1].id == 4
+    assert s.outbox.is_empty() && s.palette.spark == 4
+    s.close_palette()
     s.outbox.clear()
+    let live = Map.new<u64,LiveTab>()
+    live.insert(first,LiveTab { ticket:12 })
+    s.live_tabs = .Some(move live)
     assert s.begin_tab_menu(first,ui.Rect { x:0.0,y:80.0,w:200.0,h:36.0 })
     let last = s.palette.actions.len()-1
     ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:last } },draw_chrome,on_intent)
-    assert s.palette.spark == 34
-    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:6 } },draw_chrome,on_intent)
+    assert s.palette.spark == 34 && s.palette.actions.len() == 2 && s.palette.actions[1].id == 29
+    ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:1 } },draw_chrome,on_intent)
     assert s.outbox[1].id == 29 && s.outbox[1].value == "$first"
+}
+
+test "Intelligence suggestions follow the task across the toolbar, address and palette" {
+    let s = Chrome { intelligence:true,page:true,search_engine:.Some(0) }
+    let _ = s.session.open(false)
+    let contexts = [SparkContext {},SparkContext { article:true },SparkContext { code:true },
+        SparkContext { writing:true,reply:true },SparkContext { product:true,reviews:true },
+        SparkContext { form:true },SparkContext { selected:true },SparkContext { writing:true,bullet:true }]
+    let first = [13u64,1,19,8,14,27,3,10]
+    for i in 0..contexts.len() {
+        s.spark_facts = contexts[i]
+        let c = s.spark_context(0)
+        let root = c.menu(30)
+        assert root[0] == first[i] && root[root.len()-1] == 36
+        assert s.spark_address(">ai explain this code") == (if i == 2 { 19u64 } else { 30u64 })
+        assert s.spark_address(">ai summarize this") == (if i == 1 { 1u64 } else { 30u64 })
+        assert s.spark_address(">ai full") == 36
+        let search = build_search(s,Library {},false,0)
+        for row in search.rows { if row.command == "intelligence" { assert c.allows(row.id) } }
+        for id in root {
+            if !spark_answer_id(id) {
+                let sub = c.menu(id)
+                assert !sub.is_empty()
+                for candidate in sub { assert c.allows(candidate) }
+            }
+        }
+    }
+    s.spark_facts = SparkContext { article:true,code:true }
+    s.reader_active = true
+    assert !s.spark_context(0).allows(1) && !s.spark_context(0).allows(19)
+    s.loading = true
+    assert s.spark_context(0).menu(30).len() == 1
+}
+
+test "Intelligence preview stays local through regeneration, exit, back and an explicit opt-out" {
+    let scene = ui.Scene.open<Intent>(768,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    for private_mode in [false,true] {
+        let s = Chrome { intelligence:true,private_mode }
+        let tab = s.session.open(false)
+        s.enter_spark(30)
+        assert s.palette.actions.len() == 1 && s.palette.actions[0].id == 36
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
+        for id in 36..45 {
+            assert s.palette.spark == id && s.outbox.is_empty() && s.session.active == tab && s.session.tabs.len() == 1
+            let lines = spark_line(id).split("|")
+            assert lines.len() == 5
+            for take in 0..4 {
+                scene.invalidate()
+                let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+                assert s.palette.spark_take == take && lines[take+1] != lines[(take+1)%4+1]
+                ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:0 } },draw_chrome,on_intent)
+            }
+            if id == 44 { break }
+            ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:id },draw_chrome,on_intent)
+            ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:id },draw_chrome,on_intent)
+            assert s.palette.spark == id+1
+            ui.dispatch_with(mut scene,mut s,Intent.SparkBack { from:id+1 },draw_chrome,on_intent)
+            assert s.palette.spark == id
+            ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Apply },draw_chrome,on_intent)
+        }
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Apply },draw_chrome,on_intent)
+        assert s.palette.spark == 44 && s.outbox.is_empty()
+        ui.dispatch_with(mut scene,mut s,Intent.SparkNext { from:44 },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox[0].name == "restoreFocus"
+        if private_mode { assert s.outbox.len() == 1 }
+        else { assert s.outbox.len() == 2 && s.outbox[1].name == "toggleIntelligence" && s.outbox[1].id == 2 }
+    }
+}
+
+test "Intelligence left and right arrows support browsing and both feedback options are silent" {
+    let s = Chrome { intelligence:true,page:true,spark_facts:SparkContext { code:true } }
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    let shell = ui.FakeShell {}
+    for i in 2..4 {
+        s.enter_spark(36)
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Right },draw_chrome,on_intent)
+        assert s.palette.spark == 37
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Left },draw_chrome,on_intent)
+        assert s.palette.spark == 36
+        ui.dispatch_with(mut scene,mut s,Intent.Menu { event:.Select { index:i } },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+        s.outbox.clear()
+    }
+}
+
+test "Intelligence uses document signals and ignores search terms, lookalikes and unavailable pages" {
+    let source = spark_document("https://github.com/test/sample/blob/main/core/main.blood","sample/core/main.blood at main",SparkContext {})
+    assert source.allows(19) && source.allows(20) && !source.allows(1)
+    for url in ["https://example.test/search?q=/blob/test.py","https://github.com/example/project","https://another.test/demo/blob/main/test.py",
+        "https://example.test/?q=/articles/hello","https://example.test/blog/","https://example.test/products/"] {
+        let c = spark_document(url,"test.py",SparkContext {})
+        assert !c.code && !c.article && !c.product && !c.allows(4)
+    }
+    assert !spark_document("https://github.com/a/b/blob/main/test.py","404 test.py",SparkContext {}).code
+    assert !spark_document("https://example.test/login","Login",SparkContext { selected:true,writing:true }).writing
+    assert spark_document("https://example.test/articles/story/","Story",SparkContext {}).article
+    assert spark_document("https://example.test/products/bag","Bag",SparkContext {}).product
+    assert spark_document("https://example.test/contact","Write",SparkContext { writing:true }).form
+    assert spark_document("https://mail.google.com/mail/","Mail",SparkContext { writing:true }).reply
+    assert !spark_document("https://mail.google.com/mail/","Mail",SparkContext {}).reply
+}
+
+test "Intelligence pointer stays on the joke and away from the real switch" {
+    let scene = ui.Scene.open<Intent>(768,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let panel = ui.key("window").child("options").child("anchor").child("panel")
+    let next = panel.child("answer").child("reply").index(2)
+    for dark in [true,false] {
+        let s = Chrome { intelligence:true,look:Look { dark } }
+        s.enter_spark(36)
+        let previous = 0.0f32
+        for id in 36..45 {
+            scene.invalidate()
+            let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+            let .Some(button) = scene.rect_of(next) else { assert false;return }
+            let .Some(frame) = scene.rect_of(panel) else { assert false;return }
+            assert frame.y+frame.h <= 440.0 && frame.x+frame.w <= 720.0
+            assert s.palette.spark == id && s.outbox.is_empty()
+            if id == 44 {
+                assert button.x+button.w < previous
+                break
+            }
+            previous = button.x
+            let x = button.x+button.w-28.0
+            let y = button.y+button.h/2.0
+            scene.input_with(mut s,.Down { x,y },draw_chrome,on_intent)
+            scene.input_with(mut s,.Up { x,y },draw_chrome,on_intent)
+        }
+        scene.input_with(mut s,.Key { key:.Escape },draw_chrome,on_intent)
+        assert !s.palette.visible() && s.outbox.len() == 1 && s.outbox[0].name == "restoreFocus"
+    }
 }

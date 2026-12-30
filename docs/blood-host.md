@@ -1,4 +1,4 @@
-# Artery Blood 0.166.0 for macOS
+# Artery Blood 0.167.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -3185,3 +3185,12 @@ Artery Blood 0.166.0 (build 151) adds an account menu at eligible sign-in fields
 - [Both core runners](results/blood-host/0.166/core.log) passed 518 tests apiece, plus 17 helper tests. The [769 detached checks and page loads](results/blood-host/0.166/detached.log) include two opt-in cycles with a real WebKit selection and three window models. Core tests cover all layouts, action routing, Escape, feedback, regeneration and stale bookmark clicks. Native menu tracking with a physical pointer remains unverified.
 - [Expand Testing](results/blood-host/0.166/relaunch.log) accepted a generated dummy registration. A fresh signed-out process chose a saved account from the username field, reloaded the authenticated page and signed out. [The Internet](results/blood-host/0.166/practice.log) exercised both fields and a stale choice. These use simulated input, unattached AppKit controls and a disposable Keychain. Keep using test accounts only.
 - On the same Apple Silicon machine, a paired release build without the Intelligence changes included the login and sidebar work. With Blood 0.0.27, size optimization, full LTO, the same art and ad hoc signing, the executable grew from 3,656,624 to 3,689,536 bytes (+32,912). The app ZIP grew from 4,350,624 to 4,365,852 bytes (+15,228). These are measured file sizes. Switching the setting off leaves the code in the app.
+
+## 0.167 verification
+
+Artery Blood 0.167.0 (build 152) gives [Artery Intelligence](features.md#artery-intelligence) a contextual first suggestion and an optional nine-scene **Full AI experience**. The preview uses fixed examples. Its searches, consent requests, toolbar changes and download are props inside a Blood UI popover. The last button in a regular window can actually turn Intelligence off. Private windows only end the preview.
+
+- [Both core runners](results/blood-host/0.167/core.log) passed 523 tests each, plus 17 helper tests. The checks cover disabled surfaces, context filters, regeneration, keyboard navigation, pointer targets and the real switch. A separate headless Blood UI render used an 800 × 440 window in light and dark appearances.
+- [774 detached checks and page loads](results/blood-host/0.167/detached.log) include four in-memory WebKit pages in the same view. The source actions disappeared on an article, a product page and a search for the source filename. A WebKit selection and two toggle cycles across three window models exercised native menu insertion and removal. Physical pointer and keyboard use in a foreground Mac window remain unverified.
+- [Context rules](../core/intelligence_context.blood) check the address, title, AppKit text selection and editing eligibility, and browser state on demand. These are hints. They can miss embedded code or articles on unfamiliar routes and can misclassify a page at a familiar address. The feature adds no page scripts, observers, network requests, dependencies or model files.
+- Compared with 0.166 on this Mac, a signed release build with the same resources and Blood 0.0.27 grew from 3,689,536 to 3,705,968 executable bytes (+16,432). Its level-nine app ZIP grew from 4,365,852 to 4,374,776 bytes (+8,924). The linked frameworks and undefined symbols matched. Four existing lint advisories remain.

@@ -30,7 +30,8 @@ pub enum Panel { Closed, Search, Preferences, Design, Review, Downloads, Options
 
 pub struct Palette {
     spark:u64 = 0
-    alternate:bool = false
+    spark_take:u64 = 0
+    spark_from:u64 = 0
     context:TabContext = TabContext {}
     links:LinkPicker = LinkPicker {}
     prices:PricePanel = PricePanel {}
@@ -290,6 +291,15 @@ priv fn choose(mut s: Chrome, mut cmds: ui.Cmds<Intent>) {
     let name = selected.command.clone()
     if s.palette.search.scope == 23 {
         s.palette.search.toggle_group(false)
+        return
+    }
+    if name == "intelligence" && (!s.offers_sparks() || !s.spark_context(0).allows(selected.id)) {
+        palette_dismiss(mut s,mut cmds)
+        return
+    }
+    if name == "intelligence" && !spark_shortcut(selected.id) {
+        s.enter_spark(selected.id)
+        cmds.focus(ui.Id.none())
         return
     }
     if name == "linkRules" { s.open_link_rules(mut cmds);return }

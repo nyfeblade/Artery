@@ -25,6 +25,7 @@ fn NativeWindow.project_sparks(mut b:NativeWindow,on:bool) needs { Apple } {
         let close = (d.state.palette.panel is .Search) || (d.state.palette.panel is .Options)
         if close { d.state.close_palette() }
         d.state.intelligence = on
+        d.state.spark_facts = SparkContext {}
         d.state.location_changed()
         d.scene.invalidate()
         close
@@ -58,9 +59,9 @@ fn NativeWindow.spark_notice(mut b:NativeWindow,id:u64) needs { Apple } {
 }
 
 fn NativeWindow.run_spark(mut b:NativeWindow,id:u64,tab:u64) needs { Apple,objc.BlockRuntime } {
-    if !b.intelligence || id == 0 || id > 35 || b.covered || b.little_only || b.files.closing ||
+    if !b.intelligence || id == 0 || id > 36 || b.covered || b.little_only || b.files.closing ||
         b.recovery != 0 || b.prompt.ticket != 0 || Apple.sheet(b.window).is_some() ||
-        !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offers_sparks() }) { return }
+        !(std.hot.with_box<Desktop,bool>(b.slot) { d => d.state.offers_sparks() && d.state.spark_context(tab).allows(id) }) { return }
     if id == 12 || id == 28 {
         tab_change(mut b,"new",0)
         b.spark_notice(id)
@@ -101,6 +102,28 @@ fn spark_text(view:Cocoa,editing:bool) -> bool needs { Apple } {
     if result is .Some(owner) { owner.raw == view.raw } else { false }
 }
 
+// Read only when opening a command surface. The selection test asks
+// Services for eligibility, without touching the clipboard or the contents.
+fn spark_web_context(view:Cocoa) -> SparkContext needs { Apple } {
+    if Apple.loading(view) { return SparkContext {} }
+    let .Some(url) = Apple.url(view) else { return SparkContext {} }
+    let address = read_string(Apple.address(url),8192)
+    let title = if Apple.title(view) is .Some(name) { read_string(name,2048) } else { "" }
+    spark_document(address,title,SparkContext { selected:spark_text(view,false),writing:spark_text(view,true) })
+}
+
+fn NativeWindow.capture_sparks(b:NativeWindow) needs { Apple } {
+    let facts = SparkContext {}
+    if b.index(b.active) is .Some(i) {
+        let p = b.pages[i]
+        if p.committed && !p.provisional && !p.failed && !p.leaving && p.addon.is_none() && !p.reader_active &&
+            !Apple.hidden(p.view) && (b.vault.target.tab != b.active || b.vault.phase == .Unavailable) {
+            facts = spark_web_context(p.view)
+        }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.spark_facts = facts }
+}
+
 fn register_spark_view() needs { Apple } {
     let cls = Apple.subclass(Apple.web_class(),c"ArteryPageView",0)
     assert Apple.add_load(cls,Apple.selector(c"willOpenMenu:withEvent:"),Apple.spark_open_imp(),c"v@:@@")
@@ -112,10 +135,16 @@ fn page_class() -> ObjcClass needs { Apple } {
     Apple.class_named(c"ArteryPageView")
 }
 
-fn spark_submenu(menu:Cocoa,view:Cocoa,epoch:u64,group:u64) needs { Apple } {
+fn spark_submenu(menu:Cocoa,view:Cocoa,epoch:u64,group:u64,c:SparkContext) needs { Apple } {
     let blank = apple_string("")
     defer Apple.release(blank)
-    let ids:Vec<u64> = if group == 0 { [30u64] } else if group == 30 { [1u64,2,3,4,35,8,9,10,11,32,33] } else { spark_ids(group) }
+    let ids:Vec<u64> = if group == 0 { [30u64] } else if group == 30 {
+        let choices:Vec<u64> = []
+        for section in [33u64,45,31,32] {
+            for child in c.menu(section) { choices.push(child) }
+        }
+        move choices
+    } else { c.menu(group) }
     for id in ids {
         let title = apple_string(spark_line(id).split("|")[0])
         defer Apple.release(title)
@@ -125,7 +154,7 @@ fn spark_submenu(menu:Cocoa,view:Cocoa,epoch:u64,group:u64) needs { Apple } {
         if id >= 30 {
             let sub = Apple.init_menu(Apple.alloc(Apple.menu_class()),title)
             defer Apple.release(sub)
-            spark_submenu(sub,view,epoch,id)
+            spark_submenu(sub,view,epoch,id,c)
             Apple.sub(item,sub)
         } else { set_associated_number(item,Apple.selector(c"arterySparkEpoch"),epoch) }
     }
@@ -138,8 +167,10 @@ fn update_spark_menu(window:Cocoa,view:Cocoa,menu:Cocoa) needs { Apple } {
         if Apple.tagged_item(menu,32030) is .Some(item) && item.raw == old.raw { Apple.remove_item(menu,item) }
         Apple.associate(menu,key,.None,1)
     }
-    if epoch != 0 && (spark_text(view,false) || spark_text(view,true)) {
-        spark_submenu(menu,view,epoch,0)
+    if epoch == 0 { return }
+    let c = spark_web_context(view)
+    if c.selected || c.writing {
+        spark_submenu(menu,view,epoch,0,c)
         if Apple.tagged_item(menu,32030) is .Some(item) { Apple.attach(menu,key,item,1) }
     }
 }

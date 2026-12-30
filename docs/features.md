@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.166.0 · Build 151 · Apple Silicon · macOS 15+**
+**0.167.0 · Build 152 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -8,9 +8,13 @@ Artery is a Mac browser written in Blood. Blood UI draws the window and system W
 
 ## Artery Intelligence
 
-In a regular window, go to **Settings → Experimental → Artery Intelligence**. This optional joke is off by default. Switching it on makes the sparkle available across windows. Click it for reading, writing, search, shopping, technical and tab actions. Try selecting text and right-clicking, opening a tab’s menu, searching ⌘K or typing `>ai fix grammar` in the address bar. The prefix only applies while enabled.
+Turn on **Settings → Experimental → Artery Intelligence** in a regular window. The switch starts off and applies across windows immediately. Open the sparkle for a suggestion that fits what you’re doing. Try selecting text and right-clicking, opening a tab’s menu, searching ⌘K or typing `>ai fix grammar` with text selected. The prefix only applies while enabled.
 
-The 27 actions use fixed text and local controls. Summarize tries Reader, Ask Artery opens Find on a page, and Deep research and Smart Shopping Agent open blank tabs. Rewrite and Draft return focus to the current editor when possible. Catch me up scrolls to the beginning. Regenerate swaps the punchline. Escape and either feedback button dismiss it. No model, upload, telemetry or download is involved.
+- A recognized article offers **Summarize this article**. It tries Reader. A source file can offer **Explain this code**. Product pages can offer **Compare prices**.
+- Selecting prose or editing text unlocks writing tools. **Rewrite** and **Draft a reply** can give the cursor back to the editor. **Ask Artery** opens Find on the page. **Deep research** and **Smart Shopping Agent** open blank tabs. **Catch me up** scrolls to the beginning.
+- For the whole joke, pick **Full AI experience** or enter `>ai full` in the address bar. Follow the replies with Return or →, go back with ←, or leave with Escape. **Regenerate** changes the punchline. Both feedback buttons dismiss silently. All nine scenes stay inside the popover. Only the explicit final switch in a regular window can change the setting.
+
+The 27 original actions use local shortcuts and fixed text. Suggestions use the page address and title, selection and editing availability, and browser state. A generic URL can hide an article or an embedded code sample from these checks. A familiar URL can also lead to an unexpected kind of page. There’s no model, background scan, upload or download.
 
 ## Windows, tabs, pins and folders
 

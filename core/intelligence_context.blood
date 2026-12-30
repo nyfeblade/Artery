@@ -1,0 +1,131 @@
+namespace artery
+
+// Context is ephemeral. Never keep page text, form values or a selection.
+@derive(Copy,Eq)
+struct SparkContext {
+    article:bool = false
+    prose:bool = false
+    code:bool = false
+    selected:bool = false
+    writing:bool = false
+    reply:bool = false
+    bullet:bool = false
+    form:bool = false
+    product:bool = false
+    reviews:bool = false
+    page:bool = false
+    several:bool = false
+    stale:bool = false
+    bookmarks:bool = false
+}
+
+fn Chrome.spark_context(s:Chrome,tab:u64) -> SparkContext {
+    let current = tab == 0 || tab == s.session.active
+    let page = current && s.page && !s.loading
+    let c = if page && !s.reader_active { s.spark_facts } else { SparkContext {} }
+    if page && s.reader_active { c.prose = true }
+    c.page = page || (!current && s.live_tab(tab).ticket != 0)
+    c.several = s.session.tabs.len() > 1
+    c.stale = s.sleepable_tabs > 0
+    c.bookmarks = !s.private_mode && !s.bookmarks_bar.items.is_empty()
+    c
+}
+
+// Visibility and dispatch share the same rules. Be conservative on unknown pages.
+fn SparkContext.allows(c:SparkContext,id:u64) -> bool {
+    let reading = c.article || c.prose || c.selected
+    let editing = c.writing || (c.selected && !c.code)
+    match id {
+        1 | 2 => c.article
+        3 | 4 | 5 | 6 | 7 | 11 | 35 => editing
+        8 => c.reply
+        9 => c.writing
+        10 => c.bullet
+        12 | 17 | 18 | 22 => reading && !c.writing && !c.code
+        13 | 29 => c.page
+        14 | 16 | 28 => c.product
+        15 => c.reviews
+        19 | 20 => c.code
+        21 => c.prose || c.article
+        23 => c.reply || c.bullet
+        24 => c.several
+        25 => c.stale
+        26 => c.bookmarks
+        27 => c.form
+        30 | 36 => true
+        31 => c.article || c.prose || (c.selected && !c.code && !c.writing)
+        32 => c.product || c.reviews
+        33 => c.code
+        34 => c.page || c.several || c.stale || c.bookmarks
+        45 => editing || c.reply || c.bullet || c.form
+        _ => false
+    }
+}
+
+fn SparkContext.menu(c:SparkContext,group:u64) -> Vec<u64> {
+    let rows:Vec<u64> = []
+    if group == 30 {
+        // One timely suggestion first. Keep the remaining categories small.
+        for id in [19u64,8,10,3,1,14,15,27,17,13,24,26] {
+            if c.allows(id) { rows.push(id);break }
+        }
+    }
+    for id in spark_ids(group) {
+        if !c.allows(id) { continue }
+        let pick = id
+        if group == 30 && id >= 31 && id <= 34 {
+            // Don't send the user through a submenu for one more action.
+            let count = 0u64
+            for child in spark_ids(id) {
+                if c.allows(child) && (rows.is_empty() || child != rows[0]) {
+                    pick = child
+                    count += 1
+                }
+            }
+            if count == 0 { continue }
+            if count > 1 { pick = id }
+        }
+        if rows.is_empty() || rows[0] != pick { rows.push(pick) }
+    }
+    move rows
+}
+
+// Native fallback for recognisable documents. Never take a search phrase,
+// referrer, site name alone, or a word in a title as evidence of code.
+fn spark_document(address:str,title:str,input:SparkContext) -> SparkContext {
+    let c = input
+    let editor = c.writing
+    if address.len() > 8192 || !restorable_address(address) || login_handoff(address) { return SparkContext {} }
+    let path = std.text.ascii_lower_str(address.split("?")[0].split("#")[0])
+    if path.contains("/login/") || path.ends_with("/login") || path.ends_with("/signup") ||
+        path.ends_with("/register") || path.contains("/password/") { return SparkContext {} }
+    let host = visit_host(path)
+    let parts = path.split("/")
+    let file = if parts.len() > 4 && parts[parts.len()-1].is_empty() { parts[parts.len()-2] } else { parts[parts.len()-1] }
+    let name = std.text.ascii_lower_str(title)
+    if name.contains("not found") || name.starts_with("404") || name.starts_with("sign in") ||
+        name.starts_with("just a moment") || name.starts_with("access denied") { return c }
+    if !editor && !file.is_empty() && ((host == "raw.githubusercontent.com" && parts.len() >= 7) ||
+        ((host == "github.com" || host == "gitlab.com" || host == "codeberg.org") &&
+          (path.contains("/blob/") || path.contains("/src/branch/")) && name.contains(file))) {
+        for ext in [".blood",".c",".h",".cpp",".rs",".go",".js",".ts",".jsx",".tsx",".py",".rb",".java",".swift",".kt",".php",".sh",".css",".sql",".cs"] {
+            if file.ends_with(ext) { c.code = true;return c }
+        }
+    }
+    if !name.is_empty() && !file.is_empty() && !editor {
+        c.article = ((host.ends_with(".wikipedia.org") && path.contains("/wiki/") && !file.contains(":") && file != "main_page") ||
+            path.contains("/articles/") || path.contains("/article/") || path.contains("/blog/") || path.contains("/posts/") ||
+            (host.ends_with(".substack.com") && path.contains("/p/"))) && !path.contains("/search/") && !path.contains("/tags/") &&
+            !path.contains("/category/") && file != "articles" && file != "article" && file != "blog" && file != "posts"
+        c.product = (path.contains("/products/") || path.contains("/product/") || path.contains("/dp/")) &&
+            file != "products" && file != "product" && file != "dp"
+        c.reviews = path.contains("/product-reviews/") || (c.product && name.contains("reviews"))
+    }
+    if editor {
+        c.reply = host == "mail.google.com" || host == "outlook.live.com" || host == "outlook.office.com" ||
+            host == "app.slack.com" || path.contains("/messages/") || path.contains("/discussions/")
+        c.bullet = c.selected && ((host == "docs.google.com" && path.contains("/document/")) || host == "www.notion.so")
+        c.form = path.contains("/checkout") || path.contains("/forms/") || path.contains("/contact")
+    }
+    c
+}
