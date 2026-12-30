@@ -543,6 +543,15 @@ class Fixture(BaseHTTPRequestHandler):
 <style>body{margin:0;font:24px system-ui}header,footer{height:180px}
 header{background:#d20b35}footer{background:#137635}main{height:2040px}</style>
 <header>Artery Export</header><main>Offline snapshot content.</main><footer>End of document</footer>"""
+            elif stage == "nav-1":
+                data = b"""<!doctype html><title>ready-nav-1</title>
+                    <body style="height:3000px"><form><textarea name="draft"></textarea></form>
+                    <script>
+                      alert("Sample alert");
+                      const declined = !confirm("Sample question");
+                      const empty = prompt("Sample prompt", "sample") === null;
+                      document.body.dataset.closed = String(declined && empty);
+                    </script></body>"""
             elif stage == "nav-3":
                 with self.server.lock:
                     count = self.server.hits[(stage, "site", "")]

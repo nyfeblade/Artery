@@ -27,7 +27,7 @@ git archive --format=tar "$tree" -- LICENSE licenses package.blood package.lock 
     tests/blood_icons.py tests/toolbar.html tests/blood_login.py tests/app-login.html tests/blood_extensions.py tests/provider_samples.py tests/extensions/fixture \
     tests/blood_providers.py tests/extensions/offline.blood.in tests/extensions/offline.ffi \
     scripts/bench-workspace-search.sh tests/workspace_search.blood.in tests/bookmark_search.blood.in scripts/bench-checkpoint.sh tests/checkpoint_input.blood.in \
-    docs/blood-host.md docs/features.md docs/sign-in.md docs/results/blood-host \
+    docs/blood-host.md docs/features.md docs/sign-in.md docs/browser-audit.md docs/results/blood-host \
     | tar -xf - -C "$stage/snapshot"
 cd "$stage"
 mv snapshot Artery-Blood

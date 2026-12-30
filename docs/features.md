@@ -1,6 +1,6 @@
 # Artery Blood · Feature guide
 
-**0.169.0 · Build 154 · Apple Silicon · macOS 15+**
+**0.170.0 · Build 155 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
@@ -89,6 +89,9 @@ The feature uses local shortcuts and fixed text. Suggestions use the address and
 
 ## Command palette and web search
 
+- **Paste and Go or Search** — Choose this from Browse to submit a single copied address or search using your current settings. Text that looks like a query goes to your search provider immediately. Check what you copied first.
+- **Search the Web for Selection** — Select a short passage outside a form and right-click. Review the terms and provider, then press Return to search in a new tab or Escape to dismiss. Artery treats the initial selection as literal search terms.
+
 - **Address suggestions** — Type in ⌘L or New Tab to find open tabs across workspaces, bookmarks and history. Matching stays on this Mac. Click a result or use ↑ and ↓, then Return. The first row always uses what you typed.
 - **Complete and edit** — Tab fills the selected URL, or the first local match if you haven’t moved. ⌘Z undoes completion. Escape closes the list and keeps your draft.
 - **Choose where to open** — ⌘Return opens a new tab and ⇧⌘Return queues one in the background. From a page, ⌥Return opens beside it and ⇧⌥Return starts a Side Trip when there’s no split.
@@ -141,6 +144,11 @@ The feature uses local shortcuts and fixed text. Suggestions use the address and
 
 ## Everyday browsing and page tools
 
+- **Page loading** — The loading symbol replaces the tab icon while a page loads. A small progress bar appears beside the address when there is room.
+- **Connection errors** — A failed request can now identify a bad certificate, a secure connection problem, offline status, a timeout or an unreachable server. Artery offers no trust override.
+- **Website messages** — Eligible foreground HTTPS pages can show an alert, confirmation or text prompt. Check the site in the heading. Never enter a password into a website prompt. Background requests, embedded frames and repeated prompts beyond three in ten seconds are refused.
+- **Email and phone links** — A click on a simple email address or number on an eligible HTTPS page asks before opening another app. Check both the requesting site and destination. Addresses with extra recipients, a message body or other parameters stay blocked.
+
 - **Navigation** — ⌘[ goes back, ⌘] forward, ⌘R reloads or stops and ⇧⌘R skips cache. Search ⌘K for visited pages. Retry failed loads. Popups you open get tabs and can return to the opener. Automatic popups stay off.
 - **Find Across Tabs** — Press ⇧⌘F, type a phrase and press Return. Choose a live tab to continue in Find on Page. ⇧Return toggles Match case. Search covers workspaces in this window and skips sleeping tabs.
 - **Find on Page** — ⌘F searches the focused page. Match case, wrap, go forward with ⌘G or backward with ⇧⌘G. Escape closes Find.
@@ -184,7 +192,7 @@ The feature uses local shortcuts and fixed text. Suggestions use the address and
 
 - **Apple Passwords** — ⌥⌘P opens the separate Mac Passwords app. This shortcut does not fill the page.
 - **[Strong Password](sign-in.md#strong-passwords)** — Focus an empty password field on a supported HTTPS sign-up page and choose **Use Strong Password**. Confirm the site and username to save a generated 24-character password in Keychain and fill both fields. Review the form before you submit it.
-- **[Saved test logins](sign-in.md#saved-test-logins)** — Choose Save Login in ⌘K and enter a disposable account in the Mac sheet. Click the empty username or password field and choose a matching account on a supported form, [including after relaunch](sign-in.md#sign-in-after-relaunch). The toolbar also offers Saved login or a key icon. Manage Logins lets you change a saved password or remove an entry.
+- **[Saved test logins](sign-in.md#saved-test-logins)** — Choose Save Login in ⌘K and enter a disposable account in the Mac sheet. Click the username or empty password field on a supported form. A remembered username narrows the list to that exact account. Choose a match to sign in, [including after relaunch](sign-in.md#sign-in-after-relaunch). The toolbar also offers Saved login or a key icon. Manage Logins lets you change a saved password or remove an entry.
 - **One-click demo login** — Use ⌘K and `test login` for the simplest example, or `login demos` for both. Demo Login fills and submits the two supported public practice forms, The Internet and Expand Testing. The button is restricted to those test pages.
 - **Artery Logins** — Try Artery Logins presents fictional accounts on a reserved test origin. Try sign-in, approval, save, update, removal and restore using a temporary macOS Keychain. Personal credentials are outside this preview.
 - **Site extensions** — On macOS 15.4 or later, review a trusted WebExtension ZIP, Firefox XPI or Mac app containing one Safari web extension. Grant temporary access to a test site in a new tab. Show the extension with ⇧⌘E, inspect permissions and close the extension tab to end access.

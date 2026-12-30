@@ -1,0 +1,43 @@
+namespace artery
+
+// Ask WebKit about the kind of selection. Read it only after the user
+// chooses Search. A menu may be reused for a different selection.
+fn selection_menu(view:Cocoa,menu:Cocoa) needs { Apple } {
+    let key = Apple.selector(c"arterySelectionMenu")
+    if Apple.attached(menu,key) is .Some(old) {
+        if Apple.tagged_item(menu,32101) is .Some(item) && item.raw == old.raw { Apple.remove_item(menu,item) }
+        Apple.associate(menu,key,.None,1)
+    }
+    if Apple.loading(view) || !spark_text(view,false) || spark_text(view,true) { return }
+    let title = apple_string("Search the Web for Selection…")
+    let blank = apple_string("")
+    defer Apple.release(blank)
+    defer Apple.release(title)
+    let item = Apple.item(menu,title,Apple.selector(c"arterySearchSelection:"),blank)
+    Apple.target(item,view)
+    Apple.set_tag(item,32101)
+    Apple.attach(menu,key,item,1)
+}
+
+@c_fn("artery_search_selection")
+pub fn search_selection(raw:u64,_sel:u64,_sender:u64) {
+    provide { Apple } {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let .Some(window) = Apple.event_window(Cocoa { raw }) else { return }
+        set_associated_number(window,Apple.selector(c"arterySearchSource"),raw)
+        enqueue(window.raw,32101)
+    }
+}
+
+fn NativeWindow.prepare_selection_search(mut b:NativeWindow,source:u64) -> bool needs { Apple } {
+    if !b.running || b.covered || b.files.closing || b.quote.ticket != 0 || b.find_owner != 0 ||
+        b.prompt.ticket != 0 || b.presenting() || b.recovery != 0 { return false }
+    let .Some(page) = b.bind_page(b.active) else { return false }
+    if page.view != source { return false }
+    let ticket = Apple.clock(8)
+    let epoch = associated_number(b.window,Apple.selector(c"arteryFileEpoch"))
+    b.quote = QuoteRead { ticket,epoch,focus:window_focus_epoch(b.window),search:true,away:move page }
+    set_associated_number(b.window,Apple.selector(c"arteryQuoteTicket"),ticket)
+    true
+}

@@ -171,6 +171,7 @@ fn NativeWindow.capture_sparks(b:NativeWindow) needs { Apple } {
 fn register_spark_view() needs { Apple } {
     let cls = Apple.subclass(Apple.web_class(),c"ArteryPageView",0)
     assert Apple.add_load(cls,Apple.selector(c"willOpenMenu:withEvent:"),Apple.spark_open_imp(),c"v@:@@")
+    assert Apple.add_event(cls,Apple.selector(c"arterySearchSelection:"),Apple.search_selection_imp(),c"v@:@")
     assert Apple.add_event(cls,Apple.selector(c"arterySpark:"),Apple.spark_imp(),c"v@:@")
     Apple.register(cls)
 }
@@ -229,6 +230,7 @@ pub fn spark_open(raw:u64,sel:u64,menu:u64,event:u64) {
             defer Apple.drain(pool)
             let view = Cocoa { raw }
             let .Some(window) = Apple.event_window(view) else { return }
+            selection_menu(view,Cocoa { raw:menu })
             update_spark_menu(window,view,Cocoa { raw:menu })
         }
     }

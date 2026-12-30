@@ -1,6 +1,14 @@
-# Artery Blood 0.168.0 for macOS
+# Artery Blood 0.170.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
+
+## 0.170 verification
+
+Run `scripts/blood-host.sh --no-windows` with Blood 0.0.27 on macOS. The [two core runs](results/blood-host/0.170/core.log) each passed 531 tests. The helper suites passed 17 tests. The [windowless WebKit log](results/blood-host/0.170/detached.log) records 789 checks and fixture loads. Two intermittent failures remain under investigation. One run stopped on a repeated sign-in popup click in `trip_popup`. A separate packaging run missed the synthetic locked provider’s route acknowledgement in `check_provider`, before issuing its fill command. Both checks have passed on other runs. No assertion was removed and no fill command was replayed.
+
+The [single isolated window](results/blood-host/0.170/navigation.log) exercised the navigation diagnostic against local fixtures, including a sign-in popup, keyboard commands and a live resize. This run preceded the new site dialogs and email and phone confirmation code. Tests for those changes exercised policy and reply handling offscreen. They did not press the sheet buttons or launch external apps.
+
+See the [100-item audit](browser-audit.md) for scope and remaining gaps. Use dummy accounts only.
 
 ## Try it
 

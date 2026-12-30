@@ -341,6 +341,42 @@ fn check_account_offers(app:Cocoa,loop_ref:Cocoa)
         assert probe_isolated_dom(app,loop_ref,view,observer,stale,world) == 1
         assert probe_isolated_dom(app,loop_ref,view,observer,"$context a.blur();f.action='/login';return 1;",world) == 1
     }
+    // Local, form-action 'none'. Inspect the dummy submission synchronously
+    // and cancel it before the WebKit form action can navigate anywhere.
+    for field in ["a","b"] {
+        let activate = "$context $offer a.value='example1';$field.focus();$field.click();return 1;"
+        assert probe_isolated_dom(app,loop_ref,view,observer,activate,world) == 1
+        let .Some(data) = Apple.attached(view,key) else { assert false;return }
+        let serial = Apple.value(Apple.at_index(data,1))
+        assert Apple.count(data) == 8 && matches_field_account(data,origin,list[1])
+        assert !matches_field_account(data,origin,list[0]) && !matches_field_account(data,"https://other.invalid",list[1])
+        assert !matches_field_account(data,origin,vault_account(origin,"Example1"))
+        let select = "$context const revision='$serial',account='example1';$reserve"
+        assert probe_isolated_dom(app,loop_ref,view,observer,select,world) == 1
+        let finish = r#"const account='example1',secret='dummy';
+          let accepted=false;
+          f.addEventListener('submit',e=>{e.preventDefault();accepted=a.value===account && b.value===secret;},{once:true});"#
+        let result = "$context $finish const ok=(()=>{$submit})();return +(ok && accepted && a.value===account && !b.value);"
+        assert probe_isolated_dom(app,loop_ref,view,observer,result,world) == 1
+        assert probe_isolated_dom(app,loop_ref,view,observer,"$context $field.blur();a.value='';return 1;",world) == 1
+    }
+    for step in 0..4 {
+        let trigger = "$context $offer a.value='example1';b.focus();b.click();return 1;"
+        assert probe_isolated_dom(app,loop_ref,view,observer,trigger,world) == 1
+        let .Some(data) = Apple.attached(view,key) else { assert false;return }
+        let id = Apple.value(Apple.at_index(data,1))
+        let prior = if step == 0 { "a.value='example2';" } else { "" }
+        let chosen = if step == 1 { "example2" } else { "example1" }
+        let choose = "$context $prior const revision='$id',account='$chosen';$reserve"
+        assert probe_isolated_dom(app,loop_ref,view,observer,choose,world) == (if step < 2 { 0u64 } else { 1 })
+        if step >= 2 {
+            let edited = if step == 2 { "a.value='example2';" } else { "b.value='my edit';" }
+            let stale = "$context $edited const account='example1', secret='dummy',x=a.value,y=b.value;return +((()=>{$submit})()===false && a.value===x && b.value===y);"
+            assert probe_isolated_dom(app,loop_ref,view,observer,stale,world) == 1
+        }
+        assert probe_isolated_dom(app,loop_ref,view,observer,"$context b.blur();a.value=b.value='';return 1;",world) == 1
+    }
+    std.sys.Stdio.eprintln("PASS remembered usernames filtered exact origin and account on both fields, preserved names, refused mismatches and edits")
     let .Some(small) = field_rect(Rect { x:0.0,y:0.0,w:260.0,h:190.0 },true,5000,76000,92000,96000,10) else { assert false;return }
     assert small.y >= 0.0 && small.y+small.h < 144.0 && small.x+small.w <= 260.0
     std.sys.Stdio.eprintln("PASS native account selection on both fields, scrollable rows, page isolation, synthetic click refusal, blur, Escape, form changes and replay")

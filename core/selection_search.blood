@@ -1,0 +1,28 @@
+namespace artery
+
+// Never execute selected page text as a command, address or engine alias.
+// Show literal terms and the destination before any network request.
+fn selection_palette(text:str,provider:u64) -> Option<Palette> {
+    let terms = text.trim()
+    if terms.is_empty() || terms.len() > 1024 || provider > 2 { return .None }
+    for c in terms.chars() {
+        if c < 32 || c == 127 || (c >= 8234 && c <= 8238) || (c >= 8294 && c <= 8297) { return .None }
+    }
+    let p = Palette { panel:.Search,search:Search { engine:.Some(provider),web:true } }
+    p.query.set("? $terms")
+    p.search.rows.push(Choice { source:7,title:engine_name(provider),command:"visit",symbol:"globe",
+        url:search_url(escape_terms(terms),provider),hint:"New tab" })
+    p.search.order.push(0)
+    .Some(move p)
+}
+
+pub fn prepare_selection_palette(slot:u64,text:str,provider:u64) -> bool {
+    let .Some(p) = selection_palette(text,provider) else { return false }
+    let d = std.hot.box_take<Desktop>(slot)
+    if d.state.palette.visible() { std.hot.box_put(slot,move d);return false }
+    d.state.palette = move p
+    ui.dispatch_with(mut d.scene,mut d.state,Intent.FocusPalette,draw_chrome,on_intent)
+    d.scene.invalidate()
+    std.hot.box_put(slot,move d)
+    true
+}

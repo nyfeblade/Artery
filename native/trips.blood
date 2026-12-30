@@ -71,8 +71,7 @@ pub fn note_link_click(event:Cocoa) needs { Apple } {
     let key = Apple.selector(c"arteryTripPress")
     Apple.associate(window,key,.None,1)
     let flags = Apple.event_flags(event)
-    if !background_modifiers(flags) && !trip_modifiers(flags) &&
-        (!plain_link(flags) || associated_number(window,Apple.selector(c"arteryTripPin")) == 0) { return }
+    if !background_modifiers(flags) && !trip_modifiers(flags) && !plain_link(flags) { return }
     let in_split = associated_number(window,Apple.selector(c"arteryLinkSplit")) != 0
     let trip_home = associated_number(window,Apple.selector(c"arteryTripHome"))
     if trip_modifiers(flags) && in_split && trip_home == 0 { return }
@@ -96,9 +95,17 @@ fn record_link_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64) needs { Apple } 
     set_associated_number(window,Apple.selector(c"arteryTripPress"),Apple.clock(8))
 }
 
-// Consume a press once, including a mismatched or expired one. A plain
-// click is meaningful only while the same pin is still projected.
+fn consume_contact_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64,button:i64) -> bool needs { Apple } {
+    plain_link(flags) && consume_page_press(window,view,doc,flags,button,true).is_some()
+}
+
 fn consume_link_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64,button:i64) -> Option<u64> needs { Apple } {
+    consume_page_press(window,view,doc,flags,button,false)
+}
+
+// Consume a press once, including mismatches and expired gestures. A plain
+// click may start a Side Trip only from a pin. Contact links never navigate.
+priv fn consume_page_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64,button:i64,contact:bool) -> Option<u64> needs { Apple } {
     if view.raw != associated_number(window,Apple.selector(c"arteryLinkSource")) { return .None }
     let key = Apple.selector(c"arteryTripPress")
     let stamp = associated_number(window,key)
@@ -108,7 +115,7 @@ fn consume_link_press(window:Cocoa,view:Cocoa,doc:u64,flags:u64,button:i64) -> O
     let pressed_doc = associated_number(window,Apple.selector(c"arteryTripDocument"))
     if plain_link(flags) {
         let pin = associated_number(window,Apple.selector(c"arteryTripPin"))
-        if pin == 0 || !pin_link_gesture(down,flags,button,stamp,Apple.clock(8),pressed_doc,doc) { return .None }
+        if (!contact && pin == 0) || !pin_link_gesture(down,flags,button,stamp,Apple.clock(8),pressed_doc,doc) { return .None }
         return .Some(pin)
     }
     if link_gesture(down,flags,stamp,Apple.clock(8),pressed_doc,doc) { .Some(0) } else { .None }

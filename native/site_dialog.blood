@@ -1,0 +1,214 @@
+namespace artery
+
+// WKUIDelegate callbacks run inside AppKit's pump. Keep one copied reply
+// per window. The callback has no access to the scene or tab table.
+fn register_site_dialogs(cls:ObjcClass) needs { Apple } {
+    assert Apple.add_sheet_callback(cls,Apple.selector(c"webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"),Apple.script_alert_imp(),c"v@:@@@@?")
+    assert Apple.add_sheet_callback(cls,Apple.selector(c"webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"),Apple.script_confirm_imp(),c"v@:@@@@?")
+    assert Apple.add_capture(cls,Apple.selector(c"webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:"),Apple.script_prompt_imp(),c"v@:@@@@@?")
+}
+
+@c_fn("artery_script_alert")
+pub fn script_alert(owner:u64,_cmd:u64,web:u64,message:u64,frame:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } { provide { Apple,FileReply,SystemSessions } { receive_dialog(owner,web,message,0,frame,reply,1) } }
+}
+
+@c_fn("artery_script_confirm")
+pub fn script_confirm(owner:u64,_cmd:u64,web:u64,message:u64,frame:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } { provide { Apple,FileReply,SystemSessions } { receive_dialog(owner,web,message,0,frame,reply,2) } }
+}
+
+@c_fn("artery_script_prompt")
+pub fn script_prompt(owner:u64,_cmd:u64,web:u64,message:u64,initial:u64,frame:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } { provide { Apple,FileReply,SystemSessions } { receive_dialog(owner,web,message,initial,frame,reply,3) } }
+}
+
+priv fn receive_dialog(owner:u64,web:u64,message:u64,initial:u64,frame:u64,reply:std.ffi.Ptr<PolicyBlock>,kind:u64) needs { std.Unsafe,Apple,FileReply,SystemSessions } {
+    let pool = Apple.pool()
+    defer Apple.drain(pool)
+    let invoke = reply.read().invoke.raw()
+    if dialog_request(Cocoa { raw:owner },Cocoa { raw:web },Cocoa { raw:frame },Cocoa { raw:message },initial) is .Some(obj) {
+        hold_dialog(obj,kind,invoke,reply.raw())
+        wake_app()
+    } else { dialog_result(kind,invoke,reply.raw(),false,0) }
+}
+
+fn hold_dialog(obj:Cocoa,kind:u64,invoke:u64,block:u64) needs { Apple } {
+    set_associated_number(obj,Apple.selector(c"arteryDialogKind"),kind)
+    set_associated_number(obj,Apple.selector(c"arteryDialogInvoke"),invoke)
+    Apple.attach(obj,Apple.selector(c"arteryDialogBlock"),Cocoa { raw:block },3)
+}
+
+priv fn dialog_result(kind:u64,invoke:u64,block:u64,ok:bool,text:u64) needs { FileReply } {
+    if kind == 1 { FileReply.alert_done(invoke,block) }
+    else if kind == 2 { FileReply.confirm_done(invoke,block,ok) }
+    else { FileReply.send(invoke,block,if ok { text } else { 0 }) }
+}
+
+fn dialog_budget(owner:Cocoa,now:u64) -> bool needs { Apple } {
+    let since = Apple.selector(c"arteryDialogStart")
+    let count = Apple.selector(c"arteryDialogCount")
+    let start = associated_number(owner,since)
+    if start == 0 || now-start >= 10000000000 {
+        set_associated_number(owner,since,now)
+        set_associated_number(owner,count,1)
+        return true
+    }
+    let n = associated_number(owner,count)
+    if n >= 3 { return false }
+    set_associated_number(owner,count,n+1)
+    true
+}
+
+// A contact link is always cancelled in WebKit. Hand off only an exact,
+// reviewed URL from a real main-frame click, after a separate approval.
+fn request_contact(owner:Cocoa,view:Cocoa,action:Cocoa) -> bool needs { Apple,SystemSessions } {
+    if Apple.navigation_type(action) != 0 || Apple.download_action(action) { return false }
+    let request = Apple.action_request(action)
+    let .Some(url) = Apple.url(request) else { return false }
+    let .Some(method) = Apple.method(request) else { return false }
+    let address = Apple.address(url)
+    if read_string(method,8) != "GET" || !simple_contact(read_string(address,128)) { return false }
+    let .Some(window) = Apple.event_window(view) else { return false }
+    if !consume_contact_press(window,view,capture_commit(owner),Apple.event_flags(action),Apple.link_button(action)) { return false }
+    let .Some(obj) = dialog_request(owner,view,Apple.origin_frame(action),address,0) else { return false }
+    Apple.attach(obj,Apple.selector(c"arteryContactURL"),url,1)
+    set_associated_number(obj,Apple.selector(c"arteryDialogKind"),4)
+    wake_app()
+    true
+}
+
+priv fn dialog_request(owner:Cocoa,view:Cocoa,frame:Cocoa,message:Cocoa,initial:u64) -> Option<Cocoa>
+    needs { Apple,SystemSessions } {
+    if !Apple.main_frame(frame) || capture_commit(owner) == 0 || Apple.hidden(view) ||
+        associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0 ||
+        Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some() { return .None }
+    let .Some(window) = Apple.event_window(view) else { return .None }
+    let key = Apple.selector(c"arterySiteDialog")
+    if Apple.attached(window,Apple.selector(c"arteryCommand:")).is_none() ||
+        !foreground_window(window) || Apple.attached(window,key).is_some() { return .None }
+    let .Some(source) = Apple.frame_view(frame) else { return .None }
+    let .Some(url) = Apple.url(view) else { return .None }
+    let origin = grant_origin(url)
+    if source.raw != view.raw || origin.is_empty() || origin != capture_origin(Apple.origin(frame)) ||
+        !capture_fits(origin) || message.raw == 0 || Apple.length(message,4) > 2048 ||
+        read_string(message,2048).split("\n").len() > 16 { return .None }
+    if initial != 0 && Apple.length(Cocoa { raw:initial },4) > 1024 { return .None }
+    if !dialog_budget(owner,Apple.clock(8)) { return .None }
+    let obj = Apple.make(Apple.base())
+    defer Apple.release(obj)
+    let name = apple_string(origin)
+    defer Apple.release(name)
+    Apple.attach(obj,Apple.selector(c"arteryDialogOrigin"),name,1)
+    Apple.attach(obj,Apple.selector(c"arteryDialogMessage"),message,1)
+    if initial != 0 { Apple.attach(obj,Apple.selector(c"arteryDialogDefault"),Cocoa { raw:initial },1) }
+    Apple.attach(obj,Apple.selector(c"arteryDialogOwner"),owner,1)
+    set_associated_number(obj,Apple.selector(c"arteryDialogDocument"),capture_commit(owner))
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(obj,epoch,associated_number(window,epoch))
+    Apple.attach(window,key,obj,1)
+    .Some(obj)
+}
+
+fn NativeWindow.current_dialog(b:NativeWindow,obj:Cocoa) -> bool needs { Apple } {
+    if !b.running || b.covered || b.files.closing || b.open_editor || b.prompt.ticket != 0 ||
+        b.presenting() || b.find_owner != 0 || b.recovery != 0 || b.accounts.ticket != 0 ||
+        !b.vault.resting() || !b.shows_view(b.active) { return false }
+    let .Some(i) = b.index(b.active) else { return false }
+    let page = b.pages[i]
+    let .Some(owner) = Apple.attached(obj,Apple.selector(c"arteryDialogOwner")) else { return false }
+    let .Some(origin) = Apple.attached(obj,Apple.selector(c"arteryDialogOrigin")) else { return false }
+    let .Some(url) = Apple.url(page.view) else { return false }
+    let .Some(window) = Apple.event_window(page.view) else { return false }
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    window.raw == b.window.raw && owner.raw == page.observer.raw && !Apple.hidden(page.view) &&
+        page.addon.is_none() && !page.reader_active && !page.leaving && !page.interrupted &&
+        associated_number(obj,epoch) == associated_number(window,epoch) &&
+        capture_commit(owner) != 0 && capture_commit(owner) == associated_number(obj,Apple.selector(c"arteryDialogDocument")) &&
+        read_string(origin,320) == grant_origin(url)
+}
+
+// Clear the window association first. Ending an invalidated sheet or
+// invoking WebKit's completion can synchronously reenter the delegate.
+fn finish_dialog(window:Cocoa,ok:bool) needs { Apple,FileReply } {
+    let key = Apple.selector(c"arterySiteDialog")
+    let .Some(obj) = Apple.attached(window,key) else { return }
+    let keep = Apple.retain(obj)
+    defer Apple.release(keep)
+    Apple.associate(window,key,.None,1)
+    if !ok && Apple.attached(obj,Apple.selector(c"arteryDialogPanel")) is .Some(panel) &&
+        Apple.event_window(panel) is .Some(sheet) && Apple.sheet(window) is .Some(open) && sheet.raw == open.raw {
+        Apple.end_sheet(window,sheet,1001)
+    }
+    if Apple.attached(obj,Apple.selector(c"arteryContactURL")) is .Some(url) {
+        if ok && Apple.app_active(Apple.app(Apple.application_class())) && simple_contact(read_string(Apple.address(url),128)) {
+            let _ = Apple.open_app(Apple.workspace(Apple.workspace_class()),url)
+        }
+        return
+    }
+    let .Some(block) = Apple.attached(obj,Apple.selector(c"arteryDialogBlock")) else { return }
+    let invoke = associated_number(obj,Apple.selector(c"arteryDialogInvoke"))
+    let kind = associated_number(obj,Apple.selector(c"arteryDialogKind"))
+    let result = 0u64
+    if ok && kind == 3 && Apple.attached(obj,Apple.selector(c"arteryDialogInput")) is .Some(field) {
+        let value = Apple.field_value(field)
+        if Apple.length(value,4) <= 4096 { result = value.raw }
+    }
+    dialog_result(kind,invoke,block.raw,ok,result)
+}
+
+fn NativeWindow.poll_dialog(b:NativeWindow) needs { Apple,FileReply,objc.BlockRuntime } {
+    let key = Apple.selector(c"arterySiteDialog")
+    let .Some(obj) = Apple.attached(b.window,key) else { return }
+    if !b.current_dialog(obj) { finish_dialog(b.window,false);return }
+    let response = associated_number(obj,Apple.selector(c"arteryDialogResult"))
+    if response != 0 { finish_dialog(b.window,response == 1);return }
+    if Apple.attached(obj,Apple.selector(c"arteryDialogPanel")).is_some() { return }
+    if !foreground_window(b.window) { finish_dialog(b.window,false);return }
+    let .Some(label) = Apple.attached(obj,Apple.selector(c"arteryDialogOrigin")) else { finish_dialog(b.window,false);return }
+    let .Some(body) = Apple.attached(obj,Apple.selector(c"arteryDialogMessage")) else { finish_dialog(b.window,false);return }
+    let kind = associated_number(obj,Apple.selector(c"arteryDialogKind"))
+    let origin = read_string(label,320)
+    let heading = apple_string(if kind == 4 { "Allow $origin to open another app?" }
+        else if kind == 3 { "Reply to $origin" } else { "Message from $origin" })
+    defer Apple.release(heading)
+    let panel = Apple.make(Apple.alert_class())
+    defer Apple.release(panel)
+    Apple.alert_heading(panel,heading)
+    Apple.alert_body(panel,body)
+    if kind == 3 {
+        let field = Apple.make(Apple.account_field())
+        defer Apple.release(field)
+        Apple.set_frame(field,Rect { x:0.0,y:0.0,w:320.0,h:26.0 })
+        let hint = apple_string("Reply to website · Never enter a password")
+        defer Apple.release(hint)
+        Apple.field_hint(field,hint)
+        Apple.label(field,hint)
+        if Apple.attached(obj,Apple.selector(c"arteryDialogDefault")) is .Some(text) { Apple.field_set(field,text) }
+        Apple.accessory(panel,field)
+        Apple.attach(obj,Apple.selector(c"arteryDialogInput"),field,1)
+        if Apple.event_window(panel) is .Some(sheet) { Apple.initial_field(sheet,field) }
+    }
+    if kind == 4 {
+        panel_button(panel,"Cancel",false)
+        panel_button(panel,"Open App",false)
+    } else {
+        panel_button(panel,"OK",false)
+        if kind != 1 { panel_button(panel,"Cancel",false) }
+    }
+    let ticket = std.sync.next_unique_id()
+    let number = Apple.window_number(b.window)
+    Apple.attach(obj,Apple.selector(c"arteryDialogPanel"),panel,1)
+    set_associated_number(obj,Apple.selector(c"arteryDialogTicket"),ticket)
+    let accepted = if kind == 4 { 1001i64 } else { 1000i64 }
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
+            Apple.attached(w,Apple.selector(c"arterySiteDialog")) is .Some(pending) &&
+            associated_number(pending,Apple.selector(c"arteryDialogTicket")) == ticket {
+            set_associated_number(pending,Apple.selector(c"arteryDialogResult"),if code == accepted { 1 } else { 2 })
+            wake_app()
+        }
+    })
+    Apple.present_sheet(panel,b.window,reply)
+    objc.block_release(move reply)
+}

@@ -110,7 +110,7 @@ pub fn Surface.visible_address(page:Surface) -> str {
 
 pub fn Surface.watch(page:Surface,start:bool) needs { Apple } {
     if start && page.addon.is_some() { let _ = track_page_route(page.observer) }
-    for name in ["title","URL","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
+    for name in ["title","URL","loading","themeColor","underPageBackgroundColor","cameraCaptureState","microphoneCaptureState"] {
         let key = apple_string(name)
         let context = if name == "title" { Apple.selector(c"title").raw }
             else if name == "URL" { Apple.selector(c"URL").raw }
@@ -140,7 +140,8 @@ pub fn Surface.retire(move page:Surface) needs { Apple } {
 // failure and start. A stopped request (11) leaves the old document live.
 pub fn Surface.read_events(mut page:Surface) needs { Apple } {
     loop {
-        let event = next_event(page.observer)
+        let raw = next_event(page.observer)
+        let event = if raw >= 16 && raw <= 23 { 3u64 } else { raw }
         if event == 0 { break }
         if event == TITLE_EVENT {
             if page.update is .Quiet { page.update = .Title }
@@ -191,7 +192,7 @@ pub fn Surface.read_events(mut page:Surface) needs { Apple } {
         } else if event == 3 || event == 6 {
             page.failed = true
             page.interrupted = event == 6
-            page.message = if page.interrupted { "Page stopped responding" } else { "Couldn’t load page" }
+            page.message = failure_text(raw)
             page.retry = ""
             if Apple.attached(page.observer,Apple.selector(c"arteryRequestURL")) is .Some(url) {
                 let link = if page.interrupted && !page.address.is_empty() { page.address.clone() }

@@ -15,6 +15,10 @@ extern service LoadCheck {
     @objc("postNotificationName:object:") fn post_notice(center:Cocoa,name:Cocoa,window:Cocoa)
     @objc("urlForWebExtensionContext:") fn provider_url(target:Cocoa,context:Cocoa) -> Option<Cocoa>
     @c_symbol("artery_test_popup") fn popup_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,u64) -> u64>
+    @c_symbol("artery_test_dialog") fn dialog_imp() -> std.ffi.CFn<fn(u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    @objc("arteryTestDialog:reply:") fn test_prompt(obj:Cocoa,kind:Cocoa,reply:objc.ObjcBlock<fn(u64) -> ()>)
+    @objc("arteryTestConfirm:reply:") fn test_confirm(obj:Cocoa,kind:Cocoa,reply:objc.ObjcBlock<fn(bool) -> ()>)
+    @objc_block("repeatable") fn confirm_handler(f:|bool| -> ()) -> objc.ObjcBlock<fn(bool) -> ()>
     @objc("dataForType:") fn pasted_data(board:Cocoa,kind:Cocoa) -> Option<Cocoa>
     @objc("pasteboardWithUniqueName") fn private_board(cls:ObjcClass) -> Cocoa
     @objc("releaseGlobally") fn release_board(board:Cocoa)
@@ -1974,6 +1978,60 @@ priv fn check_routing_and_clean_links(app:Cocoa,loop_ref:Cocoa,local:str,target:
 // Element fullscreen must be enabled on browser configs, back/forward history
 // jump must bind to document revision and navigate multi-step, and Reload
 // Without Cache (reloadFromOrigin) must bypass a cached response.
+@c_fn("artery_test_dialog")
+pub fn test_dialog(raw:u64,_cmd:u64,kind:u64,block:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } {
+        provide { Apple } {
+            hold_dialog(Cocoa { raw },Apple.value(Cocoa { raw:kind }),block.read().invoke.raw(),block.raw())
+        }
+    }
+}
+
+// Exercise copied completion blocks with synthetic replies and no window.
+// A late duplicate must not reach the already answered block.
+priv fn check_dialog_replies() needs { Apple,FileReply,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let cls = Apple.subclass(Apple.base(),c"ArteryDialogCheck",0)
+    for name in [c"arteryTestDialog:reply:",c"arteryTestConfirm:reply:"] {
+        assert Apple.add_progress(cls,Apple.selector(name),LoadCheck.dialog_imp(),c"v@:@@?")
+    }
+    Apple.register(cls)
+    let owner = Apple.make(Apple.base())
+    defer Apple.release(owner)
+    let value = apple_string("sample")
+    defer Apple.release(value)
+    let field = Apple.make(Apple.account_field())
+    defer Apple.release(field)
+    Apple.field_set(field,value)
+    let key = Apple.selector(c"arteryDialogTestResult")
+    for i in 0..4 {
+        let obj = Apple.make(cls)
+        defer Apple.release(obj)
+        Apple.attach(owner,Apple.selector(c"arterySiteDialog"),obj,1)
+        Apple.associate(owner,key,.None,1)
+        if i < 2 {
+            let cb = LoadCheck.confirm_handler({ yes =>
+                assert associated_number(owner,key) == 0
+                set_associated_number(owner,key,if yes { 1 } else { 2 })
+            })
+            LoadCheck.test_confirm(obj,Apple.number(Apple.number_class(),2),cb)
+            objc.block_release(move cb)
+        } else {
+            Apple.attach(obj,Apple.selector(c"arteryDialogInput"),field,1)
+            let cb = Apple.cancel_reply({ raw =>
+                assert associated_number(owner,key) == 0
+                if raw != 0 { assert read_string(Cocoa { raw },128) == "sample" }
+                set_associated_number(owner,key,if raw != 0 { 1 } else { 2 })
+            })
+            LoadCheck.test_prompt(obj,Apple.number(Apple.number_class(),3),cb)
+            objc.block_release(move cb)
+        }
+        finish_dialog(owner,i%2 == 0)
+        finish_dialog(owner,true)
+        assert associated_number(owner,key) == i%2+1
+    }
+    std.sys.Stdio.eprintln("PASS copied confirm and text prompt callbacks returned OK, Cancel, text and null exactly once")
+}
+
 priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
     needs { Apple,objc.BlockRuntime,LoadCheck,ui.WindowHost,std.sys.Stdio } {
     let w = restore([])
@@ -1989,6 +2047,19 @@ priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
     b.pages.push(move page)
 
     read_fixture(app,loop_ref,b.pages[0].view,local,"nav-1")
+    assert Apple.responds(observer,Apple.selector(c"webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:"))
+    assert Apple.responds(observer,Apple.selector(c"webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:"))
+    assert Apple.responds(observer,Apple.selector(c"webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:"))
+    assert probe_reader_dom(app,loop_ref,view,observer,"return +(document.body.dataset.closed==='true');") == 1
+    let budget = Apple.make(Apple.base())
+    defer Apple.release(budget)
+    assert dialog_budget(budget,1) && dialog_budget(budget,2) && dialog_budget(budget,3)
+    assert !dialog_budget(budget,4) && dialog_budget(budget,10000000001)
+    std.sys.Stdio.eprintln("PASS detached JavaScript alert resumed, confirm returned false and prompt returned null, bounded dialog budget reset")
+    let type = "const t=document.querySelector('textarea'); t.value='unfinished'; t.dispatchEvent(new Event('input',{bubbles:true})); scrollTo(0,420); return scrollY;"
+    assert probe_reader_dom(app,loop_ref,view,observer,type) == 420
+    let settle = Apple.clock(8)+200000000
+    while Apple.clock(8) < settle { tick(loop_ref,app) }
     read_fixture(app,loop_ref,b.pages[0].view,local,"nav-2")
     read_fixture(app,loop_ref,b.pages[0].view,local,"nav-3")
     let history = b.read_tab_history()
@@ -1998,6 +2069,13 @@ priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
     assert doc != 0 && !b.jump_tab_history(doc+99, -2)
     assert b.jump_tab_history(doc, -2)
     await_title(app,loop_ref,b.pages[0].view,"nav-1")
+    let deadline = Apple.clock(8)+2000000000
+    let restored = "return +(scrollY===420 && document.querySelector('textarea').value==='unfinished');"
+    while probe_reader_dom(app,loop_ref,view,observer,restored) != 1 {
+        assert Apple.clock(8) < deadline
+        tick(loop_ref,app)
+    }
+    std.sys.Stdio.eprintln("PASS Back restored an unfinished form and a 420-pixel scroll position after two navigations")
 
     let fwd = b.read_tab_history()
     assert fwd.len() == 2 && fwd[0].offset == 1 && fwd[1].offset == 2
@@ -2008,6 +2086,17 @@ priv fn check_navigation_controls(app:Cocoa,loop_ref:Cocoa,local:str)
     // Hard reload bypasses Cache-Control: max-age=3600 on nav-3 and fetches v2.
     assert b.hard_reload()
     await_title(app,loop_ref,b.pages[0].view,"nav-3-v2")
+    assert !Apple.inspectable(view) && b.toggle_inspector() && Apple.inspectable(view)
+    assert !b.toggle_inspector() && !Apple.inspectable(view)
+    std.sys.Stdio.eprintln("PASS Web Inspector access was off initially, enabled for one view and disabled again")
+    b.pages[0].read_events()
+    enqueue(observer.raw,navigation_failure("NSURLErrorDomain",-1202))
+    b.pages[0].read_events()
+    assert b.pages[0].failed && b.pages[0].message == "Invalid site certificate · Connection blocked"
+    enqueue(observer.raw,4)
+    b.pages[0].read_events()
+    assert !b.pages[0].failed && b.pages[0].message.is_empty()
+    std.sys.Stdio.eprintln("PASS simulated certificate error reached the page notice queue and cleared on the next navigation")
     close_model(move b)
     std.sys.Stdio.eprintln("PASS Element fullscreen enabled, multi-step tab history jump bound to document revision and hard reload bypassed HTTP cache")
 }
@@ -2855,6 +2944,44 @@ priv fn check_spark_pages(app:Cocoa,loop_ref:Cocoa,view:Cocoa) needs { Apple,Loa
     std.sys.Stdio.eprintln("PASS local Intelligence suggestions changed with source, article, product and plain search documents")
 }
 
+priv fn check_daily_browser(app:Cocoa,loop_ref:Cocoa,view:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
+    let domain = "NSURLErrorDomain"
+    for code in [-1201i64,-1202,-1203,-1204] { assert navigation_failure(domain,code) == 16 }
+    assert failure_text(navigation_failure(domain,-1202)) == "Invalid site certificate · Connection blocked"
+    assert navigation_failure(domain,-1200) == 17 && navigation_failure(domain,-1022) == 17
+    assert navigation_failure(domain,-1009) == 18 && navigation_failure(domain,-1001) == 19
+    assert navigation_failure(domain,-1003) == 20 && navigation_failure(domain,-1004) == 21
+    assert navigation_failure(domain,-1005) == 22 && navigation_failure(domain,-1206) == 23
+    assert navigation_failure("Other",-1202) == 3 && navigation_failure(domain,-999) == 11
+    std.sys.Stdio.eprintln("PASS certificate, TLS, timeout, offline, DNS, connection and cancellation errors classified by domain")
+    let observer = Apple.make(Apple.array())
+    defer Apple.release(observer)
+    let world = "dev.artery.daily"
+    let url = apple_string("https://example.invalid/")
+    defer Apple.release(url)
+    let .Some(base) = Apple.parse(Apple.url_class(),url) else { assert false;return }
+    let html = apple_string("<title>ready-daily</title><form><input type=email required><input hidden autocomplete=one-time-code><textarea dir=auto></textarea></form><video></video><iframe srcdoc='<p>embedded</p>'></iframe>")
+    defer Apple.release(html)
+    assert Apple.load_form(view,html,base).is_some()
+    await_title(app,loop_ref,view,"daily")
+    let form = "const [e,c,t]=document.forms[0].elements;e.value='test@example.invalid';e.hidden=true;c.hidden=false;c.value='001234';t.value='שלום café';return +(e.checkValidity() && e.value==='test@example.invalid' && c.value==='001234' && getComputedStyle(t).direction==='rtl' && t.value==='שלום café');"
+    assert probe_isolated_dom(app,loop_ref,view,observer,form,world) == 1
+    std.sys.Stdio.eprintln("PASS email persisted across in-page form stages, code kept leading zeros and mixed text resolved RTL")
+    let iframe = "return +(document.querySelector('iframe').contentDocument.body.textContent==='embedded');"
+    assert probe_isolated_dom(app,loop_ref,view,observer,iframe,world) == 1
+    let data = "const d=new DataTransfer();d.items.add(new File(['sample'],'sample.txt'));return +(d.files.length===1 && d.files[0].size===6);"
+    assert probe_isolated_dom(app,loop_ref,view,observer,data,world) == 1
+    std.sys.Stdio.eprintln("PASS embedded document and synthetic file DataTransfer in detached WebKit")
+    let wasm = "const m=await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0]));return +(m.instance instanceof WebAssembly.Instance);"
+    assert probe_isolated_dom(app,loop_ref,view,observer,wasm,world) == 1
+    let graphics = "const gl=document.createElement('canvas').getContext('webgl2');if(!gl)return 0;gl.clearColor(1,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);const p=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return +(p[0]===255 && p[1]===0 && p[3]===255);"
+    let gpu = probe_isolated_dom(app,loop_ref,view,observer,graphics,world)
+    std.sys.Stdio.eprintln("PASS WebAssembly instantiated, WebGL2 red pixel readback result $gpu (1 means available)")
+    let media = "const v=document.querySelector('video');v.playbackRate=1.5;const t=v.addTextTrack('captions');t.addCue(new VTTCue(0,1,'Sample'));t.mode='hidden';return +(v.playbackRate===1.5 && t.cues.length===1 && !!v.canPlayType('video/mp4'));"
+    assert probe_isolated_dom(app,loop_ref,view,observer,media,world) == 1
+    std.sys.Stdio.eprintln("PASS MP4 capability, caption cue and playback speed APIs without starting playback")
+}
+
 priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let prefs = Apple.make(Apple.argument_class())
     defer Apple.release(prefs)
@@ -2874,6 +3001,7 @@ priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,Load
     let menu = Apple.make(Apple.menu_class())
     defer Apple.release(menu)
     check_spark_pages(app,loop_ref,view)
+    check_daily_browser(app,loop_ref,view)
     let html = apple_string("<title>ready-spark</title><p>A short paragraph.</p>")
     defer Apple.release(html)
     let url = apple_string("https://example.invalid/")
@@ -2893,6 +3021,34 @@ priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,Load
     let limit = Apple.clock(8)+3000000000
     while Apple.clock(8) < limit && !spark_text(view,false) { tick(loop_ref,app) }
     assert spark_text(view,false) && !spark_text(view,true)
+    selection_menu(view,menu)
+    let .Some(before) = Apple.tagged_item(menu,32101) else { assert false;return }
+    let _ = Apple.retain(before)
+    defer Apple.release(before)
+    selection_menu(view,menu)
+    let .Some(after) = Apple.tagged_item(menu,32101) else { assert false;return }
+    assert after.raw != before.raw
+    let board = LoadCheck.private_board(Apple.clipboard_class())
+    defer LoadCheck.release_board(board)
+    for input in ["https://example.invalid/a?test=1","two words","bücher.example:8443/test"] {
+        assert copy_text(board,input)
+        let .Some(request) = windows[0].paste_target(board) else { assert false;return }
+        let .Some(address) = Apple.url(request) else { assert false;return }
+        let value = read_string(Apple.address(address),1024)
+        if input == "two words" { assert value == "https://duckduckgo.com/?q=two%20words" }
+        else if input.starts_with("bücher") { assert value == "https://xn--bcher-kva.example:8443/test" }
+        else { assert value == input }
+    }
+    for bad in ["javascript:alert(1)","one\ntwo","file:///private","user:secret@host"] {
+        assert copy_text(board,bad) && windows[0].paste_target(board).is_none()
+    }
+    assert prepare_selection_palette(windows[1].slot,"hello & café",2)
+    std.hot.with_box_mut<Desktop,()>(windows[1].slot) { mut d =>
+        assert d.state.palette.row(0).url == search_url("hello%20%26%20caf%C3%A9",2)
+        assert d.state.outbox.is_empty()
+        d.state.close_palette()
+    }
+    std.sys.Stdio.eprintln("PASS selection menu and local preview, isolated Paste and Go or Search, IDN with port and unsafe paste refusals")
     for step in 0..5 {
         let on = step%2 == 1
         if step != 0 {
@@ -3166,6 +3322,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             check_history_controls(app,loop_ref,local,profiles)
             check_page_export(app,loop_ref,local,profiles)
             check_routing_and_clean_links(app,loop_ref,local,target,profiles)
+            check_dialog_replies()
             check_navigation_controls(app,loop_ref,local)
             check_reader_view(app,loop_ref,local)
             check_custom_ad_rules(app,loop_ref,local,store,profiles)

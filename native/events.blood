@@ -23,6 +23,7 @@ pub fn native_class() -> ObjcClass needs { Apple } {
     assert Apple.add_load(cls,Apple.selector(c"userContentController:didReceiveScriptMessage:"),Apple.offer_message_imp(),c"v@:@@")
     assert Apple.add_event(cls,Apple.selector(c"arteryChoosePassword:"),Apple.offer_click_imp(),c"v@:@")
     register_spark_view()
+    register_site_dialogs(cls)
     register_file_delegates(cls)
     Apple.register(cls)
     cls
@@ -214,6 +215,39 @@ pub fn load_callback(receiver:u64, sel:u64, _web:u64, navigation:u64) {
     }
 }
 
+// Keep the failure type in the navigation FIFO. The failing URL and raw
+// system error can contain private data and never become user-facing text.
+fn navigation_failure(domain:str,code:i64) -> u64 {
+    if domain == "NSURLErrorDomain" {
+        if code == -999 { return 11 }
+        if code <= -1201 && code >= -1204 { return 16 }
+        if code == -1200 || code == -1022 { return 17 }
+        if code == -1009 { return 18 }
+        if code == -1001 { return 19 }
+        if code == -1003 || code == -1006 { return 20 }
+        if code == -1004 { return 21 }
+        if code == -1005 { return 22 }
+        if code == -1205 || code == -1206 { return 23 }
+    }
+    if (domain == "WebKitErrorDomain" || domain == "WKErrorDomain") && code == 102 { return 11 }
+    3
+}
+
+fn failure_text(reason:u64) -> str {
+    match reason {
+        6 => "Page stopped responding"
+        16 => "Invalid site certificate · Connection blocked"
+        17 => "Couldn’t establish a secure connection"
+        18 => "You’re offline"
+        19 => "Connection timed out"
+        20 => "Site address not found"
+        21 => "Couldn’t connect to server"
+        22 => "Connection lost"
+        23 => "Client certificate required or rejected"
+        _ => "Couldn’t load page"
+    }
+}
+
 @c_fn("artery_view_failed")
 pub fn fail_callback(receiver:u64,_sel:u64,_web:u64,navigation:u64,error:u64) {
     provide { Apple } {
@@ -221,9 +255,7 @@ pub fn fail_callback(receiver:u64,_sel:u64,_web:u64,navigation:u64,error:u64) {
         let value = Cocoa { raw:error }
         let domain = read_string(Apple.error_domain(value),128)
         let code = Apple.error_code(value)
-        let cancelled = (domain == "NSURLErrorDomain" && code == -999) ||
-            ((domain == "WebKitErrorDomain" || domain == "WKErrorDomain") && code == 102)
-        page_event(receiver,if cancelled { 11 } else { 3 })
+        page_event(receiver,navigation_failure(domain,code))
     }
 }
 

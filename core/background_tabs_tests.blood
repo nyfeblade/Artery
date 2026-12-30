@@ -271,3 +271,26 @@ test "only the accepted prefix of incoming links can select a tab at the ID limi
     assert w.session.active == std.u64.MAX/2 - 1 && w.session.tabs[1].url == "https://accepted.test"
     assert w.session.next == std.u64.MAX/2 && w.session.valid()
 }
+
+test "Loading progress rounds to stable steps without borrowing another tab’s state" {
+    assert load_step(-1.0) == 1 && load_step(0.0) == 1
+    assert load_step(0.5) == 10 && load_step(0.51) == 10
+    assert load_step(1.0) == 20 && load_step(1.5) == 20
+    let scene = ui.Scene.open<Intent>(1024,1200.0,540.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { page:true,loading:true,url:"https://example.test",site:"example.test" }
+    let _ = s.session.open(false)
+    let live = Map.new<u64,LiveTab>()
+    live.insert(s.session.active,LiveTab { progress:10 })
+    s.live_tabs = .Some(move live)
+    let key = toolbar_id(0).child("locationStrip").child("url").child("progress").child("level")
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    let .Some(level) = scene.rect_of(key) else { assert false;return }
+    assert level.w == 30.0
+    let _ = s.session.open(false)
+    scene.invalidate()
+    let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+    assert scene.rect_of(key).is_none()
+}

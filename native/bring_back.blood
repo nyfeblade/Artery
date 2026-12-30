@@ -7,6 +7,7 @@ struct QuoteRead {
     epoch:u64 = 0
     focus:u64 = 0
     keyboard:bool = false
+    search:bool = false
     home:PageIdentity = PageIdentity {}
     away:PageIdentity = PageIdentity {}
 }
@@ -126,6 +127,10 @@ fn NativeWindow.quote_current(b:NativeWindow,check_url:bool) -> bool needs { App
     if q.away.id == 0 {
         return b.active == q.home.id && b.split.left == 0 && q.home.matches(b,check_url)
     }
+    if q.search {
+        return q.focus == window_focus_epoch(b.window) && b.active == q.away.id && !b.covered &&
+            b.prompt.ticket == 0 && b.find_owner == 0 && q.away.matches(b,true)
+    }
     if q.keyboard {
         let .Some(events) = Apple.attached(b.window,Apple.selector(c"arteryPendingKeys")) else { return false }
         if !waiting_for_passage(b.window,events) || !quote_responder(b.window) ||
@@ -157,6 +162,16 @@ fn NativeWindow.poll_quote(mut b:NativeWindow,foreground:bool,now:u64) -> bool n
     let text = if Apple.attached(b.window,Apple.selector(c"arteryQuoteText")) is .Some(value) {
         read_string(value,4096)
     } else { "" }
+    if b.quote.search {
+        b.clear_quote()
+        if !prepare_selection_palette(b.slot,text,b.search_engine) {
+            b.notify("Select a short passage outside a form")
+            return false
+        }
+        b.files.visible = false
+        b.overlay(true)
+        return false
+    }
     let .Some(q) = trip_quote(ticket,b.quote.home.id,text,b.quote.away.address) else {
         b.clear_quote()
         b.notify("Select a short passage outside a form")

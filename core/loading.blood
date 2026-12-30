@@ -1,0 +1,24 @@
+namespace artery
+
+// Zero is reserved for idle. Coarse steps keep tiny WebKit updates from
+// rebuilding the tab list. The existing busy-window pump drives the meter.
+fn load_step(estimate:f64) -> u64 {
+    if !(estimate > 0.0) { return 1 }
+    if estimate >= 1.0 { return 20 }
+    1+(estimate*19.0).to_u64()
+}
+
+fn loading_mark(mut v:ui.View<Intent>,t:Look) {
+    v.system_symbol("loading","arrow.down.circle",site_icon_points(),13.0,1,.Color(t.tone(0.82)))
+    v.describe_image("Loading page")
+}
+
+fn load_meter(mut v:ui.View<Intent>,t:Look,step:u64) {
+    if step == 0 || step > 20 { return }
+    let track = v.style(ui.Style { bg:.Some(t.tone(0.14)),radius:1.5 })
+    let fill = v.style(ui.Style { bg:.Some(t.tone(0.76)),radius:1.5 })
+    v.row("progress",ui.Box { w:.Fixed(60.0),h:.Fixed(3.0),style:track }) { mut v =>
+        v.rect("level",ui.Box { w:.Fixed(step.to_f32()*3.0),h:.Fill,style:fill })
+    }
+    v.describe_image("Loading page")
+}

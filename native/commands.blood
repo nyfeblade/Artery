@@ -446,6 +446,15 @@ fn NativeWindow.prepare_submission(mut b:NativeWindow,input:str,new_tab:bool) ->
     .Some(request)
 }
 
+fn NativeWindow.paste_target(mut b:NativeWindow,board:Cocoa) -> Option<Cocoa> needs { Apple } {
+    let kind = apple_string("public.utf8-plain-text")
+    defer Apple.release(kind)
+    let .Some(value) = Apple.pasted_string(board,kind) else { return .None }
+    let text = read_string(value,32768)
+    if text.contains("\n") || text.contains("\r") || text.contains("\t") { return .None }
+    b.prepare_submission(text,false)
+}
+
 priv fn NativeWindow.retry_page(mut b:NativeWindow) needs { Apple } {
     let .Some(i) = b.index(b.active) else { return }
     if !b.pages[i].failed || Apple.loading(b.pages[i].view) { return }
@@ -1176,6 +1185,12 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         } else { b.warning = "" }
     } else if cmd == "retryPage" {
         if id == b.active { b.retry_page() }
+    } else if cmd == "pasteAndGo" {
+        if !foreground_window(b.window) || Apple.sheet(b.window).is_some() || b.files.closing || b.prompt.ticket != 0 { return }
+        // Reading the general pasteboard is reserved for this explicit command.
+        let board = Apple.clipboard(Apple.clipboard_class())
+        if b.paste_target(board) is .Some(request) { b.navigate(request) }
+        else { b.notify("Copy a web address or a single line of text") }
     } else if cmd == "location" {
         b.open_editor = true
     } else if cmd == "queueFolder" {
@@ -1377,6 +1392,13 @@ pub fn NativeWindow.commands(mut b:NativeWindow) needs { Apple,FileReply,Policy,
     loop {
         let code = next_event(b.window)
         if code == 0 { break }
+        if code == 32101 {
+            let key = Apple.selector(c"arterySearchSource")
+            let source = associated_number(b.window,key)
+            Apple.associate(b.window,key,.None,1)
+            if foreground_window(b.window) && b.prepare_selection_search(source) { b.request_passage() }
+            continue
+        }
         if (code > 32000 && code < 32030) || code == 32039 || code == 32040 {
             let key = Apple.selector(c"arterySparkSource")
             let view = associated_number(b.window,key)

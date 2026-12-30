@@ -220,6 +220,7 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
         c"arterySidebarWidth",c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
+    finish_dialog(b.window,false)
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
     b.clear_sleep()
@@ -476,6 +477,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.dismiss_stale_phone()
     b.dismiss_stale_markup()
     if b.presenting() && !(b.show.display.phase is .Changed) && !b.valid_show() { b.blank_show(true) }
+    b.poll_dialog()
     b.receive_files()
     b.poll_file_tray()
     b.poll_capture()
@@ -531,12 +533,19 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
             if !b.temporary && !b.pause_history && b.pages[i].remember(b.handle,arrived) { b.library_dirty = true }
         }
         b.sync_page_zoom(i)
+        let loading = Apple.loading(b.pages[i].view)
+        let progress = if loading { load_step(Apple.estimated_progress(b.pages[i].view)) } else { 0u64 }
+        if b.pages[i].live.progress != progress {
+            b.pages[i].live.progress = progress
+            b.live_changed = true
+            b.dirty = true
+        }
         if active {
             waiting = !b.pages[i].deferred.is_empty()
-            busy = Apple.loading(b.pages[i].view)
+            busy = loading
             if adaptive { tint = b.pages[i].tint() }
         } else if beside {
-            peer_busy = Apple.loading(b.pages[i].view)
+            peer_busy = loading
             if adaptive { peer_tint = b.pages[i].tint() }
         }
     }
@@ -575,7 +584,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
         if !page.message.is_empty() && !busy {
             status = page.message.clone()
             retry = page.failed && !page.retry.is_empty()
-            if retry && !page.interrupted {
+            if retry && page.message == "Couldn’t load page" {
                 let name = visit_host(page.retry)
                 if !name.is_empty() && name.len() < 26 { status = "Couldn’t load $name" }
             }

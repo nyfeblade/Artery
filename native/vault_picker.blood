@@ -131,6 +131,17 @@ fn account_menu(window:Cocoa,root:Cocoa,rect:Rect,origin:str,entries:Vec<str>) -
     .Some(target)
 }
 
+fn matches_field_account(data:Cocoa,origin:str,pair:str) -> bool needs { Apple } {
+    if !vault_pair(pair) { return false }
+    let parts = pair.split("\n")
+    if parts[0] != origin { return false }
+    if Apple.count(data) == 7 { return true }
+    if Apple.count(data) != 8 { return false }
+    let name = Apple.at_index(data,7)
+    let offered = read_string(name,254)
+    !offered.is_empty() && offered.len() == Apple.length(name,4) && offered == parts[1]
+}
+
 fn NativeWindow.offer_accounts(mut b:NativeWindow,view:Cocoa,data:Cocoa,serial:u64) needs { Apple,objc.BlockRuntime } {
     if b.vault.menu.revision != serial {
         b.close_accounts_menu()
@@ -150,7 +161,7 @@ fn NativeWindow.offer_accounts(mut b:NativeWindow,view:Cocoa,data:Cocoa,serial:u
         if !Apple.kind(names,Apple.list_class()) { return }
         for i in 0..Apple.count(names) {
             let pair = read_string(Apple.at_index(names,i),540)
-            if vault_pair(pair) && pair.split("\n")[0] == b.vault.origin {
+            if matches_field_account(data,b.vault.origin,pair) {
                 b.vault.menu.entries.push(pair)
             }
         }

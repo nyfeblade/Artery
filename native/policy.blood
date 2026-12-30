@@ -39,7 +39,7 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 
 // The tab owns only the URL needed to retry an ordinary GET. Never keep
 // a request body or replay a form submission as a GET.
-priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple } {
+priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple,SystemSessions } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
     let little = associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0
@@ -47,6 +47,7 @@ priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple 
     let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
     if limited && frame.is_none() { page_event(owner.raw,9); return 0 }
     if !permitted_action(action) {
+        if !limited && !little && (top || frame.is_none()) && request_contact(owner,view,action) { return 0 }
         if top || frame.is_none() { page_event(owner.raw,9) }
         return 0
     }
@@ -106,7 +107,7 @@ priv fn decide_response(owner:Cocoa,response:Cocoa) -> i64 needs { Apple } {
 
 @c_fn("artery_policy")
 pub fn policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.Ptr<PolicyBlock>) {
-    let choice = provide { Apple } {
+    let choice = provide { Apple,SystemSessions } {
         let owner = Cocoa { raw:receiver }
         if sel == Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw {
             decide_action(owner,Cocoa { raw:_view },Cocoa { raw:item })

@@ -1,8 +1,9 @@
 namespace artery
 
-// This listener lives only in the vault's isolated main-frame world. The
-// bridge sends field geometry and kind only. A trusted field click can
-// request names. Only the browser's own row can select a password.
+// This listener lives only in the vault's isolated main-frame world.
+// A trusted interaction can request account names. A populated username
+// is sent only to narrow the native rows, never as a stream of typed text.
+// Only the browser's own row can select a password.
 fn field_probe() -> str {
     let form = vault_form()
     let gesture = login_gesture()
@@ -28,25 +29,25 @@ fn field_probe() -> str {
             let requested = null, tabbing = false;
             function measure() {
                 const field = document.activeElement;
-                if (!(field instanceof HTMLInputElement) || field.value ||
+                if (!(field instanceof HTMLInputElement) ||
                     (field.type !== 'password' && field !== requested)) return null;
                 const item = inspect();
                 if (!item || !item.fields.includes(field)) return null;
                 if (item.creating) {
                     if (field.type !== 'password') return null;
                 } else if (requested !== field || (field !== item.user && field !== item.pass) ||
-                    item.user.value || item.pass.value) return null;
+                    item.user.value.length > 254 || item.pass.value) return null;
                 const r = field.getBoundingClientRect(), v = visualViewport;
                 const left = r.left - v.offsetLeft, top = r.top - v.offsetTop;
                 if (left < 0 || top < 0 || left+r.width > v.width || top+r.height > v.height) return null;
                 const x = a => Math.round(100000*a/v.width), y = a => Math.round(100000*a/v.height);
                 const box = [x(left),y(top),x(left+r.width),y(top+r.height)];
                 return {field, user:item.user, form:item.form, action:item.action.href, href:location.href,
-                    fields:item.fields, creating:item.creating, box};
+                    fields:item.fields, creating:item.creating, name:item.creating ? "" : item.user.value, box};
             }
             function same(a,b) {
                 return a && b && a.field === b.field && a.user === b.user && a.form === b.form &&
-                    a.action === b.action && a.href === b.href && a.creating === b.creating &&
+                    a.name === b.name && a.action === b.action && a.href === b.href && a.creating === b.creating &&
                     a.fields.length === b.fields.length && a.fields.every((x,i)=>x===b.fields[i]) &&
                     a.box.every((x,i)=>x===b.box[i]);
             }
@@ -64,7 +65,7 @@ fn field_probe() -> str {
                 const next = measure();
                 if (!next) { hide(); return; }
                 if (same(next,current)) return;
-                if (current && !current.creating && (next.form !== current.form ||
+                if (current && !current.creating && (next.name !== current.name || next.form !== current.form ||
                     next.action !== current.action || next.href !== current.href || next.creating ||
                     !current.fields.every((x,i)=>x===next.fields[i]))) { hide(); return; }
                 if (!watching) {
@@ -83,7 +84,9 @@ fn field_probe() -> str {
                     watching.signal.addEventListener('abort',()=>{resize.disconnect();changes.disconnect()});
                 }
                 current = next;
-                bridge.postMessage([attempt,++serial,...next.box,next.creating ? 1 : 2]);
+                const message = [attempt,++serial,...next.box,next.creating ? 1 : 2];
+                if (next.name) message.push(next.name);
+                bridge.postMessage(message);
             }
             function focus(e) {
                 if (!(e.target instanceof HTMLInputElement) || e.target !== document.activeElement) return;
@@ -105,7 +108,7 @@ fn field_probe() -> str {
             document.addEventListener('focusin',focus,options);
             document.addEventListener('click',focus,options);
             document.addEventListener('focusout',hide,options);
-            document.addEventListener('input',()=>{ if (current) refresh(); },options);
+            document.addEventListener('input',()=>{ if (current?.creating) refresh(); else if (current) hide(); },options);
             document.addEventListener('keydown',e=>{
                 if (current && e.key === 'Escape') hide();
                 if (e.key === 'Tab' && userGesture(e)) {
@@ -155,10 +158,10 @@ pub fn offer_message(_target:u64,_sel:u64,_controller:u64,raw:u64) {
         let .Some(view) = Apple.frame_view(message) else { return }
         let .Some(attempt) = Apple.attached(view,Apple.selector(c"arteryOfferAttempt")) else { return }
         let count = Apple.count(data)
-        if count != 2 && count != 7 { return }
+        if count != 2 && count != 7 && count != 8 { return }
         let token = Apple.at_index(data,0)
         if !Apple.kind(token,Apple.string_class()) || !Apple.equal(attempt,token) { return }
-        for i in 1..count {
+        for i in 1..std.num.min(count,7u64) {
             let n = Apple.at_index(data,i)
             if !Apple.kind(n,Apple.number_class()) || Apple.value(n) > (if i == 1 { 1000000000u64 } else { 100000u64 }) { return }
         }
@@ -167,6 +170,15 @@ pub fn offer_message(_target:u64,_sel:u64,_controller:u64,raw:u64) {
         else if Apple.value(Apple.at_index(data,1)) != 0 {
             let kind = Apple.value(Apple.at_index(data,6))
             if kind != 1 && kind != 2 { return }
+            if count == 8 {
+                let name = Apple.at_index(data,7)
+                if kind != 2 || !Apple.kind(name,Apple.string_class()) ||
+                    Apple.length(name,4) == 0 || Apple.length(name,4) > 254 {
+                    Apple.associate(view,key,.None,1)
+                    wake_app()
+                    return
+                }
+            }
             Apple.attach(view,key,data,1)
         }
         wake_app()

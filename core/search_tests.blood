@@ -667,3 +667,12 @@ test "saved test logins expose only account management and origin-bound manual c
         }
     }
 }
+
+test "Selection search previews literal text without interpreting addresses, commands or custom engines" {
+    for words in ["close window","https://example.test/?a=1&b=2","?g phrase","café #1"] {
+        let .Some(p) = selection_palette(words,1) else { assert false;return }
+        assert p.query.value == "? $words" && p.count() == 1
+        assert p.row(0).command == "visit" && p.row(0).url == search_url(escape_terms(words),1)
+    }
+    assert selection_palette(" ",1).is_none() && selection_palette("two\nlines",1).is_none()
+}
