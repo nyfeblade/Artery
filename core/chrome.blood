@@ -97,6 +97,8 @@ pub struct Chrome {
     look: Look = Look {}
     tint: u64 = 0
     tab_images: Vec<TabImage> = []
+    link_hint:str = ""
+    link_tab:u64 = 0
     page_title: str = ""
     split: TabSplit = TabSplit {}
     trip: SideTrip = SideTrip {}
@@ -604,7 +606,12 @@ pub fn location_strip(mut v: ui.View<Intent>, s: Chrome) {
                 // A separate, clipped title must never displace the actual host.
                 let caption = t.layout == 0 && s.page && !plain && !s.loading && !s.page_title.is_empty() &&
                     s.page_title != label && label.len() < 48 && v.width() > 880.0
-                if caption {
+                if s.link_tab == s.session.active && !s.link_hint.is_empty() && s.page && !s.loading {
+                    let preview = v.style(ui.Style { color:.Some(t.tone(0.85)),font:ui.Font.sized(12.5,0) })
+                    v.text_box("addressLabel",label,.Fixed(std.num.min(156.0,v.width()*0.18)),.Fixed(19.0),text)
+                    v.system_symbol("destination","arrow.up.right",14.0,11.0,1,.Color(t.ink()))
+                    v.text_box("preview",s.link_hint,.Fill,.Fixed(19.0),preview)
+                } else if caption {
                     v.text("addressLabel",label,text)
                     let subtle = v.style(ui.Style { color:.Some(t.tone(if t.dark { 0.62 } else { 0.84 })),font:ui.Font.sized(13.0,0) })
                     v.text("dot","·",subtle)

@@ -1,0 +1,82 @@
+namespace artery
+
+// Exact host overrides. A shared WebKit data store owns the set for the
+// session. Do not broaden a match to sibling sites or embedded origins.
+pub fn cookie_mode(entries:str,raw:str) -> u64 {
+    let host = ad_site_host(raw)
+    if host.is_empty() { return 0 }
+    for row in entries.split("\n") {
+        if row == "3 $host" { return 1 }
+        if row == "A $host" { return 2 }
+    }
+    0
+}
+
+pub fn change_cookie_mode(entries:str,raw:str,mode:u64) -> Option<str> {
+    let host = ad_site_host(raw)
+    if host.is_empty() || mode > 2 { return .None }
+    let out = std.text.Builder.new()
+    let count = 0u64
+    for row in entries.split("\n") {
+        if row.is_empty() || row == "3 $host" || row == "A $host" { continue }
+        out.push_str(row)
+        out.push_str("\n")
+        count += 1
+    }
+    if mode != 0 {
+        if count >= 128 { return .None }
+        out.push_str(if mode == 1 { "3 " } else { "A " })
+        out.push_str(host)
+        out.push_str("\n")
+    }
+    .Some(out.finish())
+}
+
+pub fn cookie_filters(entries:str) -> str {
+    let out = std.text.Builder.new()
+    out.push_str("[")
+    for row in entries.split("\n") {
+        if !(row.starts_with("3 ") || row.starts_with("A ")) { continue }
+        let host = ad_site_host(row[2..row.len()].clone())
+        if host.is_empty() { continue }
+        if out.len() > 1 { out.push_str(",") }
+        out.push_str("{\"trigger\":{\"url-filter\":\".*\",")
+        if row.starts_with("3 ") { out.push_str("\"load-type\":[\"third-party\"],") }
+        out.push_str("\"if-top-url\":[\"^https?://")
+        out.push_str(host.replace(".","[.]"))
+        out.push_str("[.]?[:/]\"]},\"action\":{\"type\":\"block-cookies\"}}")
+    }
+    out.push_str("]")
+    out.finish()
+}
+
+fn SiteSettings.privacy_rows(a:SiteSettings,mut rows:Vec<Choice>) {
+    rows.push(Choice { title:"Site controls",command:"back",symbol:"chevron.left" })
+    for i in 0..3 {
+        let title = if i == 0 { "WebKit defaults" } else if i == 1 { "Strip third-party cookies" } else { "Strip all request cookies" }
+        let detail = if i == 0 { "Use the browser’s usual protections" } else if i == 1 { "Requests to other sites from this host" } else { "Leaves saved cookies and site storage intact" }
+        rows.push(Choice { title,detail,command:if a.cookies >= 3 { "" } else { "cookies" },id:i,
+            symbol:if a.cookies == i { "checkmark" } else { "circle" } })
+    }
+    if a.location != 0 {
+        let title = if a.location == 4 { "Revoke location and close tab…" } else if a.location == 3 { "Revoke location and reload" }
+            else if a.location == 2 { "Ask again for location" } else { "Block location" }
+        let detail = if a.location >= 3 { "Allowed on this page" }
+            else if a.location == 2 { "Blocked for this origin" } else { "Ask before sharing with this page" }
+        rows.push(Choice { title,detail,command:"geo",symbol:"location" })
+    }
+    rows.push(Choice { title:"Site data and visits",command:"data",symbol:"externaldrive" })
+}
+
+test "request cookie choices match only their host and reset independently" {
+    let one = change_cookie_mode("","News.Test.",1) ?? ""
+    let both = change_cookie_mode(one,"a.news.test",2) ?? ""
+    assert cookie_mode(both,"news.test") == 1 && cookie_mode(both,"a.news.test") == 2
+    assert cookie_mode(both,"notnews.test") == 0 && cookie_mode(both,"b.news.test") == 0
+    assert change_cookie_mode(both,"foo.test/.*",1).is_none()
+    let filters = cookie_filters(both)
+    assert filters.split("block-cookies").len() == 3 && filters.split("third-party").len() == 2
+    assert filters.contains("^https?://news[.]test[.]?[:/]")
+    assert (change_cookie_mode(both,"a.news.test",0) ?? "") == one
+    assert cookie_filters("A bad[.]host") == "[]"
+}

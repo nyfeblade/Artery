@@ -336,3 +336,5 @@ Version 0.168.0 removes the nine-scene preview. [Artery Intelligence](features.m
 Version 0.169.0 adds the opt-in [Annoyance slider](features.md#artery-intelligence) in Experimental settings. Only when asked keeps the manual commands available while silencing automatic hints. Keep the switch off by default and preserve the chosen level across windows and launches.
 
 Version 0.170.0 starts the [100-item browser verification](browser-audit.md) with loading feedback, connection errors, selection search, paste navigation, remembered usernames, website dialogs and contact links. The next priorities are unsaved edits, link previews, site controls and multi-step sign-in. Keep dummy credentials until review and distinguish component tests from real interactions.
+
+Version 0.171.0 adds the [first seven essentials](browser-audit.md#0171-follow-up) from the checklist. Next, test the Mac prompts and selection paths in isolation. Continue with context-menu copy and save, multi-step sign-in and reconnect after network loss. Keep real accounts out of the test plan.

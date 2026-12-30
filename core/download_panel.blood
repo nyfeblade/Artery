@@ -129,6 +129,14 @@ fn download_action(mut s:Chrome,move event:DownloadEvent,mut cmds:ui.Cmds<Intent
                 s.palette.control = ((at/4 + if next { 1 } else { pages-1 })%pages)*4
             } else { s.palette.control = (at + if next { 1 } else { n-1 }) % n }
         }
+        .Preview { id } => {
+            if n == 0 { return }
+            let row = s.palette.files.rows[s.palette.files.selected(id,at)]
+            if !row.can_preview || row.status != "saved" || row.id == 0 || (id != 0 && row.id != id) { return }
+            let target = row.id
+            palette_dismiss(mut s,mut cmds)
+            s.outbox.push(Request { name:"previewSaved",id:target })
+        }
         .Shelve { id } => {
             if n == 0 || !s.can_shelve() { return }
             let row = s.palette.files.rows[s.palette.files.selected(id,at)]

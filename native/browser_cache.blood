@@ -16,6 +16,16 @@ fn NativeWindow.confirm_cache(mut b:NativeWindow) needs { Apple,objc.BlockRuntim
         "Remove cached files for $scope. Pages may load more slowly next time.\n\nCookies, history, offline site data and open tabs stay.",
         "Clear Cache")
     defer Apple.release(alert)
+    let range = Apple.make(Apple.account_picker())
+    defer Apple.release(range)
+    Apple.set_frame(range,Rect { x:0.0,y:0.0,w:280.0,h:28.0 })
+    for period in ["All time","Last hour","Last 24 hours","Last seven days"] {
+        let label = apple_string(period)
+        defer Apple.release(label)
+        Apple.add_choice(range,label)
+    }
+    Apple.accessory(alert,range)
+    Apple.attach(alert,Apple.selector(c"arteryCacheRange"),range,1)
     Apple.attach(b.window,Apple.selector(c"arteryCacheStore"),store,1)
     b.sites.phase = .CacheReview
     b.ask_site_removal(alert)
@@ -42,19 +52,31 @@ fn NativeWindow.poll_cache(mut b:NativeWindow) needs { Apple,objc.BlockRuntime }
     }
     let .Some(store) = b.cache_store() else { b.finish_sites(); return }
     if b.sites.phase is .CacheReview {
-        Apple.associate(b.window,Apple.selector(c"arterySiteAlert"),.None,1)
         if answer != 1 || b.prompt.ticket != 0 { b.finish_sites(); return }
+        let .Some(alert) = Apple.attached(b.window,Apple.selector(c"arterySiteAlert")) else { b.finish_sites();return }
+        let .Some(picker) = Apple.attached(alert,Apple.selector(c"arteryCacheRange")) else { b.finish_sites();return }
+        let period = Apple.picker_index(picker)
+        let .Some(cutoff) = cache_cutoff(period,Apple.clock(0)/1000000000) else { b.finish_sites();return }
+        Apple.associate(b.window,Apple.selector(c"arterySiteAlert"),.None,1)
+        b.sites.operation = if cutoff == 0 { "allCache" } else { "recentCache" }
         let number = Apple.window_number(b.window)
         let ticket = site_ticket(b.window)
         b.sites.phase = .CacheRemoving
         b.sites.cache_deadline = Apple.clock(8)+30000000000
         let done = Apple.void_handler(|| -> () { site_reply(number,ticket,1,.None) })
-        let started = remove_http_cache(store,done)
+        let started = remove_http_cache(store,cutoff,done)
         objc.block_release(move done)
         if !started { b.finish_sites(); b.notify("Browser cache unavailable") }
         return
     }
     if b.sites.phase is .CacheRemoving {
+        // Older records are expected to remain for a time-limited request.
+        if b.sites.operation == "recentCache" {
+            b.finish_sites()
+            b.notify("WebKit finished clearing recent cache")
+            b.notice_kind = 1
+            return
+        }
         let number = Apple.window_number(b.window)
         let ticket = site_ticket(b.window)
         b.sites.phase = .CacheChecking

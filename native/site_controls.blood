@@ -33,7 +33,7 @@ fn NativeWindow.control_settings(b:NativeWindow,i:u64) -> SiteSettings needs { A
             else { .On }
         }
     let look = std.hot.with_box<Window,ReaderLook>(b.handle) { w => w.reader_look }
-    SiteSettings { look,transport:page.transport(),reading:page.reader_active,style:page.site_style,zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
+    SiteSettings { look,cookies:page.cookie_setting(),location:page.location_setting(),transport:page.transport(),reading:page.reader_active,style:page.site_style,zoom:(Apple.zoom(page.view)*100.0+0.5).to_u64(),blocking,
         devices:capture.devices,muted:capture.muted,granted:capture.granted,blocked:capture.blocked,
         stopping:capture.stopping,suspended:page.media_suspended }
 }
@@ -139,6 +139,7 @@ fn NativeWindow.take_site_choice(b:NativeWindow,id:u64) -> Option<Choice> needs 
 
 fn NativeWindow.view_site_records(mut b:NativeWindow) -> bool {
     std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        d.state.palette.controls.privacy = false
         d.state.palette.controls.detail = true
         d.state.palette.controls.data = .None
         d.state.palette.controls.loaded = false
@@ -162,6 +163,14 @@ fn NativeWindow.control_site(mut b:NativeWindow,id:u64) needs { Apple,objc.Block
         return
     }
     let reload = false
+    if op == "cookies" {
+        b.request_cookies(i,row.id)
+        return
+    }
+    if op == "geo" {
+        b.change_location(i)
+        return
+    }
     if op == "data" {
         if b.view_site_records() { b.request_sites() }
         return

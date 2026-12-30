@@ -1,6 +1,17 @@
-# Artery Blood 0.170.0 for macOS
+# Artery Blood 0.171.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
+
+## 0.171 verification
+
+Build 156 uses Blood 0.0.27. Each core runner passed 534 tests, the helpers passed 17 and the detached log lists 803 checks and page loads. Four lint advisories remain. Run `scripts/blood-host.sh --no-windows` and then package the reviewed index with `scripts/blood-alpha.sh --no-windows`. See the [core results](results/blood-host/0.171/core.log), [detached WebKit results](results/blood-host/0.171/detached.log) and [updated checklist](browser-audit.md).
+
+- A loopback page receives a link focus, edit and deletion. The checks examine the sanitized destination, the pending close decision, refusal to navigate without confirmation, the clean state after restoring the field and a stale message after navigation. The isolated activity bridge carries a document ticket and a flag or sanitized destination. It does not transmit the content of edits. A submitted form, an editor in a frame, an upload or a custom editor may need different handling.
+- The server counts first-party document and resource requests with and without a test cookie before changes, under both rule modes and after reset. The third-party filter is checked in rule generation. No authenticated cross-site flow was exercised. A separate test covers exact-origin location blocks, storage isolation, reset, delegate availability and one-shot allow and deny replies. No device location was requested.
+- File tests read disposable files, reject stale identity stamps and check separate temporary views. The HTML fixture must show its text without executing its script or fetching its image. A generated PDF must finish loading. These checks do not inspect PDF pixels.
+- The cache fixture uses a last-hour cutoff in one store and an all-time clear in another. Artery passes a modification date to WebKit and limits the operation to disk and memory cache. The test has no aged entries to prove retention outside the cutoff.
+
+This pass ran offscreen. The native sheets, actual mouse hover, location delivery and file picker still need an isolated foreground run. Use dummy accounts only.
 
 ## 0.170 verification
 

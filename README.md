@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.170.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.171.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -21,6 +21,8 @@ Looking for a headless automation tool? [Context.dev’s Blood Browser](https://
 [Version 0.166](docs/blood-host.md#0166-verification) brings saved test accounts to the login field. [Try it with a disposable account](docs/sign-in.md#sign-in-after-relaunch). Type a dummy username on a supported registration page and choose **Use Strong Password**. Confirm the site and username, choose **Save & Fill**, then submit registration yourself. Reopen the same profile and click an empty username or password field. Choose an account to fill and submit once.
 
 Find recent bookmarks under the pins in the sidebar. The Bookmarks button opens the rest.
+
+[Version 0.171](docs/blood-host.md#0171-verification) adds warnings for edited forms, link destination previews, per-site request cookie rules and location controls on macOS 27+. Press **⌘O** to preview a local file or **⌥↵** on a supported recent download. Clear Browser Cache now offers a time range. See the [updated browser checklist](docs/browser-audit.md) for limits and outstanding checks.
 
 [Version 0.170](docs/blood-host.md#0170-verification) adds page loading progress, specific connection errors, Paste and Go or Search, selection search and native website dialogs. The saved test login picker can match a remembered username. [See the 100-item browser check](docs/browser-audit.md) for the evidence and remaining gaps.
 

@@ -20,6 +20,8 @@ fn PageTransport.summary(value:PageTransport) -> str {
 
 @derive(Copy,Eq)
 pub struct SiteSettings {
+    cookies:u64 = 0
+    location:u64 = 0
     transport:PageTransport = .Unknown
     zoom:u64 = 100
     blocking:HostBlocking = .Off
@@ -46,6 +48,7 @@ pub struct SiteControls {
     settings:SiteSettings = SiteSettings {}
     data:Option<SiteSummary> = .None
     loaded:bool = false
+    privacy:bool = false
     detail:bool = false
     design:bool = false
     reload:bool = false
@@ -107,7 +110,8 @@ fn Palette.rebuild_site(mut p:Palette) {
     let c = p.controls
     let old = if p.control < p.actions.len() { p.actions[p.control].command.clone() } else { "" }
     let rows:Vec<Choice> = []
-    if c.design { c.settings.design_rows(mut rows) }
+    if c.privacy { c.settings.privacy_rows(mut rows) }
+    else if c.design { c.settings.design_rows(mut rows) }
     else if c.detail {
         rows.push(Choice { title:"Site controls",symbol:"chevron.left",command:"back" })
         if c.data is .Some(g) {
@@ -130,7 +134,7 @@ fn Palette.rebuild_site(mut p:Palette) {
             command:if a.suspended { "resume" } else { "suspend" },symbol:if a.suspended { "play" } else { "pause" } })
         let hint = if c.data is .Some(g) { g.detail.clone() }
             else if c.loaded { "No matching records" } else { "Cookies, storage, cache and history" }
-        rows.push(Choice { title:"Site data and visits",detail:hint,command:"data",symbol:"externaldrive" })
+        rows.push(Choice { title:"Privacy and site data",detail:hint,command:"privacy",symbol:"hand.raised" })
         rows.push(Choice { title:if a.reading { "Reader Settings" } else { "Site Styles" },command:"design",symbol:"textformat" })
         if c.reload && !(a.blocking is .Starting) && !(a.blocking is .Failed) {
             rows.push(Choice { title:"Reload to apply changes",command:"refresh",symbol:"arrow.clockwise" })
@@ -182,9 +186,16 @@ fn Chrome.site_input(mut s:Chrome,ticket:u64,move event:ControlEvent,mut cmds:ui
     }
     if i >= n || p.actions[i].command.is_empty() { return }
     let op = p.actions[i].command.clone()
+    if op == "privacy" {
+        s.palette.controls.privacy = true
+        s.palette.control = 0
+        s.palette.rebuild_site()
+        return
+    }
     if op == "design" { s.palette.open_design(); return }
     if op == "back" {
         s.palette.control = if p.controls.design { 7 } else { 6 }
+        s.palette.controls.privacy = false
         s.palette.controls.detail = false
         s.palette.controls.design = false
         s.palette.rebuild_site()

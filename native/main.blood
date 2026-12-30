@@ -183,9 +183,9 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].notify("Return or close pinned windows first")
                             }
                             if !windows[i].running && windows[i].files.closing { windows[i].running = true }
-                            if !windows[i].running && windows[i].files.downloading() {
+                            if !windows[i].running && !quit && (windows[i].files.downloading() || windows[i].edited_tabs() != 0) {
                                 windows[i].running = true
-                                windows[i].ask_stop(windows[i].files.active(),false)
+                                windows[i].ask_stop(windows[i].files.active(),false,windows[i].edited_tabs())
                             }
                         }
                         wait = 0
@@ -203,6 +203,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
                                 windows[i].poll_books(books_in,books_out,false)
                                 owners.book = if windows[i].books.phase is .Working { current } else { 0 }
                             }
+                            windows[i].poll_local()
                             if windows[i].settings.phase != 0 { windows[i].poll_settings() }
                             if windows[i].export.phase != 0 { windows[i].poll_export() }
                             if windows[i].shared_profile && windows[i].library_dirty {

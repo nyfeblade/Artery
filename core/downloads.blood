@@ -65,6 +65,7 @@ pub struct DownloadRow {
     detail: str = ""
     percent: u64 = 101
     can_shelve:bool = false
+    can_preview:bool = false
     can_remember_folder:bool = false
 }
 
@@ -105,6 +106,7 @@ pub enum DownloadEvent {
     Move { next: bool, page: bool = false }
     Select { id: u64 }
     Shelve { id:u64 = 0 }
+    Preview { id:u64 = 0 }
     Run { id: u64 = 0, remove: bool = false }
     Search
     Filter { mode:u64 }
@@ -162,6 +164,13 @@ priv fn download_row(mut v: ui.View<Intent>, row: DownloadRow, current: bool, t:
         }
         v.on_click(file_action(.Select { id:row.id }))
         v.describe_click_label(row.label)
+        if saved && row.can_preview {
+            v.row("preview",ui.Box { w:.Fixed(31.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:action }) { mut v =>
+                v.system_symbol("eye","eye",19.0,15.0,1,.Color(t.ink()))
+            }
+            v.on_click(file_action(.Preview { id:row.id }))
+            v.describe_click_label("Preview in a new tab · ⌥↵")
+        }
         if saved && row.can_shelve {
             v.row("shelf",ui.Box { w:.Fixed(31.0),h:.Fixed(30.0),align:.Center,justify:.Center,style:action }) { mut v =>
                 v.system_symbol("tray","tray.and.arrow.down",19.0,15.0,1,.Color(t.ink()))
@@ -314,6 +323,7 @@ pub fn draw_downloads(mut v: ui.View<Intent>, p: Palette, t: Look) {
             return
         }
         v.key(.Enter,ui.Mods { cmd:true },file_action(.Shelve {}))
+        v.key(.Enter,ui.Mods { opt:true },file_action(.Preview {}))
         v.key(.Left,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+3)%4 }))
         v.key(.Right,ui.Mods { opt:true },file_action(.Filter { mode:(p.transfers.mode+1)%4 }))
         v.key(.Enter,ui.Mods { opt:true },file_action(.History))

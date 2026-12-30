@@ -4,6 +4,9 @@ namespace artery
 // objects stay on the main thread, outside the serializable session.
 pub struct NativeWindow {
     slot:u64
+    cookie_revision:u64 = 0
+    preview_saved:u64 = 0
+    close_review:CloseReview = CloseReview {}
     sidebar_due:u64 = 0
     pin_preview:PinPreview = PinPreview {}
     handle:u64
@@ -220,6 +223,11 @@ pub fn NativeWindow.finish(move b:NativeWindow) needs { Apple,objc.BlockRuntime,
         c"arterySidebarWidth",c"arteryLayout",c"arteryFillTicket",c"arteryCommand:",c"arteryClearHistoryTicket",c"arteryClearHistoryReply",c"arteryClearHistoryAlert"] {
         Apple.associate(b.window,Apple.selector(key),.None,1)
     }
+    for key in [c"arteryEditTicket",c"arteryEditSheet",c"arteryEditDecision",c"arteryLocalResult"] {
+        Apple.associate(b.window,Apple.selector(key),.None,1)
+    }
+    Apple.associate(b.window,Apple.selector(c"arteryLocalTicket"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryLocalPicker"),.None,1)
     finish_dialog(b.window,false)
     clear_ad_request(b.window)
     clear_quote_reply(b.window)
@@ -363,6 +371,7 @@ fn NativeWindow.create_view(mut b:NativeWindow,id:u64) -> u64 needs { Apple } {
 }
 
 fn NativeWindow.make_view(mut b:NativeWindow,id:u64,frame:Rect) -> u64 needs { Apple } {
+    install_cookies(b.config)
     let view = Apple.web(Apple.alloc(page_class()),frame,b.config)
     let observer = listener(b.target)
     configure_page(view,observer)
@@ -375,6 +384,11 @@ fn NativeWindow.make_view(mut b:NativeWindow,id:u64,frame:Rect) -> u64 needs { A
 
 pub fn NativeWindow.navigate(mut b:NativeWindow,request:Cocoa) needs { Apple } {
     b.recovery = 0
+    if b.index(b.active) is .Some(local) && !b.pages[local].local_name.is_empty() {
+        let old = b.active
+        tab_change(mut b,"new",0)
+        if b.active == old { return }
+    }
     if b.web().is_none() {
         let id = b.active
         let _ = b.create_view(id)
@@ -477,6 +491,9 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.dismiss_stale_phone()
     b.dismiss_stale_markup()
     if b.presenting() && !(b.show.display.phase is .Changed) && !b.valid_show() { b.blank_show(true) }
+    b.sync_cookies()
+    b.poll_close_review()
+    b.sync_hover()
     b.poll_dialog()
     b.receive_files()
     b.poll_file_tray()
@@ -590,7 +607,7 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
             }
         }
         url = page.visible_address()
-        host = authority(url)
+        host = if page.local_name.is_empty() { authority(url) } else { "Local file" }
         title = if page.title.is_empty() { host.clone() } else { page.title.clone() }
     } else if b.recovery != 0 { host = visit_host(b.saved_link(b.active)) }
     let companion = ""
@@ -622,6 +639,13 @@ pub fn NativeWindow.refresh(mut b:NativeWindow) needs { Apple,FileReply,Policy,o
     b.project_address()
     project_chrome(b.slot,b.handle,flags,std.bytes.of_str(url),std.bytes.of_str(host),std.bytes.of_str(status),
         PaneState { tint:peer_tint,https },std.bytes.of_str(companion))
+    for page in b.pages {
+        if page.local_name.is_empty() { continue }
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            if d.state.session.index(page.id) is .Some(pos) { d.state.session.tabs[pos].title = page.local_name.clone() }
+            if page.id == b.active { d.state.page_title = page.local_name.clone() }
+        }
+    }
     b.quick_tab = std.hot.with_box<Desktop,u64>(b.slot) { d => d.state.last_used() }
     let rewind = std.hot.with_box<Window,str>(b.handle) { w => w.rewind_label() }
     let shelf = std.hot.with_box<Window,ShelfState>(b.handle) { w => w.shelf_state() }

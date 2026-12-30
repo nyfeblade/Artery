@@ -1,5 +1,9 @@
 namespace artery
 
+@repr(C)
+@derive(Copy)
+struct MacVersion { major:i64,minor:i64,patch:i64 }
+
 @derive(Copy)
 @repr(transparent)
 pub struct Cocoa { priv raw: u64 }
@@ -178,6 +182,14 @@ extern service Apple {
     @objc("isActive") fn app_active(app:Cocoa) -> bool
     @objc_class("NSProcessInfo") fn process_class() -> ObjcClass
     @objc("processInfo") fn process_info(cls:ObjcClass) -> Cocoa
+    @objc("loadData:MIMEType:characterEncodingName:baseURL:")
+    fn load_bytes(view:Cocoa,data:Cocoa,kind:Cocoa,encoding:Cocoa,base:Cocoa) -> Option<Cocoa>
+    @objc("defaultWebpagePreferences") fn web_defaults(config:Cocoa) -> Cocoa
+    @objc("setAllowsContentJavaScript:") fn content_scripts(prefs:Cocoa,on:bool)
+    @objc("isOperatingSystemAtLeastVersion:") fn at_least(info:Cocoa,move version:MacVersion) -> bool
+    @c_symbol("artery_location_request") fn geo_imp() -> std.ffi.CFn<fn(u64,u64,u64,u64,u64,std.ffi.Ptr<PolicyBlock>) -> ()>
+    @objc("removeContentRuleListForIdentifier:completionHandler:") fn remove_compiled(store:Cocoa,name:Cocoa,reply:objc.ObjcBlock<fn(u64) -> ()>)
+    @objc_block("repeatable") fn removed_handler(f:|u64| -> ()) -> objc.ObjcBlock<fn(u64) -> ()>
     @objc("physicalMemory") fn memory_bytes(process:Cocoa) -> u64
     @objc("isLowPowerModeEnabled") fn low_power(process:Cocoa) -> bool
     @objc("backingScaleFactor") fn pixel_scale(window:Cocoa) -> f64
@@ -335,6 +347,7 @@ extern service Apple {
     @objc("allRequestedMatchPatterns") fn patterns(ext:Cocoa) -> Cocoa
     @objc("matchesURL:") fn matches(pattern:Cocoa,url:Cocoa) -> bool
     @objc("requestedPermissions") fn requested(ext:Cocoa) -> Cocoa
+    @objc("removeObject:") fn erase_item(group:Cocoa,item:Cocoa)
     @objc("containsObject:") fn contains_item(group:Cocoa,item:Cocoa) -> bool
     @objc("allObjects") fn objects(set:Cocoa) -> Cocoa
     @objc("errors") fn errors(ext:Cocoa) -> Cocoa

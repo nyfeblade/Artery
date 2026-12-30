@@ -1,0 +1,51 @@
+namespace artery
+
+pub fn preview_type(name:str) -> str {
+    if suggested_file(name) != name || !name.contains(".") { return "" }
+    let parts = std.text.ascii_lower_str(name).split(".")
+    match parts[parts.len()-1] {
+        "pdf" => "application/pdf"
+        "png" => "image/png"
+        "jpg" | "jpeg" => "image/jpeg"
+        "webp" => "image/webp"
+        "gif" => "image/gif"
+        "html" | "htm" => "text/html"
+        "txt" | "md" | "csv" | "json" | "log" | "css" | "js" => "text/plain"
+        _ => ""
+    }
+}
+
+pub fn preview_signature(data:[u8],mime:str) -> bool {
+    if mime == "text/plain" || mime == "text/html" { return !data.is_empty() }
+    if data.len() < 12 { return false }
+    match mime {
+        "application/pdf" => valid_pdf_bytes(data)
+        "image/png" => valid_png_bytes(data)
+        "image/jpeg" => data[0] == 255 && data[1] == 216 && data[2] == 255
+        "image/gif" => data[0] == 71 && data[1] == 73 && data[2] == 70 && data[3] == 56 &&
+            (data[4] == 55 || data[4] == 57) && data[5] == 97
+        "image/webp" => data[0] == 82 && data[1] == 73 && data[2] == 70 && data[3] == 70 &&
+            data[8] == 87 && data[9] == 69 && data[10] == 66 && data[11] == 80
+        _ => false
+    }
+}
+
+pub fn preview_markup(source:str) -> str {
+    // With page JavaScript disabled WebKit can strip iframe srcdoc. Put
+    // the policy before any file bytes, including any file-supplied base.
+    let policy = r#"<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="referrer" content="no-referrer">"#
+    "$policy$source"
+}
+
+test "local previews choose only supported types and contain untrusted markup" {
+    assert preview_type("notes.MD") == "text/plain" && preview_type("photo.JPG") == "image/jpeg"
+    assert preview_type("report.PDF") == "application/pdf" && preview_type("web.htm") == "text/html"
+    assert preview_type("../data.txt").is_empty() && preview_type(".secret.pdf").is_empty()
+    assert preview_type("run.app").is_empty() && preview_type("a.pdf.command").is_empty()
+    for kind in ["application/pdf","image/png","image/jpeg","image/gif","image/webp"] {
+        assert !preview_signature(std.bytes.of_str("<html>sample text</html>"),kind)
+    }
+    let page = preview_markup("\"></iframe><script>document.title='no'</script>")
+    assert page.starts_with("<!doctype html><meta") && page.contains("default-src 'none'") && page.contains("frame-src 'none'")
+    assert page.ends_with("<script>document.title='no'</script>")
+}

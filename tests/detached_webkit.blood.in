@@ -111,12 +111,17 @@ priv fn discard_test_store(app:Cocoa,loop_ref:Cocoa,id:Cocoa)
     Apple.associate(app,key,.None,1)
 }
 
-priv fn check_http_cache(app:Cocoa,loop_ref:Cocoa,store:Cocoa)
+priv fn check_http_cache(app:Cocoa,loop_ref:Cocoa,store:Cocoa,period:i64)
     needs { Apple,LoadCheck,objc.BlockRuntime,std.sys.Stdio } {
     let key = Apple.selector(c"arteryStorageDone")
     let end = Apple.clock(8)+8000000000
     let done = Apple.void_handler(|| -> () { set_associated_number(app,key,1) })
-    assert remove_http_cache(store,done)
+    let now = Apple.clock(0)/1000000000
+    assert cache_cutoff(-1,now).is_none() && cache_cutoff(4,now).is_none() && cache_cutoff(1,0).is_none()
+    assert cache_cutoff(2,now) == .Some(now-86400) && cache_cutoff(3,now) == .Some(now-604800)
+    let .Some(cutoff) = cache_cutoff(period,now) else { assert false; return }
+    assert cutoff == (if period == 0 { 0u64 } else { now-3600 })
+    assert remove_http_cache(store,cutoff,done)
     objc.block_release(move done)
     while associated_number(app,key) == 0 && Apple.clock(8) < end { tick(loop_ref,app) }
     assert associated_number(app,key) == 1
@@ -161,10 +166,11 @@ priv fn check_storage(app:Cocoa,loop_ref:Cocoa,local:str)
     Apple.release(named)
     read_fixture(app,loop_ref,other,local,"storage-private")
     other_view(app,loop_ref,second,local,"storage-second")
-    check_http_cache(app,loop_ref,regular)
+    check_http_cache(app,loop_ref,regular,1)
     read_fixture(app,loop_ref,web,local,"storage-cleared")
     read_fixture(app,loop_ref,other,local,"storage-private-warm")
-    check_http_cache(app,loop_ref,Apple.store(first))
+    check_http_cache(app,loop_ref,Apple.store(first),0)
+    std.sys.Stdio.eprintln("PASS regular last-hour and private all-time cache removal scoped to their stores")
     read_fixture(app,loop_ref,other,local,"storage-private-cleared")
     read_fixture(app,loop_ref,web,local,"storage-warm")
     Apple.release(web)
@@ -1833,6 +1839,19 @@ priv fn check_page_export(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
     Apple.associate(b.pages[0].observer,pdf_key,.None,1)
     let .Some(pdf_snap) = snapshot(pdf_path,67108864) else { assert false; return }
     assert pdf_snap.exists && valid_pdf_bytes(pdf_snap.data)
+    let pdf_name = apple_string(pdf_path)
+    defer Apple.release(pdf_name)
+    let pdf_url = Apple.file_url(Apple.url_class(),pdf_name)
+    let .Some(pdf) = read_preview(pdf_url,"application/pdf","") else { assert false; return }
+    let .Some(local_pdf) = create_preview(b.target,frame,pdf,"application/pdf","page.pdf") else { assert false; return }
+    let finish = Apple.clock(8)+5000000000
+    while Apple.clock(8)<finish && local_pdf.finishes == 0 && !local_pdf.failed {
+        tick(loop_ref,app)
+        local_pdf.read_events()
+    }
+    assert local_pdf.finishes == 1 && !local_pdf.failed && !Apple.persistent(Apple.store(Apple.configuration(local_pdf.view)))
+    local_pdf.retire()
+    std.sys.Stdio.eprintln("PASS exported PDF reopened in an isolated preview tab")
 
     // 2. Real WKWebView Web Archive export.
     let arc_key = Apple.selector(c"arteryTestArcData")
@@ -2029,6 +2048,25 @@ priv fn check_dialog_replies() needs { Apple,FileReply,LoadCheck,objc.BlockRunti
         finish_dialog(owner,true)
         assert associated_number(owner,key) == i%2+1
     }
+    for i in 0..4 {
+        let obj = Apple.make(cls)
+        defer Apple.release(obj)
+        Apple.attach(owner,Apple.selector(c"arterySiteDialog"),obj,1)
+        Apple.attach(obj,Apple.selector(c"arteryDialogOwner"),field,1)
+        Apple.associate(owner,key,.None,1)
+        let cb = Apple.cancel_reply({ raw =>
+            assert associated_number(owner,key) == 0
+            set_associated_number(owner,key,raw+1)
+        })
+        LoadCheck.test_prompt(obj,Apple.number(Apple.number_class(),if i < 2 { 5 } else { 6 }),cb)
+        objc.block_release(move cb)
+        finish_dialog(owner,i%2 == 1)
+        finish_dialog(owner,false)
+        let expected = if i == 0 { 1u64 } else if i == 2 { 3u64 } else { 2u64 }
+        assert associated_number(owner,key) == expected
+        assert (associated_number(field,Apple.selector(c"arteryLocationGranted")) != 0) == (i == 3)
+    }
+    std.sys.Stdio.eprintln("PASS discard and location decisions answer once and cancel safely")
     std.sys.Stdio.eprintln("PASS copied confirm and text prompt callbacks returned OK, Cancel, text and null exactly once")
 }
 
@@ -2982,6 +3020,96 @@ priv fn check_daily_browser(app:Cocoa,loop_ref:Cocoa,view:Cocoa) needs { Apple,L
     std.sys.Stdio.eprintln("PASS MP4 capability, caption cue and playback speed APIs without starting playback")
 }
 
+priv fn check_essentials(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
+    needs { Apple,Archive,LoadCheck,ui.WindowHost,objc.BlockRuntime,std.sys.Stdio } {
+    let b = detached_model(std.hot.box_new(restore([])),true)
+    configure_browser_config(b.config,true)
+    let frame = Rect { x:0.0,y:0.0,w:640.0,h:480.0 }
+    let view = Apple.web(Apple.alloc(Apple.web_class()),frame,b.config)
+    let owner = listener(b.target)
+    configure_page(view,owner)
+    let page = Surface { id:1,view,observer:owner,committed:true }
+    page.watch(true)
+    b.pages.push(move page)
+    read_fixture(app,loop_ref,view,local,"cookie-first")
+    assert Apple.responds(owner,Apple.selector(c"webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:")) == location_supported()
+    let world = "dev.artery.activity"
+    let focus = "document.querySelector('#jump').focus();return +!!globalThis.__arteryActivity;"
+    assert probe_isolated_dom(app,loop_ref,view,owner,focus,world) == 1
+    let hover = Apple.selector(c"arteryHover")
+    let .Some(hint) = Apple.attached(view,hover) else { assert false; return }
+    assert read_string(hint,512) == "$local/target"
+    let type = "const el=document.getElementById('draft');el.focus();document.execCommand('insertText',false,'draft');return +(el.value==='draft');"
+    assert probe_isolated_dom(app,loop_ref,view,owner,type,world) == 1
+    assert Apple.attached(view,hover).is_none() && b.edited_tabs() == 1
+    tab_change(mut b,"close",1)
+    assert b.close_review.id == 1 && b.index(1).is_some()
+    let .Some(attempt) = page_request("$local/cookie-unapproved") else { assert false; return }
+    assert Apple.navigate(view,attempt).is_some()
+    for _ in 0..12 { tick(loop_ref,app) }
+    assert !Apple.loading(view) && b.edited_tabs() == 1
+    let .Some(still) = Apple.url(view) else { assert false; return }
+    assert read_string(Apple.address(still),128) == "$local/cookie-first"
+    assert probe_isolated_dom(app,loop_ref,view,owner,"document.getElementById('draft').select();document.execCommand('delete');return +(document.getElementById('draft').value==='');",world) == 1
+    assert b.edited_tabs() == 0
+    b.poll_close_review()
+    assert b.close_review.id == 0 && b.index(1).is_some()
+    std.sys.Stdio.eprintln("PASS edited page refused a navigation without a foreground decision and retired stale close review")
+    std.sys.Stdio.eprintln("PASS link destination strips query and fragment, blur clears, editing guards close and restoring the field clears")
+    let ticket = Apple.selector(c"arteryActivityTicket")
+    let .Some(original) = Apple.attached(view,ticket) else { assert false;return }
+    let delayed = Apple.make(Apple.array())
+    defer Apple.release(delayed)
+    Apple.push(delayed,original)
+    Apple.push(delayed,Apple.number(Apple.number_class(),1))
+    Apple.push(delayed,Apple.number(Apple.number_class(),1))
+    let store = Apple.store(b.config)
+    for i in 0..3 {
+        let mode = (i+1)%3
+        assert change_request_cookies(store,"localhost",mode)
+        let until = Apple.clock(8)+5000000000
+        while associated_number(store,Apple.selector(c"arteryCookieTicket")) != 0 && Apple.clock(8)<until { tick(loop_ref,app) }
+        assert cookie_mode(cookie_choices(store),"localhost") == mode
+        b.sync_cookies()
+        let route = if i == 0 { "cookie-third" } else if i == 1 { "cookie-all" } else { "cookie-default" }
+        read_fixture(app,loop_ref,view,local,route)
+    }
+    activity_event(view,delayed)
+    assert edits_in(view) == 0
+    std.sys.Stdio.eprintln("PASS new document refused a stale edit message after cookie setting changes")
+    let site = "https://site.example"
+    let label = apple_string(site)
+    defer Apple.release(label)
+    Apple.push(geo_blocks(store),label)
+    assert geo_blocked(store,site) && !geo_blocked(store,"https://site.example:8888")
+    assert !geo_blocked(Apple.ephemeral(Apple.store_class()),site)
+    Apple.erase_item(geo_blocks(store),label)
+    assert !geo_blocked(store,site)
+    std.sys.Stdio.eprintln("PASS location block scoped to exact origin and isolated data store, reset restores prompt")
+    let html = "<p>sample</p><script>document.title='bad'</script><img src='$local/cookie-leak'>"
+    assert commit_file("$root/preview.html",std.bytes.of_str(html))
+    assert commit_file("$root/preview.txt",std.bytes.of_str("Café <sample>"))
+    for name in ["preview.html","preview.txt","preview.png"] {
+        let path = apple_string("$root/$name")
+        defer Apple.release(path)
+        let url = Apple.file_url(Apple.url_class(),path)
+        let mime = preview_type(name)
+        assert read_preview(url,mime,"stale-stamp").is_none()
+        let .Some(data) = read_preview(url,mime,shelf_stamp(url)) else { assert false; return }
+        let .Some(p) = create_preview(b.target,frame,data,mime,name) else { assert false; return }
+        let until = Apple.clock(8)+5000000000
+        while Apple.clock(8)<until && p.finishes == 0 && !p.failed { tick(loop_ref,app); p.read_events() }
+        assert p.finishes == 1 && !p.failed && !Apple.persistent(Apple.store(Apple.configuration(p.view)))
+        let script = if name == "preview.html" { "return +(document.body.innerText.includes('sample') && !document.title && document.images[0].naturalWidth===0);" }
+            else if name == "preview.txt" { "return +document.body.innerText.includes('Café <sample>');" }
+            else { "return +(document.images[0]?.naturalWidth>0);" }
+        assert probe_reader_dom(app,loop_ref,p.view,p.observer,script) == 1
+        p.retire()
+        std.sys.Stdio.eprintln("PASS isolated local file $name")
+    }
+    close_model(move b)
+}
+
 priv fn check_everywhere(app:Cocoa,loop_ref:Cocoa,list:Cocoa) needs { Apple,LoadCheck,objc.BlockRuntime,ui.WindowHost,std.sys.Stdio } {
     let prefs = Apple.make(Apple.argument_class())
     defer Apple.release(prefs)
@@ -3250,6 +3378,7 @@ pub fn main() needs { std.sys.Stdio,std.sys.Env } {
             defer Apple.release(web)
             assert Apple.event_window(web).is_none() && !Apple.persistent(Apple.store(Apple.configuration(web)))
             let observer = listener(native_class())
+            check_essentials(app,loop_ref,local,profiles)
             check_everywhere(app,loop_ref,list)
             defer Apple.release(observer)
             Apple.delegate(web,.Some(observer))
@@ -3727,6 +3856,11 @@ priv fn check_site_controls(app:Cocoa,loop_ref:Cocoa,local:str,root:str)
         assert (std.hot.with_box<Desktop,bool>(b.slot) { d =>
             d.state.palette.controls.settings.blocking is .Excepted && d.state.palette.controls.reload
         })
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+            let ticket = d.state.palette.controls.ticket
+            ui.dispatch_with(mut d.scene,mut d.state,Intent.Site { ticket,event:.Select { index:6 } },draw_chrome,on_intent)
+            assert d.state.palette.controls.privacy
+        }
         let inspect = control_action(b,"data")
         assert b.take_site_choice(inspect.id).is_some() && b.view_site_records()
         let owner = b.window

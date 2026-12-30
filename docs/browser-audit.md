@@ -1,8 +1,16 @@
-# Browser verification · Artery 0.170
+# Browser verification · Artery 0.171
 
 These are the 100 items marked Verify on the 224-item checklist for 0.169. The other 124 retain their previous assessment. IDs and priorities carry over.
 
 Tested means a controlled test exercised the stated behavior within the limits in the row. Partial means only part of the workflow is implemented or tested. Missing means source review found no complete Artery feature. Open means the available evidence does not settle the question.
+
+## 0.171 follow-up
+
+Seven essential rows changed in build 156. Four moved from missing to partial. The other three gained coverage and remain partial. The updated tally is **5 tested, 49 partial, 21 missing and 25 open**. Among the 48 essentials, 2 are tested, 31 are partial and 15 remain open. All seven still need some user-facing verification.
+
+See the [offscreen evidence](blood-host.md#0171-verification) for scope and [feature guide](features.md#everyday-browsing) for use. The table below preserves the 0.170 totals. The detailed findings include the 0.171 updates.
+
+## 0.170 baseline
 
 The run used synthetic data and a single isolated native window. No personal credentials, provider accounts, hardware approvals, external mail or calls were used. AppKit and WebKit capabilities can depend on the Mac and site.
 
@@ -21,8 +29,8 @@ The private run covered navigation, a sign-in popup, keyboard commands and resiz
 
 See [verification notes](blood-host.md#0170-verification) for reproduction. Each finding links to relevant code or a test. A missing Artery control can coexist with WebKit implementations of part of the same workflow.
 
-1. Protect unsaved work on direct close and navigation, then test dialog buttons, focus and tab transfer together in a disposable session.
-2. Add link destination previews, per-site cookie controls and permission management. Scope local file access to files the user explicitly opens.
+1. Exercise leave-page and close prompts, focus, hover, tab transfer and file selection together in a disposable session.
+2. Check cookie rules on controlled cross-site traffic. Verify live location revocation on a test device with permission.
 3. Exercise multi-step logins on disposable accounts. Track passkeys and real-account readiness separately.
 4. Revisit open items with controlled devices, a test merchant, synthetic media and power traces.
 
@@ -50,7 +58,7 @@ See [verification notes](blood-host.md#0170-verification) for reproduction. Each
 | --- | --- | --- | --- | --- |
 | 030 | Return to the previous scroll position and form state with Back | Essential | [Tested](../tests/detached_webkit.blood.in) | Back over two navigations restored the exact draft and a scroll offset of 420 pixels on a cacheable page. Uncacheable pages may differ. |
 | 031 | See loading progress and tell which tab is loading | Essential | [Tested](../core/loading.blood) | A scene test measured the half-width fill and its removal after changing tabs. WebKit supplies progress. Narrow bars retain the tab indicator. |
-| 033 | See a link’s destination before clicking it | Essential | [Missing](../native/intelligence.blood) | The menu hook handles selections. No browser-owned hover destination readout found. |
+| 033 | See a link’s destination before clicking it | Essential | [Partial](../native/page_activity.blood) | Keyboard focus on a web link produced a destination without query or fragment and blur cleared it. Verify pointer hover and clipping in real windows. |
 | 036 | Use a middle click to open links or close tabs | Common | [Open](../native/input.blood) | Command-click exists. Try an actual middle button on a link and tab row separately. |
 | 038 | Copy a link, image or image address from the page context menu | Essential | [Open](../native/intelligence.blood) | Artery forwards the native WebKit menu. Check both image and link choices and their pasteboard types. |
 | 039 | Save a linked file or image directly | Essential | [Open](../native/file_delegates.blood) | A loopback download reached disk. Check the specific image and linked-file context menu paths and chosen filenames. |
@@ -62,7 +70,7 @@ See [verification notes](blood-host.md#0170-verification) for reproduction. Each
 | ID | User task | Priority | Artery 0.170.0 | Evidence and limits |
 | --- | --- | --- | --- | --- |
 | 056 | Reopen an entire accidentally closed window with its tabs | Common | [Missing](../native/regular_windows.blood) | Open sibling windows restore at relaunch. Closing a window does not create a Recently Closed window entry. |
-| 057 | Receive a warning before losing a form, upload or unsaved edit | Essential | [Partial](../native/transfer_close.blood) | Active downloads get a warning and bulk cleanup skips detected drafts. No general before-unload or active upload warning. |
+| 057 | Receive a warning before losing a form, upload or unsaved edit | Essential | [Partial](../native/page_activity.blood) | A changed textarea queued close review and clearing it removed the warning. Direct close, window close, quit and page navigation are guarded for detected edits. Check native decisions, uploads, frames and custom editors. |
 | 058 | Use macOS window resizing, full screen, multiple displays and Spaces reliably | Essential | [Partial](../native/live_resize.blood) | The private test window shrank and grew with the WebKit frame attached. Full screen, Spaces and a second display need a device run. |
 | 059 | Drag a tab between windows without losing page state or a draft | Essential | [Partial](../native/window_transfer.blood) | Headless transfer preserved a live editor, observer, draft and scroll. Physical drag between two real windows still needs a run. |
 
@@ -93,14 +101,14 @@ See [verification notes](blood-host.md#0170-verification) for reproduction. Each
 
 | ID | User task | Priority | Artery 0.170.0 | Evidence and limits |
 | --- | --- | --- | --- | --- |
-| 104 | Clear selected data types for a time range, including the last hour | Essential | [Partial](../native/sites.blood) | Site, history and cache clearing are available. No time range and data-type combination picker. |
+| 104 | Clear selected data types for a time range, including the last hour | Essential | [Partial](../native/browser_cache.blood) | Time choices cover memory and disk cache. Last-hour clearing was exercised against fresh records. Older entries and other data categories need coverage. |
 | 105 | Clear selected site data automatically on exit | Common | [Missing](../native/sites.blood) | Private storage expires separately. No regular-profile exit cleanup schedule. |
-| 106 | Control cookies, third-party cookies and exceptions for individual sites | Essential | [Missing](../native/site_controls.blood) | Per-site storage clearing exists. No cookie acceptance policy and exceptions editor. |
+| 106 | Control cookies, third-party cookies and exceptions for individual sites | Essential | [Partial](../native/site_privacy.blood) | Session rules strip outgoing request cookies by exact top host. A test server checked first-party traffic and reset. Cross-site behavior, cookie acceptance and persistence across restarts are separate gaps. |
 | 110 | See a clear warning for insecure connections or invalid certificates | Essential | [Partial](../native/events.blood) | HTTP warning and typed certificate, TLS and connection errors exist. Domain/code mappings passed. Still need an end-to-end expired certificate display check. |
 | 111 | Inspect certificate details and set HTTPS-only preferences | Common | [Missing](../native/cocoa.blood) | No certificate chain viewer or HTTPS-only preference found. |
 | 112 | Receive warnings about deceptive sites and malicious downloads | Essential | [Open](../native/policy.blood) | URL filtering and ad rules do not establish reputation protection. Verify WebKit warnings and download handling with harmless vendor fixtures. |
 | 113 | Identify the requesting site before granting a sensitive permission | Essential | [Partial](../native/capture_prompt.blood) | Camera and microphone check the requesting origin, current document and foreground. Other permission types and real device prompts remain open. |
-| 115 | Allow, deny or revoke location access | Essential | [Missing](../native/Info.plist) | No location purpose string or per-site grant and revocation UI. |
+| 115 | Allow, deny or revoke location access | Essential | [Partial](../native/site_privacy.blood) | macOS 27+ has per-page permission, exact-origin blocking and revoke by replacing or closing a view. Synthetic decisions and isolation passed. Test real prompts, system permission and active watches. |
 | 116 | Manage website notifications and stop unwanted prompts | Common | [Missing](../native/events.blood) | No push subscription or per-site notification permission controls. |
 | 117 | Choose a screen, app or window to share and clearly stop sharing | Essential | [Open](../native/capture_delegate.blood) | Current controls cover camera and microphone. Check screen picker and stop behavior with an isolated meeting and dummy display. |
 | 118 | Control autoplay, clipboard access and intrusive site behavior | Common | [Partial](../native/site_controls.blood) | Tab suspension and unsolicited popup filtering exist. Per-site autoplay and clipboard policies are missing. |
@@ -131,9 +139,9 @@ See [verification notes](blood-host.md#0170-verification) for reproduction. Each
 | ID | User task | Priority | Artery 0.170.0 | Evidence and limits |
 | --- | --- | --- | --- | --- |
 | 142 | Pause and resume an active transfer when the server supports it | Common | [Missing](../native/file_delegates.blood) | The failed download callback ignores resume data. Retry starts a fresh transfer. |
-| 145 | Open a downloaded file safely from the downloads list | Essential | [Partial](../native/download_library.blood) | A downloaded file can be revealed in Finder. Direct checked open from Downloads is missing. |
+| 145 | Open a downloaded file safely from the downloads list | Essential | [Partial](../native/local_preview.blood) | Eligible current-window downloads support an in-tab preview after a file identity check. A stale stamp is rejected. History-only entries retain Finder. Verify end-to-end sandbox access in the app. |
 | 149 | Drag files onto a page and paste screenshots into web apps | Essential | [Partial](../tests/detached_webkit.blood.in) | Synthetic DataTransfer retained file bytes and the shelf handled a private drop. Verify an OS drop and a pasted screenshot into a web editor. |
-| 150 | Open local images, text, HTML and PDFs in a tab | Essential | [Missing](../core/page.blood) | Ordinary top-level file navigation is denied. The file shelf and selected imports do not open arbitrary local documents. |
+| 150 | Open local images, text, HTML and PDFs in a tab | Essential | [Partial](../native/local_preview.blood) | ⌘O previews selected files in a temporary view. Detached WebKit opened synthetic text, HTML, PNG and an exported PDF. Verify the native picker and visual output. |
 | 151 | Read, search, zoom, print and download a PDF in the browser | Essential | [Partial](../native/export.blood) | WebKit created a PDF and a print operation. A received PDF still needs find, zoom, print and save testing. |
 | 152 | Fill PDF forms, annotate or sign and save the result | Common | [Open](../native/export.blood) | Screenshot markup exists. Check filling, signing, saving and reopening a sample PDF in WebKit. |
 

@@ -1,0 +1,255 @@
+namespace artery
+
+// Separate from both the page and the login world. No form values, filenames
+// or selections cross the bridge. Only the current document can update it.
+fn activity_script() -> str {
+    r#"
+    if (self !== top || !/^https?:$/.test(location.protocol)) return;
+    const bridge = globalThis.webkit?.messageHandlers?.arteryActivity;
+    if (!bridge) return;
+    const previous = globalThis.__arteryActivity;
+    previous?.stop();
+    const ac = new AbortController(), opts = {capture:true, passive:true, signal:ac.signal};
+    const edits = previous?.edits || new Set();
+    let dirty = false, last = '';
+    const send = (kind,value) => bridge.postMessage([ticket,kind,value]);
+    const sync = () => {
+        if (dirty !== !!edits.size) send(1,dirty = !!edits.size);
+    };
+    const change = e => {
+        if (!e.isTrusted) return;
+        const el = e.composedPath()[0];
+        if (!el) return;
+        let changed;
+        if (el.isContentEditable) changed = true;
+        else if (el instanceof HTMLTextAreaElement) changed = el.value !== el.defaultValue;
+        else if (el instanceof HTMLSelectElement) changed = [...el.options].some(o=>o.defaultSelected !== o.selected);
+        else if (el instanceof HTMLInputElement) {
+            if (['hidden','submit','button','reset','image','search'].includes(el.type)) return;
+            if (['checkbox','radio'].includes(el.type)) changed = el.checked !== el.defaultChecked;
+            else changed = el.type === 'file' ? !!el.files.length : el.value !== el.defaultValue;
+        } else return;
+        if (changed) edits.add(el); else edits.delete(el);
+        sync();
+    };
+    for (const type of ['input','change']) addEventListener(type,change,opts);
+    addEventListener('reset',e=>queueMicrotask(()=>{
+        if (!e.isTrusted || e.defaultPrevented) return;
+        for (const el of edits) if (el.form === e.target) edits.delete(el);
+        sync();
+    }),opts);
+    function hint(url) {
+        if (url === last) return;
+        last = url;
+        send(2,url);
+    }
+    function hover(e) {
+        if (!e.isTrusted) return;
+        const a = e.composedPath().find(n=>n instanceof HTMLAnchorElement || n instanceof HTMLAreaElement);
+        if (!a?.hasAttribute('href')) return hint('');
+        try {
+            const url = new URL(a.href);
+            if (!/^https?:$/.test(url.protocol) || url.username || url.password) return hint('');
+            url.search = ''; url.hash = '';
+            hint(url.href.slice(0,512));
+        } catch { hint(''); }
+    }
+    for (const type of ['mouseover','focusin']) addEventListener(type,hover,opts);
+    for (const type of ['mouseout','focusout','scroll','blur','pagehide','visibilitychange'])
+        addEventListener(type,()=>hint(''),opts);
+    globalThis.__arteryActivity = {edits,stop(){ac.abort()}};
+    sync();"#
+}
+
+fn monitor_activity(view:Cocoa,owner:Cocoa) needs { Apple } {
+    Apple.associate(view,Apple.selector(c"arteryEdited"),.None,1)
+    Apple.associate(view,Apple.selector(c"arteryHover"),.None,1)
+    Apple.associate(view,Apple.selector(c"arteryActivityTicket"),.None,1)
+    if associated_number(owner,Apple.selector(c"arteryLocalPreview")) != 0 { return }
+    let .Some(url) = Apple.url(view) else { return }
+    if !restorable_address(read_string(Apple.address(url),65536)) { return }
+    let controller = Apple.contents(Apple.configuration(view))
+    let name = apple_string("dev.artery.activity")
+    defer Apple.release(name)
+    let world = Apple.world(Apple.world_class(),name)
+    let key = Apple.selector(c"arteryActivityBridge")
+    if Apple.attached(controller,key).is_none() {
+        let target = Apple.make(Apple.class_named(c"ArteryBloodTarget"))
+        defer Apple.release(target)
+        let handler = apple_string("arteryActivity")
+        defer Apple.release(handler)
+        Apple.add_offer_bridge(controller,target,world,handler)
+        Apple.attach(controller,key,target,1)
+    }
+    let id = std.sync.next_unique_id()
+    let stamp = apple_string("$id")
+    let arg = apple_string("ticket")
+    let script = apple_string(activity_script())
+    defer Apple.release(script)
+    defer Apple.release(arg)
+    defer Apple.release(stamp)
+    Apple.attach(view,Apple.selector(c"arteryActivityTicket"),stamp,1)
+    Apple.run_script(view,script,Apple.script_argument(Apple.dict_class(),stamp,arg),.None,world,.None)
+}
+
+fn activity_event(view:Cocoa,items:Cocoa) needs { Apple } {
+    let .Some(stamp) = Apple.attached(view,Apple.selector(c"arteryActivityTicket")) else { return }
+    let token = Apple.at_index(items,0)
+    let code = Apple.at_index(items,1)
+    let value = Apple.at_index(items,2)
+    if !Apple.kind(token,Apple.string_class()) || !Apple.equal(stamp,token) ||
+        !Apple.kind(code,Apple.number_class()) { return }
+    if Apple.value(code) == 1 && Apple.kind(value,Apple.number_class()) {
+        set_associated_number(view,Apple.selector(c"arteryEdited"),if Apple.value(value) == 1 { std.sync.next_unique_id() } else { 0 })
+    } else if Apple.value(code) == 2 && Apple.kind(value,Apple.string_class()) {
+        let text = read_string(value,512)
+        let key = Apple.selector(c"arteryHover")
+        if !Apple.hidden(view) && restorable_address(text) && !text.contains("?") && !text.contains("#") {
+            Apple.attach(view,key,value,1)
+        } else { Apple.associate(view,key,.None,1) }
+        wake_app()
+    }
+}
+
+fn edits_in(view:Cocoa) -> u64 needs { Apple } {
+    associated_number(view,Apple.selector(c"arteryEdited"))
+}
+
+fn NativeWindow.edited_tabs(b:NativeWindow) -> u64 needs { Apple } {
+    let n = 0u64
+    for page in b.pages { if edits_in(page.view) != 0 { n += 1 } }
+    if b.little is .Some(preview) && edits_in(preview.page.view) != 0 { n += 1 }
+    n
+}
+
+fn NativeWindow.sync_hover(b:NativeWindow) needs { Apple } {
+    let hint = ""
+    let tab = 0u64
+    if !b.covered && !b.open_editor && Apple.attached(b.window,Apple.selector(c"arteryCommand:")).is_some() && Apple.key(b.window) {
+        for id in [b.active,b.split.other(b.active)] {
+            if id == 0 { continue }
+            if b.index(id) is .Some(i) {
+                let page = b.pages[i]
+                if !page.provisional && !page.failed && !Apple.hidden(page.view) &&
+                    Apple.attached(page.view,Apple.selector(c"arteryHover")) is .Some(value) {
+                    hint = read_string(value,512)
+                    tab = id
+                    break
+                }
+            }
+        }
+    }
+    std.hot.with_box_mut<Desktop,()>(b.slot) { mut d =>
+        if d.state.link_hint != hint || d.state.link_tab != tab {
+            d.state.link_hint = hint.clone()
+            d.state.link_tab = tab
+            d.scene.invalidate()
+        }
+    }
+}
+
+// Queue tab-close review without borrowing a live Blood window in the
+// sheet callback. A stale confirmation cannot discard a replacement page.
+@derive(Copy)
+struct CloseReview {
+    id:u64 = 0
+    view:u64 = 0
+    edit:u64 = 0
+    ticket:u64 = 0
+}
+
+fn NativeWindow.review_tab(mut b:NativeWindow,id:u64) -> bool needs { Apple } {
+    let .Some(i) = b.index(id) else { return false }
+    let view = b.pages[i].view
+    let edit = edits_in(view)
+    if edit == 0 { return false }
+    if b.close_review.id == 0 && !b.files.closing {
+        b.close_review = CloseReview { id,view:view.raw,edit }
+        b.dirty = true
+    }
+    true
+}
+
+fn NativeWindow.poll_close_review(mut b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let state = b.close_review
+    if state.id == 0 { return }
+    let key = Apple.selector(c"arteryEditDecision")
+    let result = associated_number(b.window,key)
+    if state.ticket != 0 && result == 0 { return }
+    b.close_review = CloseReview {}
+    Apple.associate(b.window,key,.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryEditTicket"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryEditSheet"),.None,1)
+    let .Some(i) = b.index(state.id) else { return }
+    if !b.running || b.files.closing || b.pages[i].view.raw != state.view || edits_in(b.pages[i].view) != state.edit { return }
+    if state.ticket != 0 {
+        if result == 1 { apply_tab_change(mut b,"close",state.id) }
+        return
+    }
+    if Apple.sheet(b.window).is_some() || !foreground_window(b.window) { return }
+    let alert = Apple.make(Apple.alert_class())
+    let title = apple_string("Close tab with unsaved changes?")
+    let site = visit_host(b.pages[i].address)
+    let body = apple_string(if site.is_empty() { "Edits on this page may be lost." } else { "Edits on $site may be lost." })
+    defer Apple.release(alert)
+    defer Apple.release(title)
+    defer Apple.release(body)
+    Apple.alert_heading(alert,title)
+    Apple.alert_body(alert,body)
+    panel_button(alert,"Cancel",false)
+    panel_button(alert,"Close Tab",true)
+    let ticket = std.sync.next_unique_id()
+    b.close_review = state
+    b.close_review.ticket = ticket
+    let number = Apple.window_number(b.window)
+    Apple.attach(b.window,Apple.selector(c"arteryEditSheet"),alert,1)
+    set_associated_number(b.window,Apple.selector(c"arteryEditTicket"),ticket)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
+            associated_number(w,Apple.selector(c"arteryEditTicket")) == ticket {
+            set_associated_number(w,Apple.selector(c"arteryEditDecision"),if code == 1001 { 1 } else { 2 })
+            wake_app()
+        }
+    })
+    Apple.present_sheet(alert,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn review_navigation(view:Cocoa,action:Cocoa) -> bool needs { Apple } {
+    if edits_in(view) == 0 { return false }
+    let .Some(frame) = Apple.target_frame(action) else { return false }
+    let kind = Apple.navigation_type(action)
+    // Allow form submissions and same-document anchors to complete.
+    if !Apple.main_frame(frame) || kind == 1 || kind == 4 { return false }
+    if kind != 3 && Apple.url(view) is .Some(old) && Apple.url(Apple.action_request(action)) is .Some(next) {
+        let a = read_string(Apple.address(old),65536)
+        let b = read_string(Apple.address(next),65536)
+        if a != b && !a.is_empty() && !b.is_empty() && a.split("#")[0] == b.split("#")[0] { return false }
+    }
+    true
+}
+
+// Keep WebKit's decision, never reconstruct or resend a pending request.
+fn hold_navigation(owner:Cocoa,view:Cocoa,invoke:u64,block:u64) -> bool needs { Apple } {
+    let .Some(window) = Apple.event_window(view) else { return false }
+    let key = Apple.selector(c"arterySiteDialog")
+    if Apple.attached(window,key).is_some() || Apple.hidden(view) || !foreground_window(window) ||
+        Apple.sheet(window).is_some() || capture_commit(owner) == 0 { return false }
+    let obj = Apple.make(Apple.base())
+    defer Apple.release(obj)
+    let label = apple_string("Leave this page?")
+    let body = apple_string("Changes you made may be lost.")
+    defer Apple.release(label)
+    defer Apple.release(body)
+    Apple.attach(obj,Apple.selector(c"arteryDialogOrigin"),label,1)
+    Apple.attach(obj,Apple.selector(c"arteryDialogMessage"),body,1)
+    Apple.attach(obj,Apple.selector(c"arteryDialogOwner"),owner,1)
+    set_associated_number(obj,Apple.selector(c"arteryDialogDocument"),capture_commit(owner))
+    set_associated_number(obj,Apple.selector(c"arteryDialogEdit"),edits_in(view))
+    let epoch = Apple.selector(c"arteryFileEpoch")
+    set_associated_number(obj,epoch,associated_number(window,epoch))
+    hold_dialog(obj,5,invoke,block)
+    Apple.attach(window,key,obj,1)
+    wake_app()
+    true
+}

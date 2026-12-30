@@ -71,7 +71,7 @@ fn site_option_row(mut v:ui.View<Intent>,p:Palette,t:Look,i:u64) {
             v.text_box("title",item.title,.Fill,.Fixed(17.0),main)
             if !item.detail.is_empty() { v.text_box("hint",item.detail,.Fill,.Fixed(16.0),sub) }
         }
-        if item.command == "data" || item.command == "allSites" || item.command == "design" {
+        if item.command == "privacy" || item.command == "data" || item.command == "allSites" || item.command == "design" {
             v.system_symbol("more","chevron.right",12.0,11.0,1,.Color(t.tone(0.55)))
         }
     }
@@ -98,7 +98,10 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
     let scope = if c.private_mode { "Private window" }
         else if c.person != 0 && c.person <= s.profiles.len() { s.profiles[c.person-1].clone() } else { "This profile" }
     let protocol = c.settings.transport.summary()
-    let status = if c.design {
+    let status = if c.privacy {
+        if !c.message.is_empty() { c.message.clone() } else if c.settings.cookies == 3 { "Updating request cookies…" }
+        else if c.reload { "Reload to apply changes" } else { "Request cookies · This session" }
+    } else if c.design {
         let host = if c.settings.reading { "All articles" } else { c.authority.clone() }
         "$host · $scope"
     } else if c.detail {
@@ -117,7 +120,7 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
         v.key(.Tab,ui.Mods { shift:true },site_event(p,.Move { delta:last }))
         v.key(.Enter,ui.Mods {},site_event(p,.Apply))
         v.key(.Space,ui.Mods {},site_event(p,.Apply))
-        if c.detail || c.design { v.key(.Left,ui.Mods {},site_event(p,.Select { index:0 })) }
+        if c.detail || c.design || c.privacy { v.key(.Left,ui.Mods {},site_event(p,.Select { index:0 })) }
         else { v.key(.Right,ui.Mods {},site_event(p,.Select { index:if p.key_focus && p.control == 7 { 7 } else { 6 } })) }
         v.col("anchor",ui.Box { w:.Fill,h:.Fill,pad }) { mut v =>
             v.col("panel",ui.Box { w:.Fixed(336.0),h:.Hug,pad:ui.Insets.all(8.0),style:bg }) { mut v =>
@@ -137,8 +140,8 @@ fn draw_site_controls(mut v:ui.View<Intent>,s:Chrome) {
                 }
                 if c.design { draw_design_rows(mut v,p,t) }
                 else {
-                    if !c.detail { site_zoom_row(mut v,p,t) }
-                    let start = if c.detail { 0u64 } else { 3u64 }
+                    if !c.detail && !c.privacy { site_zoom_row(mut v,p,t) }
+                    let start = if c.detail || c.privacy { 0u64 } else { 3u64 }
                     for i in start..p.actions.len() { site_option_row(mut v,p,t,i) }
                 }
             }

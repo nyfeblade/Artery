@@ -346,6 +346,22 @@ class Fixture(BaseHTTPRequestHandler):
         ads = f"127.0.0.1:{port}"
         if host not in (origin, ads):
             return self.send_error(403)
+        if self.path.startswith("/cookie-"):
+            stage = self.path[1:]
+            sent = "artery-check=1" in self.headers.get("Cookie", "")
+            with self.server.lock:
+                self.server.hits[stage, "cookie", "sent" if sent else "absent"] += 1
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            if stage == "cookie-first":
+                self.send_header("Set-Cookie", "artery-check=1; Path=/")
+            self.end_headers()
+            if not stage.startswith("cookie-asset-"):
+                self.wfile.write(('<!doctype html><a id=jump href="/target?q=abc#x">link</a>'
+                                  '<textarea id=draft></textarea>'
+                                  f'<script>fetch("/cookie-asset-{stage}").then(()=>document.title="ready-{stage}")</script>').encode())
+            return
         if self.path.startswith("/icon-") or self.path == "/favicon.ico":
             path = self.path[1:]
             bad = host != origin or self.headers.get("Referer") or (path.partition("?")[0].endswith((".png", ".svg", ".ico")) and self.headers.get("Cookie"))
@@ -821,6 +837,9 @@ def check_profile(root):
 
 def main():
     expected = Counter((stage, "site", "") for stage in TRIP)
+    for stage in ("cookie-first", "cookie-third", "cookie-all", "cookie-default"):
+        expected[stage, "cookie", "absent" if stage in ("cookie-first", "cookie-all") else "sent"] = 1
+        expected["cookie-asset-" + stage, "cookie", "absent" if stage == "cookie-all" else "sent"] = 1
     expected.update((stage, "site", "") for stage in ACROSS)
     expected["phrase-form", "site", ""] += 10
     expected.update((stage, "site", "") for stage in PLAYERS)
@@ -910,6 +929,7 @@ def main():
         rules = Path(sys.argv[2]).resolve()
         root = rules.parent / "profiles"
         profiles(root, server.server_port)
+        (root / "preview.png").write_bytes(ICON_PNG)
         binary = helper(Path(sys.argv[1]).resolve(), root, server.server_port)
         if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (15, 4):
             expected["signin", "target", ""] = 7  # Includes the second regular profile.

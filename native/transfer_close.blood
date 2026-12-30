@@ -15,19 +15,23 @@ pub fn quit_requested(slot:u64) -> bool {
     }
 }
 
-fn NativeWindow.ask_stop(mut b:NativeWindow,count:u64,quit:bool) needs { Apple,objc.BlockRuntime } {
+fn NativeWindow.ask_stop(mut b:NativeWindow,count:u64,quit:bool,edits:u64) needs { Apple,objc.BlockRuntime } {
     if b.files.closing || Apple.sheet(b.window).is_some() { return }
     let alert = Apple.make(Apple.alert_class())
     defer Apple.release(alert)
-    let title = apple_string(if quit { "Quit and stop downloading?" } else { "Close this window and stop downloading?" })
-    let body = apple_string(if count == 1 { "One download is still unsaved. You’ll need to start it again." }
+    let title = apple_string(if edits != 0 { if quit { "Quit with unsaved changes?" } else { "Close this window with unsaved changes?" } }
+        else if quit { "Quit and stop downloading?" } else { "Close this window and stop downloading?" })
+    let body = apple_string(if edits != 0 {
+        if count != 0 { "Pages have edits that may be lost. Active downloads will also stop." }
+        else if edits == 1 { "A page has edits that may be lost." } else { "$edits pages have edits that may be lost." }
+    } else if count == 1 { "One download is still unsaved. You’ll need to start it again." }
         else { "$count downloads are still unsaved. You’ll need to start them again." })
     defer Apple.release(title)
     defer Apple.release(body)
     Apple.alert_heading(alert,title)
     Apple.alert_body(alert,body)
-    let stay = apple_string("Keep Downloading")
-    let stop = apple_string(if quit { "Stop and Quit" } else { "Stop and Close" })
+    let stay = apple_string(if edits != 0 { "Cancel" } else { "Keep Downloading" })
+    let stop = apple_string(if edits != 0 { if quit { "Quit Anyway" } else { "Close Anyway" } } else if quit { "Stop and Quit" } else { "Stop and Close" })
     defer Apple.release(stay)
     defer Apple.release(stop)
     let keep = Apple.alert_button(alert,stay)
@@ -62,6 +66,7 @@ fn NativeWindow.confirmed_close(mut b:NativeWindow) needs { Apple,objc.BlockRunt
 // Resolve a whole-app quit once. A declined quit must leave even windows
 // with no transfers open. Never approve cancellation of a later download.
 pub fn process_quit(mut windows:Vec<NativeWindow>,request:bool) needs { Apple,objc.BlockRuntime } {
+    let edits = 0u64
     let count = 0u64
     let first:Option<u64> = .None
     let blocked = false
@@ -69,14 +74,16 @@ pub fn process_quit(mut windows:Vec<NativeWindow>,request:bool) needs { Apple,ob
         if !request { break }
         let b = windows[i]
         if b.files.closing || Apple.sheet(b.window).is_some() || b.files.choice.is_some() { blocked = true }
-        if b.files.downloading() {
+        let modified = b.edited_tabs()
+        edits += modified
+        if b.files.downloading() || modified != 0 {
             if first.is_none() { first = .Some(i) }
             count += b.files.active()
         }
     }
     if request && !blocked {
         if first is .Some(i) {
-            windows[i].ask_stop(count,true)
+            windows[i].ask_stop(count,true,edits)
             for j in 0..windows.len() { windows[j].files.closing = true }
         } else {
             for i in 0..windows.len() { windows[i].running = false }

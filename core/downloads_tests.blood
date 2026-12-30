@@ -94,3 +94,21 @@ test "download progress handles missing totals and large responses" {
     assert transfer_percent(4500000000000000000,9000000000000000000) == 50
     assert transfer_percent(88,66) == 100
 }
+
+test "Option Return previews only completed downloads with a live file identity" {
+    let scene = ui.Scene.open<Intent>(512,720.0,440.0)
+    defer scene.close()
+    scene.prefer(.Instant)
+    let shell = ui.FakeShell {}
+    let s = Chrome { palette:Palette { panel:.Downloads,control:0 } }
+    s.palette.files.rows.push(DownloadRow { id:23,label:"report.pdf",status:"saved",can_shelve:true })
+    for i in 0..3 {
+        s.palette.files.rows[0].can_preview = i != 0
+        s.palette.files.rows[0].status = if i == 1 { "saving" } else { "saved" }
+        scene.invalidate()
+        let _ = scene.step_with(s,mut shell,ui.OutlineText {},draw_chrome)
+        scene.input_with(mut s,.Key { key:.Enter,mods:ui.Mods { opt:true } },draw_chrome,on_intent)
+        if i < 2 { assert s.outbox.is_empty() }
+    }
+    assert !s.palette.visible() && s.outbox.len() == 2 && s.outbox[1].id == 23 && s.outbox[1].name == "previewSaved"
+}

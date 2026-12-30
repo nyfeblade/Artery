@@ -39,11 +39,24 @@ pub fn fetch_http_cache(store:Cocoa,reply:objc.ObjcBlock<fn(Cocoa) -> ()>) needs
     Apple.fetch_sites(store,types,reply)
 }
 
-fn remove_http_cache(store:Cocoa,reply:objc.ObjcBlock<fn() -> ()>) -> bool needs { Apple } {
+fn cache_cutoff(period:i64,now:u64) -> Option<u64> {
+    if period == 0 { return .Some(0) }
+    let span = match period {
+        1 => 3600u64
+        2 => 86400u64
+        3 => 604800u64
+        _ => return .None
+    }
+    if now <= span { return .None }
+    .Some(now-span)
+}
+
+fn remove_http_cache(store:Cocoa,cutoff:u64,reply:objc.ObjcBlock<fn() -> ()>) -> bool needs { Apple } {
     let types = selected_types(3)
     defer Apple.release(types)
     if Apple.count(types) != 2 { return false }
-    Apple.remove_since(store,types,Apple.distant_past(Apple.class_named(c"NSDate")),reply)
+    let since = if cutoff == 0 { Apple.distant_past(Apple.date_class()) } else { Apple.at_time(Apple.date_class(),cutoff.to_f64()) }
+    Apple.remove_since(store,types,since,reply)
     true
 }
 

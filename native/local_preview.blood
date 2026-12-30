@@ -1,0 +1,136 @@
+namespace artery
+
+// A native picker grants a single read. Nothing in the address parser,
+// session restore or external URL handling accepts file: URLs.
+fn NativeWindow.pick_local(b:NativeWindow) needs { Apple,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryLocalPicker")
+    if !b.running || b.little_only || b.covered || b.files.closing || b.prompt.ticket != 0 || b.recovery != 0 ||
+        b.files.choice.is_some() || Apple.sheet(b.window).is_some() || !foreground_window(b.window) ||
+        Apple.attached(b.window,key).is_some() { return }
+    let panel = Apple.open_panel(Apple.open_class())
+    Apple.allow_many(panel,false)
+    Apple.choose_folders(panel,false)
+    Apple.choose_files(panel,true)
+    let text = apple_string("Open an image, PDF, text or HTML file in a read-only tab.")
+    defer Apple.release(text)
+    Apple.panel_message(panel,text)
+    let number = Apple.window_number(b.window)
+    let ticket = std.sync.next_unique_id()
+    Apple.attach(b.window,key,panel,1)
+    set_associated_number(b.window,Apple.selector(c"arteryLocalTicket"),ticket)
+    let reply = Apple.sheet_handler({ code =>
+        if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
+            associated_number(w,Apple.selector(c"arteryLocalTicket")) == ticket {
+            set_associated_number(w,Apple.selector(c"arteryLocalResult"),if code == 1 { 1 } else { 2 })
+            wake_app()
+        }
+    })
+    Apple.present_sheet(panel,b.window,reply)
+    objc.block_release(move reply)
+}
+
+fn NativeWindow.poll_local(mut b:NativeWindow) needs { Apple,Archive } {
+    let key = Apple.selector(c"arteryLocalPicker")
+    if b.preview_saved != 0 {
+        let id = b.preview_saved
+        b.preview_saved = 0
+        if !b.running || b.covered || b.files.closing || b.recovery != 0 || !foreground_window(b.window) ||
+            Apple.sheet(b.window).is_some() || Apple.attached(b.window,key).is_some() { return }
+        for file in b.files.items {
+            if file.id != id || file.status != "saved" || file.stamp.is_empty() { continue }
+            if file.url is .Some(url) && b.open_checked(url,file.stamp.clone()) { return }
+            b.notify("Can’t preview · File changed, unavailable or unsupported")
+            return
+        }
+        return
+    }
+    let .Some(panel) = Apple.attached(b.window,key) else { return }
+    let result = associated_number(b.window,Apple.selector(c"arteryLocalResult"))
+    if result == 0 { return }
+    defer Apple.associate(b.window,key,.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryLocalTicket"),.None,1)
+    Apple.associate(b.window,Apple.selector(c"arteryLocalResult"),.None,1)
+    if result != 1 || !b.running || b.covered || b.files.closing || b.recovery != 0 { return }
+    if Apple.url(panel) is .Some(url) && b.open_checked(url,"") { return }
+    b.notify("Can’t preview this file · Text up to 4 MB, images and PDFs up to 32 MB")
+}
+
+fn NativeWindow.open_checked(mut b:NativeWindow,url:Cocoa,expected:str) -> bool needs { Apple,Archive } {
+    if !Apple.is_file(url) { return false }
+    let name = read_string(Apple.nfc(Apple.leaf(url)),512)
+    let mime = preview_type(name)
+    if mime.is_empty() { return false }
+    let .Some(data) = read_preview(url,mime,expected) else { return false }
+    b.show_local(data,mime,name)
+}
+
+fn read_preview(url:Cocoa,mime:str,expected:str) -> Option<Cocoa> needs { Apple,Archive } {
+    if !Apple.is_file(url) || mime.is_empty() || preview_type(read_string(Apple.nfc(Apple.leaf(url)),512)) != mime { return .None }
+    let scoped = Apple.begin_access(url)
+    defer { if scoped { Apple.end_access(url) } }
+    let (before,size) = shelf_identity(url)
+    if before.is_empty() || size <= 0 || (!expected.is_empty() && before != expected) { return .None }
+    let limit = if mime.starts_with("text/") { 4000000u64 } else { 32000000u64 }
+    let .Some(file) = snapshot(file_path(url),limit) else { return .None }
+    if !file.exists || !preview_signature(file.data,mime) || shelf_stamp(url) != before { return .None }
+    let data = Archive.data(Archive.data_class(),file.data,file.data.len())
+    if mime.starts_with("text/") {
+        let text = std.text.from_utf8_slice(file.data) ?? ""
+        if text.is_empty() { return .None }
+        if mime == "text/html" {
+            let bytes = std.bytes.of_str(preview_markup(text))
+            data = Archive.data(Archive.data_class(),bytes,bytes.len())
+        }
+    }
+    .Some(data)
+}
+
+fn create_preview(target:ObjcClass,frame:Rect,data:Cocoa,mime:str,name:str) -> Option<Surface> needs { Apple } {
+    let config = Apple.make(Apple.config_class())
+    defer Apple.release(config)
+    configure_web_config(config,true)
+    Apple.content_scripts(Apple.web_defaults(config),false)
+    let view = Apple.web(Apple.alloc(page_class()),frame,config)
+    let observer = listener(target)
+    set_associated_number(observer,Apple.selector(c"arteryLocalPreview"),1)
+    Apple.delegate(view,.Some(observer))
+    Apple.magnify(view,true)
+    let kind = apple_string(mime)
+    let utf = apple_string("UTF-8")
+    let blank = apple_string("about:blank")
+    defer Apple.release(kind)
+    defer Apple.release(utf)
+    defer Apple.release(blank)
+    if Apple.parse(Apple.url_class(),blank) is .Some(base) &&
+        Apple.load_bytes(view,data,kind,utf,base).is_some() {
+        let page = Surface { id:0,view,observer,local_name:name.clone() }
+        page.watch(true)
+        return .Some(move page)
+    }
+    Apple.delegate(view,.None)
+    Apple.stop(view)
+    Apple.release(view)
+    Apple.release(observer)
+    .None
+}
+
+fn NativeWindow.show_local(mut b:NativeWindow,data:Cocoa,mime:str,name:str) -> bool needs { Apple } {
+    if !b.running || b.files.closing || b.recovery != 0 || b.little_only || mime.is_empty() || preview_type(name) != mime { return false }
+    let .Some(page) = create_preview(b.target,b.frame(),data,mime,name) else { return false }
+    let id = std.hot.with_box_mut<Window,u64>(b.handle) { mut w =>
+        let next = w.session.open(false)
+        if next != 0 { w.tabs_revision += 1 }
+        next
+    }
+    if id != 0 {
+        page.id = id
+        b.pages.push(move page)
+        b.active = id
+        b.live_changed = true
+        b.dirty = true
+        b.present()
+        return true
+    }
+    page.retire()
+    false
+}

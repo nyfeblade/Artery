@@ -1,0 +1,185 @@
+namespace artery
+
+// Keep cookie choices on the WKWebsiteDataStore, like the session they
+// affect. Sibling windows and moved tabs see the same rule revision.
+fn cookie_choices(store:Cocoa) -> str needs { Apple } {
+    if Apple.attached(store,Apple.selector(c"arteryCookieChoices")) is .Some(text) {
+        return read_string(text,32768)
+    }
+    ""
+}
+
+fn Surface.cookie_setting(page:Surface) -> u64 needs { Apple } {
+    let store = Apple.store(Apple.configuration(page.view))
+    if associated_number(store,Apple.selector(c"arteryCookieTicket")) != 0 { return 3 }
+    if ad_site_host(visit_host(page.address)).is_empty() { return 4 }
+    cookie_mode(cookie_choices(store),visit_host(page.address))
+}
+
+// Keep the ad blocker and user cookie rules independently removable.
+fn install_cookies(config:Cocoa) needs { Apple } {
+    let controller = Apple.contents(config)
+    let key = Apple.selector(c"arteryCookieList")
+    let next = Apple.attached(Apple.store(config),key)
+    if Apple.attached(controller,key) is .Some(old) {
+        if next is .Some(rules) && old.raw == rules.raw { return }
+        Apple.remove_rules(controller,old)
+    } else if next.is_none() { return }
+    if next is .Some(rules) { Apple.add_rules(controller,rules) }
+    Apple.associate(controller,key,next,1)
+}
+
+fn NativeWindow.sync_cookies(mut b:NativeWindow) needs { Apple } {
+    let store = Apple.store(b.config)
+    let revision = associated_number(store,Apple.selector(c"arteryCookieRevision"))
+    if b.cookie_revision == revision { return }
+    b.cookie_revision = revision
+    install_cookies(b.config)
+    for page in b.pages { install_cookies(Apple.configuration(page.view)) }
+    if b.little is .Some(preview) { install_cookies(Apple.configuration(preview.page.view)) }
+    if b.index(b.active) is .Some(i) {
+        let ok = associated_number(store,Apple.selector(c"arteryCookieError")) == 0
+        if !ok { b.notify("Cookie rules unchanged") }
+        b.sync_site_controls(i,ok)
+    }
+    b.dirty = true
+}
+
+fn complete_cookie_change(store:Cocoa,ticket:u64,value:u64,error:u64) needs { Apple } {
+    let key = Apple.selector(c"arteryCookieTicket")
+    if ticket == 0 || associated_number(store,key) != ticket { return }
+    let source = Apple.selector(c"arteryNextCookies")
+    if error == 0 && Apple.attached(store,source) is .Some(text) {
+        Apple.attach(store,Apple.selector(c"arteryCookieChoices"),text,1)
+        let list = Apple.selector(c"arteryCookieList")
+        if value != 0 { Apple.attach(store,list,Cocoa { raw:value },1) }
+        else { Apple.associate(store,list,.None,1) }
+    }
+    set_associated_number(store,Apple.selector(c"arteryCookieError"),error)
+    set_associated_number(store,Apple.selector(c"arteryCookieRevision"),ticket)
+    set_associated_number(store,key,0)
+    Apple.associate(store,source,.None,1)
+    wake_app()
+}
+
+fn change_request_cookies(store:Cocoa,host:str,mode:u64) -> bool needs { Apple,objc.BlockRuntime } {
+    let key = Apple.selector(c"arteryCookieTicket")
+    if associated_number(store,key) != 0 { return false }
+    let current = cookie_choices(store)
+    let .Some(entries) = change_cookie_mode(current,host,mode) else { return false }
+    if entries == current { return false }
+    let ticket = std.sync.next_unique_id()
+    set_associated_number(store,key,ticket)
+    let text = apple_string(entries)
+    defer Apple.release(text)
+    Apple.attach(store,Apple.selector(c"arteryNextCookies"),text,1)
+    if entries.is_empty() { complete_cookie_change(store,ticket,0,0);return true }
+    let json = apple_string(cookie_filters(entries))
+    defer Apple.release(json)
+    let token = read_string(Apple.uuid_text(Apple.new_uuid(Apple.uuid_class())),64)
+    let name = apple_string("dev.artery.cookies.$token")
+    let keep = Apple.retain(store)
+    let reply = Apple.object_error_handler({ value,error =>
+        defer Apple.release(keep)
+        defer Apple.release(name)
+        let removed = Apple.removed_handler({ _error => })
+        Apple.remove_compiled(Apple.rules_store(Apple.rules_class()),name,removed)
+        objc.block_release(move removed)
+        complete_cookie_change(keep,ticket,value,if error != 0 || value == 0 { 1 } else { 0 })
+    })
+    Apple.compile_rules(Apple.rules_store(Apple.rules_class()),name,json,reply)
+    objc.block_release(move reply)
+    true
+}
+
+fn NativeWindow.request_cookies(mut b:NativeWindow,i:u64,mode:u64) needs { Apple,objc.BlockRuntime } {
+    if b.pages[i].cookie_setting() == mode { return }
+    if change_request_cookies(Apple.store(b.config),visit_host(b.pages[i].address),mode) {
+        b.sync_site_controls(i,false)
+        b.dirty = true
+    } else { b.notify("Cookie rules unchanged") }
+}
+
+fn location_supported() -> bool needs { Apple } {
+    Apple.at_least(Apple.process_info(Apple.process_class()),MacVersion { major:27,minor:0,patch:0 })
+}
+
+// Grants die with the current document. An explicit block follows the
+// exact HTTPS origin for the life of this website data store.
+fn geo_blocks(store:Cocoa) -> Cocoa needs { Apple } {
+    let key = Apple.selector(c"arteryGeoBlocks")
+    if Apple.attached(store,key) is .Some(items) { return items }
+    let items = Apple.make(Apple.mutable_set())
+    Apple.attach(store,key,items,1)
+    Apple.release(items)
+    items
+}
+
+fn geo_blocked(store:Cocoa,origin:str) -> bool needs { Apple } {
+    let label = apple_string(origin)
+    defer Apple.release(label)
+    Apple.contains_item(geo_blocks(store),label)
+}
+
+fn Surface.location_setting(page:Surface) -> u64 needs { Apple } {
+    if !location_supported() || !page.address.starts_with("https://") || page.addon.is_some() { return 0 }
+    let .Some(url) = Apple.url(page.view) else { return 0 }
+    let origin = grant_origin(url)
+    if origin.is_empty() { return 0 }
+    if associated_number(page.observer,Apple.selector(c"arteryLocationGranted")) != 0 {
+        if edits_in(page.view) != 0 || page.opener != 0 ||
+            associated_number(page.observer,Apple.selector(c"arteryNoSleepState")) != 0 { return 4 }
+        return 3
+    }
+    if geo_blocked(Apple.store(Apple.configuration(page.view)),origin) { 2 } else { 1 }
+}
+
+fn NativeWindow.change_location(mut b:NativeWindow,i:u64) needs { Apple } {
+    let page = b.pages[i]
+    let mode = page.location_setting()
+    if mode == 0 { return }
+    let .Some(url) = Apple.url(page.view) else { return }
+    let label = apple_string(grant_origin(url))
+    defer Apple.release(label)
+    let items = geo_blocks(Apple.store(Apple.configuration(page.view)))
+    if mode == 2 { Apple.erase_item(items,label) }
+    else if mode != 4 { Apple.push(items,label) }
+    if mode == 3 || mode == 4 {
+        std.hot.with_box_mut<Desktop,()>(b.slot) { mut d => d.state.close_palette() }
+        b.overlay(false)
+        // Never replay a POST. Closing the live view ends existing watches.
+        if mode == 4 {
+            tab_change(mut b,"close",page.id)
+            return
+        }
+        let link = page.address.clone()
+        if b.pages.try_remove(i) is .Some(old) { old.retire() }
+        b.mounted_left = 0
+        b.mounted_right = 0
+        b.live_changed = true
+        b.wake_location(b.active,b.frame(),link)
+        b.present()
+    } else { b.sync_site_controls(i,false) }
+    b.dirty = true
+}
+
+@c_fn("artery_location_request")
+pub fn location_request(receiver:u64,_cmd:u64,web:u64,source:u64,initiator:u64,reply:std.ffi.Ptr<PolicyBlock>) {
+    provide { std.Unsafe } { provide { Apple,SystemSessions,Policy } {
+        let pool = Apple.pool()
+        defer Apple.drain(pool)
+        let owner = Cocoa { raw:receiver }
+        let frame = Cocoa { raw:initiator }
+        let view = Cocoa { raw:web }
+        let invoke = reply.read().invoke.raw()
+        let origin = capture_origin(Cocoa { raw:source })
+        let body = apple_string("This page can use your location until you leave. You can revoke access in Site Controls.")
+        defer Apple.release(body)
+        if origin.starts_with("https://") && origin == capture_origin(Apple.origin(frame)) &&
+            !geo_blocked(Apple.store(Apple.configuration(view)),origin) &&
+            dialog_request(owner,view,frame,body,0) is .Some(obj) {
+            hold_dialog(obj,6,invoke,reply.raw())
+            wake_app()
+        } else { Policy.decide(invoke,reply.raw(),2) }
+    } }
+}

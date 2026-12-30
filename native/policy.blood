@@ -1,8 +1,8 @@
 namespace artery
 
 // Darwin arm64 only. This is a borrowed WebKit completion block. Read its
-// fixed header and call the entry point once on this stack. The callback
-// neither copies the block nor keeps a pointer after the delegate returns.
+// fixed header and decide once. Only the native leave-page sheet holds
+// a copied block beyond this call, until decision, invalidation or close.
 // https://clang.llvm.org/docs/Block-ABI-Apple.html
 @repr(C)
 @derive(Copy)
@@ -42,6 +42,12 @@ pub fn permitted_action(action:Cocoa) -> bool needs { Apple } {
 priv fn decide_action(owner:Cocoa,view:Cocoa,action:Cocoa) -> i64 needs { Apple,SystemSessions } {
     let frame = Apple.target_frame(action)
     let top = if frame is .Some(target) { Apple.main_frame(target) } else { false }
+    if associated_number(owner,Apple.selector(c"arteryLocalPreview")) != 0 {
+        if Apple.download_action(action) || frame.is_none() { return 0 }
+        let .Some(url) = Apple.url(Apple.action_request(action)) else { return 0 }
+        let link = read_string(Apple.address(url),128)
+        return if link == "about:blank" || (!top && link == "about:srcdoc") { 1 } else { 0 }
+    }
     let little = associated_number(owner,Apple.selector(c"arteryLittlePage")) != 0
     if little && frame.is_none() { page_event(owner.raw,9); return 0 }
     let limited = Apple.attached(owner,Apple.selector(c"arteryOrigin")).is_some()
@@ -78,6 +84,10 @@ priv fn decide_response(owner:Cocoa,response:Cocoa) -> i64 needs { Apple } {
     let top = Apple.response_main(response)
     let resource = Apple.resource(response)
     let .Some(url) = Apple.url(resource) else { return 0 }
+    if associated_number(owner,Apple.selector(c"arteryLocalPreview")) != 0 {
+        let link = read_string(Apple.address(url),128)
+        return if link == "about:blank" || (!top && link == "about:srcdoc") { 1 } else { 0 }
+    }
     if !permits_url(url,!top,false) {
         if top { page_event(owner.raw,9) }
         return 0
@@ -117,6 +127,17 @@ pub fn policy_callback(receiver:u64,sel:u64,_view:u64,item:u64,decision:std.ffi.
     // NSInteger with Cancel = 0, Allow = 1 and Download = 2.
     provide { std.Unsafe } {
         let header = decision.read()
+        if choice == 1 {
+            let disposition = provide { Apple } {
+                let view = Cocoa { raw:_view }
+                if sel != Apple.selector(c"webView:decidePolicyForNavigationAction:decisionHandler:").raw ||
+                    !review_navigation(view,Cocoa { raw:item }) { 0u64 }
+                else if hold_navigation(Cocoa { raw:receiver },view,header.invoke.raw(),decision.raw()) { 1u64 }
+                else { 2u64 }
+            }
+            if disposition == 1 { return }
+            if disposition == 2 { choice = 0 }
+        }
         provide { Policy } {
             Policy.decide(header.invoke.raw(),decision.raw(),choice)
         }

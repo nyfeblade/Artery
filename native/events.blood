@@ -24,6 +24,9 @@ pub fn native_class() -> ObjcClass needs { Apple } {
     assert Apple.add_event(cls,Apple.selector(c"arteryChoosePassword:"),Apple.offer_click_imp(),c"v@:@")
     register_spark_view()
     register_site_dialogs(cls)
+    if location_supported() {
+        assert Apple.add_sheet_callback(cls,Apple.selector(c"webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:"),Apple.geo_imp(),c"v@:@@@@?")
+    }
     register_file_delegates(cls)
     Apple.register(cls)
     cls
@@ -208,6 +211,8 @@ pub fn load_callback(receiver:u64, sel:u64, _web:u64, navigation:u64) {
         } else if current_navigation(target,navigation) {
             let committed = sel == Apple.selector(c"webView:didCommitNavigation:").raw
             if committed {
+                set_associated_number(target,Apple.selector(c"arteryLocationGranted"),0)
+                monitor_activity(Cocoa { raw:_web },target)
                 set_associated_number(target,Apple.selector(c"arteryCaptureCommit"),associated_number(target,Apple.selector(c"arteryFileDocument")))
             }
             page_event(receiver,if committed { 1 } else { 2 })

@@ -1,8 +1,9 @@
 namespace artery
 
 // The owner of the +1 view and delegate references is the live tab list.
-// All pages within this window share the same WebKit data store.
+// Ordinary pages share the window’s WebKit data store. File previews are isolated.
 pub struct Surface {
+    local_name:str = ""
     id: u64
     view: Cocoa
     observer: Cocoa
@@ -238,7 +239,7 @@ pub fn Surface.refresh(mut page:Surface, session:u64) -> PageUpdate needs { Appl
     let changed = false
     // A provisional failure can leave the previous document on screen.
     // Keep its identity separate from the new address used for Retry.
-    if page.failed || page.provisional { return update }
+    if !page.local_name.is_empty() || page.failed || page.provisional { return update }
     let .Some(url) = Apple.url(page.view) else { return update }
     let address = read_string(Apple.address(url),65536)
     let title = if Apple.title(page.view) is .Some(label) { read_string(label,2048) } else { "" }

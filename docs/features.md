@@ -1,10 +1,20 @@
 # Artery Blood · Feature guide
 
-**0.170.0 · Build 155 · Apple Silicon · macOS 15+**
+**0.171.0 · Build 156 · Apple Silicon · macOS 15+**
 
 Artery is a Mac browser written in Blood. Blood UI draws the window and system WebKit runs websites. The app is sandboxed, ad hoc signed and unnotarized. Use test accounts only.
 
 **Try this first** — Open your favorite site, press ⌘K and choose Add to New Tab. Press ⌘T to see your shortcut. Press ⌃⌘K to find a place you visited or saved, even if you forgot where you filed it.
+
+## Everyday browsing
+
+- Hover over a web link or focus it with the keyboard. The address bar keeps the current site visible and shows the destination after an arrow. It omits the query and fragment. Links with embedded credentials get no preview.
+- If you edit a form, Artery can warn before leaving, closing the tab or window, or quitting. **Cancel** keeps the page open. Submitting a form and jumping within a page can proceed. Artery sees a changed flag from the top document. It cannot tell whether an app has saved your work. Keep a separate copy of important drafts.
+- Open **Site Controls → Privacy and site data**. Choose **Strip third-party cookies** or **Strip all request cookies** for the current host. Reload to apply the change. Choose **WebKit defaults** to reset it. Rules last for the current WebKit storage session. They affect outgoing requests. A site can still keep cookies and use storage. **Site data and visits** lets you review and remove stored data separately.
+- On macOS 27 or later, a supported HTTPS page can request location through Artery. Choose whether to share or block future requests for that exact origin. In **Privacy and site data**, **Ask again for location** resets a block. Revoking a live grant replaces the current page or offers to close the tab if reloading could lose edits or replay a submission. Other tabs may have their own grants. macOS permissions still apply.
+- Press **⌘O** to preview a local PDF, PNG, JPEG, GIF, WebP, UTF-8 text or HTML document. Text and HTML are limited to 4 MB, images and PDFs to 32 MB. The preview uses an isolated copy. Local HTML runs with page scripts off and external resources restricted. Links to nearby files and interactive web apps are unsupported. File tabs do not reopen from disk after a restart.
+- Open **Downloads** with **⌥⌘L**. Use the eye button or **⌥↵** for a supported file saved in this window. Artery checks the file identity again. Changed files and old history entries need **⌘O**. Return still shows the file in Finder.
+- **Clear Browser Cache** offers the last hour, last 24 hours, last seven days and all time. Artery asks WebKit to remove disk and memory cache entries modified in that range. Cookies, browsing history and offline site storage are outside this operation.
 
 ## Artery Intelligence
 

@@ -42,6 +42,8 @@ fn hold_dialog(obj:Cocoa,kind:u64,invoke:u64,block:u64) needs { Apple } {
 priv fn dialog_result(kind:u64,invoke:u64,block:u64,ok:bool,text:u64) needs { FileReply } {
     if kind == 1 { FileReply.alert_done(invoke,block) }
     else if kind == 2 { FileReply.confirm_done(invoke,block,ok) }
+    else if kind == 5 { FileReply.send(invoke,block,if ok { 1 } else { 0 }) }
+    else if kind == 6 { FileReply.send(invoke,block,if ok { 1 } else { 2 }) }
     else { FileReply.send(invoke,block,if ok { text } else { 0 }) }
 }
 
@@ -121,11 +123,15 @@ fn NativeWindow.current_dialog(b:NativeWindow,obj:Cocoa) -> bool needs { Apple }
     let .Some(url) = Apple.url(page.view) else { return false }
     let .Some(window) = Apple.event_window(page.view) else { return false }
     let epoch = Apple.selector(c"arteryFileEpoch")
+    let kind = associated_number(obj,Apple.selector(c"arteryDialogKind"))
+    if kind == 6 && geo_blocked(Apple.store(Apple.configuration(page.view)),grant_origin(url)) { return false }
+    let leaving = kind == 5
     window.raw == b.window.raw && owner.raw == page.observer.raw && !Apple.hidden(page.view) &&
-        page.addon.is_none() && !page.reader_active && !page.leaving && !page.interrupted &&
+        (leaving || page.addon.is_none()) && !page.reader_active && !page.leaving && !page.interrupted &&
         associated_number(obj,epoch) == associated_number(window,epoch) &&
         capture_commit(owner) != 0 && capture_commit(owner) == associated_number(obj,Apple.selector(c"arteryDialogDocument")) &&
-        read_string(origin,320) == grant_origin(url)
+        (if leaving { edits_in(page.view) != 0 && edits_in(page.view) == associated_number(obj,Apple.selector(c"arteryDialogEdit")) }
+            else { read_string(origin,320) == grant_origin(url) })
 }
 
 // Clear the window association first. Ending an invalidated sheet or
@@ -154,6 +160,9 @@ fn finish_dialog(window:Cocoa,ok:bool) needs { Apple,FileReply } {
         let value = Apple.field_value(field)
         if Apple.length(value,4) <= 4096 { result = value.raw }
     }
+    if kind == 6 && ok && Apple.attached(obj,Apple.selector(c"arteryDialogOwner")) is .Some(owner) {
+        set_associated_number(owner,Apple.selector(c"arteryLocationGranted"),1)
+    }
     dialog_result(kind,invoke,block.raw,ok,result)
 }
 
@@ -169,7 +178,7 @@ fn NativeWindow.poll_dialog(b:NativeWindow) needs { Apple,FileReply,objc.BlockRu
     let .Some(body) = Apple.attached(obj,Apple.selector(c"arteryDialogMessage")) else { finish_dialog(b.window,false);return }
     let kind = associated_number(obj,Apple.selector(c"arteryDialogKind"))
     let origin = read_string(label,320)
-    let heading = apple_string(if kind == 4 { "Allow $origin to open another app?" }
+    let heading = apple_string(if kind == 5 { origin.clone() } else if kind == 6 { "Share your location with $origin?" } else if kind == 4 { "Allow $origin to open another app?" }
         else if kind == 3 { "Reply to $origin" } else { "Message from $origin" })
     defer Apple.release(heading)
     let panel = Apple.make(Apple.alert_class())
@@ -189,7 +198,13 @@ fn NativeWindow.poll_dialog(b:NativeWindow) needs { Apple,FileReply,objc.BlockRu
         Apple.attach(obj,Apple.selector(c"arteryDialogInput"),field,1)
         if Apple.event_window(panel) is .Some(sheet) { Apple.initial_field(sheet,field) }
     }
-    if kind == 4 {
+    if kind == 5 {
+        panel_button(panel,"Cancel",false)
+        panel_button(panel,"Leave Page",true)
+    } else if kind == 6 {
+        panel_button(panel,"Don’t Allow",false)
+        panel_button(panel,"Allow Once",false)
+    } else if kind == 4 {
         panel_button(panel,"Cancel",false)
         panel_button(panel,"Open App",false)
     } else {
@@ -200,7 +215,7 @@ fn NativeWindow.poll_dialog(b:NativeWindow) needs { Apple,FileReply,objc.BlockRu
     let number = Apple.window_number(b.window)
     Apple.attach(obj,Apple.selector(c"arteryDialogPanel"),panel,1)
     set_associated_number(obj,Apple.selector(c"arteryDialogTicket"),ticket)
-    let accepted = if kind == 4 { 1001i64 } else { 1000i64 }
+    let accepted = if kind >= 4 { 1001i64 } else { 1000i64 }
     let reply = Apple.sheet_handler({ code =>
         if Apple.numbered(Apple.app(Apple.application_class()),number) is .Some(w) &&
             Apple.attached(w,Apple.selector(c"arterySiteDialog")) is .Some(pending) &&

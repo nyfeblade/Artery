@@ -1,6 +1,11 @@
 namespace artery
 
 fn tab_change(mut b:NativeWindow, command:str, id:u64) needs { Apple } {
+    if (command == "close" || command == "closeCurrent") && b.review_tab(id) { return }
+    apply_tab_change(mut b,command,id)
+}
+
+priv fn apply_tab_change(mut b:NativeWindow,command:str,id:u64) needs { Apple } {
     let previous = b.active
     let w = std.hot.box_take<Window>(b.handle)
     let close = command == "close" || command == "closeCurrent"
@@ -1185,6 +1190,10 @@ pub fn NativeWindow.act(mut b:NativeWindow,r:Request) needs { Apple,objc.BlockRu
         } else { b.warning = "" }
     } else if cmd == "retryPage" {
         if id == b.active { b.retry_page() }
+    } else if cmd == "previewSaved" {
+        b.preview_saved = r.id
+    } else if cmd == "openLocalFile" {
+        b.pick_local()
     } else if cmd == "pasteAndGo" {
         if !foreground_window(b.window) || Apple.sheet(b.window).is_some() || b.files.closing || b.prompt.ticket != 0 { return }
         // Reading the general pasteboard is reserved for this explicit command.
