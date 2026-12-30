@@ -1,6 +1,6 @@
 # Blood upgrades
 
-Artery pins 0.0.26 in [package.blood](../package.blood). Treat every release before 1.0.0 as potentially incompatible. Keep our session format version independent from the compiler version. Do not accept loss of user data as a cost of upgrading the language.
+Artery pins 0.0.27 in [package.blood](../package.blood). Treat every release before 1.0.0 as potentially incompatible. Keep our session format version independent from the compiler version. Do not accept loss of user data as a cost of upgrading the language.
 
 ## Procedure
 
@@ -10,6 +10,17 @@ Artery pins 0.0.26 in [package.blood](../package.blood). Treat every release bef
 4. Run Blood tests in both engines, check, lint and compile a fresh release dynamic library and header. Compare generated declarations with [the reviewed contract](../tests/api.txt). Investigate any signature, ownership or layout change before updating the snapshot. Relink the Swift target against that exact library and header.
 5. Use [the archive test](../tests/Archive.swift) to read the previous session, open a tab, save atomically and reopen. Test a real WebKit window, sandbox and network behavior. Repeat [the performance workloads](performance.md). Retain failures and performance regressions in the report.
 6. Update the pin and release notes together after verification. Roll back the source, compiler and generated artifacts together if the migration fails.
+
+## 0.0.26 → 0.0.27
+
+The baseline is [Artery 0.158.0](https://github.com/nyfeblade/Artery/commit/8d8f814418650e6e18a6f47f3a4c1c6e55f3bca8). The Apple Silicon compiler archive matched the SHA-256 published with [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27), `cc95dee3f8a31e936fe7514a99278d6b0498cbb72079a117b37cb08515e1ce2a`. The compiler reported store vintage `b6a0044a`. Use a fresh cache for this migration.
+
+- With the new compiler selected, `blood pkg update` moved all ten dependencies to `635fdfc3b31d20361847ba01d5da6d3fd8193937`. Nine content hashes changed. The dependency graph and FFI allowances stayed the same. The frozen fetch passed. The preview and applied rewrite changed only the compiler pin.
+- The new restrictions on `ui.FieldLine` and `ui.doc.Change` needed no edits here. The release changes how borders affect horizontal layout in scroll views and lists. Check the sidebar, palette and long lists in the next visible run. WebKit still handles page networking.
+- The [vendored Objective-C sources](../native/objc/README.md) and Blood license matched the release byte for byte. An isolated check of the full upstream Objective-C package refused seven definitions needing `std.Unsafe`. Keep the narrow block bridge.
+- Fresh release libraries emitted identical C headers matching [the reviewed API](../tests/api.txt). Both saved identical synthetic JSON with a pinned home URL, the active tab, a Unicode title and next ID. The [archive test](../tests/Archive.swift) reopened both the 0.0.26 session and the 0.0.22 fixture, added a tab, saved and reopened it. The Swift comparison app relinked and passed local signature verification.
+
+See [0.159 verification](blood-host.md#0159-verification) for test coverage and limitations.
 
 ## 0.0.25 → 0.0.26
 

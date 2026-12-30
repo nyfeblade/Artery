@@ -1,4 +1,4 @@
-# Artery Blood 0.158.0 for macOS
+# Artery Blood 0.159.0 for macOS
 
 This is a working development build of Artery with a Blood entry point and a Blood implementation of the Mac host. It runs on Apple Silicon Macs with macOS 15 or later. Open **Artery Blood.app** alongside the desktop alpha. The app is sandboxed, signed locally and unnotarized. Use test pages and synthetic data only.
 
@@ -1045,7 +1045,7 @@ The [windowless fixture](../tests/detached_webkit.blood.in) starts a check, clos
 
 ## Build and verify
 
-Use the official Blood 0.0.26 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
+Use the official Blood 0.0.27 compiler, the macOS SDK and command line tools. Python 3 is needed for the test server. The build uses the included Split app icon. Run `scripts/blood-icon.sh` to rebuild the icon from the supplied artwork. No Swift compilation or Rust toolchain is required.
 
 ```sh
 blood pkg fetch
@@ -3091,3 +3091,20 @@ Artery Blood 0.158.0 (build 143) adds [regular windows](#regular-windows) and ta
 - The [743 windowless checks and page loads](results/blood-host/0.158/detached.log) include same-profile transfers, owner handoff and a saved-session round trip. The moved WebKit view and observer kept unsaved text with a single navigation. Private, store-mismatched and cross-profile transfers were refused. Legacy fixtures exercise old data and internal routines directly, independent of command availability.
 - [Blood UI tests](../core/window_transfer_tests.blood) exercised pointer release outside both tab layouts. The [WebKit fixture](../tests/detached_keys.blood.in) ran detached. Verify real AppKit window targeting, focus, drag feel and relaunch with a disposable profile before making claims about desktop interaction. An offline demo-login probe failed once in scenario 1 and a synthetic extension route acknowledgement timed out during development. Both need further repeatability checks.
 - The [Apple Silicon executable](results/blood-host/0.158/linkage.txt) links system WebKit. The preview remains locally signed and unnotarized.
+
+## 0.159 verification
+
+Artery Blood 0.159.0 (build 144) upgrades both Mac targets to [Blood 0.0.27](https://github.com/nyfeblade/Artery/blob/main/docs/toolchain.md#0026--0027). The migration kept the browser source and session format unchanged.
+
+- Both [core runners](results/blood-host/0.159/core.log) passed 505 tests each. All 17 helper tests passed. The release build passed check and lint with four existing advisories.
+- All [743 windowless checks and page loads](results/blood-host/0.159/detached.log) matched the previous build, including a live WebKit tab transfer and a session round trip. These checks used synthetic data. The [standalone app](results/blood-host/0.159/linkage.txt) links system WebKit and has no Swift runtime dependency.
+- A separate packaging attempt stopped at the offline demo-login field assertion in scenario 0. This synthetic test also failed intermittently during 0.158 development. The cause remains open. Keep the original assertions and use test accounts only.
+- The [search benchmark](../tests/workspace_search.blood.in) built the search index and filtered a query across five synthetic workspaces. We ran identical release workloads four times per compiler, alternating the order in pairs. The median of the four run medians, in microseconds, was as follows.
+
+| Open tabs | Blood 0.0.26 | Blood 0.0.27 |
+| ---: | ---: | ---: |
+| 10 | 16.46 | 16.63 |
+| 100 | 44.31 | 42.83 |
+| 1,000 | 335.29 | 323.48 |
+
+[Per-run timings](results/blood-host/0.159/search.csv) include 101 measured queries after five warmups per size. The Mac was busy and the small differences varied by workload. These timings exclude painting and page loads. No foreground tests were run. Check desktop focus, dragging, relaunch and scrolling in a disposable profile before relying on them.

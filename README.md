@@ -10,7 +10,7 @@ Explore a link beside your work with **Side Trips**, keep favorite sites in the 
 
 ## What runs in Blood?
 
-The **Artery Blood 0.158.0** preview uses Blood 0.0.26 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
+The **Artery Blood 0.159.0** preview uses Blood 0.0.27 for the app, window management, tabs, commands and WebKit integration. The standalone executable builds without Swift. The older desktop alpha 0.16.0 uses a separate Swift host. Both are sandboxed and locally signed. Keep sensitive sessions in your daily browser and use test data here.
 
 The optional [Artery Crimson Preview](experiments/crimson) pairs the Blood interface with Crimson for live web pages. It runs separately and is for public test pages only.
 
@@ -156,7 +156,7 @@ The desktop alpha uses a Swift host in a separate sandbox. The feature guide bel
 
 ## Build and run
 
-Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.26 on your path.
+Use macOS 15 or later with Xcode, the macOS SDK and [Blood 0.0.27](https://github.com/anomalyco/blood/releases/tag/v0.0.27). Pre-1.0 Blood releases can break compatibility. Run the following commands with 0.0.27 on your path.
 
 ```sh
 git clone https://github.com/nyfeblade/Artery.git
@@ -356,7 +356,7 @@ The normal window saves URLs, titles, order, pins and selection in two local JSO
 
 ## Tests and packaging
 
-Use Blood 0.0.26, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
+Use Blood 0.0.27, an Apple Silicon Mac, Xcode with Swift and the macOS SDK, and Python 3 for the local test server. The build uses the pinned Blood UI dependencies in `package.lock`. Fetch them once with `blood pkg fetch` using the pinned compiler. The packaged app includes the compiled library.
 
 ```sh
 scripts/alpha.sh

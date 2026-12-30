@@ -312,3 +312,5 @@ Version 0.156.0 adds [Picture in Picture](blood-host.md#picture-in-picture) with
 Version 0.157.0 adds [Price Tracker](blood-host.md#0157-verification) to the command palette, comparison and review tools. Keep chosen price histories in the current profile. [Offscreen checks](blood-host.md#0157-verification) cover metadata changes, alerts, confirmation, restart and deletion. Test real store coverage separately.
 
 Version 0.158.0 prioritizes [regular windows](blood-host.md#regular-windows), moving tabs and saving windows together. Shopping tools, Research Notebooks and Presentation Mode have left the active interface. Keep existing records intact. Verify native dragging, focus and relaunch by hand with a disposable profile after permission for a foreground run.
+
+Version 0.159.0 moves both Mac targets to [Blood 0.0.27](toolchain.md). The next desktop check should cover long lists and cross-window tab moves in a disposable profile.
